@@ -1,5 +1,289 @@
-import { PageScaffold } from '../../components/layout/PageScaffold';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 
+import {
+  deleteKnowledge,
+  fetchKnowledgeItems,
+  importKnowledge,
+  reviewKnowledge,
+  searchKnowledge,
+  type KnowledgeItem,
+  type SearchHit,
+} from '../../services/knowledge';
+
+/** 生命周期标签（`ui.md` §3.4）。 */
+const LIFECYCLE_LABELS: Record<string, string> = {
+  candidate: '待核验',
+  validating: '核验中',
+  active: '生效中',
+  rejected: '已驳回',
+  superseded: '已被替代',
+  expired: '已过期',
+  archived: '已归档',
+};
+
+/** 核验状态标签（`ui.md` §3.4）。 */
+const VERIFICATION_LABELS: Record<string, string> = {
+  unverified: '未核验',
+  passed: '核验通过',
+  flagged: '待人工复核',
+  rejected: '核验未通过',
+};
+
+/** 分类导航（`ui.md` §4.4.2）。 */
+const CATEGORIES: { id: string; label: string; type?: string }[] = [
+  { id: 'all', label: '全部知识' },
+  { id: 'technical', label: '技术文档', type: '技术笔记' },
+  { id: 'project', label: '项目资料', type: '项目资料' },
+  { id: 'experience', label: '个人经验', type: '个人经验' },
+  { id: 'other', label: '其他' },
+];
+
+/** 待复核分组（`ui.md` §4.4.3）。 */
+const REVIEW_GROUP = 'pending-review';
+
+function 摘要(text: string, length = 60): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > length ? `${flat.slice(0, length)}…` : flat;
+}
+
+/**
+ * 知识页面。
+ *
+ * 布局依据 `ui.md` §4.4：左边分类导航，右边搜索与知识条目列表。
+ * 核验是分层的，条目上直接显示生命周期与核验状态标签，
+ * 展开后能看到逐层结论；未启用语义核验时置信度显示「未核验」，
+ * 不显示成数字（`ui.md` §4.4.3）。
+ */
 export function KnowledgePage() {
-  return <PageScaffold pageId="knowledge" />;
+  const [items, setItems] = useState<KnowledgeItem[]>([]);
+  const [category, setCategory] = useState('all');
+  const [searchText, setSearchText] = useState('');
+  const [hits, setHits] = useState<SearchHit[] | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [type, setType] = useState('技术笔记');
+  const [sourceUri, setSourceUri] = useState('');
+  const [content, setContent] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    void fetchKnowledgeItems()
+      .then(setItems)
+      .catch(() => setItems([]));
+  }, []);
+
+  const visible = useMemo(() => {
+    if (category === REVIEW_GROUP) {
+      return items.filter((item) => item.verification_status === 'flagged');
+    }
+    const current = CATEGORIES.find((entry) => entry.id === category);
+    if (!current?.type) {
+      return items;
+    }
+    return items.filter((item) => item.type === current.type);
+  }, [items, category]);
+
+  async function 搜索(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = searchText.trim();
+    if (text === '') {
+      setHits(null);
+      return;
+    }
+    const found = await searchKnowledge(text, 20);
+    setHits(found);
+  }
+
+  async function 导入(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (title.trim() === '' || content.trim() === '' || sourceUri.trim() === '') {
+      setNotice('标题、来源与内容都要填');
+      return;
+    }
+    const outcome = await importKnowledge({
+      title: title.trim(),
+      type,
+      content,
+      source_uri: sourceUri.trim(),
+    });
+    setItems(await fetchKnowledgeItems());
+    setNotice(
+      outcome.verification.decision === 'activate'
+        ? '导入完成，条目已生效'
+        : '导入完成，条目需要进一步核验',
+    );
+    setTitle('');
+    setContent('');
+    setSourceUri('');
+  }
+
+  async function 裁决(knowledgeId: string, approved: boolean) {
+    await reviewKnowledge(knowledgeId, approved);
+    setItems(await fetchKnowledgeItems());
+  }
+
+  async function 删除(knowledgeId: string) {
+    await deleteKnowledge(knowledgeId);
+    setItems(await fetchKnowledgeItems());
+  }
+
+  return (
+    <div className="page">
+      <header className="page-header">
+        <h1 className="page-title">可溯源知识库</h1>
+        <p className="page-description">导入与管理知识条目，核验状态与溯源路径可见。</p>
+      </header>
+
+      <div className="page-layout page-layout-knowledge">
+        <section className="page-region" aria-label="分类导航">
+          <h2 className="page-region-title">分类导航</h2>
+          <ul className="knowledge-categories">
+            {CATEGORIES.map((entry) => (
+              <li key={entry.id}>
+                <button
+                  type="button"
+                  className="knowledge-category"
+                  aria-pressed={category === entry.id}
+                  onClick={() => {
+                    setCategory(entry.id);
+                    setHits(null);
+                  }}
+                >
+                  {entry.label}
+                </button>
+              </li>
+            ))}
+            <li>
+              <button
+                type="button"
+                className="knowledge-category"
+                aria-pressed={category === REVIEW_GROUP}
+                onClick={() => {
+                  setCategory(REVIEW_GROUP);
+                  setHits(null);
+                }}
+              >
+                待复核
+              </button>
+            </li>
+          </ul>
+        </section>
+
+        <section className="page-region" aria-label="知识列表">
+          <h2 className="page-region-title">知识列表</h2>
+
+          <form className="knowledge-search" onSubmit={搜索}>
+            <label htmlFor="knowledge-search-input">搜索知识</label>
+            <input
+              id="knowledge-search-input"
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+            />
+            <button type="submit">搜索</button>
+          </form>
+
+          {notice !== '' ? <p className="knowledge-notice">{notice}</p> : null}
+
+          {hits ? (
+            <ul className="knowledge-list">
+              {hits.map((hit) => (
+                <li key={hit.chunk_id} className="knowledge-item">
+                  <h3 className="knowledge-item-title">{hit.title}</h3>
+                  <p className="knowledge-item-source">来源：{hit.source_uri}</p>
+                  <p className="knowledge-item-summary">{摘要(hit.content)}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <ul className="knowledge-list">
+              {visible.map((item) => (
+                <li key={item.knowledge_id} className="knowledge-item">
+                  <h3 className="knowledge-item-title">{item.title}</h3>
+                  <p className="knowledge-item-meta">
+                    分类：{item.type} · 来源：{item.source_uri}
+                  </p>
+                  <p className="knowledge-item-summary">{摘要(item.content)}</p>
+                  <p className="knowledge-item-tags">
+                    <span className="knowledge-tag">
+                      状态：{LIFECYCLE_LABELS[item.lifecycle] ?? item.lifecycle}
+                    </span>
+                    <span className="knowledge-tag">
+                      核验：
+                      {VERIFICATION_LABELS[item.verification_status] ??
+                        item.verification_status}
+                    </span>
+                    <span className="knowledge-tag">
+                      置信度：
+                      {item.confidence === null ? '未核验' : item.confidence.toFixed(2)}
+                    </span>
+                  </p>
+                  <div className="knowledge-item-actions">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpanded(expanded === item.knowledge_id ? null : item.knowledge_id)
+                      }
+                    >
+                      核验记录
+                    </button>
+                    {item.verification_status === 'flagged' ? (
+                      <>
+                        <button type="button" onClick={() => void 裁决(item.knowledge_id, true)}>
+                          通过
+                        </button>
+                        <button type="button" onClick={() => void 裁决(item.knowledge_id, false)}>
+                          驳回
+                        </button>
+                      </>
+                    ) : null}
+                    <button type="button" onClick={() => void 删除(item.knowledge_id)}>
+                      删除
+                    </button>
+                  </div>
+                  {expanded === item.knowledge_id ? (
+                    <div className="knowledge-verification">
+                      <p>核验摘要：{item.verification_layers ?? '尚未核验'}</p>
+                      {item.verifier === null ? null : <p>核验人：{item.verifier}</p>}
+                      {item.verified_at === null ? null : (
+                        <p>核验时间：{item.verified_at}</p>
+                      )}
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <form className="knowledge-import" onSubmit={导入}>
+            <h3 className="knowledge-import-title">导入知识</h3>
+            <label htmlFor="knowledge-import-title">标题</label>
+            <input
+              id="knowledge-import-title"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+            />
+            <label htmlFor="knowledge-import-type">分类</label>
+            <input
+              id="knowledge-import-type"
+              value={type}
+              onChange={(event) => setType(event.target.value)}
+            />
+            <label htmlFor="knowledge-import-source">来源</label>
+            <input
+              id="knowledge-import-source"
+              value={sourceUri}
+              onChange={(event) => setSourceUri(event.target.value)}
+            />
+            <label htmlFor="knowledge-import-content">内容</label>
+            <textarea
+              id="knowledge-import-content"
+              value={content}
+              onChange={(event) => setContent(event.target.value)}
+            />
+            <button type="submit">导入</button>
+          </form>
+        </section>
+      </div>
+    </div>
+  );
 }

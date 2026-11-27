@@ -1,0 +1,143 @@
+import { invoke } from '@tauri-apps/api/core';
+
+import contract from '../../contract/knowledge.json';
+
+/**
+ * 知识条目。
+ *
+ * 字段名沿用 `vp_domain::knowledge` 的 snake_case 序列化结果，
+ * 与后端逐字对应——两边不能各写一套。
+ */
+export interface KnowledgeItem {
+  knowledge_id: string;
+  person_id: string;
+  title: string;
+  type: string;
+  content: string;
+  source_uri: string;
+  source_locator: string | null;
+  source_sha256: string | null;
+  created_at: string;
+  updated_at: string;
+  valid_from: string | null;
+  valid_until: string | null;
+  verification_status: VerificationStatus;
+  verification_layers: string | null;
+  verifier: string | null;
+  verified_at: string | null;
+  confidence: number | null;
+  lifecycle: KnowledgeLifecycle;
+  version: number;
+  sensitivity: Sensitivity;
+  supersedes: string | null;
+  conflicts_with: string | null;
+}
+
+/** 知识生命周期状态（`ui.md` §3.4）。 */
+export type KnowledgeLifecycle =
+  | 'candidate'
+  | 'validating'
+  | 'active'
+  | 'rejected'
+  | 'superseded'
+  | 'expired'
+  | 'archived';
+
+/** 知识核验状态（`ui.md` §3.4）。 */
+export type VerificationStatus = 'unverified' | 'passed' | 'flagged' | 'rejected';
+
+/** 敏感级别。 */
+export type Sensitivity = 'normal' | 'high';
+
+/** 核验分层。 */
+export type VerificationLayer = 'L0' | 'L1' | 'L2' | 'L3';
+
+/** 单层核验结论。 */
+export type LayerOutcome = 'pass' | 'fail' | 'skip' | 'pending' | 'n/a';
+
+/** 单层核验记录。 */
+export interface VerificationRecord {
+  layer: VerificationLayer;
+  outcome: LayerOutcome;
+  note: string | null;
+}
+
+/** 一次核验的结论。 */
+export interface VerificationOutcome {
+  decision: string;
+  layers: VerificationRecord[];
+  confidence: number | null;
+}
+
+/** 检索命中。 */
+export interface SearchHit {
+  chunk_id: string;
+  knowledge_id: string;
+  title: string;
+  content: string;
+  seq: number;
+  source_uri: string;
+  source_locator: string | null;
+  source_sha256: string | null;
+  score: number;
+}
+
+/** 导入结果。 */
+export interface ImportKnowledgeOutcome {
+  item: KnowledgeItem;
+  chunk_count: number;
+  verification: VerificationOutcome;
+}
+
+/** 导入请求。 */
+export interface ImportKnowledgeRequest {
+  title: string;
+  type: string;
+  content: string;
+  source_uri: string;
+  source_locator?: string | null;
+  sensitivity?: Sensitivity;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  needs_human?: boolean | null;
+}
+
+/** 列出全部知识条目。 */
+export async function fetchKnowledgeItems(): Promise<KnowledgeItem[]> {
+  return await invoke<KnowledgeItem[]>(contract.commands.list);
+}
+
+/** 导入一份资料。 */
+export async function importKnowledge(
+  request: ImportKnowledgeRequest,
+): Promise<ImportKnowledgeOutcome> {
+  return await invoke<ImportKnowledgeOutcome>(contract.commands.import, { request });
+}
+
+/** 检索知识。 */
+export async function searchKnowledge(text: string, limit = 10): Promise<SearchHit[]> {
+  return await invoke<SearchHit[]>(contract.commands.search, { text, limit });
+}
+
+/** 删除知识条目。 */
+export async function deleteKnowledge(knowledgeId: string): Promise<void> {
+  return await invoke<void>(contract.commands.remove, { knowledgeId });
+}
+
+/** 人工裁决待复核条目。 */
+export async function reviewKnowledge(
+  knowledgeId: string,
+  approved: boolean,
+  editorId?: string,
+): Promise<KnowledgeItem> {
+  return await invoke<KnowledgeItem>(contract.commands.review, {
+    knowledgeId,
+    approved,
+    editorId: editorId ?? null,
+  });
+}
+
+/** 重建全文索引。 */
+export async function reindexKnowledge(): Promise<void> {
+  return await invoke<void>(contract.commands.reindex);
+}

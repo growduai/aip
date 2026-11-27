@@ -1,0 +1,22 @@
+{
+  "commands": {
+    "list": "list_memories",
+    "propose": "propose_memory",
+    "confirm": "confirm_memory",
+    "reject": "reject_memory",
+    "revise": "revise_memory",
+    "expire": "expire_memory",
+    "merge": "merge_memory",
+    "events": "list_memory_events",
+    "sources": "list_memory_sources"
+  },
+  "memoryTypes": [
+    "preference",
+    "experience",
+    "project",
+    "context",
+    "interaction",
+    "reflection"
+  ],
+  "statuses": ["candidate", "confirmed", "superseded", "expired"]
+}

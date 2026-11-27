@@ -1,0 +1,21 @@
+{
+  "commands": {
+    "list": "list_knowledge",
+    "import": "import_knowledge",
+    "search": "search_knowledge",
+    "remove": "delete_knowledge",
+    "review": "review_knowledge",
+    "reindex": "reindex_knowledge"
+  },
+  "lifecycleStates": [
+    "candidate",
+    "validating",
+    "active",
+    "rejected",
+    "superseded",
+    "expired",
+    "archived"
+  ],
+  "verificationStatuses": ["unverified", "passed", "flagged", "rejected"],
+  "verificationLayers": ["L0", "L1", "L2", "L3"]
+}

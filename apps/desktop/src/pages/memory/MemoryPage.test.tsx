@@ -1,0 +1,159 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  confirmMemory,
+  expireMemory,
+  fetchMemories,
+  proposeMemory,
+  rejectMemory,
+  type MemoryItem,
+} from '../../services/memory';
+import { MemoryPage } from './MemoryPage';
+
+vi.mock('../../services/memory', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/memory')>();
+  return {
+    ...actual,
+    fetchMemories: vi.fn(),
+    proposeMemory: vi.fn(),
+    confirmMemory: vi.fn(),
+    rejectMemory: vi.fn(),
+    expireMemory: vi.fn(),
+  };
+});
+
+const fetchMemoriesMock = vi.mocked(fetchMemories);
+const proposeMock = vi.mocked(proposeMemory);
+const confirmMock = vi.mocked(confirmMemory);
+const rejectMock = vi.mocked(rejectMemory);
+const expireMock = vi.mocked(expireMemory);
+
+function 记忆(overrides: Partial<MemoryItem> = {}): MemoryItem {
+  return {
+    memory_id: 'm-1',
+    person_id: 'v-people-growdu',
+    type: 'preference',
+    content: '用户偏好源码级分析',
+    status: 'confirmed',
+    confidence: 0.9,
+    confirmed_by: 'editor-1',
+    confirmed_at: '2026-01-02T00:00:00Z',
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-02T00:00:00Z',
+    version: 1,
+    sensitivity: 'normal',
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  fetchMemoriesMock.mockResolvedValue([]);
+  proposeMock.mockResolvedValue(记忆({ status: 'candidate', confirmed_by: null }));
+  confirmMock.mockResolvedValue(记忆());
+  rejectMock.mockResolvedValue(undefined);
+  expireMock.mockResolvedValue(undefined);
+});
+
+describe('记忆页面', () => {
+  it('列出记忆并显示状态标签', async () => {
+    fetchMemoriesMock.mockResolvedValue([记忆()]);
+
+    render(<MemoryPage />);
+
+    expect(await screen.findByRole('heading', { name: '用户偏好' })).toBeInTheDocument();
+    expect(screen.getByText('用户偏好源码级分析')).toBeInTheDocument();
+    expect(screen.getByText('状态：已确认')).toBeInTheDocument();
+    expect(screen.getByText('确认人：editor-1')).toBeInTheDocument();
+  });
+
+  it('待确认的候选带确认与拒绝按钮', async () => {
+    fetchMemoriesMock.mockResolvedValue([
+      记忆({ memory_id: 'm-candidate', status: 'candidate', confirmed_by: null }),
+    ]);
+
+    render(<MemoryPage />);
+
+    expect(await screen.findByText('状态：待确认')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '拒绝' })).toBeInTheDocument();
+  });
+
+  it('确认候选后调用确认服务', async () => {
+    fetchMemoriesMock.mockResolvedValue([
+      记忆({ memory_id: 'm-candidate', status: 'candidate', confirmed_by: null }),
+    ]);
+
+    render(<MemoryPage />);
+    await userEvent.click(await screen.findByRole('button', { name: '确认' }));
+
+    await waitFor(() => {
+      expect(confirmMock).toHaveBeenCalledWith('m-candidate');
+    });
+  });
+
+  it('拒绝候选后调用拒绝服务', async () => {
+    fetchMemoriesMock.mockResolvedValue([
+      记忆({ memory_id: 'm-candidate', status: 'candidate', confirmed_by: null }),
+    ]);
+
+    render(<MemoryPage />);
+    await userEvent.click(await screen.findByRole('button', { name: '拒绝' }));
+
+    await waitFor(() => {
+      expect(rejectMock).toHaveBeenCalledWith('m-candidate');
+    });
+  });
+
+  it('已确认的记忆可以标记失效', async () => {
+    fetchMemoriesMock.mockResolvedValue([记忆()]);
+
+    render(<MemoryPage />);
+    await userEvent.click(await screen.findByRole('button', { name: '标记失效' }));
+
+    await waitFor(() => {
+      expect(expireMock).toHaveBeenCalledWith('m-1');
+    });
+  });
+
+  it('新增记忆提交为候选', async () => {
+    render(<MemoryPage />);
+
+    await userEvent.type(await screen.findByLabelText('内容'), '新的记忆内容');
+    await userEvent.click(screen.getByRole('button', { name: '新增记忆' }));
+
+    await waitFor(() => {
+      expect(proposeMock).toHaveBeenCalledWith({
+        type: 'preference',
+        content: '新的记忆内容',
+        triage: 'experience',
+        source_kind: 'manual',
+      });
+    });
+    expect(await screen.findByText('候选已生成，等待人工确认')).toBeInTheDocument();
+  });
+
+  it('内容为空时不提交', async () => {
+    render(<MemoryPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '新增记忆' }));
+
+    expect(proposeMock).not.toHaveBeenCalled();
+    expect(await screen.findByText('记忆内容不能为空')).toBeInTheDocument();
+  });
+
+  it('按类型筛选记忆', async () => {
+    fetchMemoriesMock.mockResolvedValue([
+      记忆({ memory_id: 'm-1', type: 'preference' }),
+      记忆({ memory_id: 'm-2', type: 'project', content: '项目背景内容' }),
+    ]);
+
+    render(<MemoryPage />);
+    await userEvent.click(await screen.findByRole('button', { name: '项目背景' }));
+
+    expect(await screen.findByText('项目背景内容')).toBeInTheDocument();
+    expect(screen.queryByText('用户偏好源码级分析')).not.toBeInTheDocument();
+  });
+});

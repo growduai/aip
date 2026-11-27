@@ -1,0 +1,192 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  deleteKnowledge,
+  fetchKnowledgeItems,
+  importKnowledge,
+  reviewKnowledge,
+  searchKnowledge,
+  type KnowledgeItem,
+} from '../../services/knowledge';
+import { KnowledgePage } from './KnowledgePage';
+
+vi.mock('../../services/knowledge', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/knowledge')>();
+  return {
+    ...actual,
+    fetchKnowledgeItems: vi.fn(),
+    importKnowledge: vi.fn(),
+    searchKnowledge: vi.fn(),
+    deleteKnowledge: vi.fn(),
+    reviewKnowledge: vi.fn(),
+  };
+});
+
+const fetchItemsMock = vi.mocked(fetchKnowledgeItems);
+const importMock = vi.mocked(importKnowledge);
+const searchMock = vi.mocked(searchKnowledge);
+const deleteMock = vi.mocked(deleteKnowledge);
+const reviewMock = vi.mocked(reviewKnowledge);
+
+function 条目(overrides: Partial<KnowledgeItem> = {}): KnowledgeItem {
+  return {
+    knowledge_id: 'k-1',
+    person_id: 'v-people-growdu',
+    title: 'Rust 所有权',
+    type: '技术笔记',
+    content: '所有权是 Rust 的核心概念。',
+    source_uri: 'file:///notes/rust.md',
+    source_locator: '#所有权',
+    source_sha256: 'a'.repeat(64),
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-02T00:00:00Z',
+    valid_from: null,
+    valid_until: null,
+    verification_status: 'passed',
+    verification_layers: 'L0:pass,L1:pass,L2:skip,L3:n/a',
+    verifier: 'deterministic',
+    verified_at: '2026-01-02T00:00:00Z',
+    confidence: null,
+    lifecycle: 'active',
+    version: 1,
+    sensitivity: 'normal',
+    supersedes: null,
+    conflicts_with: null,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  fetchItemsMock.mockResolvedValue([]);
+  importMock.mockResolvedValue({
+    item: 条目(),
+    chunk_count: 2,
+    verification: { decision: 'activate', layers: [], confidence: null },
+  });
+  searchMock.mockResolvedValue([]);
+  deleteMock.mockResolvedValue(undefined);
+  reviewMock.mockResolvedValue(条目());
+});
+
+describe('知识页面', () => {
+  it('列出知识条目并显示核验状态', async () => {
+    fetchItemsMock.mockResolvedValue([条目()]);
+
+    render(<KnowledgePage />);
+
+    expect(await screen.findByText('Rust 所有权')).toBeInTheDocument();
+    expect(screen.getByText('状态：生效中')).toBeInTheDocument();
+    expect(screen.getByText('核验：核验通过')).toBeInTheDocument();
+  });
+
+  it('未启用语义核验时置信度显示为未核验', async () => {
+    fetchItemsMock.mockResolvedValue([条目({ confidence: null })]);
+
+    render(<KnowledgePage />);
+
+    expect(await screen.findByText('置信度：未核验')).toBeInTheDocument();
+  });
+
+  it('展开后显示核验记录', async () => {
+    fetchItemsMock.mockResolvedValue([条目()]);
+
+    render(<KnowledgePage />);
+    await userEvent.click(await screen.findByRole('button', { name: '核验记录' }));
+
+    expect(
+      await screen.findByText('核验摘要：L0:pass,L1:pass,L2:skip,L3:n/a'),
+    ).toBeInTheDocument();
+  });
+
+  it('待复核分组只列出待人工复核的条目', async () => {
+    fetchItemsMock.mockResolvedValue([
+      条目({ knowledge_id: 'k-ok', verification_status: 'passed' }),
+      条目({
+        knowledge_id: 'k-flagged',
+        title: '待复核条目',
+        verification_status: 'flagged',
+        lifecycle: 'validating',
+      }),
+    ]);
+
+    render(<KnowledgePage />);
+    await userEvent.click(await screen.findByRole('button', { name: '待复核' }));
+
+    expect(await screen.findByText('待复核条目')).toBeInTheDocument();
+    expect(screen.queryByText('Rust 所有权')).not.toBeInTheDocument();
+  });
+
+  it('待复核条目可以直接通过或驳回', async () => {
+    fetchItemsMock.mockResolvedValue([
+      条目({
+        knowledge_id: 'k-flagged',
+        verification_status: 'flagged',
+        lifecycle: 'validating',
+      }),
+    ]);
+
+    render(<KnowledgePage />);
+    await userEvent.click(await screen.findByRole('button', { name: '通过' }));
+
+    await waitFor(() => {
+      expect(reviewMock).toHaveBeenCalledWith('k-flagged', true);
+    });
+  });
+
+  it('搜索展示命中结果', async () => {
+    fetchItemsMock.mockResolvedValue([条目()]);
+    searchMock.mockResolvedValue([
+      {
+        chunk_id: 'c-0',
+        knowledge_id: 'k-1',
+        title: 'Rust 所有权',
+        content: '所有权是 Rust 的核心概念。',
+        seq: 0,
+        source_uri: 'file:///notes/rust.md',
+        source_locator: '#所有权',
+        source_sha256: null,
+        score: 1.2,
+      },
+    ]);
+
+    render(<KnowledgePage />);
+    await userEvent.type(await screen.findByLabelText('搜索知识'), '所有权');
+    await userEvent.click(screen.getByRole('button', { name: '搜索' }));
+
+    await waitFor(() => {
+      expect(searchMock).toHaveBeenCalledWith('所有权', 20);
+    });
+    expect(await screen.findByText('来源：file:///notes/rust.md')).toBeInTheDocument();
+  });
+
+  it('导入表单把内容交给导入服务', async () => {
+    render(<KnowledgePage />);
+
+    await userEvent.type(await screen.findByLabelText('标题'), '新知识');
+    await userEvent.type(screen.getByLabelText('来源'), 'file:///a.md');
+    await userEvent.type(screen.getByLabelText('内容'), '正文内容');
+    await userEvent.click(screen.getByRole('button', { name: '导入' }));
+
+    await waitFor(() => {
+      expect(importMock).toHaveBeenCalledWith({
+        title: '新知识',
+        type: '技术笔记',
+        content: '正文内容',
+        source_uri: 'file:///a.md',
+      });
+    });
+  });
+
+  it('缺少内容时不调用导入服务', async () => {
+    render(<KnowledgePage />);
+
+    await userEvent.type(await screen.findByLabelText('标题'), '新知识');
+    await userEvent.click(screen.getByRole('button', { name: '导入' }));
+
+    expect(importMock).not.toHaveBeenCalled();
+    expect(await screen.findByText('标题、来源与内容都要填')).toBeInTheDocument();
+  });
+});
