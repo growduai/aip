@@ -1,9 +1,13 @@
-//! 任务领域模型：生命周期状态机与执行上下文快照。
+//! 任务领域模型：生命周期状态机、执行上下文快照与任务步骤。
 
 pub mod context;
 pub mod status;
+pub mod step;
 
 pub use context::{
     MemorySelection, SkillVersionRef, TaskContextError, TaskContextSnapshot, ToolVersionRef,
 };
 pub use status::{Task, TaskError, TaskStatus, TaskTransitionError};
+pub use step::{
+    StepStatus, StepStatusParseError, StepTransitionError, TaskStep, TaskStepError,
+};

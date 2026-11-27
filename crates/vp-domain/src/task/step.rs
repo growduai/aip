@@ -1,0 +1,276 @@
+//! 任务步骤。
+//!
+//! 依据 `kernel.md` §2.6.2：每个任务必须记录当前步骤与执行日志；
+//! §2.6.3：恢复时必须根据任务步骤的**幂等性**决定是继续、重试还是要求人工处理，
+//! 不能盲目重复执行所有步骤。
+//!
+//! 步骤的幂等键由调用方给出：同一个键意味着「同样的输入，同样的效果」，
+//! 重跑不会造成额外副作用，可以放心重来；没有键的步骤不能自动重跑。
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+/// 任务步骤状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus {
+    /// 待执行。
+    Pending,
+    /// 执行中。
+    Running,
+    /// 已完成。
+    Completed,
+    /// 执行失败。
+    Failed,
+    /// 已跳过。
+    Skipped,
+}
+
+/// 步骤状态字符串解析失败。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("未知的步骤状态：{0}")]
+pub struct StepStatusParseError(pub String);
+
+impl StepStatus {
+    /// 全部步骤状态。
+    pub fn all() -> [StepStatus; 5] {
+        [
+            StepStatus::Pending,
+            StepStatus::Running,
+            StepStatus::Completed,
+            StepStatus::Failed,
+            StepStatus::Skipped,
+        ]
+    }
+
+    /// 状态的稳定标识，用于持久化与跨文档契约。
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            StepStatus::Pending => "pending",
+            StepStatus::Running => "running",
+            StepStatus::Completed => "completed",
+            StepStatus::Failed => "failed",
+            StepStatus::Skipped => "skipped",
+        }
+    }
+
+    /// 解析状态字符串。
+    pub fn parse(text: &str) -> Result<Self, StepStatusParseError> {
+        StepStatus::all()
+            .into_iter()
+            .find(|s| s.as_str() == text)
+            .ok_or_else(|| StepStatusParseError(text.to_string()))
+    }
+
+    /// 是否为终态：此后不再执行。
+    pub fn is_terminal(&self) -> bool {
+        matches!(self, StepStatus::Completed | StepStatus::Skipped)
+    }
+}
+
+impl std::str::FromStr for StepStatus {
+    type Err = StepStatusParseError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        StepStatus::parse(text)
+    }
+}
+
+/// 任务步骤参数错误。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TaskStepError {
+    #[error("步骤缺少 step_id")]
+    EmptyStepId,
+
+    #[error("步骤缺少 task_id")]
+    EmptyTaskId,
+
+    #[error("步骤缺少名称")]
+    EmptyName,
+
+    #[error("步骤序号不能为负")]
+    NegativeSeq,
+
+    #[error("步骤当前状态是 {current:?}，不接受该操作")]
+    UnexpectedStatus { current: StepStatus },
+
+    #[error("步骤缺少幂等键，不能自动重跑")]
+    MissingIdempotencyKey,
+}
+
+/// 非法步骤状态转移。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("步骤状态不能从 {from:?} 转移到 {to:?}")]
+pub struct StepTransitionError {
+    pub from: StepStatus,
+    pub to: StepStatus,
+}
+
+/// 任务步骤。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskStep {
+    pub step_id: String,
+    pub task_id: String,
+    /// 步骤序号，从 0 开始递增。
+    pub seq: i64,
+    pub name: String,
+    pub status: StepStatus,
+    /// 幂等键：同一个键的步骤可以安全重跑。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
+    /// 步骤输入。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<String>,
+    /// 步骤输出。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    /// 步骤错误。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<DateTime<Utc>>,
+}
+
+impl TaskStep {
+    /// 新建一个处于待执行状态的步骤。
+    pub fn new(
+        task_id: impl Into<String>,
+        step_id: impl Into<String>,
+        seq: i64,
+        name: impl Into<String>,
+    ) -> Result<Self, TaskStepError> {
+        let task_id = task_id.into();
+        let step_id = step_id.into();
+        let name = name.into();
+
+        if step_id.trim().is_empty() {
+            return Err(TaskStepError::EmptyStepId);
+        }
+        if task_id.trim().is_empty() {
+            return Err(TaskStepError::EmptyTaskId);
+        }
+        if name.trim().is_empty() {
+            return Err(TaskStepError::EmptyName);
+        }
+        if seq < 0 {
+            return Err(TaskStepError::NegativeSeq);
+        }
+
+        Ok(Self {
+            step_id,
+            task_id,
+            seq,
+            name,
+            status: StepStatus::Pending,
+            idempotency_key: None,
+            payload: None,
+            output: None,
+            error: None,
+            started_at: None,
+            finished_at: None,
+        })
+    }
+
+    /// 设置幂等键。
+    pub fn set_idempotency_key(&mut self, key: impl Into<String>) {
+        self.idempotency_key = Some(key.into());
+    }
+
+    /// 是否带幂等键。
+    pub fn has_idempotency_key(&self) -> bool {
+        self.idempotency_key
+            .as_ref()
+            .map(|k| !k.trim().is_empty())
+            .unwrap_or(false)
+    }
+
+    /// 开始执行这一步。
+    ///
+    /// 失败的步骤可以重新开始；已完成的步骤不能重来。
+    pub fn start(&mut self) -> Result<(), TaskStepError> {
+        match self.status {
+            StepStatus::Pending | StepStatus::Failed => {}
+            current => return Err(TaskStepError::UnexpectedStatus { current }),
+        }
+
+        self.status = StepStatus::Running;
+        self.started_at = Some(Utc::now());
+        self.finished_at = None;
+        self.error = None;
+        Ok(())
+    }
+
+    /// 完成这一步并记下输出。
+    pub fn complete(&mut self, output: impl Into<String>) -> Result<(), TaskStepError> {
+        if self.status != StepStatus::Running {
+            return Err(TaskStepError::UnexpectedStatus { current: self.status });
+        }
+        self.status = StepStatus::Completed;
+        self.output = Some(output.into());
+        self.error = None;
+        self.finished_at = Some(Utc::now());
+        Ok(())
+    }
+
+    /// 标记这一步失败。
+    pub fn fail(&mut self, error: impl Into<String>) -> Result<(), TaskStepError> {
+        if self.status != StepStatus::Running {
+            return Err(TaskStepError::UnexpectedStatus { current: self.status });
+        }
+        self.status = StepStatus::Failed;
+        self.error = Some(error.into());
+        self.finished_at = Some(Utc::now());
+        Ok(())
+    }
+
+    /// 跳过这一步。
+    pub fn skip(&mut self) -> Result<(), TaskStepError> {
+        match self.status {
+            StepStatus::Pending | StepStatus::Failed => {}
+            current => return Err(TaskStepError::UnexpectedStatus { current }),
+        }
+        self.status = StepStatus::Skipped;
+        self.finished_at = Some(Utc::now());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 步骤状态标识与数据库默认值一致() {
+        // 数据库里 task_steps.status 的默认值是 pending。
+        assert_eq!(StepStatus::Pending.as_str(), "pending");
+    }
+
+    #[test]
+    fn 步骤终态没有后继() {
+        assert!(StepStatus::Completed.is_terminal());
+        assert!(StepStatus::Skipped.is_terminal());
+        assert!(!StepStatus::Failed.is_terminal());
+    }
+
+    #[test]
+    fn 幂等键为空串不算有幂等键() {
+        let mut step = TaskStep::new("t-1", "s-1", 0, "检索").unwrap();
+        step.set_idempotency_key("  ");
+        assert!(!step.has_idempotency_key());
+    }
+
+    #[test]
+    fn 步骤可以序列化往返() {
+        let mut step = TaskStep::new("t-1", "s-1", 3, "检索").unwrap();
+        step.set_idempotency_key("k");
+        step.start().unwrap();
+        step.complete("输出").unwrap();
+
+        let json = serde_json::to_string(&step).unwrap();
+        let 读回: TaskStep = serde_json::from_str(&json).unwrap();
+        assert_eq!(读回.seq, 3);
+        assert_eq!(读回.status, StepStatus::Completed);
+    }
+}

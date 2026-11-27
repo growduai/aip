@@ -81,6 +81,24 @@ impl TaskStatus {
         matches!(self, TaskStatus::Rejected | TaskStatus::Archived)
     }
 
+    /// 是否需要在启动时扫描恢复。
+    ///
+    /// 依据 `kernel.md` §2.6.3：应用异常退出后要能识别尚未执行、
+    /// 正在执行但未完成、以及失败等待重试的任务。已结束的任务不参与恢复。
+    pub fn is_recoverable(&self) -> bool {
+        matches!(
+            self,
+            TaskStatus::Created
+                | TaskStatus::Validating
+                | TaskStatus::Pending
+                | TaskStatus::Running
+                | TaskStatus::WaitingTool
+                | TaskStatus::Reviewing
+                | TaskStatus::Paused
+                | TaskStatus::Failed
+        )
+    }
+
     /// 允许的后继状态。
     ///
     /// 依据 `kernel.md` §2.6.1 的状态图。
@@ -120,6 +138,9 @@ pub enum TaskError {
     EmptyPersonId,
     #[error("任务缺少 task_type")]
     EmptyTaskType,
+
+    #[error("当前步骤序号不能为负")]
+    NegativeStep,
 }
 
 impl std::str::FromStr for TaskStatus {
@@ -137,6 +158,14 @@ pub struct Task {
     pub task_id: String,
     pub task_type: String,
     pub status: TaskStatus,
+    /// 任务输入：用户的原始请求。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+    /// 当前执行到第几步。
+    pub current_step: i64,
+    /// 最近一次错误。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     pub retry_count: u32,
     pub created_at: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,11 +198,33 @@ impl Task {
             task_id,
             task_type,
             status: TaskStatus::Created,
+            input: None,
+            current_step: 0,
+            error: None,
             retry_count: 0,
             created_at: Utc::now(),
             started_at: None,
             finished_at: None,
         })
+    }
+
+    /// 记录任务输入。
+    pub fn set_input(&mut self, input: impl Into<String>) {
+        self.input = Some(input.into());
+    }
+
+    /// 记录当前执行到第几步。
+    pub fn set_current_step(&mut self, step: i64) -> Result<(), TaskError> {
+        if step < 0 {
+            return Err(TaskError::NegativeStep);
+        }
+        self.current_step = step;
+        Ok(())
+    }
+
+    /// 记录最近一次错误。
+    pub fn record_error(&mut self, error: impl Into<String>) {
+        self.error = Some(error.into());
     }
 
     /// 推进到下一个状态。

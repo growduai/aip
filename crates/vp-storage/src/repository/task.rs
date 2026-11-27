@@ -27,19 +27,25 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         self.conn
             .execute(
                 "INSERT INTO tasks
-                    (task_id, person_id, task_type, status, retry_count,
-                     created_at, started_at, finished_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                    (task_id, person_id, task_type, status, input, current_step, error,
+                     retry_count, created_at, started_at, finished_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
                  ON CONFLICT(task_id) DO UPDATE SET
-                    status      = excluded.status,
-                    retry_count = excluded.retry_count,
-                    started_at  = excluded.started_at,
-                    finished_at = excluded.finished_at",
+                    status       = excluded.status,
+                    input        = excluded.input,
+                    current_step = excluded.current_step,
+                    error        = excluded.error,
+                    retry_count  = excluded.retry_count,
+                    started_at   = excluded.started_at,
+                    finished_at  = excluded.finished_at",
                 rusqlite::params![
                     task.task_id,
                     task.person_id,
                     task.task_type,
                     task.status.as_str(),
+                    task.input,
+                    task.current_step,
+                    task.error,
                     task.retry_count,
                     format_time(task.created_at),
                     task.started_at.map(format_time),
@@ -54,8 +60,8 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT task_id, person_id, task_type, status, retry_count,
-                        created_at, started_at, finished_at
+                "SELECT task_id, person_id, task_type, status, input, current_step, error,
+                        retry_count, created_at, started_at, finished_at
                  FROM tasks WHERE task_id = ?1",
             )
             .map_err(storage_err)?;
@@ -66,16 +72,19 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         };
 
         let status: String = row.get(3).map_err(storage_err)?;
-        let created_at: String = row.get(5).map_err(storage_err)?;
-        let started_at: Option<String> = row.get(6).map_err(storage_err)?;
-        let finished_at: Option<String> = row.get(7).map_err(storage_err)?;
+        let created_at: String = row.get(8).map_err(storage_err)?;
+        let started_at: Option<String> = row.get(9).map_err(storage_err)?;
+        let finished_at: Option<String> = row.get(10).map_err(storage_err)?;
 
         Ok(Some(Task {
             task_id: row.get(0).map_err(storage_err)?,
             person_id: row.get(1).map_err(storage_err)?,
             task_type: row.get(2).map_err(storage_err)?,
             status: parse_status(&status)?,
-            retry_count: row.get(4).map_err(storage_err)?,
+            input: row.get(4).map_err(storage_err)?,
+            current_step: row.get(5).map_err(storage_err)?,
+            error: row.get(6).map_err(storage_err)?,
+            retry_count: row.get(7).map_err(storage_err)?,
             created_at: parse_time(&created_at)?,
             started_at: started_at.as_deref().map(parse_time).transpose()?,
             finished_at: finished_at.as_deref().map(parse_time).transpose()?,
