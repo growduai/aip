@@ -8,6 +8,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::artifact::{Artifact, Provenance};
+use crate::conversation::{Conversation, Message};
 use crate::knowledge::{
     KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource, SearchHit, SearchQuery,
 };
@@ -182,6 +183,32 @@ pub trait SkillRepository {
 
     /// 读取某个技能最新的可用版本。停用的版本不算可用。
     fn latest_version(&self, skill_id: &str) -> Result<Option<SkillVersion>, RepositoryError>;
+}
+
+/// 会话与消息仓储。
+///
+/// 消息是追加式的：一条消息落库后内容不再变，
+/// 需要改的是会话标题和最后一条消息这些会话级信息。
+pub trait ConversationRepository {
+    /// 保存会话。同一个 `conversation_id` 重复保存是覆盖写入。
+    fn save_conversation(&self, conversation: &Conversation) -> Result<(), RepositoryError>;
+
+    /// 读取会话。
+    fn load_conversation(&self, conversation_id: &str) -> Result<Option<Conversation>, RepositoryError>;
+
+    /// 列出某个数字人的会话，按更新时间倒序。
+    fn list_conversations(&self, person_id: &str) -> Result<Vec<Conversation>, RepositoryError>;
+
+    /// 追加一条消息。同一个 `message_id` 重复保存是覆盖写入。
+    fn append_message(&self, message: &Message) -> Result<(), RepositoryError>;
+
+    /// 读取某个会话的全部消息，按会话内顺序号排列。
+    fn list_messages(&self, conversation_id: &str) -> Result<Vec<Message>, RepositoryError>;
+
+    /// 读取某个会话的最后一条消息。
+    ///
+    /// 多轮对话续写上下文时只取最近这一条，不必把整段历史拉出来。
+    fn last_message(&self, conversation_id: &str) -> Result<Option<Message>, RepositoryError>;
 }
 
 /// 知识仓储。

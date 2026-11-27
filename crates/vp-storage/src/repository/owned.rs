@@ -10,23 +10,25 @@ use std::path::Path;
 
 use rusqlite::Connection;
 use vp_domain::artifact::{Artifact, Provenance};
+use vp_domain::conversation::{Conversation, Message};
 use vp_domain::knowledge::{
     KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource, SearchHit, SearchQuery,
 };
 use vp_domain::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use vp_domain::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use vp_domain::ports::{
-    ArtifactRepository, KnowledgeRepository, KnowledgeSearchRepository, MemoryRepository,
-    PersonRepository, PersonaRepository, RepositoryError, SkillRepository, TaskRepository,
+    ArtifactRepository, ConversationRepository, KnowledgeRepository, KnowledgeSearchRepository,
+    MemoryRepository, PersonRepository, PersonaRepository, RepositoryError, SkillRepository,
+    TaskRepository,
 };
 use vp_domain::skill::{Skill, SkillVersion};
 use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
 use crate::error::StorageError;
 use crate::repository::{
-    SqliteArtifactRepository, SqliteKnowledgeRepository, SqliteKnowledgeSearchRepository,
-    SqliteMemoryRepository, SqlitePersonaRepository, SqlitePersonRepository, SqliteSkillRepository,
-    SqliteTaskRepository,
+    SqliteArtifactRepository, SqliteConversationRepository, SqliteKnowledgeRepository,
+    SqliteKnowledgeSearchRepository, SqliteMemoryRepository, SqlitePersonaRepository,
+    SqlitePersonRepository, SqliteSkillRepository, SqliteTaskRepository,
 };
 
 /// 自持连接的数字人仓储。
@@ -248,6 +250,50 @@ impl SkillRepository for OwnedSkillRepository {
 
     fn latest_version(&self, skill_id: &str) -> Result<Option<SkillVersion>, RepositoryError> {
         SqliteSkillRepository::new(&self.conn).latest_version(skill_id)
+    }
+}
+
+/// 自持连接的会话与消息仓储。
+#[derive(Debug)]
+pub struct OwnedConversationRepository {
+    conn: Connection,
+}
+
+impl OwnedConversationRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl ConversationRepository for OwnedConversationRepository {
+    fn save_conversation(&self, conversation: &Conversation) -> Result<(), RepositoryError> {
+        SqliteConversationRepository::new(&self.conn).save_conversation(conversation)
+    }
+
+    fn load_conversation(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Option<Conversation>, RepositoryError> {
+        SqliteConversationRepository::new(&self.conn).load_conversation(conversation_id)
+    }
+
+    fn list_conversations(&self, person_id: &str) -> Result<Vec<Conversation>, RepositoryError> {
+        SqliteConversationRepository::new(&self.conn).list_conversations(person_id)
+    }
+
+    fn append_message(&self, message: &Message) -> Result<(), RepositoryError> {
+        SqliteConversationRepository::new(&self.conn).append_message(message)
+    }
+
+    fn list_messages(&self, conversation_id: &str) -> Result<Vec<Message>, RepositoryError> {
+        SqliteConversationRepository::new(&self.conn).list_messages(conversation_id)
+    }
+
+    fn last_message(&self, conversation_id: &str) -> Result<Option<Message>, RepositoryError> {
+        SqliteConversationRepository::new(&self.conn).last_message(conversation_id)
     }
 }
 

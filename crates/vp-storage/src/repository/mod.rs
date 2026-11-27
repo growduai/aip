@@ -3,6 +3,7 @@
 //! 接口定义在 `vp_domain::ports`，本模块提供 SQLite 适配。
 
 pub mod artifact;
+pub mod conversation;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
@@ -13,12 +14,13 @@ pub mod skill;
 pub mod task;
 
 pub use artifact::SqliteArtifactRepository;
+pub use conversation::SqliteConversationRepository;
 pub use knowledge::SqliteKnowledgeRepository;
 pub use memory::SqliteMemoryRepository;
 pub use owned::{
-    OwnedArtifactRepository, OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository,
-    OwnedMemoryRepository, OwnedPersonaRepository, OwnedPersonRepository, OwnedSkillRepository,
-    OwnedTaskRepository,
+    OwnedArtifactRepository, OwnedConversationRepository, OwnedKnowledgeRepository,
+    OwnedKnowledgeSearchRepository, OwnedMemoryRepository, OwnedPersonaRepository,
+    OwnedPersonRepository, OwnedSkillRepository, OwnedTaskRepository,
 };
 pub use persona::SqlitePersonaRepository;
 pub use person::SqlitePersonRepository;
