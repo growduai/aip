@@ -1,0 +1,12 @@
+[package]
+name = "vp-persona-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "人格运行时：契约加载、约束生成、一致性检查、版本快照。"
+
+[dependencies]
+vp-domain = { workspace = true }
+vp-common = { workspace = true }

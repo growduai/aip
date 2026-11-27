@@ -1,0 +1,12 @@
+[package]
+name = "vp-task-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "任务运行时：生命周期状态机、步骤管理、持久化、恢复。"
+
+[dependencies]
+vp-domain = { workspace = true }
+vp-common = { workspace = true }

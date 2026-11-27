@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vp-common",
+    "crates/vp-domain",
+    "crates/vp-storage",
+    "crates/vp-provider",
+    "crates/vp-persona-runtime",
+    "crates/vp-agent-runtime",
+    "crates/vp-knowledge-runtime",
+    "crates/vp-memory-runtime",
+    "crates/vp-expression-runtime",
+    "crates/vp-governance-runtime",
+    "crates/vp-task-runtime",
+    "crates/vp-application",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+license = "MIT"
+repository = "https://github.com/growduai/v-people"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+toml = "0.9"
+
+# 本仓库内部 crate
+vp-common = { path = "crates/vp-common" }
+vp-domain = { path = "crates/vp-domain" }
+vp-storage = { path = "crates/vp-storage" }
+vp-provider = { path = "crates/vp-provider" }
+vp-persona-runtime = { path = "crates/vp-persona-runtime" }
+vp-agent-runtime = { path = "crates/vp-agent-runtime" }
+vp-knowledge-runtime = { path = "crates/vp-knowledge-runtime" }
+vp-memory-runtime = { path = "crates/vp-memory-runtime" }
+vp-expression-runtime = { path = "crates/vp-expression-runtime" }
+vp-governance-runtime = { path = "crates/vp-governance-runtime" }
+vp-task-runtime = { path = "crates/vp-task-runtime" }
+vp-application = { path = "crates/vp-application" }

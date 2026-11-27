@@ -1,0 +1,13 @@
+[package]
+name = "vp-storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "存储适配器：SQLite 实现与本地文件系统。不被任何运行时直接依赖。"
+
+[dependencies]
+vp-domain = { workspace = true }
+vp-common = { workspace = true }
+rusqlite = { workspace = true }
