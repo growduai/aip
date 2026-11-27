@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import contract from '../../contract/instance-info.json';
 import { fetchInstanceInfo, isDesktopRuntime, type InstanceInfo } from './instance';
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -46,7 +47,11 @@ describe('实例服务', () => {
     invokeMock.mockResolvedValue(SAMPLE);
 
     await expect(fetchInstanceInfo()).resolves.toEqual(SAMPLE);
-    expect(invokeMock).toHaveBeenCalledWith('get_instance_info');
+    expect(invokeMock).toHaveBeenCalledWith(contract.command);
+  });
+
+  it('实例信息字段与后端契约一致', () => {
+    expect(Object.keys(SAMPLE).sort()).toEqual([...contract.fields].sort());
   });
 
   it('后端失败时错误向上抛出，不吞掉', async () => {

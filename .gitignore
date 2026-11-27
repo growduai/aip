@@ -1,5 +1,9 @@
+# 构建产物
 /target
 node_modules/
 dist/
 .DS_Store
 *.tsbuildinfo
+
+# Tauri 构建期自动生成的权限 schema（源文件在 capabilities/ 下）
+apps/desktop/src-tauri/gen/schemas/

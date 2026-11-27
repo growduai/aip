@@ -1,0 +1,11 @@
+{
+  "command": "get_instance_info",
+  "fields": [
+    "displayName",
+    "instanceId",
+    "personCreated",
+    "personId",
+    "root",
+    "schemaVersion"
+  ]
+}

@@ -39,6 +39,9 @@ const RUNTIME_CRATES: &[&str] = &[
 /// 具体存储实现的 crate，只有它允许直接依赖数据库驱动。
 const STORAGE_CRATE: &str = "vp-storage";
 
+/// 桌面端壳：仓库里唯一的组合根。
+const DESKTOP_SHELL: &str = "apps/desktop/src-tauri";
+
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -261,4 +264,42 @@ fn 人格运行时是智能体获取人格的唯一入口() {
         agent_deps.contains("vp-persona-runtime"),
         "vp-agent-runtime 必须依赖 vp-persona-runtime 获取人格上下文"
     );
+}
+
+#[test]
+fn 桌面壳是唯一的组合根() {
+    // 组合根要同时接住编排层与具体存储实现——这正是「编排层不依赖具体存储」
+    // 这条约束得以成立的前提：这个接缝只允许存在一份。
+    let manifest = workspace_root().join(DESKTOP_SHELL).join("Cargo.toml");
+    assert!(manifest.exists(), "缺少桌面端壳 {DESKTOP_SHELL}");
+
+    let doc = parse_toml(&manifest);
+    let deps: BTreeSet<String> = doc["dependencies"]
+        .as_table()
+        .expect("桌面壳必须有依赖表")
+        .keys()
+        .cloned()
+        .collect();
+
+    assert!(
+        deps.contains("vp-application"),
+        "桌面壳必须依赖编排层 {DESKTOP_SHELL}"
+    );
+    assert!(
+        deps.contains("vp-storage"),
+        "桌面壳必须依赖具体存储实现，负责装配仓储 {DESKTOP_SHELL}"
+    );
+    assert!(
+        !deps.contains("rusqlite") && !deps.contains("sqlx"),
+        "桌面壳不得直接依赖数据库驱动，只能经由 vp-storage（kernel.md §8.1 约束 5）"
+    );
+
+    // 其余 crate 都不得既依赖编排层又依赖具体存储，否则接缝会散落到多处。
+    for name in EXPECTED_CRATES {
+        let deps = internal_deps(name);
+        assert!(
+            !(deps.contains("vp-application") && deps.contains("vp-storage")),
+            "{name} 同时依赖编排层与具体存储，组合职责只允许出现在 {DESKTOP_SHELL}"
+        );
+    }
 }

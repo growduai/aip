@@ -1,0 +1,26 @@
+[package]
+name = "v-people-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "v-people 桌面端：Tauri 壳与组合根，负责装配运行时、仓储与实例。"
+
+[lib]
+name = "v_people_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+vp-application = { workspace = true }
+vp-domain = { workspace = true }
+vp-storage = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
