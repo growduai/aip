@@ -7,6 +7,7 @@
 pub mod artifact;
 pub mod conversation;
 pub mod feedback;
+pub mod governance;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
