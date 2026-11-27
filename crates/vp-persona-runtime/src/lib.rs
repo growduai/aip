@@ -7,10 +7,15 @@
 //! 运行时不接触具体存储实现，只依赖 `vp_domain::ports` 的仓储接口
 //! （`kernel.md` §8.1 约束 3）。
 
+pub mod anchor;
 pub mod context;
 pub mod policy;
 pub mod runtime;
 
+pub use anchor::{
+    check_drift, check_output, AnchorDrift, ConsistencyReport, ConsistencyViolation, DriftReport,
+    PersonaAnchor,
+};
 pub use context::PersonaRuntimeContext;
 pub use policy::{PersonaLoadPolicy, ALWAYS_LOADED, BASELINE};
 pub use runtime::{PersonaError, PersonaRuntime};

@@ -11,3 +11,5 @@ description = "人格运行时：契约加载、约束生成、一致性检查�
 vp-domain = { workspace = true }
 vp-common = { workspace = true }
 thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
