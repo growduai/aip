@@ -92,6 +92,28 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         }))
     }
 
+    fn delete_task(&self, task_id: &str) -> Result<(), RepositoryError> {
+        // 产物与消息只是关联到这个任务，先解绑再删任务本身，
+        // 产物要留在「我的作品」里，消息要留在会话里。
+        self.conn
+            .execute(
+                "UPDATE artifacts SET task_id = NULL WHERE task_id = ?1",
+                [task_id],
+            )
+            .map_err(storage_err)?;
+        self.conn
+            .execute(
+                "UPDATE messages SET task_id = NULL WHERE task_id = ?1",
+                [task_id],
+            )
+            .map_err(storage_err)?;
+        // 步骤与执行上下文有 ON DELETE CASCADE，随任务一起删。
+        self.conn
+            .execute("DELETE FROM tasks WHERE task_id = ?1", [task_id])
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
     fn save_context(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError> {
         // 缺必填项的上下文无法复现，直接拒绝入库。
         snapshot

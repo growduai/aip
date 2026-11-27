@@ -65,6 +65,13 @@ impl TaskRepository for 假任务仓储 {
         Ok(self.任务.borrow().get(task_id).cloned())
     }
 
+    fn delete_task(&self, task_id: &str) -> Result<(), RepositoryError> {
+        self.任务.borrow_mut().remove(task_id);
+        self.步骤.borrow_mut().remove(task_id);
+        self.上下文.borrow_mut().remove(task_id);
+        Ok(())
+    }
+
     fn save_context(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError> {
         self.上下文
             .borrow_mut()

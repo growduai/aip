@@ -103,6 +103,13 @@ pub trait TaskRepository {
     /// 读取任务主记录。
     fn load_task(&self, task_id: &str) -> Result<Option<Task>, RepositoryError>;
 
+    /// 删除任务记录。
+    ///
+    /// 任务的步骤与执行上下文随之删除；产物与消息只是「关联到」这个任务，
+    /// 它们本身要留着——产物进了「我的作品」，消息留在会话里，
+    /// 删任务不该把它们一起带走。
+    fn delete_task(&self, task_id: &str) -> Result<(), RepositoryError>;
+
     /// 保存任务的执行上下文快照。
     fn save_context(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError>;
 

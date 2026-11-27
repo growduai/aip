@@ -191,6 +191,58 @@ fn 扫描只看当前数字人的任务() {
 }
 
 #[test]
+fn 删除任务会带走步骤与上下文() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    let task = 任务("t-1");
+    repo.save_task(&task).expect("保存任务应当成功");
+
+    let mut step = 步骤("t-1", 0, "检索知识");
+    step.start().expect("步骤应当可以开始");
+    repo.save_step(&step).expect("保存步骤应当成功");
+
+    repo.delete_task("t-1").expect("删除任务应当成功");
+
+    assert!(repo.load_task("t-1").expect("读取应当成功").is_none());
+    assert!(
+        repo.list_steps("t-1").expect("读取应当成功").is_empty(),
+        "步骤随任务一起删掉"
+    );
+}
+
+#[test]
+fn 删除任务不会带走产物与消息() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    // 产物引用任务：删除任务时只能解绑，不能把产物一起删掉——
+    // 产物进了「我的作品」，是用户的东西。
+    let task = 任务("t-1");
+    repo.save_task(&task).expect("保存任务应当成功");
+
+    conn.execute(
+        "INSERT INTO artifacts
+            (artifact_id, person_id, task_id, modality, path, created_at, updated_at)
+         VALUES ('art-1', 'v-people-growdu', 't-1', 'text', '/tmp/a.md', '2026-01-01T00:00:00Z',
+                 '2026-01-01T00:00:00Z')",
+        [],
+    )
+    .expect("插入产物应当成功");
+
+    repo.delete_task("t-1").expect("删除任务应当成功");
+
+    let 产物任务: Option<String> = conn
+        .query_row(
+            "SELECT task_id FROM artifacts WHERE artifact_id = 'art-1'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("产物应当还在");
+    assert_eq!(产物任务, None, "产物要留着，只是解绑任务");
+}
+
+#[test]
 fn 任务状态与时间戳能存取() {
     let (_dir, conn) = 数据库();
     let repo = SqliteTaskRepository::new(&conn);
