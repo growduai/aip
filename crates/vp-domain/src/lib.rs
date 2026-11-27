@@ -8,5 +8,6 @@ pub mod artifact;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
+pub mod skill;
 pub mod ports;
 pub mod task;
