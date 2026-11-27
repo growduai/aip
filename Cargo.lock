@@ -610,11 +610,14 @@ dependencies = [
 name = "vp-application"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "tempfile",
  "toml",
  "vp-common",
  "vp-domain",
  "vp-governance-runtime",
  "vp-persona-runtime",
+ "vp-storage",
  "vp-task-runtime",
 ]
 
@@ -686,9 +689,14 @@ dependencies = [
 name = "vp-storage"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
+ "uuid",
  "vp-common",
  "vp-domain",
 ]

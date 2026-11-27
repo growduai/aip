@@ -3,6 +3,7 @@
 //! 本层是唯一允许直接依赖数据库驱动与文件系统的 crate（`kernel.md` §8.1 约束 5）。
 //! 运行时通过 `vp-domain` 定义的仓储接口访问数据，不直接依赖本层。
 
+pub mod bootstrap;
 pub mod error;
 pub mod repository;
 pub mod sqlite;

@@ -80,7 +80,25 @@ fn crate_deps(crate_name: &str) -> BTreeSet<String> {
     deps
 }
 
+/// 生产依赖中的内部 crate。
+///
+/// 只看 `[dependencies]`：测试期的 dev-dependency 不构成运行时依赖方向。
 fn internal_deps(crate_name: &str) -> BTreeSet<String> {
+    let manifest = workspace_root().join("crates").join(crate_name).join("Cargo.toml");
+    let doc = parse_toml(&manifest);
+    let mut deps = BTreeSet::new();
+    if let Some(table) = doc.get("dependencies").and_then(|v| v.as_table()) {
+        for (name, _) in table.iter() {
+            deps.insert(name.clone());
+        }
+    }
+    deps.into_iter().filter(|d| d.starts_with("vp-")).collect()
+}
+
+/// 生产依赖 + 测试依赖中的内部 crate。
+///
+/// 「必要依赖」用这个口径判定：测试要能拿到真实实现。
+fn all_internal_deps(crate_name: &str) -> BTreeSet<String> {
     crate_deps(crate_name)
         .into_iter()
         .filter(|d| d.starts_with("vp-"))
@@ -225,7 +243,7 @@ const REQUIRED_INTERNAL_DEPS: &[(&str, &[&str])] = &[
 #[test]
 fn 必要的内部依赖齐备() {
     for (crate_name, required) in REQUIRED_INTERNAL_DEPS {
-        let deps = internal_deps(crate_name);
+        let deps = all_internal_deps(crate_name);
         let missing: Vec<&&str> = required.iter().filter(|d| !deps.contains(**d)).collect();
         assert!(
             missing.is_empty(),
@@ -238,7 +256,7 @@ fn 必要的内部依赖齐备() {
 fn 人格运行时是智能体获取人格的唯一入口() {
     // kernel.md §4.2：Agent Runtime 必须通过 Persona Runtime 获取人格上下文，
     // 不能自行构造另一套人格定义。
-    let agent_deps = internal_deps("vp-agent-runtime");
+    let agent_deps = all_internal_deps("vp-agent-runtime");
     assert!(
         agent_deps.contains("vp-persona-runtime"),
         "vp-agent-runtime 必须依赖 vp-persona-runtime 获取人格上下文"

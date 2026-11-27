@@ -16,3 +16,6 @@ vp-governance-runtime = { workspace = true }
 
 [dev-dependencies]
 toml = { workspace = true }
+vp-storage = { workspace = true }
+chrono = { workspace = true }
+tempfile = "3"
