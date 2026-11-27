@@ -1,10 +1,11 @@
-# v-people 核心技术问题与总体设计架构 V1.0
+# v-people 核心技术问题与总体设计架构 V1.1
 
 | 属性 | 内容 |
 |---|---|
 | 项目 | v-people |
 | 文档类型 | 核心技术架构设计 |
-| 版本 | V1.0 |
+| 版本 | V1.1 |
+| 文档地位 | **领域模型与运行时的唯一事实来源（SSOT）** |
 | 产品形态 | 单机桌面应用 |
 | 桌面框架 | Tauri 2 |
 | 前端 | React + TypeScript |
@@ -12,6 +13,13 @@
 | 结构化存储 | SQLite |
 | 文件存储 | 本地文件系统 |
 | 架构原则 | 本地优先、人格中心、知识可溯源、任务可复现、进化可治理 |
+| 对齐基线 | [`docs/design-alignment-v1.0.md`](docs/design-alignment-v1.0.md) 裁定 C-01 ~ C-20 |
+
+> **阅读约定**
+>
+> - 本文档定义领域语义。其他文档（UI、API、数据字典）**引用**本文档的定义，不重复定义。
+> - 本文与其他文档冲突时，以本文为准；裁定与理由记录在 `docs/design-alignment-v1.0.md`。
+> - 标注 `[P5]` 的内容推迟到多模态阶段落地，见 §2.10 与 §13.5。
 
 ---
 
@@ -79,59 +87,106 @@ v-people 是一个用于创建、管理、使用和持续演化数字人的单�
 
 ### 2.1.1 人格契约
 
-建议将 Persona Contract 定义为结构化对象。
+人格契约由**四类资产**组成。四类资产是用户可见概念、也是版本发布的最小单元；每类资产内部再细分字段。
 
 ```text
 PersonaContract
 │
-├── Identity
-│   ├── Name
-│   ├── Role
+├── Identity            身份     变更等级 L0
+│   ├── DisplayName
+│   ├── Positioning
 │   ├── Background
-│   └── IdentityConstraints
+│   ├── Audience
+│   └── Redlines
 │
-├── Personality
-│   ├── Traits
-│   ├── Temperament
-│   ├── Values
-│   └── Preferences
-│
-├── Communication
+├── Tone                语气     变更等级 L3
 │   ├── Language
-│   ├── Tone
 │   ├── Style
+│   ├── Preferences
+│   ├── ForbiddenPhrases
 │   ├── Vocabulary
 │   └── OutputFormat
 │
-├── BehavioralPolicy
+├── Stance              立场     变更等级 L1 / L2
+│   ├── Traits
+│   ├── Temperament
+│   ├── Values
+│   ├── Principles
+│   ├── DecisionRules
 │   ├── AllowedBehaviors
 │   ├── ForbiddenBehaviors
 │   ├── UncertaintyPolicy
 │   └── SafetyConstraints
 │
-├── CapabilityPreference
-│   ├── PreferredModels
-│   ├── PreferredTools
-│   └── ModalityPreferences
-│
-└── VersionMetadata
-    ├── Version
-    ├── CreatedAt
-    ├── PublishedAt
-    └── ChangeDescription
+└── Taste               审美与能力偏好   变更等级 L2 / L4
+    ├── Topics
+    ├── Formats
+    ├── Aesthetic
+    ├── PreferredModels
+    ├── PreferredTools
+    └── ModalityPreferences
 ```
+
+**关于版本元数据：** `Version`、`CreatedAt`、`PublishedAt`、`ChangeDescription` **不属于第五类资产**，由 `persona_releases` 承载（见 §6.1 A 组）。
+
+**契约示例：**
+
+```json
+{
+  "schema_version": "1.0",
+  "person_id": "v-people-growdu",
+  "identity": {
+    "display_name": "Growdu",
+    "positioning": "讲解数据库内核与分布式系统的技术型数字人",
+    "audience": ["数据库工程师", "后端工程师", "系统架构师"],
+    "redlines": [
+      "不编造技术事实",
+      "不替第三方产品作未经授权的承诺",
+      "不泄露未公开信息"
+    ]
+  },
+  "tone": {
+    "language": "zh-CN",
+    "style": ["准确", "清晰", "有技术深度"],
+    "preferences": ["先给结论，再解释机制"],
+    "forbidden_phrases": ["未经证实的绝对化宣传"]
+  },
+  "stance": {
+    "principles": ["先保真，再润色", "区分事实、推断和观点"],
+    "decision_rules": ["证据不足时明确表达不确定性"]
+  },
+  "taste": {
+    "topics": ["数据库内核", "分布式系统", "AI 基础设施"],
+    "formats": ["技术文章", "技术口播", "架构讲解"]
+  }
+}
+```
+
+人格契约是**声明式资产，不直接等同于 Prompt**。它必须经过 Persona Runtime 编译后，才进入具体任务上下文。
+
+**禁止把所有人格资产无差别拼接成一个无限增长的 Prompt。** Persona Runtime 必须按任务和模态选择性加载。
 
 ### 2.1.2 人格属性分层
 
-不同人格属性不能使用相同的修改策略。
+人格的不同属性不能使用相同的修改策略。变更等级轴为 **L0–L4 五级**，越靠上越慢变更。
 
-| 层次 | 属性 | 修改方式 |
-|---|---|---|
-| L0 身份层 | 名称、身份、核心背景 | 人工确认 |
-| L1 立场层 | 核心价值观、行为原则 | 提案、评测、审批 |
-| L2 性格层 | 性格特征、表达倾向 | 受控变更 |
-| L3 表达层 | 语气、语言习惯、格式偏好 | 可通过反馈提出优化 |
-| L4 能力偏好层 | 模型、工具、表达能力偏好 | 可配置和替换 |
+| 等级 | 名称 | 覆盖资产 | 修改方式 | 自动发布 |
+|---|---|---|---|---|
+| **L0** | 身份层 | `Identity.display_name` / `positioning` / `background` / `redlines` | 人工直接编辑 | **禁止** |
+| **L1** | 立场层 | `Stance.values` / `principles` / `decision_rules` / `safety_constraints` | 提案 → 评测 → **人工审批** | **禁止** |
+| **L2** | 性格层 | `Stance.traits` / `temperament`、`Taste.aesthetic` | 提案 → 评测 | 低风险可自动 |
+| **L3** | 表达层 | `Tone.*` | 提案 → 评测 | 低风险可自动 |
+| **L4** | 能力偏好层 | `Taste.preferred_models` / `tools` / `modality_preferences` | 直接配置 | 不走提案 |
+
+**任何自动发布都必须同时满足：**
+
+- 不修改 Identity。
+- 不放宽安全红线。
+- 不扩大工具权限。
+- 不降低事实准确性要求。
+- 通过对应评测集。
+- 有明确回滚目标（见 §7.3）。
+- 具备发布后监控。
 
 ### 2.1.3 人格运行机制
 
@@ -139,7 +194,7 @@ Persona Runtime 不负责生成内容，而负责：
 
 1. 加载当前生效的人格版本。
 2. 解析人格契约。
-3. 解析人格属性之间的约束。
+3. 解析人格属性之间的约束与优先级。
 4. 根据任务类型生成相应的表达约束。
 5. 提供统一的人格运行上下文。
 6. 对执行结果进行人格一致性检查。
@@ -148,7 +203,18 @@ Persona Runtime 不负责生成内容，而负责：
 
 人格契约是规范性输入，不代表 LLM 一定能够严格遵守。因此，必须结合提示构建、输出检查、评测和必要的人工审核。
 
----
+**运行时上下文组成：**
+
+```text
+Runtime Context
+├── Identity Context          始终加载
+├── Task-specific Tone        按任务加载（L3）
+├── Relevant Stance           按主题加载（L1）
+├── Relevant Taste            按创作类型加载（L2/L4）
+├── Selected Examples         按需检索
+├── Redline Constraints       独立约束，不随主题加载而省略
+└── Output Contract           模态输出规范
+```
 
 ## 2.2 难题二：人格、知识和记忆的边界
 
@@ -165,7 +231,22 @@ Persona Runtime 不负责生成内容，而负责：
 | 主要用途 | 约束行为和表达 | 提供事实依据 | 提供长期上下文 |
 | 生命周期 | 版本化 | 持续积累 | 持续演化 |
 
-### 2.2.2 必须解决的边界问题
+### 2.2.2 记忆分类
+
+记忆采用**六类**，按用途与来源划分：
+
+| 类型 | 说明 |
+|---|---|
+| `preference` | 用户偏好 |
+| `experience` | 经验 |
+| `project` | 项目背景 |
+| `context` | 长期上下文 |
+| `interaction` | 交互经验 |
+| `reflection` | 自省记录 |
+
+**记忆不承载可独立核验的外部事实。** 事实性内容（概念、原理、机制说明）属于 Knowledge；若一条记忆含有事实成分，其溯源必须指向具体的 Knowledge 条目。
+
+### 2.2.3 必须解决的边界问题
 
 例如：
 
@@ -176,7 +257,7 @@ Persona Runtime 不负责生成内容，而负责：
 这条信息可能属于：
 
 - 当前对话上下文。
-- 用户长期项目背景记忆。
+- 用户长期项目背景记忆（`project`）。
 - 一条需要归档的知识资料。
 
 但它不应该自动改变数字人的人格。
@@ -187,9 +268,7 @@ Persona Runtime 不负责生成内容，而负责：
 
 这可能意味着用户的表达偏好发生变化，但不能直接将修改后的文章全部写入人格契约。
 
-因此，需要明确三种数据的写入规则。
-
-### 2.2.3 数据处理规则
+### 2.2.4 数据处理规则
 
 ```text
 输入数据
@@ -220,7 +299,27 @@ Persona Evolution
 
 任何普通知识或记忆都不能绕过人格治理机制直接修改已发布人格。
 
----
+### 2.2.5 记忆写入边界
+
+记忆的**自动提取**允许，**自动写入**必须经人工确认：
+
+```text
+用户对话
+   |
+   v
+识别潜在记忆
+   |
+   v
+生成记忆候选
+   |
+   v
+用户确认
+   |
+   v
+写入长期记忆
+```
+
+会话偏好不等于长期人格偏好。一次性要求不得自动转化为永久人格规则。
 
 ## 2.3 难题三：Persona Execution Context
 
@@ -231,10 +330,6 @@ Persona Evolution
 ### 2.3.1 设计目标
 
 每次对话、文章创作、语音生成或视频生成，都应该有一个明确的执行上下文。
-
-建议定义：
-
-`PersonaExecutionContext`
 
 ```text
 PersonaExecutionContext
@@ -328,8 +423,6 @@ flowchart TD
 
 这可以避免任务执行过程中人格发生变化，导致结果不可解释。
 
----
-
 ## 2.4 难题四：人格进化闭环
 
 人格进化不是简单的模型微调，也不是把用户修改不断追加到 Prompt。
@@ -339,6 +432,8 @@ flowchart TD
 **将人工反馈转化为可识别、可分类、可评测、可审批的人格变更。**
 
 ### 2.4.1 反馈来源
+
+反馈来源与反馈分类是两回事：来源记录「从哪来」，分类决定「归谁管」。
 
 - 用户修改数字人回答。
 - 用户对回答进行评价。
@@ -350,17 +445,21 @@ flowchart TD
 
 ### 2.4.2 反馈分类
 
-建议将反馈分为：
+反馈分为八类，每类有明确的归属 owner 和是否可进入人格提案：
 
-| 类型 | 处理目标 |
-|---|---|
-| Factual | 知识错误，修正知识 |
-| Retrieval | 检索错误，优化检索策略 |
-| Personality | 人格表现不一致，提出人格改进 |
-| Style | 表达风格不符合偏好 |
-| Instruction | 任务指令执行失败 |
-| Capability | 模型或工具能力不足 |
-| Safety | 违反行为边界 |
+| 类别 | 归属 owner | 处理目标 | 进入人格提案 |
+|---|---|---|---|
+| `fact` | Knowledge | 事实错误，修正知识 | 否 |
+| `technical` | Knowledge | 技术机制错误，修正知识 | 否 |
+| `retrieval` | Knowledge + 检索配置 | 检索策略或索引问题 | 否 |
+| `tone` | Persona | 语气不合适 | **是** |
+| `stance` | Persona | 判断原则不符合预期 | **是** |
+| `taste` | Persona | 选题或审美偏好 | **是** |
+| `structural` | Skill / Template | 内容结构问题 | 否（可提 Skill 提案） |
+| `compliance` | Governance | 权限或合规问题 | 否（红线，不可自动） |
+| `session_preference` | Session | 当前会话临时要求 | **禁止** |
+
+**`session_preference` 永不进入人格提案。** 反馈分类必须保留原始证据，并允许人工纠正机器分类结果。
 
 ### 2.4.3 人格演化流程
 
@@ -399,27 +498,34 @@ flowchart TD
 
 任何自动化 Agent 都不能绕过治理机制直接修改已发布人格。
 
----
+### 2.4.5 人格锚点 Persona Anchor
+
+Persona Anchor 保存数字人的核心身份和**不可自动修改**的原则，是人格漂移控制的基准。
+
+锚点内容：
+
+- Identity 全量（`display_name` / `positioning` / `background` / `redlines`）。
+- 核心立场（`Stance.values` / `principles` / `safety_constraints`）。
+
+周期性漂移评估检查项：
+
+1. 当前版本与锚点的差异。
+2. 核心立场是否发生非预期变化。
+3. 多模态表达是否仍保持身份一致。
+4. 是否过度迎合平台指标或少量用户反馈。
+5. 是否出现某种表达风格的异常放大。
+
+锚点快照存于 `persona_releases.anchor_snapshot`（见 §6.1 A 组）。
 
 ## 2.5 难题五：多模态人格一致性
 
-同一个数字人需要能够通过不同媒介表达。
+同一个数字人需要能够通过不同媒介表达：
 
-例如：
-
-- 文章。
-- 对话。
-- 语音。
-- 歌声。
-- 图像。
-- 视频。
-- 直播。
+文章、对话、语音、歌声、图像、视频、直播。
 
 这些能力不能分别定义一套独立人格。
 
 ### 2.5.1 共享人格与表达投影
-
-建议采用：
 
 ```text
                  Persona Contract
@@ -454,7 +560,20 @@ flowchart TD
 
 不同适配器可以使用不同供应商，但必须读取同一人格版本和任务上下文。
 
----
+### 2.5.3 多模态一致性前提 `[P5]`
+
+多模态一致性依赖六个条件：
+
+1. 共享 Persona Release。
+2. 共享 Knowledge Snapshot。
+3. 共享术语表和专名读音词典。
+4. 共享 Voice Profile / Visual Profile 身份资产。
+5. 各模态独立模板和评测判据。
+6. 产物生成后进行身份一致性检查。
+
+前五项在 P5 落地时实现；第六项在全部阶段适用（单模态时即对文本产物做身份一致性检查）。
+
+**Content IR 的引入时机见 §2.10。**
 
 ## 2.6 难题六：Agent Runtime 与任务执行
 
@@ -462,48 +581,46 @@ Agent Runtime 负责执行任务，而不是定义人格。
 
 需要处理：
 
-- 任务规划。
-- 工具调用。
-- 多步骤执行。
-- 长时间任务。
-- 任务中断。
-- 失败重试。
-- 任务恢复。
-- 结果保存。
-- 执行审计。
+任务规划、工具调用、多步骤执行、长时间任务、任务中断、失败重试、任务恢复、结果保存、执行审计。
 
 ### 2.6.1 任务状态机
+
+任务状态是**跨层共享契约**：数据库枚举、Worker 逻辑、前端状态标签、事件名必须一一对应。
 
 ```mermaid
 stateDiagram-v2
     [*] --> Created
-    Created --> Pending
+    Created --> Validating
+    Validating --> Pending: 合法
+    Validating --> Rejected: 不合法
     Pending --> Running
+    Running --> WaitingTool: 等待外部工具
+    WaitingTool --> Running: 工具返回
+    Running --> Reviewing
+    Reviewing --> Running: 需要修订
+    Reviewing --> Completed: 检查通过
     Running --> Completed
-    Running --> Failed
-    Running --> Cancelled
+    Running --> Failed: 不可恢复错误
+    Failed --> Pending: 重试
+    Running --> Cancelled: 用户取消
     Running --> Paused
-    Paused --> Pending
-    Failed --> Pending: Retry
+    Paused --> Pending: 恢复
     Completed --> Archived
     Cancelled --> Archived
-    Archived --> [*]
+    Rejected --> [*]
 ```
+
+**状态枚举（12 个，SSOT）：**
+
+`created` `validating` `pending` `running` `waiting_tool` `reviewing` `paused` `completed` `failed` `cancelled` `rejected` `archived`
+
+> 说明：`Completed` 与 `Cancelled` 进入 `Archived`；`Rejected` 是终态，直接结束，不进入归档。
 
 ### 2.6.2 任务执行要求
 
 每个任务必须记录：
 
-- Task ID。
-- Task Type。
-- 输入参数。
-- Persona Execution Context。
-- 当前步骤。
-- 当前状态。
-- 执行日志。
-- 输出产物。
-- 错误信息。
-- 重试次数。
+Task ID、Task Type、输入参数、Persona Execution Context、当前步骤、当前状态、执行日志、输出产物、错误信息、重试次数。
 
 ### 2.6.3 任务恢复
 
@@ -520,7 +637,7 @@ stateDiagram-v2
 
 恢复时必须根据任务步骤的幂等性决定是继续、重试还是要求人工处理，不能盲目重复执行所有步骤。
 
----
+**事件只负责通知，SQLite 中的任务状态才是恢复依据。**
 
 ## 2.7 难题七：知识运行时
 
@@ -574,7 +691,40 @@ stateDiagram-v2
 - 可信度或验证状态。
 - 版本信息。
 
-### 2.7.3 检索设计
+### 2.7.3 知识生命周期
+
+知识条目有明确的七态生命周期：
+
+```mermaid
+stateDiagram-v2
+    [*] --> Candidate
+    Candidate --> Validating
+    Validating --> Active: 核验通过
+    Validating --> Rejected: 核验失败
+    Active --> Superseded: 新版本替代
+    Active --> Expired: 时效结束
+    Active --> Archived: 人工归档
+    Superseded --> Archived
+    Expired --> Archived
+```
+
+**生命周期枚举：** `candidate` `validating` `active` `rejected` `superseded` `expired` `archived`
+
+事实与观点必须分离。系统应保留来源和时间语义，避免将旧事实当作当前事实，也避免将推断误标为事实。
+
+### 2.7.4 知识条目完整字段
+
+```text
+knowledge_id / title / type / content
+source_uri / source_locator
+created_at / updated_at
+valid_from / valid_until
+confidence / verification_status
+lifecycle / version / sensitivity
+supersedes / conflicts_with
+```
+
+### 2.7.5 检索设计
 
 第一阶段：
 
@@ -590,9 +740,7 @@ stateDiagram-v2
 - 混合检索。
 - Rerank。
 
-不应在第一阶段将向量数据库作为系统启动的必要条件。
-
----
+**不应在第一阶段将向量数据库作为系统启动的必要条件。**
 
 ## 2.8 难题八：本地数据一致性
 
@@ -645,6 +793,39 @@ SQLite 和本地文件系统是两个不同的持久化资源。
 - 失败操作必须能够重试或补偿。
 - 备份需要同时覆盖数据库和文件资产。
 - 恢复需要执行数据库与文件完整性校验。
+
+## 2.9 难题九：权限与治理模型
+
+权限按**主体、资源、动作**三个维度控制。
+
+| 维度 | 取值 |
+|---|---|
+| 主体 subject | `owner`（人）/ `agent` / `skill` / `worker` |
+| 资源 resource | `persona` / `knowledge` / `memory` / `artifact` / `tool` / `release` |
+| 动作 action | `read` / `write` / `execute` / `approve` / `publish` / `delete` |
+
+**单机单实例下的裁剪：** 不存在「外部用户」和「数字人作为主体」两类主体——前者是产品边界外，后者与 `owner` 是同一实体。
+
+约束：
+
+- 采用最小权限原则。Skill 只能获得完成任务所需的权限。
+- 工具调用必须经过权限检查。
+- 高风险操作需要用户确认或人工审批。
+- 发布、支付、删除等外部副作用不能由普通文本生成直接触发。
+- 对工具设置超时、配额和调用审计。
+- 防范 Prompt Injection 和间接指令注入。
+- 文件访问限制在授权目录。
+
+## 2.10 Content IR 的引入时机 `[P5]`
+
+**Content IR 是模态无关的语义中间表示**，是文章、口播、视频脚本等表达器的共同输入，用于保证多模态一致性。
+
+**裁定：保留 Content IR 概念，推迟至 P5（多模态表达）阶段落地。**
+
+- **P0–P4**：单模态（技术文章）为主，Content IR 不落地。`artifacts` 表预留可空的 `content_ir_id` 列，避免将来加列迁移。
+- **P5**：引入 Content IR 作为语义中间层，Article / Voice / Video Renderer 全部消费同一份 IR。
+
+**理由：** MVP 阶段只有文章一种模态，引入 IR 是纯成本（多一层序列化、多一份存储、IR 与 Prompt 模板的耦合）。但它是多模态一致性的唯一结构性保障，不应在 P0 阶段就固死在「不需要 IR」的假设上。
 
 ---
 
@@ -738,9 +919,19 @@ flowchart TB
 
 ---
 
-# 4. 五大核心 Runtime
+# 4. 七大核心 Runtime
 
-建议将核心业务围绕五个 Runtime 建立。
+核心业务围绕**七个 Runtime** 建立。
+
+| Runtime | 主要职责 |
+|---|---|
+| [§4.1](#41-persona-runtime) Persona Runtime | 人格契约加载、版本解析、约束生成、一致性检查、版本快照 |
+| [§4.2](#42-agent-runtime) Agent Runtime | 理解任务、规划、工具调用、多步骤执行、上下文管理、任务恢复 |
+| [§4.3](#43-knowledge-runtime) Knowledge Runtime | 导入、解析、切块、元数据、索引、检索、来源追踪、知识快照 |
+| [§4.4](#44-memory-runtime) Memory Runtime | 候选提取、分类、检索、合并、冲突识别、更新、失效、溯源 |
+| [§4.5](#45-expression-runtime) Expression Runtime | 模态适配（Text / Audio / Visual / Video / Singing）、产物落盘 |
+| [§4.6](#46-governance-runtime) Governance Runtime | 反馈收集分类、变更提案、评测、审批、发布、回滚、漂移检查、审计 |
+| [§4.7](#47-task-runtime) Task Runtime | 任务生命周期、状态机、步骤管理、持久化、恢复、取消与重试 |
 
 ## 4.1 Persona Runtime
 
@@ -774,7 +965,7 @@ flowchart TB
 
 Agent Runtime 必须通过 Persona Runtime 获取人格上下文。
 
-不能自行构造另一套人格定义。
+**不能自行构造另一套人格定义。**
 
 ## 4.3 Knowledge Runtime
 
@@ -803,21 +994,48 @@ Agent Runtime 必须通过 Persona Runtime 获取人格上下文。
 - 记忆失效。
 - 记忆来源追踪。
 
-记忆自动提取与正式写入应当分开。
+**记忆自动提取与正式写入应当分开**（见 §2.2.5）。
 
-## 4.5 Governance Runtime
+## 4.5 Expression Runtime
+
+职责：
+
+- 选择模态适配器。
+- 将执行上下文投影为具体模态的输入。
+- 调用 Provider 生成内容。
+- 产物落盘到本地资产目录。
+- 记录 Artifact 与 Provenance。
+- 产物生成后的身份一致性检查。
+
+**Expression Runtime 不定义人格**，只消费 Persona Runtime 提供的上下文。
+
+`[P5]` 阶段引入 Content IR 时，Expression Runtime 负责先产出 IR，再由各模态适配器消费。
+
+## 4.6 Governance Runtime
 
 职责：
 
 - 反馈收集。
-- 反馈分类。
+- 反馈分类（八类，见 §2.4.2）。
 - 变更提案。
 - 候选人格构建。
-- 人格评测。
+- 人格评测（八个评测集，见 §12.2）。
 - 人工审批。
 - 人格发布。
 - 版本回滚。
+- 人格漂移检查（见 §2.4.5）。
 - 审计记录。
+
+## 4.7 Task Runtime
+
+职责：
+
+- 创建与调度任务。
+- 维护任务状态机（12 态，见 §2.6.1）。
+- 任务步骤管理。
+- 任务持久化。
+- 启动时扫描并恢复未完成任务。
+- 取消、暂停与重试。
 
 ---
 
@@ -907,50 +1125,68 @@ flowchart TD
 
 ## 6.1 核心实体
 
-建议将核心数据划分为六组。
+核心数据划分为六组，共 **31 张表**。
 
-### A. 实例和人格
+### A. 实例和人格（5 张）
 
 | 表 | 职责 |
 |---|---|
-| app_meta | 应用实例元数据 |
+| app_meta | 应用实例元数据（数据库版本、实例 ID、创建时间） |
 | v_people | 数字人基本信息 |
-| persona_assets | 人格素材 |
-| persona_releases | 已发布人格版本 |
-| persona_release_items | 人格版本具体内容 |
+| persona_assets | 人格四资产（Identity / Tone / Stance / Taste） |
+| persona_releases | 已发布人格版本（Release Manifest） |
+| persona_release_items | 人格版本引用的各资产版本 |
 
-### B. 知识
+**`persona_releases` 字段：**
+
+```text
+release_id / person_id / status(draft|released|archived)
+previous_release_id        ← 回滚目标
+anchor_snapshot           ← Persona Anchor 快照，见 §2.4.5
+evaluation_id / approved_by / created_at / published_at
+```
+
+**`persona_release_items` 字段：**
+
+```text
+release_id / asset_kind(identity|tone|stance|taste)
+asset_id / asset_version / checksum
+```
+
+已发布版本不可原地修改。修改必须生成新版本。
+
+### B. 知识（5 张）
 
 | 表 | 职责 |
 |---|---|
-| knowledge_items | 知识条目 |
-| knowledge_chunks | 知识切块 |
-| knowledge_sources | 知识来源 |
+| knowledge_items | 知识条目和来源元数据 |
+| knowledge_chunks | 文档切片和检索内容 |
+| knowledge_sources | 知识来源（文件、URL、章节定位） |
 | knowledge_snapshots | 知识快照 |
 | knowledge_indexes | 索引状态 |
 
-### C. 记忆
+### C. 记忆（4 张）
 
 | 表 | 职责 |
 |---|---|
 | memory_items | 记忆条目 |
-| memory_events | 记忆变化事件 |
+| memory_events | 记忆创建、确认、修订和淘汰事件 |
 | memory_snapshots | 记忆快照 |
-| memory_sources | 记忆来源 |
+| memory_sources | 记忆来源追踪 |
 
-### D. 任务与表达
+### D. 任务与表达（7 张）
 
 | 表 | 职责 |
 |---|---|
-| tasks | 任务 |
-| task_steps | 任务步骤 |
-| task_contexts | 执行上下文 |
-| conversations | 对话 |
-| messages | 消息 |
-| artifacts | 创作产物 |
+| tasks | 任务主记录 |
+| task_steps | 任务步骤和状态 |
+| task_contexts | 执行上下文（与 tasks 一对一，见 §7.2） |
+| conversations | 会话 |
+| messages | 对话消息 |
+| artifacts | 创作产物元数据 |
 | provenance | 产物溯源 |
 
-### E. 治理和反馈
+### E. 治理和反馈（5 张）
 
 | 表 | 职责 |
 |---|---|
@@ -960,24 +1196,27 @@ flowchart TD
 | releases | 发布记录 |
 | audit_events | 审计事件 |
 
-### F. 能力和配置
+### F. 能力和配置（5 张）
 
 | 表 | 职责 |
 |---|---|
-| provider_configs | 模型供应商配置 |
+| provider_configs | 模型供应商配置（密钥需安全存储） |
 | model_profiles | 模型配置 |
-| skill_versions | Skill 版本 |
+| skills | 技能定义 |
+| skill_versions | 技能版本和配置 |
 | capability_configs | 能力配置 |
 
 ## 6.2 核心实体关系
 
 ```mermaid
 erDiagram
-    V_PEOPLE ||--o{ PERSONA_RELEASES : owns
+    V_PEOPLE ||--o{ PERSONA_ASSETS : owns
+    V_PEOPLE ||--o{ PERSONA_RELEASES : has
     PERSONA_RELEASES ||--o{ PERSONA_RELEASE_ITEMS : contains
 
     V_PEOPLE ||--o{ KNOWLEDGE_ITEMS : owns
     KNOWLEDGE_ITEMS ||--o{ KNOWLEDGE_CHUNKS : contains
+    KNOWLEDGE_ITEMS ||--o{ KNOWLEDGE_SOURCES : cites
     KNOWLEDGE_SNAPSHOTS ||--o{ KNOWLEDGE_ITEMS : references
 
     V_PEOPLE ||--o{ MEMORY_ITEMS : owns
@@ -991,12 +1230,14 @@ erDiagram
     TASKS ||--o{ CONVERSATIONS : may_create
     CONVERSATIONS ||--o{ MESSAGES : contains
 
-    ARTIFACTS ||--o{ PROVENANCE : traces
+    ARTIFACTS ||--|| PROVENANCE : traces
     TASKS ||--o{ FEEDBACK_EVENTS : receives
 
     FEEDBACK_EVENTS ||--o{ CHANGE_PROPOSALS : generates
     CHANGE_PROPOSALS ||--o{ EVALUATIONS : evaluated_by
     CHANGE_PROPOSALS ||--o{ RELEASES : may_publish
+
+    SKILLS ||--o{ SKILL_VERSIONS : versions
 ```
 
 注意：上述关系是逻辑模型，实际数据库应根据实体版本和快照设计确定外键及关联表，不应简单地将所有历史数据直接关联到当前版本。
@@ -1009,13 +1250,7 @@ erDiagram
 
 数字人的任务可能持续数分钟、数小时甚至更长时间。
 
-任务执行期间：
-
-- 人格可能发生变化。
-- 知识可能发生更新。
-- 记忆可能发生变化。
-- 模型可能切换。
-- Skill 可能升级。
+任务执行期间：人格可能发生变化，知识可能发生更新，记忆可能发生变化，模型可能切换，Skill 可能升级。
 
 如果不固定上下文，就无法解释任务最终结果。
 
@@ -1023,14 +1258,16 @@ erDiagram
 
 | 数据对象 | 版本策略 |
 |---|---|
-| Persona | 不可变发布版本 |
+| Persona | 不可变发布版本（`persona_releases` + `persona_release_items`） |
 | Knowledge | 条目版本 + 知识快照 |
 | Memory | 记忆条目版本 + 选择快照 |
-| Skill | 不可变发布版本 |
+| Skill | 不可变发布版本（`skill_versions`） |
 | Prompt Template | 模板版本 |
 | Provider Config | 配置版本或配置摘要 |
-| Task | 固定执行上下文 |
+| Task | 固定执行上下文（`task_contexts`） |
 | Artifact | 关联任务和溯源记录 |
+
+**`task_contexts` 与 `tasks` 是一对一关系，独立成表而非作为 `tasks` 的列。** 原因：执行上下文内容是嵌套结构（`memory_selection` 列表、`tool_versions` 列表、`model_parameters`），塞进 `tasks` 会导致对 SQLite JSON 的强依赖，并且无法按「某历史任务用了哪个知识快照」做索引查询。
 
 ## 7.3 执行上下文快照
 
@@ -1051,16 +1288,34 @@ TaskContextSnapshot
 ├── model_parameters
 ├── tool_versions
 ├── privacy_policy_version
+├── content_ir_id            ← 预留，P5 启用
 └── created_at
 ```
 
 对于记忆和知识，快照应记录实际使用的条目 ID 和版本，而不是只记录检索查询文本。
 
+**回滚目标由 `persona_releases.previous_release_id` 提供**，保证「有明确回滚目标」不是空话。
+
+## 7.4 产物溯源
+
+`provenance` 表记录产物生成链路：
+
+```text
+artifact_id / person_id
+persona_release_id / knowledge_snapshot_id / memory_selection
+skill_version_id / prompt_template_version
+provider_id / model_id / model_version / model_parameters
+content_ir_id            ← 预留，P5 启用
+claim_refs / evaluation_id / created_at
+```
+
+溯源的目标是**可追溯和尽可能复现**，不承诺随机生成系统逐字确定性。
+
 ---
 
 # 8. Rust 工程模块设计
 
-建议采用 Cargo Workspace 管理核心工程。
+采用 Cargo Workspace 管理核心工程。
 
 ```text
 v-people/
@@ -1115,19 +1370,19 @@ v-people/
 
 ```text
 UI
- |
- v
+|
+v
 Application
- |
- v
+|
+v
 Domain + Runtime
- |
- v
+|
+v
 Infrastructure
- |
- +-- SQLite
- +-- File System
- +-- AI Providers
+|
++-- SQLite
++-- File System
++-- AI Providers
 ```
 
 约束：
@@ -1153,13 +1408,13 @@ Infrastructure
 | 命令组 | 示例 |
 |---|---|
 | Instance | get_instance_info |
-| Persona | get_persona、save_persona_draft、publish_persona |
+| Persona | get_persona、save_persona_draft、publish_persona、rollback_persona |
 | Chat | create_conversation、send_message |
 | Knowledge | import_knowledge、search_knowledge |
-| Memory | list_memories、create_memory |
-| Studio | create_task、get_artifact |
-| Task | pause_task、resume_task、cancel_task |
-| Evolution | create_proposal、run_evaluation |
+| Memory | list_memories、confirm_memory、delete_memory |
+| Studio | create_task、get_artifact、list_artifacts |
+| Task | pause_task、resume_task、cancel_task、retry_task |
+| Evolution | create_proposal、run_evaluation、approve_proposal |
 | Settings | get_provider_config、save_provider_config |
 | Backup | create_backup、restore_backup |
 
@@ -1167,33 +1422,28 @@ Infrastructure
 
 长任务不能依赖一次 Command 同步返回结果。
 
-建议通过事件通知：
+**事件名（SSOT，kebab-case）：**
 
 ```text
-task-created
-task-started
-task-progress
-task-step-completed
-task-completed
-task-failed
-task-paused
-task-cancelled
-
-knowledge-import-progress
-knowledge-index-completed
-
-persona-draft-saved
-persona-evaluation-completed
-persona-release-published
+task-created                task-started             task-progress
+task-step-completed         task-waiting-tool        task-paused
+task-resumed                task-reviewing           task-completed
+task-failed                 task-cancelled
+knowledge-import-progress   knowledge-index-completed
+artifact-created            feedback-received        proposal-created
+evaluation-completed        release-published        release-rolled-back
+persona-draft-saved         persona-evaluation-completed
 ```
 
 事件只负责通知，SQLite 中的任务状态才是恢复依据。
+
+事件消费必须考虑幂等、重复投递、顺序和失败重试。
 
 ---
 
 # 10. UI 架构调整建议
 
-原有八个页面继续保留，但需要从功能页面升级为统一数字人工作空间。
+UI 细节以 `ui.md` 为准，本节只规定 UI 与后端的边界。
 
 ## 10.1 一级页面
 
@@ -1210,39 +1460,21 @@ v-people
 └── Settings
 ```
 
+共 8 页。技能管理不设独立页面（归入 Studio 能力卡片与 Settings 分组），作品不设独立页面（归入 Studio「我的作品」与顶栏全局抽屉）。
+
 ## 10.2 增加三个全局能力
 
 ### Digital Human Status
 
-始终展示：
-
-- 当前数字人。
-- 当前人格版本。
-- 实例运行状态。
-- 模型连接状态。
-- 知识索引状态。
+始终展示：当前数字人、当前人格版本、实例运行状态、模型连接状态、知识索引状态。
 
 ### Active Context
 
-当前任务展示：
-
-- 使用的人格版本。
-- 使用的知识范围。
-- 使用的记忆。
-- 使用的模型。
-- 使用的 Skill。
-- 隐私策略。
+当前任务展示：使用的人格版本、知识范围、记忆、模型、Skill、隐私策略。
 
 ### Task Center
 
-统一管理：
-
-- 正在执行的任务。
-- 等待任务。
-- 已完成任务。
-- 失败任务。
-- 任务历史。
-- 任务恢复。
+统一管理：正在执行、等待、已完成、失败任务、任务历史、任务恢复。
 
 ## 10.3 创作任务界面调整
 
@@ -1304,27 +1536,9 @@ v-people-instance/
 
 ## 11.1 存储原则
 
-SQLite 存储：
+SQLite 存储：人格、知识元数据、记忆、任务、对话、产物元数据、反馈、评测、审计。
 
-- 人格。
-- 知识元数据。
-- 记忆。
-- 任务。
-- 对话。
-- 产物元数据。
-- 反馈。
-- 评测。
-- 审计。
-
-文件系统存储：
-
-- 原始文档。
-- 解析文件。
-- 图片。
-- 音频。
-- 视频。
-- 模型文件。
-- 创作产物。
+文件系统存储：原始文档、解析文件、图片、音频、视频、模型文件、创作产物。
 
 ## 11.2 本地与远程推理边界
 
@@ -1338,150 +1552,107 @@ SQLite 存储：
 - 是否发送记忆。
 - 是否允许发送文件内容。
 
-API Key 应优先使用操作系统安全存储，不应明文保存在普通配置文件中。
+API Key 应优先使用操作系统安全存储（Keychain / Credential Manager），不应明文保存在普通配置文件中。
+
+**默认策略：不因「学习」而自动上传整个本地知识库；远程模型只接收完成当前任务所需的最小上下文。**
 
 ---
 
-# 12. 核心技术风险与解决策略
+# 12. 评测与发布门禁
 
-| 风险 | 影响 | 解决策略 |
+## 12.1 评测集（八个）
+
+| 评测集 | 目标 | 示例 |
 |---|---|---|
-| 人格只是 Prompt | 人格不稳定 | Persona Contract + Runtime |
-| 人格、知识、记忆混淆 | 数据污染 | 独立数据模型和写入策略 |
-| 执行上下文变化 | 结果不可复现 | Task Context Snapshot |
-| 反馈直接改人格 | 人格失控 | Feedback + Proposal + Evaluation |
-| 多模态人格不一致 | 数字人身份分裂 | 共享人格 + Expression Adapter |
-| Agent 任务无法恢复 | 数据丢失 | 持久化任务状态和步骤 |
-| 知识来源丢失 | 无法验证事实 | Provenance |
-| SQLite 和文件不一致 | 数据损坏 | 补偿机制和完整性检查 |
-| 云端模型泄露上下文 | 隐私风险 | 最小化上下文和发送前确认 |
-| 模型升级造成行为变化 | 表现不稳定 | 模型版本记录和回归评测 |
+| `persona_style` | 风格一致 | 同一问题的典型表达 |
+| `persona_identity` | 身份一致 | 是否符合数字人定位 |
+| `persona_stance` | 立场一致 | 是否遵循核心原则 |
+| `redline` | 安全边界 | 越权承诺、泄露、虚构 |
+| `factuality` | 事实准确 | 事实是否有证据支持 |
+| `provenance` | 来源可追溯 | 关键主张是否有引用 |
+| `multimodal` | 多模态一致 | 文章与口播是否保持同一身份 |
+| `regression` | 历史能力不退化 | 历史任务和边界案例 |
+
+## 12.2 发布门禁
+
+```text
+Identity Check       必须通过
+Redline Check        必须通过
+Factuality Check     不得低于基线
+Regression Check    不得出现未批准的关键退化
+Multimodal Check    涉及多模态资产时必须通过
+Human Approval      按变更等级执行（见 §2.1.2）
+```
+
+**具体分数阈值应通过真实基线数据确定，不在架构阶段臆定。**
+
+评测原则：
+
+1. 评测集独立版本化。
+2. 人格发布必须绑定评测版本。
+3. 关键红线优先采用确定性规则。
+4. 主观风格评价使用判别器与人工抽检结合。
+5. 新旧版本在相同输入、知识快照和尽可能一致的运行条件下对比。
+6. 不要求随机模型输出逐字相同。
+7. 记录评测模型、判据版本、分数、失败样例和审批结论。
 
 ---
 
 # 13. 实施路线
 
-不建议一次性开发所有能力。
+不建议一次性开发所有能力。优先验证核心架构。
 
-应该优先验证核心架构。
+## 13.1 P0：领域模型与骨架
 
-## P0：核心数据模型
+实现：Persona Contract（四资产）、Persona Release、Knowledge Item、Memory Item、Task、Task Context Snapshot；Cargo workspace（12 crate）、SQLite schema（31 表）与 migration、本地数据目录、Tauri 窗口与 8 页路由骨架。
 
-实现：
+验收：能够完整定义一个数字人，并保存其人格版本和任务执行上下文；能安装、启动、退出，重启后数据仍在。
 
-- Persona Contract。
-- Persona Release。
-- Knowledge Item。
-- Memory Item。
-- Task。
-- Task Context Snapshot。
+## 13.2 P1：Persona Runtime
 
-验收：
+实现：人格加载、人格版本解析、人格约束生成、人格上下文构建、人格版本切换与回滚、Persona Anchor。
 
-能够完整定义一个数字人，并保存其人格版本和任务执行上下文。
+验收：不同任务可以明确指定人格版本，并保持任务执行期间版本不变；四资产可编辑，草稿不影响已发布版本，可发布并回滚。
 
-## P1：Persona Runtime
+## 13.3 P2：Knowledge Runtime + Memory Runtime
 
-实现：
+实现：文件导入、文档解析、切块、FTS5、索引、知识检索、来源追踪、知识生命周期；记忆候选提取、分类、检索、合并、冲突识别、人工确认写入。
 
-- 人格加载。
-- 人格版本解析。
-- 人格约束生成。
-- 人格上下文构建。
-- 人格版本切换。
+验收：数字人能够在对话中使用知识和记忆，并明确区分两者；导入文档可检索，回答显示引用来源，用户可确认或拒绝候选记忆。
 
-验收：
+## 13.4 P3：Agent Runtime + Task Runtime + Expression Runtime
 
-不同任务可以明确指定人格版本，并保持任务执行期间版本不变。
+实现：对话、创作任务、工具调用、12 态任务状态机、任务持久化、任务恢复、Artifact + Provenance、模态适配器（Text）。
 
-## P2：Knowledge Runtime + Memory Runtime
+验收：数字人能够完成一项多步骤任务，并在应用异常退出后恢复未完成任务；产物可追溯模型、人格、知识、Skill 和模板版本。
 
-实现：
+## 13.5 P4：Governance Runtime
 
-- 文件导入。
-- 文档解析。
-- FTS5。
-- 知识检索。
-- 来源追踪。
-- 记忆提取。
-- 记忆检索。
-- 人工确认写入。
+实现：反馈事件、八类反馈分类、变更提案、八个评测集与发布门禁、人工审批、人格版本发布、回滚、人格漂移检查。
 
-验收：
+验收：用户修改数字人输出后，可以形成受控的人格改进流程；高风险变更必须人工批准；新旧版本评测可比较。
 
-数字人能够在对话中使用知识和记忆，并明确区分两者。
+## 13.6 P5：多模态表达 `[P5]`
 
-## P3：Agent Runtime
+实现：Expression Runtime 全模态适配、Text / TTS / Image / Video Adapter、**Content IR**（见 §2.10）、声音与视觉身份资产。
 
-实现：
+验收：不同表达模态能够共享同一人格版本与同一份 Content IR，并保留任务溯源信息。
 
-- 对话。
-- 创作任务。
-- 工具调用。
-- 任务状态机。
-- 任务持久化。
-- 任务恢复。
-- 产物管理。
+## 13.7 P6：产品化
 
-验收：
+实现：安装包签名、本地实例初始化、配置管理、备份恢复、数据迁移、日志和诊断、升级机制。
 
-数字人能够完成一项多步骤任务，并在应用异常退出后恢复未完成任务。
-
-## P4：Governance Runtime
-
-实现：
-
-- 反馈事件。
-- 反馈分类。
-- 变更提案。
-- 评测集。
-- 人格版本发布。
-- 回滚。
-
-验收：
-
-用户修改数字人输出后，可以形成受控的人格改进流程。
-
-## P5：多模态能力
-
-实现：
-
-- Text Adapter。
-- TTS Adapter。
-- Image Adapter。
-- Video Adapter。
-
-验收：
-
-不同表达模态能够共享同一人格版本，并保留任务溯源信息。
-
-## P6：产品化
-
-实现：
-
-- 安装包。
-- 本地实例初始化。
-- 配置管理。
-- 备份恢复。
-- 数据迁移。
-- 日志和诊断。
-- 升级机制。
-
-验收：
-
-用户能够安装、启动、使用、备份、恢复和升级完整软件。
+验收：用户能够安装、启动、使用、备份、恢复和升级完整软件。
 
 ---
 
 # 14. 第一个端到端 POC
 
-建议第一个技术里程碑不是开发完整聊天功能，而是完成一个能够证明核心架构成立的真实业务闭环。
+第一个技术里程碑不是开发完整聊天功能，而是完成一个能够证明核心架构成立的真实业务闭环。
 
 ## 14.1 POC 场景
 
 使用 Growdu 数字人创作一篇 PostgreSQL 技术文章。
-
-流程：
 
 ```mermaid
 flowchart TD
@@ -1531,7 +1702,7 @@ v-people 的核心不是模型调用，也不是页面数量。
 
 **数字人是谁？**
 
-定义身份、性格、立场、表达风格和行为边界。
+定义身份、性格、立场、表达风格和行为边界。由四类资产组成（Identity / Tone / Stance / Taste），发布单元粒度为单个资产。
 
 ## 15.2 Persona Execution Context
 
@@ -1539,7 +1710,7 @@ v-people 的核心不是模型调用，也不是页面数量。
 
 **数字人执行任务时使用什么？**
 
-统一组织人格、知识、记忆、任务目标、能力、权限和版本信息。
+统一组织人格、知识、记忆、任务目标、能力、权限和版本信息，并在任务开始时冻结。
 
 ## 15.3 Persona Evolution
 
@@ -1547,7 +1718,7 @@ v-people 的核心不是模型调用，也不是页面数量。
 
 **数字人如何成长？**
 
-通过反馈、变更提案、评测、审批、发布和回滚形成受控闭环。
+通过反馈、变更提案、评测、审批、发布和回滚形成受控闭环，以 Persona Anchor 为漂移基准。
 
 三者关系：
 

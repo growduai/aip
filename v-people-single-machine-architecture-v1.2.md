@@ -1,11 +1,31 @@
-# v-people 单机应用总体架构设计 V1.1
+# v-people 单机应用总体架构设计 V1.2
 
 > **产品名称：** v-people  
 > **产品形态：** 单机桌面应用（Single-user Desktop Application）  
 > **核心部署模型：** 一个应用实例对应一个 v-people  
 > **数据策略：** 默认全部持久化在本机，SQLite + 本地文件系统  
-> **文档版本：** V1.1  
-> **状态：** 产品与架构基线
+> **文档版本：** V1.2  
+> **状态：** 产品与架构约束基线
+
+---
+
+## 0. 文档定位
+
+本文档规定 **产品边界与技术基线**：产品是什么、跑在哪、数据存在哪、首发交付什么。
+
+它**不**定义领域语义——人格模型、运行时职责、状态机、数据表字段以 `kernel.md` 为准；界面与交互以 `ui.md` 为准。
+
+| 文档 | 地位 |
+|---|---|
+| `docs/design-alignment-v1.0.md` | 裁定记录（改了什么、为什么） |
+| `kernel.md` | **领域模型与运行时的事实来源** |
+| `ui.md` | **界面与交互的事实来源** |
+| 本文（V1.2） | **产品边界与技术基线的约束来源** |
+| `v-people-architecture-v1.0.md` | 历史设计参考，部分章节已作废 |
+
+冲突时按 `kernel.md` > `ui.md` > 本文 的顺序消解；本文与二者冲突时，以二者为准并回写本文。
+
+**本次 V1.2 修订要点：** 一级导航由 10 页收敛为 8 页；核心表由 24 张扩充为 31 张；实施阶段与 `kernel.md` §13 对齐；明确本文档不承担领域定义职责。
 
 ---
 
@@ -41,6 +61,16 @@ V1 不建设：
 - 默认将所有聊天内容自动写入长期记忆。
 - 默认把用户的本地资料上传到云端。
 
+### 1.3 本文档范围内的边界裁定
+
+| 事项 | 裁定 | 依据 |
+|---|---|---|
+| 多租户 / 平台化 | **不建设** | §1、§1.2 |
+| 多数字人继承与分化 | **不建设** | 单实例模型，见 §5.2 |
+| HTTP / REST 接口面 | **不建设**，仅 Tauri Command / Event | `kernel.md` §9 |
+| 直播的实时音视频架构 | **V1 不承诺**，仅保留 Studio 入口 | `docs/design-alignment-v1.0.md` G-03 |
+| Content IR | **P5 引入**，P0–P4 单模态先行 | `kernel.md` §2.10 |
+
 ---
 
 ## 2. 核心产品交付物
@@ -65,9 +95,9 @@ V1 不建设：
 
 ## 3. 产品信息架构与界面
 
-桌面应用建议采用左侧主导航、中央工作区、右侧上下文面板的布局。
+桌面应用采用左侧主导航、中央工作区、右侧上下文面板的布局。界面细节以 `ui.md` 为准，本节只规定信息架构边界。
 
-### 3.1 一级导航
+### 3.1 一级导航（8 页）
 
 | 页面 | 主要功能 |
 |---|---|
@@ -76,17 +106,22 @@ V1 不建设：
 | 人格 Persona | 身份、语气、立场、审美、示例、版本管理 |
 | 知识 Knowledge | 导入、分类、检索、来源核验、知识状态 |
 | 记忆 Memory | 经历、偏好、方法记忆；查看、确认、修订和删除 |
-| 技能 Skills | 技能列表、参数、权限、执行记录 |
-| 创作 Studio | 文章、脚本、语音、图像、视频任务 |
-| 作品 Artifacts | 本地产物浏览、预览、编辑、导出和溯源 |
-| 成长 Evolution | 反馈、修改差异、变更提案、评测、发布和回滚 |
-| 设置 Settings | 模型供应商、本地路径、隐私、备份、日志和更新 |
+| 创作工坊 Studio | 文章、脚本、语音、图像、视频任务；我的作品 |
+| 进化 Evolution | 反馈、修改差异、变更提案、评测、发布和回滚 |
+| 设置 Settings | 模型供应商、本地路径、隐私、技能、备份、日志和更新 |
+
+**技能与作品不设独立页面：**
+
+| 能力 | 落点 |
+|---|---|
+| 技能 Skills | 创作工坊能力卡片 + 设置页「技能管理」分组 |
+| 作品 Artifacts | 创作工坊「我的作品」区块 + 顶栏全局作品抽屉 |
 
 ### 3.2 核心页面说明
 
 **首页：** 显示当前 v-people 名称、人格版本、知识库规模、最近活动和任务状态。
 
-**人格页：** 人格四项资产分开编辑。编辑中的草稿不直接影响正在运行的已发布版本。用户可以比较版本差异、运行评测并发布。
+**人格页：** 人格四项资产（身份 `identity` / 语气 `tone` / 立场 `stance` / 审美与能力偏好 `taste`）分开编辑，每项独立版本化。编辑中的草稿不直接影响正在运行的已发布版本。用户可以比较版本差异、运行评测并发布。
 
 **知识页：** 支持文件拖入、目录导入、元数据查看、全文检索、来源定位、重复检测和知识状态管理。
 
@@ -110,7 +145,7 @@ flowchart TB
     PERSONA["Persona Runtime"]
     KNOW["Knowledge & Memory"]
     SKILL["Skill Engine"]
-    CONTENT["Content IR / Content Engine"]
+    CONTENT["Content IR / Content Engine<br/>P5 引入"]
     MEDIA["Multimodal Engine"]
     EVOLVE["Evolution & Evaluation"]
     POLICY["Local Governance / Permission"]
@@ -239,34 +274,18 @@ v-people-instance/
 6. 任务、反馈、审计和版本记录需要持久化。
 7. 备份时使用 SQLite Backup API 或一致性快照流程，不能只在数据库运行时随意复制主 `.sqlite` 文件而忽略 WAL。
 
-### 6.2 核心表
+### 6.2 核心表（31 张）
 
-| 表 | 用途 |
+字段级定义以 `kernel.md` §6.1 为准，本节只规定表清单。
+
+| 组 | 表 |
 |---|---|
-| app_meta | 数据库版本、实例 ID、创建时间 |
-| v_people | 当前实例数字人基本信息 |
-| persona_assets | Identity、Tone、Stance、Taste 资产 |
-| persona_releases | 不可变人格发布版本 |
-| persona_release_items | 发布版本引用的各资产版本 |
-| knowledge_items | 知识条目和来源元数据 |
-| knowledge_chunks | 文档切片和检索内容 |
-| knowledge_snapshots | 知识快照 |
-| memory_items | 长期记忆 |
-| memory_events | 记忆创建、确认、修订和淘汰事件 |
-| skills | 技能定义 |
-| skill_versions | 技能版本和配置 |
-| tasks | 任务主记录 |
-| task_steps | 任务步骤和状态 |
-| conversations | 会话 |
-| messages | 对话消息 |
-| artifacts | 生成产物元数据 |
-| provenance | 产物溯源 |
-| feedback_events | 用户评价和人工编辑反馈 |
-| change_proposals | 人格、知识或技能变更提案 |
-| evaluations | 评测执行与结果 |
-| releases | 发布记录 |
-| provider_configs | Provider 配置（密钥需安全存储） |
-| audit_events | 本地审计事件 |
+| **A. 实例和人格** | `app_meta` `v_people` `persona_assets` `persona_releases` `persona_release_items` |
+| **B. 知识** | `knowledge_items` `knowledge_chunks` `knowledge_sources` `knowledge_snapshots` `knowledge_indexes` |
+| **C. 记忆** | `memory_items` `memory_events` `memory_snapshots` `memory_sources` |
+| **D. 任务与表达** | `tasks` `task_steps` `task_contexts` `conversations` `messages` `artifacts` `provenance` |
+| **E. 治理和反馈** | `feedback_events` `change_proposals` `evaluations` `releases` `audit_events` |
+| **F. 能力和配置** | `provider_configs` `model_profiles` `skills` `skill_versions` `capability_configs` |
 
 ### 6.3 核心表关系
 
@@ -277,14 +296,19 @@ erDiagram
     PERSONA_RELEASES ||--o{ PERSONA_RELEASE_ITEMS : contains
     V_PEOPLE ||--o{ KNOWLEDGE_ITEMS : owns
     KNOWLEDGE_ITEMS ||--o{ KNOWLEDGE_CHUNKS : splits
+    KNOWLEDGE_ITEMS ||--o{ KNOWLEDGE_SOURCES : cites
+    KNOWLEDGE_SNAPSHOTS ||--o{ KNOWLEDGE_ITEMS : references
     V_PEOPLE ||--o{ MEMORY_ITEMS : owns
+    MEMORY_ITEMS ||--o{ MEMORY_EVENTS : changes
     V_PEOPLE ||--o{ TASKS : executes
     TASKS ||--o{ TASK_STEPS : contains
+    TASKS ||--|| TASK_CONTEXTS : uses
     TASKS ||--o{ ARTIFACTS : produces
     ARTIFACTS ||--|| PROVENANCE : traces
     ARTIFACTS ||--o{ FEEDBACK_EVENTS : receives
     FEEDBACK_EVENTS }o--o{ CHANGE_PROPOSALS : supports
     CHANGE_PROPOSALS ||--o{ EVALUATIONS : tested_by
+    SKILLS ||--o{ SKILL_VERSIONS : versions
 ```
 
 ### 6.4 文件引用规范
@@ -395,10 +419,12 @@ flowchart TD
 - 创建、开始、结束时间。
 - 重试次数和取消状态。
 
+**任务状态枚举以 `kernel.md` §2.6.1 的 12 个状态为准**，UI 标签以 `ui.md` §3.4 为准，三者必须一致。
+
 应用关闭或系统重启后，启动时扫描未完成任务：
 
 - 可安全恢复的任务进入恢复队列。
-- 不可恢复的外部生成任务标记为 `interrupted`，允许用户重试。
+- 不可恢复的外部生成任务标记为 `interrupted` / `failed`，允许用户重试。
 - 对有外部副作用的步骤必须使用幂等键，避免重复发布或重复执行。
 
 ---
@@ -458,48 +484,59 @@ vpeople-backup.zip
 
 ## 12. 分阶段实施与验收
 
-### P0：可运行桌面骨架
+阶段定义与验收标准以 `kernel.md` §13 为准，本节给出单机应用视角的落地重点。
 
-**交付：** 安装包、主窗口、实例数据目录、SQLite 初始化和迁移、日志。
+### P0：领域模型与骨架
+
+**交付：** Persona Contract 四资产、Persona Release、Knowledge / Memory / Task 数据模型、Task Context Snapshot；Cargo workspace、SQLite schema（31 表）与 migration、本地数据目录、Tauri 窗口与 8 页路由骨架。
 
 验收：
+
 - 能安装、启动和退出。
 - 首次启动创建一个 v-people。
 - 数据库和数据目录自动初始化。
 - 重启后数据仍在。
+- 能完整定义一个数字人，并保存其人格版本和任务执行上下文。
 
 ### P1：人格管理
 
-**交付：** Persona 编辑器、四类人格资产、版本比较、发布和回滚。
+**交付：** Persona Runtime、Persona 编辑器、四类人格资产、版本比较、发布和回滚、Persona Anchor。
 
 验收：
-- 可编辑 Identity、Tone、Stance、Taste。
+
+- 可编辑身份、语气、立场、审美与能力偏好。
 - 草稿不影响当前发布版本。
 - 可发布新版本并恢复旧版本。
+- 不同任务可指定人格版本，且执行期间版本不变。
 
 ### P2：对话与知识
 
-**交付：** Chat、文档导入、全文检索、来源引用、记忆管理。
+**交付：** Chat、文档导入、全文检索、来源引用、知识生命周期、记忆管理与人工确认。
 
 验收：
+
 - 可以导入本地文档并检索。
 - 回答能够显示引用来源。
 - 用户可以确认或拒绝候选长期记忆。
+- 数字人能够明确区分知识与记忆。
 
 ### P3：Agent 与 Skill
 
-**交付：** 任务管理、技能注册、文章和研究技能、任务恢复。
+**交付：** 任务管理、12 态状态机、技能注册、文章和研究技能、任务恢复、Artifact 与 Provenance、Text 模态适配器。
 
 验收：
+
 - 可以创建和执行异步任务。
 - 可以查看步骤、错误和产物。
 - 应用重启后任务状态可恢复。
+- 产物可追溯模型、人格、知识、Skill 和模板版本。
 
 ### P4：反馈与人格成长
 
-**交付：** 编辑 diff、反馈事件、变更提案、评测、审批、发布和回滚。
+**交付：** 编辑 diff、反馈事件与八类分类、变更提案、八评测集与发布门禁、审批、发布和回滚、漂移检查。
 
 验收：
+
 - 人工修改能够形成反馈事件。
 - 系统能生成带证据的提案。
 - 高风险变更必须人工批准。
@@ -507,10 +544,11 @@ vpeople-backup.zip
 
 ### P5：多模态表达
 
-**交付：** TTS、声音配置、图像生成、视频生成和产物管理。
+**交付：** Expression Runtime 全模态适配、Text / TTS / Image / Video Adapter、Content IR、声音与视觉身份资产。
 
 验收：
-- 多模态产物关联同一人格版本和知识快照。
+
+- 多模态产物关联同一人格版本、知识快照和 Content IR。
 - 可追溯模型、模板和声音/视觉资产版本。
 - 生成文件保存在本地资产目录。
 
@@ -519,6 +557,7 @@ vpeople-backup.zip
 **交付：** 备份恢复、升级、设置、诊断、安装包签名和用户文档。
 
 验收：
+
 - 可以完整备份并恢复到另一台机器。
 - 应用升级不破坏用户数据。
 - 用户可以查看和管理所有本地数据。

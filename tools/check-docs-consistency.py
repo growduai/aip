@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+"""v-people 文档一致性校验。
+
+文档仓库没有单元测试，但设计文档之间存在大量**跨文档契约**：
+同一个枚举在 kernel.md 和 ui.md 里必须同名同义，同一张表清单在两处必须逐名对齐，
+章节交叉引用必须指向真实存在的章节。这些都是可以机器校验的，因此本脚本就是本仓库的测试。
+
+用法:
+    python3 tools/check-docs-consistency.py            # 自洽性检查（任何时候都应通过）
+    python3 tools/check-docs-consistency.py --cross    # 追加跨文档契约检查
+    python3 tools/check-docs-consistency.py --files DIR # 指定文档目录（默认仓库根）
+
+退出码: 0 = 全部通过; 1 = 存在失败项。
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+# ---------------------------------------------------------------- 文档清单
+
+KERNEL = "kernel.md"
+UI = "ui.md"
+SINGLE = "v-people-single-machine-architecture-v1.2.md"
+LEGACY = "v-people-architecture-v1.0.md"
+ALIGN = "docs/design-alignment-v1.0.md"
+
+# ---------------------------------------------------------------- 契约常量
+# 这些值是 SSOT。任何一份文档里的同一枚举必须与此完全一致。
+
+TASK_STATES = [
+    "created", "validating", "pending", "running", "waiting_tool", "reviewing",
+    "paused", "completed", "failed", "cancelled", "rejected", "archived",
+]
+FEEDBACK_CATEGORIES = [
+    "fact", "technical", "retrieval", "tone", "stance", "taste",
+    "structural", "compliance",
+]
+EVALUATION_SETS = [
+    "persona_style", "persona_identity", "persona_stance", "redline",
+    "factuality", "provenance", "multimodal", "regression",
+]
+KNOWLEDGE_LIFECYCLE = [
+    "candidate", "validating", "active", "rejected", "superseded",
+    "expired", "archived",
+]
+MEMORY_TYPES = [
+    "preference", "experience", "project", "context", "interaction", "reflection",
+]
+PERSONA_ASSETS = ["identity", "tone", "stance", "taste"]
+EXPECTED_TABLE_COUNT = 31
+EXPECTED_NAV_PAGES = 8
+
+
+class Report:
+    def __init__(self) -> None:
+        self.failures: list[str] = []
+        self.checks = 0
+
+    def check(self, ok: bool, label: str, detail: str = "") -> bool:
+        self.checks += 1
+        if ok:
+            print(f"  PASS  {label}")
+        else:
+            print(f"  FAIL  {label}" + (f"  -- {detail}" if detail else ""))
+            self.failures.append(label)
+        return ok
+
+    def summary(self) -> int:
+        print()
+        if self.failures:
+            print(f"FAILED: {len(self.failures)}/{self.checks} 项未通过")
+            for f in self.failures:
+                print(f"  - {f}")
+            return 1
+        print(f"OK: {self.checks} 项检查全部通过")
+        return 0
+
+
+def load(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def section_body(text: str, start: str, end: str) -> str:
+    """截取 start 标题之后、end 标题之前的内容。"""
+    if start not in text:
+        return ""
+    tail = text.split(start, 1)[1]
+    return tail.split(end, 1)[0] if end in tail else tail
+
+
+# ---------------------------------------------------------------- 自洽性
+
+def check_self_consistency(files: dict[str, str], rep: Report) -> None:
+    print("\n[1] 编码与结构")
+    for name, text in files.items():
+        rep.check("\ufffd" not in text, f"{name}: 无 U+FFFD 替换字符")
+        mojibake = [
+            (i + 1, c)
+            for i, line in enumerate(text.split("\n"))
+            for c in line
+            if 0x80 <= ord(c) < 0xA0
+        ]
+        rep.check(
+            not mojibake,
+            f"{name}: 无 Latin-1 双重编码",
+            f"{len(mojibake)} 处: {mojibake[:3]}",
+        )
+
+    print("\n[2] Markdown 结构")
+    for name, text in files.items():
+        lines = text.split("\n")
+        fences = sum(1 for line in lines if line.strip().startswith("```"))
+        rep.check(fences % 2 == 0, f"{name}: 代码围栏配对", f"{fences} 个围栏")
+
+        bad: list[int] = []
+        i = 0
+        while i < len(lines):
+            if (
+                lines[i].startswith("|")
+                and i + 1 < len(lines)
+                and re.match(r"^\|[\s:\-|]+\|$", lines[i + 1])
+            ):
+                width = lines[i].count("|")
+                j = i + 2
+                while j < len(lines) and lines[j].startswith("|"):
+                    if lines[j].count("|") != width:
+                        bad.append(j + 1)
+                    j += 1
+                i = j
+            else:
+                i += 1
+        rep.check(not bad, f"{name}: 表格列数一致", f"行 {bad[:5]}")
+
+    print("\n[3] 内部链接与锚点")
+    for name, text in files.items():
+        anchors = set()
+        for m in re.finditer(r"^#{1,6}\s+(.+)$", text, re.M):
+            slug = m.group(1).strip().lower()
+            slug = re.sub(r"[^\w\s\-一-鿿]", "", slug)
+            slug = re.sub(r"\s+", "-", slug)
+            anchors.add(slug)
+        broken = [
+            m.group(0)
+            for m in re.finditer(r"\]\(#([^)]+)\)", text)
+            if m.group(1).lower() not in anchors
+        ]
+        rep.check(not broken, f"{name}: 内部锚点有效", f"{broken[:5]}")
+
+        external = [
+            m.group(0)
+            for m in re.finditer(r"\]\((?!https?://|#)([^)]+\.md)\)", text)
+            if not (Path(name).parent / m.group(1)).exists()
+            and not (Path.cwd() / m.group(1)).exists()
+        ]
+        rep.check(not external, f"{name}: 相对链接目标存在", f"{external[:5]}")
+
+
+# ---------------------------------------------------------------- 跨文档契约
+
+def check_cross_document(files: dict[str, str], rep: Report) -> None:
+    print("\n[4] 枚举跨文档一致（kernel ↔ ui）")
+    for label, items in [
+        ("任务状态", TASK_STATES),
+        ("反馈分类", FEEDBACK_CATEGORIES),
+        ("评测集", EVALUATION_SETS),
+        ("知识生命周期", KNOWLEDGE_LIFECYCLE),
+        ("记忆类型", MEMORY_TYPES),
+    ]:
+        for name in (KERNEL, UI):
+            missing = [i for i in items if i not in files.get(name, "")]
+            rep.check(
+                not missing,
+                f"{name}: {label} {len(items)} 项齐全",
+                f"缺 {missing}",
+            )
+
+    print("\n[5] 人格四资产")
+    for name in (KERNEL, UI, SINGLE):
+        text = files.get(name, "")
+        missing = [a for a in PERSONA_ASSETS if a not in text.lower()]
+        rep.check(not missing, f"{name}: 四资产齐全", f"缺 {missing}")
+
+    print("\n[6] 数据表清单")
+    kernel_body = section_body(files[KERNEL], "## 6.1 核心实体", "## 6.2 核心实体关系")
+    kernel_tables = re.findall(r"^\| ([a-z_]{4,}) \|", kernel_body, re.M)
+    group_hdr = re.findall(r"### ([A-F])\. .+?（(\d+) 张）", kernel_body)
+    actual_by_group = {}
+    for letter, _ in group_hdr:
+        seg = kernel_body.split(f"### {letter}. ")[1].split("### ")[0]
+        actual_by_group[letter] = len(re.findall(r"^\| [a-z_]{4,} \|", seg, re.M))
+    mismatch = [
+        f"{letter}: 声明{cnt} 实际{actual_by_group.get(letter)}"
+        for letter, cnt in group_hdr
+        if actual_by_group.get(letter) != int(cnt)
+    ]
+    rep.check(not mismatch, "kernel: 分组声明计数与实际一致", "; ".join(mismatch))
+    rep.check(
+        len(kernel_tables) == EXPECTED_TABLE_COUNT,
+        f"kernel: 表总数 = {EXPECTED_TABLE_COUNT}",
+        f"实际 {len(kernel_tables)}",
+    )
+
+    single_body = section_body(files[SINGLE], "### 6.2 核心表", "### 6.3 核心表关系")
+    single_tables = re.findall(r"`([a-z_]{4,})`", single_body)
+    rep.check(
+        set(single_tables) == set(kernel_tables),
+        "single-machine: 表清单与 kernel 逐名一致",
+        f"差集 {set(single_tables) ^ set(kernel_tables)}",
+    )
+
+    print("\n[7] 导航页数")
+    rep.check(
+        f"共 **{EXPECTED_NAV_PAGES} 个页面**" in files[UI],
+        f"ui: 声明 {EXPECTED_NAV_PAGES} 个页面",
+    )
+    rep.check(
+        f"一级导航（{EXPECTED_NAV_PAGES} 页）" in files[SINGLE],
+        f"single-machine: 声明 {EXPECTED_NAV_PAGES} 页导航",
+    )
+
+    print("\n[7b] 任务状态机声明计数与枚举长度一致")
+    n = len(TASK_STATES)
+    kernel_state_sec = section_body(files[KERNEL], "### 2.6.1 任务状态机", "### 2.6.2")
+    declared = re.search(r"状态枚举（(\d+) 个", kernel_state_sec)
+    rep.check(
+        declared is not None and int(declared.group(1)) == n,
+        f"kernel: 状态枚举声明 = {n}",
+        f"声明 {declared.group(1) if declared else '未找到'}",
+    )
+    # 只匹配「任务状态机」语境，不误伤知识生命周期等其它「N 态」表述
+    task_state_patterns = [
+        r"(\d+) 态(?:单一)?状态机",
+        r"状态机：(\d+) 态",
+        r"状态枚举以[^。]*?的 (\d+) 个状态",
+        r"(\d+) 个枚举为准",
+    ]
+    for name, text in files.items():
+        found: set[int] = set()
+        for pat in task_state_patterns:
+            found |= {int(x) for x in re.findall(pat, text)}
+        bad_counts = sorted(c for c in found if c != n)
+        rep.check(
+            not bad_counts,
+            f"{name}: 任务状态计数表述均为 {n}",
+            f"出现 {bad_counts}",
+        )
+
+    print("\n[8] 跨文档章节引用")
+    for name, text in files.items():
+        broken = []
+        for m in re.finditer(
+            r"(kernel\.md|ui\.md|v-people-single-machine-architecture-v1\.2\.md)`? §([0-9]+(?:\.[0-9]+)*)",
+            text,
+        ):
+            target = files.get(m.group(1))
+            if target and not re.search(
+                r"^#{1,4} " + re.escape(m.group(2)) + r"[ .]", target, re.M
+            ):
+                broken.append(m.group(0))
+        rep.check(not broken, f"{name}: 章节引用均命中", f"{sorted(set(broken))[:5]}")
+
+    print("\n[9] 失效引用清理")
+    stale = [
+        (name, line.strip())
+        for name, text in files.items()
+        for line in text.split("\n")
+        if "single-machine-architecture-v1.1.md" in line
+    ]
+    rep.check(not stale, "无旧文件名引用", f"{stale[:3]}")
+
+    print("\n[10] V1.0 降级横幅")
+    rep.check(
+        "历史设计参考" in files[LEGACY] and "design-alignment-v1.0.md" in files[LEGACY],
+        "legacy: 含降级横幅并指向裁定文档",
+    )
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
+    ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
+    ap.add_argument("--files", default=".", help="文档所在目录（默认仓库根）")
+    args = ap.parse_args()
+
+    root = Path(args.files).resolve()
+    wanted = [KERNEL, UI, SINGLE, LEGACY, ALIGN]
+    files: dict[str, str] = {}
+    missing: list[str] = []
+    for name in wanted:
+        p = root / name
+        if p.exists():
+            files[name] = load(p)
+        else:
+            missing.append(name)
+
+    if missing:
+        print(f"缺少文档: {', '.join(missing)}")
+        return 1
+
+    rep = Report()
+    print(f"v-people 文档一致性校验 —— {root}")
+    check_self_consistency(files, rep)
+    if args.cross:
+        check_cross_document(files, rep)
+    else:
+        print("\n(跨文档契约检查未启用；加 --cross 启用)")
+    return rep.summary()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
