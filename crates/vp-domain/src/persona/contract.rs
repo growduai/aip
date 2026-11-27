@@ -1,0 +1,259 @@
+//! 人格契约。
+//!
+//! 契约由四类资产组成：身份、语气、立场、审美与能力偏好。
+//! 每类资产内部再分字段；变更等级是字段级的（见 `change_level`）。
+
+use serde::{Deserialize, Serialize};
+
+use super::change_level::{ChangeLevel, ContractField};
+
+/// 当前支持的契约 schema 版本。
+pub const SUPPORTED_SCHEMA_VERSION: &str = "1.0";
+
+/// 契约校验失败的原因。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ContractError {
+    #[error("身份缺少名称")]
+    EmptyDisplayName,
+    #[error("身份缺少角色定位")]
+    EmptyPositioning,
+    #[error("数字人缺少 person_id")]
+    EmptyPersonId,
+    #[error("语气缺少语言设置")]
+    EmptyLanguage,
+    #[error("身份必须声明至少一条安全边界")]
+    EmptyRedlines,
+    #[error("不支持的 schema 版本：{found}，当前仅支持 {supported}")]
+    UnsupportedSchemaVersion { found: String, supported: String },
+}
+
+/// 身份资产。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Identity {
+    pub display_name: String,
+    pub positioning: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    #[serde(default)]
+    pub audience: Vec<String>,
+    /// 安全边界。禁止自动发布修改本字段。
+    #[serde(default)]
+    pub redlines: Vec<String>,
+}
+
+/// 语气资产。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tone {
+    pub language: String,
+    #[serde(default)]
+    pub style: Vec<String>,
+    #[serde(default)]
+    pub preferences: Vec<String>,
+    #[serde(default)]
+    pub forbidden_phrases: Vec<String>,
+    /// 术语 → 读音或释义。
+    #[serde(default)]
+    pub vocabulary: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_format: Option<String>,
+}
+
+/// 立场资产。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stance {
+    #[serde(default)]
+    pub traits: Vec<String>,
+    #[serde(default)]
+    pub temperament: Vec<String>,
+    #[serde(default)]
+    pub values: Vec<String>,
+    #[serde(default)]
+    pub principles: Vec<String>,
+    #[serde(default)]
+    pub decision_rules: Vec<String>,
+    #[serde(default)]
+    pub allowed_behaviors: Vec<String>,
+    #[serde(default)]
+    pub forbidden_behaviors: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncertainty_policy: Option<String>,
+    #[serde(default)]
+    pub safety_constraints: Vec<String>,
+}
+
+/// 审美与能力偏好资产。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Taste {
+    #[serde(default)]
+    pub topics: Vec<String>,
+    #[serde(default)]
+    pub formats: Vec<String>,
+    #[serde(default)]
+    pub aesthetic: Vec<String>,
+    #[serde(default)]
+    pub preferred_models: Vec<String>,
+    #[serde(default)]
+    pub preferred_tools: Vec<String>,
+    #[serde(default)]
+    pub modality_preferences: std::collections::BTreeMap<String, String>,
+}
+
+/// 人格契约。
+///
+/// 声明式资产，不直接等同于 Prompt；必须经 Persona Runtime 编译后
+/// 才进入具体任务上下文（`kernel.md` §2.1.1）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersonaContract {
+    pub schema_version: String,
+    pub person_id: String,
+    pub identity: Identity,
+    pub tone: Tone,
+    pub stance: Stance,
+    pub taste: Taste,
+}
+
+impl Default for PersonaContract {
+    fn default() -> Self {
+        Self {
+            schema_version: SUPPORTED_SCHEMA_VERSION.to_string(),
+            person_id: String::new(),
+            identity: Identity::default(),
+            tone: Tone::default(),
+            stance: Stance::default(),
+            taste: Taste::default(),
+        }
+    }
+}
+
+impl PersonaContract {
+    /// 校验契约是否可用。
+    pub fn validate(&self) -> Result<(), ContractError> {
+        if self.schema_version != SUPPORTED_SCHEMA_VERSION {
+            return Err(ContractError::UnsupportedSchemaVersion {
+                found: self.schema_version.clone(),
+                supported: SUPPORTED_SCHEMA_VERSION.to_string(),
+            });
+        }
+        if self.identity.display_name.trim().is_empty() {
+            return Err(ContractError::EmptyDisplayName);
+        }
+        if self.identity.positioning.trim().is_empty() {
+            return Err(ContractError::EmptyPositioning);
+        }
+        if self.person_id.trim().is_empty() {
+            return Err(ContractError::EmptyPersonId);
+        }
+        if self.tone.language.trim().is_empty() {
+            return Err(ContractError::EmptyLanguage);
+        }
+        if self.identity.redlines.iter().all(|r| r.trim().is_empty()) {
+            return Err(ContractError::EmptyRedlines);
+        }
+        Ok(())
+    }
+
+    /// 契约中的全部可治理字段。
+    pub fn all_fields() -> &'static [ContractField] {
+        &[
+            ContractField::IdentityDisplayName,
+            ContractField::IdentityPositioning,
+            ContractField::IdentityBackground,
+            ContractField::IdentityRedlines,
+            ContractField::ToneLanguage,
+            ContractField::ToneStyle,
+            ContractField::TonePreferences,
+            ContractField::ToneForbiddenPhrases,
+            ContractField::ToneVocabulary,
+            ContractField::ToneOutputFormat,
+            ContractField::StanceTraits,
+            ContractField::StanceTemperament,
+            ContractField::StanceValues,
+            ContractField::StancePrinciples,
+            ContractField::StanceDecisionRules,
+            ContractField::StanceAllowedBehaviors,
+            ContractField::StanceForbiddenBehaviors,
+            ContractField::StanceUncertaintyPolicy,
+            ContractField::StanceSafetyConstraints,
+            ContractField::TasteTopics,
+            ContractField::TasteFormats,
+            ContractField::TasteAesthetic,
+            ContractField::TastePreferredModels,
+            ContractField::TastePreferredTools,
+            ContractField::TasteModalityPreferences,
+        ]
+    }
+
+    /// 受某一变更等级管辖的字段。
+    pub fn fields_at_level(level: ChangeLevel) -> Vec<ContractField> {
+        PersonaContract::all_fields()
+            .iter()
+            .copied()
+            .filter(|f| f.change_level() == level)
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn 基础契约() -> PersonaContract {
+        PersonaContract {
+            person_id: "p-1".into(),
+            identity: Identity {
+                display_name: "Growdu".into(),
+                positioning: "技术型数字人".into(),
+                redlines: vec!["不编造技术事实".into()],
+                ..Default::default()
+            },
+            tone: Tone {
+                language: "zh-CN".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn 空白字符串与空字符串同样被拒绝() {
+        let mut c = 基础契约();
+        c.identity.display_name = "  \t ".into();
+        assert_eq!(c.validate(), Err(ContractError::EmptyDisplayName));
+    }
+
+    #[test]
+    fn 只含空白的红线等同于没有红线() {
+        let mut c = 基础契约();
+        c.identity.redlines = vec!["   ".into()];
+        assert_eq!(c.validate(), Err(ContractError::EmptyRedlines));
+    }
+
+    #[test]
+    fn 版本不匹配优先于其它校验() {
+        let mut c = 基础契约();
+        c.schema_version = "9.9".into();
+        c.identity.display_name.clear();
+        assert!(matches!(
+            c.validate(),
+            Err(ContractError::UnsupportedSchemaVersion { .. })
+        ));
+    }
+
+    #[test]
+    fn 字段表没有重复项() {
+        let fields = PersonaContract::all_fields();
+        let mut seen = std::collections::BTreeSet::new();
+        for f in fields {
+            assert!(seen.insert(*f), "{f:?} 在字段表中重复出现");
+        }
+    }
+
+    #[test]
+    fn 每个字段都有确定的变更等级与资产归属() {
+        for f in PersonaContract::all_fields() {
+            // 不得落到未定义的等级或资产上。
+            let _ = f.change_level();
+            let _ = f.asset_kind();
+        }
+    }
+}

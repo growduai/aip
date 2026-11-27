@@ -156,7 +156,7 @@ V1.0 §8 定义了 12 个 REST API 域与完整请求/响应示例；V1.1 §4.3 
 | 等级 | 覆盖资产 | 变更方式 | 自动发布 |
 |---|---|---|---|
 | **L0 身份** | Identity.display_name / positioning / background / redlines | 仅人工直接编辑 | **禁止**（红线上不可自动放宽） |
-| **L1 立场** | Stance.values / principles / decision_rules / safety_constraints | 提案 → 评测 → **人工审批** | 禁止 |
+| **L1 立场** | Stance.values / principles / decision_rules / allowed_behaviors / forbidden_behaviors / uncertainty_policy / safety_constraints | 提案 → 评测 → **人工审批** | 禁止 |
 | **L2 性格** | Stance.traits / temperament / Taste.aesthetic | 提案 → 评测 | 低风险可自动 |
 | **L3 表达** | Tone.* | 提案 → 评测 | 低风险可自动 |
 | **L4 能力偏好** | Taste.preferred_models / tools / modality_preferences | 直接配置 | 不走提案 |

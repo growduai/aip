@@ -173,7 +173,7 @@ PersonaContract
 | 等级 | 名称 | 覆盖资产 | 修改方式 | 自动发布 |
 |---|---|---|---|---|
 | **L0** | 身份层 | `Identity.display_name` / `positioning` / `background` / `redlines` | 人工直接编辑 | **禁止** |
-| **L1** | 立场层 | `Stance.values` / `principles` / `decision_rules` / `safety_constraints` | 提案 → 评测 → **人工审批** | **禁止** |
+| **L1** | 立场层 | `Stance.values` / `principles` / `decision_rules` / `allowed_behaviors` / `forbidden_behaviors` / `uncertainty_policy` / `safety_constraints` | 提案 → 评测 → **人工审批** | **禁止** |
 | **L2** | 性格层 | `Stance.traits` / `temperament`、`Taste.aesthetic` | 提案 → 评测 | 低风险可自动 |
 | **L3** | 表达层 | `Tone.*` | 提案 → 评测 | 低风险可自动 |
 | **L4** | 能力偏好层 | `Taste.preferred_models` / `tools` / `modality_preferences` | 直接配置 | 不走提案 |

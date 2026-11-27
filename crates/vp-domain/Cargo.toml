@@ -9,3 +9,9 @@ description = "领域模型：人格契约、知识、记忆、任务、产物�
 
 [dependencies]
 vp-common = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+sha2 = { workspace = true }

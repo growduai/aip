@@ -1,0 +1,9 @@
+//! 人格领域模型：契约、变更等级与发布版本。
+
+pub mod change_level;
+pub mod contract;
+pub mod release;
+
+pub use change_level::{AssetKind, ChangeLevel, ContractField};
+pub use contract::{ContractError, Identity, PersonaContract, Stance, Taste, Tone};
+pub use release::{PersonaRelease, ReleaseError, ReleaseItem, ReleaseStatus};
