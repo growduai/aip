@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::change_level::{ChangeLevel, ContractField};
+use super::change_level::{AssetKind, ChangeLevel, ContractField};
 
 /// 当前支持的契约 schema 版本。
 pub const SUPPORTED_SCHEMA_VERSION: &str = "1.0";
@@ -110,6 +110,63 @@ pub struct PersonaContract {
     pub tone: Tone,
     pub stance: Stance,
     pub taste: Taste,
+}
+
+/// 单类人格资产。
+///
+/// 四类资产各自独立版本化，发布版本按类别引用具体版本，
+/// 因此必须能单独读出其中一类（`kernel.md` §2.1.1）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum PersonaAsset {
+    Identity(Identity),
+    Tone(Tone),
+    Stance(Stance),
+    Taste(Taste),
+}
+
+impl PersonaAsset {
+    /// 该资产的类别。
+    pub fn kind(&self) -> AssetKind {
+        match self {
+            PersonaAsset::Identity(_) => AssetKind::Identity,
+            PersonaAsset::Tone(_) => AssetKind::Tone,
+            PersonaAsset::Stance(_) => AssetKind::Stance,
+            PersonaAsset::Taste(_) => AssetKind::Taste,
+        }
+    }
+
+    /// 取出身份资产；类别不匹配时返回 `None`。
+    pub fn as_identity(&self) -> Option<&Identity> {
+        match self {
+            PersonaAsset::Identity(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// 取出语气资产；类别不匹配时返回 `None`。
+    pub fn as_tone(&self) -> Option<&Tone> {
+        match self {
+            PersonaAsset::Tone(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// 取出立场资产；类别不匹配时返回 `None`。
+    pub fn as_stance(&self) -> Option<&Stance> {
+        match self {
+            PersonaAsset::Stance(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// 取出审美与能力偏好资产；类别不匹配时返回 `None`。
+    pub fn as_taste(&self) -> Option<&Taste> {
+        match self {
+            PersonaAsset::Taste(value) => Some(value),
+            _ => None,
+        }
+    }
 }
 
 impl Default for PersonaContract {

@@ -7,7 +7,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::persona::{PersonaContract, PersonaRelease};
+use crate::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use crate::task::{Task, TaskContextSnapshot};
 
 /// 数字人主体。
@@ -62,6 +62,17 @@ pub trait PersonaRepository {
         version: i64,
     ) -> Result<Option<PersonaContract>, RepositoryError>;
 
+    /// 按类别与版本读取单类资产。
+    ///
+    /// 四类资产各自独立版本化，发布版本按类别引用具体版本，
+    /// 因此解析发布版本时必须能单独读出其中一类。
+    fn load_asset(
+        &self,
+        person_id: &str,
+        kind: AssetKind,
+        version: i64,
+    ) -> Result<Option<PersonaAsset>, RepositoryError>;
+
     /// 保存发布版本及其引用的资产条目。
     fn save_release(&self, release: &PersonaRelease) -> Result<(), RepositoryError>;
 
@@ -70,6 +81,11 @@ pub trait PersonaRepository {
 
     /// 读取某个数字人当前生效的发布版本。
     fn latest_released(&self, person_id: &str) -> Result<Option<PersonaRelease>, RepositoryError>;
+
+    /// 列出某个数字人的全部发布版本，按生效时间倒序。
+    ///
+    /// 草稿没有生效时间，按创建时间参与排序。
+    fn list_releases(&self, person_id: &str) -> Result<Vec<PersonaRelease>, RepositoryError>;
 }
 
 /// 任务仓储。

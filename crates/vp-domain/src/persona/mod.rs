@@ -5,5 +5,7 @@ pub mod contract;
 pub mod release;
 
 pub use change_level::{AssetKind, ChangeLevel, ContractField};
-pub use contract::{ContractError, Identity, PersonaContract, Stance, Taste, Tone};
+pub use contract::{
+    ContractError, Identity, PersonaAsset, PersonaContract, Stance, Taste, Tone,
+};
 pub use release::{PersonaRelease, ReleaseError, ReleaseItem, ReleaseStatus};

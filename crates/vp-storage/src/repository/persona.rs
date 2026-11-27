@@ -6,8 +6,8 @@
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use vp_domain::persona::{
-    AssetKind, Identity, PersonaContract, PersonaRelease, ReleaseItem, ReleaseStatus, Stance,
-    Taste, Tone,
+    AssetKind, Identity, PersonaAsset, PersonaContract, PersonaRelease, ReleaseItem, ReleaseStatus,
+    Stance, Taste, Tone,
 };
 use vp_domain::ports::{PersonaRepository, RepositoryError};
 
@@ -130,6 +130,35 @@ impl PersonaRepository for SqlitePersonaRepository<'_> {
             stance,
             taste,
         }))
+    }
+
+    fn load_asset(
+        &self,
+        person_id: &str,
+        kind: AssetKind,
+        version: i64,
+    ) -> Result<Option<PersonaAsset>, RepositoryError> {
+        let content: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT content FROM persona_assets
+                 WHERE person_id = ?1 AND asset_kind = ?2 AND version = ?3",
+                rusqlite::params![person_id, kind.as_str(), version],
+                |row| row.get::<_, String>(0),
+            )
+            .ok();
+
+        let Some(content) = content else {
+            return Ok(None);
+        };
+
+        let asset = match kind {
+            AssetKind::Identity => PersonaAsset::Identity(from_json(&content)?),
+            AssetKind::Tone => PersonaAsset::Tone(from_json(&content)?),
+            AssetKind::Stance => PersonaAsset::Stance(from_json(&content)?),
+            AssetKind::Taste => PersonaAsset::Taste(from_json(&content)?),
+        };
+        Ok(Some(asset))
     }
 
     fn save_release(&self, release: &PersonaRelease) -> Result<(), RepositoryError> {
@@ -260,6 +289,31 @@ impl PersonaRepository for SqlitePersonaRepository<'_> {
             Some(id) => self.load_release(&id),
             None => Ok(None),
         }
+    }
+
+    fn list_releases(&self, person_id: &str) -> Result<Vec<PersonaRelease>, RepositoryError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT release_id FROM persona_releases
+                 WHERE person_id = ?1
+                 ORDER BY COALESCE(published_at, created_at) DESC, release_id DESC",
+            )
+            .map_err(storage_err)?;
+
+        let mut rows = stmt.query([person_id]).map_err(storage_err)?;
+        let mut release_ids: Vec<String> = Vec::new();
+        while let Some(row) = rows.next().map_err(storage_err)? {
+            release_ids.push(row.get::<_, String>(0).map_err(storage_err)?);
+        }
+
+        let mut releases = Vec::with_capacity(release_ids.len());
+        for release_id in release_ids {
+            if let Some(release) = self.load_release(&release_id)? {
+                releases.push(release);
+            }
+        }
+        Ok(releases)
     }
 }
 

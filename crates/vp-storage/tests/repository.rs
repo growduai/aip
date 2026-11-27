@@ -5,7 +5,8 @@
 
 use chrono::Utc;
 use vp_domain::persona::{
-    ContractError, Identity, PersonaContract, PersonaRelease, ReleaseStatus, Stance, Taste, Tone,
+    AssetKind, ContractError, Identity, PersonaAsset, PersonaContract, PersonaRelease, ReleaseStatus,
+    Stance, Taste, Tone,
 };
 use vp_domain::ports::{PersonRepository, PersonaRepository, RepositoryError, TaskRepository, VPerson};
 use vp_domain::task::{
@@ -368,4 +369,112 @@ fn 契约不合法时不产生任何资产() {
         result,
         Err(RepositoryError::Contract(ContractError::EmptyDisplayName))
     ));
+}
+
+#[test]
+fn 可以按类别与版本读取单类资产() {
+    let (_dir, conn) = 数据库();
+    SqlitePersonRepository::new(&conn)
+        .upsert_person(&数字人())
+        .expect("保存数字人");
+
+    let repo = SqlitePersonaRepository::new(&conn);
+    let contract = 契约();
+    repo.save_assets(&contract, 1).expect("保存人格资产");
+
+    let tone = repo
+        .load_asset("v-people-growdu", AssetKind::Tone, 1)
+        .expect("读取语气资产");
+    assert_eq!(tone, Some(PersonaAsset::Tone(contract.tone.clone())));
+
+    let identity = repo
+        .load_asset("v-people-growdu", AssetKind::Identity, 1)
+        .expect("读取身份资产");
+    assert_eq!(
+        identity,
+        Some(PersonaAsset::Identity(contract.identity.clone()))
+    );
+}
+
+#[test]
+fn 不存在的资产版本读回为空() {
+    let (_dir, conn) = 数据库();
+    SqlitePersonRepository::new(&conn)
+        .upsert_person(&数字人())
+        .expect("保存数字人");
+
+    let repo = SqlitePersonaRepository::new(&conn);
+    repo.save_assets(&契约(), 1).expect("保存人格资产");
+
+    assert_eq!(
+        repo.load_asset("v-people-growdu", AssetKind::Taste, 99)
+            .expect("读取审美资产"),
+        None,
+        "不存在的资产版本不得凭空造出来"
+    );
+}
+
+#[test]
+fn 可以列出全部发布版本() {
+    let (_dir, conn) = 数据库();
+    SqlitePersonRepository::new(&conn)
+        .upsert_person(&数字人())
+        .expect("保存数字人");
+
+    let repo = SqlitePersonaRepository::new(&conn);
+    let contract = 契约();
+    repo.save_assets(&contract, 1).expect("保存人格资产");
+
+    let mut first = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
+    first.publish("human:owner", "eval-001").expect("发布");
+    repo.save_release(&first).expect("保存发布版本");
+
+    let draft = PersonaRelease::new_draft("rel-draft", &contract).expect("创建草稿");
+    repo.save_release(&draft).expect("保存草稿");
+
+    let listed = repo
+        .list_releases("v-people-growdu")
+        .expect("列出发布版本");
+
+    let ids: Vec<&str> = listed.iter().map(|r| r.release_id.as_str()).collect();
+    assert_eq!(ids.len(), 2, "草稿与已发布版本都要列出");
+    assert!(ids.contains(&"rel-001"));
+    assert!(ids.contains(&"rel-draft"));
+}
+
+#[test]
+fn 发布版本列表按生效时间倒序() {
+    let (_dir, conn) = 数据库();
+    SqlitePersonRepository::new(&conn)
+        .upsert_person(&数字人())
+        .expect("保存数字人");
+
+    let repo = SqlitePersonaRepository::new(&conn);
+    let contract = 契约();
+    repo.save_assets(&contract, 1).expect("保存人格资产");
+
+    let mut older = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
+    older.created_at = Utc::now() - chrono::Duration::hours(2);
+    older.publish("human:owner", "eval-001").expect("发布");
+    older.published_at = Some(Utc::now() - chrono::Duration::hours(2));
+    repo.save_release(&older).expect("保存旧版本");
+
+    let mut newer = PersonaRelease::new_draft("rel-002", &contract).expect("创建草稿");
+    newer.created_at = Utc::now() - chrono::Duration::hours(1);
+    newer.publish("human:owner", "eval-002").expect("发布");
+    newer.published_at = Some(Utc::now() - chrono::Duration::hours(1));
+    repo.save_release(&newer).expect("保存新版本");
+
+    let ids: Vec<String> = repo
+        .list_releases("v-people-growdu")
+        .expect("列出发布版本")
+        .into_iter()
+        .map(|r| r.release_id)
+        .collect();
+
+    assert_eq!(
+        ids,
+        vec!["rel-002".to_string(), "rel-001".to_string()],
+        "最新生效的版本必须排在最前"
+    );
 }
