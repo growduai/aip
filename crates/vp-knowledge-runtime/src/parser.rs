@@ -78,6 +78,20 @@ impl DocumentFormat {
             Self::Url => "url",
         }
     }
+
+    /// 对外的小写标识，供前后端契约使用。
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Markdown => "markdown",
+            Self::Text => "text",
+            Self::Pdf => "pdf",
+            Self::Docx => "docx",
+            Self::Image => "image",
+            Self::Audio => "audio",
+            Self::Video => "video",
+            Self::Url => "url",
+        }
+    }
 }
 
 /// 解析错误。

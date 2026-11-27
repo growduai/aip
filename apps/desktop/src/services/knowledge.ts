@@ -102,6 +102,29 @@ export interface ImportKnowledgeRequest {
   needs_human?: boolean | null;
 }
 
+/** 文件导入请求。 */
+export interface ImportKnowledgeFileRequest {
+  /** 原始文件名（含扩展名）。 */
+  file_name: string;
+  /** 文件内容的 base64 编码。 */
+  content_base64: string;
+  type: string;
+  title?: string | null;
+  source_uri?: string | null;
+  sensitivity?: Sensitivity;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  needs_human?: boolean | null;
+}
+
+/** 文件导入结果。 */
+export interface ImportKnowledgeFileOutcome extends ImportKnowledgeOutcome {
+  /** 识别出的文档格式。 */
+  format: string;
+  /** 自动识别出的标题。 */
+  detected_title: string | null;
+}
+
 /** 列出全部知识条目。 */
 export async function fetchKnowledgeItems(): Promise<KnowledgeItem[]> {
   return await invoke<KnowledgeItem[]>(contract.commands.list);
@@ -112,6 +135,13 @@ export async function importKnowledge(
   request: ImportKnowledgeRequest,
 ): Promise<ImportKnowledgeOutcome> {
   return await invoke<ImportKnowledgeOutcome>(contract.commands.import, { request });
+}
+
+/** 从文件导入一份资料。 */
+export async function importKnowledgeFile(
+  request: ImportKnowledgeFileRequest,
+): Promise<ImportKnowledgeFileOutcome> {
+  return await invoke<ImportKnowledgeFileOutcome>(contract.commands.importFile, { request });
 }
 
 /** 检索知识。 */

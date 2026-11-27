@@ -2,6 +2,7 @@
   "commands": {
     "list": "list_knowledge",
     "import": "import_knowledge",
+    "importFile": "import_knowledge_file",
     "search": "search_knowledge",
     "remove": "delete_knowledge",
     "review": "review_knowledge",

@@ -6,6 +6,7 @@ import {
   deleteKnowledge,
   fetchKnowledgeItems,
   importKnowledge,
+  importKnowledgeFile,
   reviewKnowledge,
   searchKnowledge,
   type KnowledgeItem,
@@ -18,6 +19,7 @@ vi.mock('../../services/knowledge', async (importOriginal) => {
     ...actual,
     fetchKnowledgeItems: vi.fn(),
     importKnowledge: vi.fn(),
+    importKnowledgeFile: vi.fn(),
     searchKnowledge: vi.fn(),
     deleteKnowledge: vi.fn(),
     reviewKnowledge: vi.fn(),
@@ -26,6 +28,7 @@ vi.mock('../../services/knowledge', async (importOriginal) => {
 
 const fetchItemsMock = vi.mocked(fetchKnowledgeItems);
 const importMock = vi.mocked(importKnowledge);
+const importFileMock = vi.mocked(importKnowledgeFile);
 const searchMock = vi.mocked(searchKnowledge);
 const deleteMock = vi.mocked(deleteKnowledge);
 const reviewMock = vi.mocked(reviewKnowledge);
@@ -69,6 +72,13 @@ beforeEach(() => {
   searchMock.mockResolvedValue([]);
   deleteMock.mockResolvedValue(undefined);
   reviewMock.mockResolvedValue(条目());
+  importFileMock.mockResolvedValue({
+    item: 条目(),
+    chunk_count: 2,
+    verification: { decision: 'activate', layers: [], confidence: null },
+    format: 'markdown',
+    detected_title: '笔记',
+  });
 });
 
 describe('知识页面', () => {
@@ -188,5 +198,46 @@ describe('知识页面', () => {
 
     expect(importMock).not.toHaveBeenCalled();
     expect(await screen.findByText('标题、来源与内容都要填')).toBeInTheDocument();
+  });
+
+  it('选择文件后把文件名与内容交给文件导入服务', async () => {
+    render(<KnowledgePage />);
+
+    const 文件 = new File(['这是正文内容'], '笔记.md', { type: 'text/markdown' });
+    await userEvent.upload(await screen.findByLabelText('选择文件'), 文件);
+    await userEvent.click(screen.getByRole('button', { name: '导入文件' }));
+
+    await waitFor(() => {
+      expect(importFileMock).toHaveBeenCalledTimes(1);
+    });
+    const 调用 = importFileMock.mock.calls[0][0];
+    expect(调用.file_name).toBe('笔记.md');
+    expect(调用.type).toBe('技术笔记');
+
+    const 二进制 = atob(调用.content_base64);
+    const 字节 = Uint8Array.from(二进制, (字符) => 字符.charCodeAt(0));
+    expect(new TextDecoder().decode(字节)).toBe('这是正文内容');
+  });
+
+  it('没选文件就导入时给出提示', async () => {
+    render(<KnowledgePage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '导入文件' }));
+
+    expect(importFileMock).not.toHaveBeenCalled();
+    expect(await screen.findByText('先选一个文件')).toBeInTheDocument();
+  });
+
+  it('文件导入失败时把原因显示出来', async () => {
+    importFileMock.mockRejectedValue(new Error('暂不支持的文档格式：Image'));
+    render(<KnowledgePage />);
+
+    const 文件 = new File(['内容'], '笔记.md', { type: 'text/markdown' });
+    await userEvent.upload(await screen.findByLabelText('选择文件'), 文件);
+    await userEvent.click(screen.getByRole('button', { name: '导入文件' }));
+
+    expect(
+      await screen.findByText('文件导入失败：暂不支持的文档格式：Image'),
+    ).toBeInTheDocument();
   });
 });

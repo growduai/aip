@@ -4,6 +4,7 @@ import {
   deleteKnowledge,
   fetchKnowledgeItems,
   importKnowledge,
+  importKnowledgeFile,
   reviewKnowledge,
   searchKnowledge,
   type KnowledgeItem,
@@ -46,6 +47,20 @@ function 摘要(text: string, length = 60): string {
   return flat.length > length ? `${flat.slice(0, length)}…` : flat;
 }
 
+/** 把浏览器读到的文件转成 base64。 */
+async function 读取为Base64(file: File): Promise<string> {
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const 结果 = String(reader.result ?? '');
+      const 逗号 = 结果.indexOf(',');
+      resolve(逗号 >= 0 ? 结果.slice(逗号 + 1) : 结果);
+    };
+    reader.onerror = () => reject(new Error('读取文件失败'));
+    reader.readAsDataURL(file);
+  });
+}
+
 /**
  * 知识页面。
  *
@@ -64,6 +79,8 @@ export function KnowledgePage() {
   const [type, setType] = useState('技术笔记');
   const [sourceUri, setSourceUri] = useState('');
   const [content, setContent] = useState('');
+  const [待导入文件, set待导入文件] = useState<File | null>(null);
+  const [文件类型, set文件类型] = useState('技术笔记');
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
@@ -115,6 +132,31 @@ export function KnowledgePage() {
     setTitle('');
     setContent('');
     setSourceUri('');
+  }
+
+  async function 导入文件(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (待导入文件 === null) {
+      setNotice('先选一个文件');
+      return;
+    }
+    try {
+      const content_base64 = await 读取为Base64(待导入文件);
+      const outcome = await importKnowledgeFile({
+        file_name: 待导入文件.name,
+        content_base64,
+        type: 文件类型,
+      });
+      setItems(await fetchKnowledgeItems());
+      setNotice(
+        outcome.verification.decision === 'activate'
+          ? '文件导入完成，条目已生效'
+          : '文件导入完成，条目需要进一步核验',
+      );
+      set待导入文件(null);
+    } catch (错误) {
+      setNotice(`文件导入失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
   }
 
   async function 裁决(knowledgeId: string, approved: boolean) {
@@ -281,6 +323,24 @@ export function KnowledgePage() {
               onChange={(event) => setContent(event.target.value)}
             />
             <button type="submit">导入</button>
+          </form>
+
+          <form className="knowledge-import" onSubmit={导入文件}>
+            <h3 className="knowledge-import-title">从文件导入</h3>
+            <label htmlFor="knowledge-import-file">选择文件</label>
+            <input
+              id="knowledge-import-file"
+              type="file"
+              accept=".md,.markdown,.txt,.pdf,.docx"
+              onChange={(event) => set待导入文件(event.target.files?.[0] ?? null)}
+            />
+            <label htmlFor="knowledge-import-file-type">文件分类</label>
+            <input
+              id="knowledge-import-file-type"
+              value={文件类型}
+              onChange={(event) => set文件类型(event.target.value)}
+            />
+            <button type="submit">导入文件</button>
           </form>
         </section>
       </div>

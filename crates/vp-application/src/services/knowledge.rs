@@ -3,8 +3,12 @@
 //! 应用层通过仓储接口协调知识的导入、检索与治理，
 //! 并**不直接依赖具体存储实现**（`kernel.md` §8.1 约束 3）。
 
-use vp_domain::knowledge::{KnowledgeFilter, KnowledgeItem, KnowledgeItemError, SearchHit};
+use chrono::{DateTime, Utc};
+use vp_domain::knowledge::{
+    KnowledgeFilter, KnowledgeItem, KnowledgeItemError, SearchHit, Sensitivity,
+};
 use vp_domain::ports::{KnowledgeRepository, KnowledgeSearchRepository, RepositoryError};
+use vp_knowledge_runtime::parser::{parse_bytes, DocumentFormat, ParseError};
 use vp_knowledge_runtime::{
     ImportOutcome, ImportRequest, KnowledgeError as RuntimeError, KnowledgeRuntime,
 };
@@ -23,6 +27,48 @@ pub enum KnowledgeError {
 
     #[error("知识条目不合法：{0}")]
     InvalidItem(#[from] KnowledgeItemError),
+
+    #[error("文档解析失败：{0}")]
+    Parse(#[from] ParseError),
+
+    #[error("识别不出文件格式：{0}")]
+    UnsupportedFile(String),
+}
+
+/// 文档导入请求。
+#[derive(Debug, Clone)]
+pub struct DocumentImportRequest {
+    /// 归属的数字人。
+    pub person_id: String,
+    /// 原始文件名（含扩展名），用来判断格式与兜底标题。
+    pub file_name: String,
+    /// 文件内容。
+    pub bytes: Vec<u8>,
+    /// 来源位置。
+    pub source_uri: String,
+    /// 分类。
+    pub knowledge_type: String,
+    /// 显式标题；不给就自动识别。
+    pub title: Option<String>,
+    /// 敏感级别。
+    pub sensitivity: Sensitivity,
+    /// 生效时间。
+    pub valid_from: Option<DateTime<Utc>>,
+    /// 失效时间。
+    pub valid_until: Option<DateTime<Utc>>,
+    /// 显式要求人工裁决。
+    pub needs_human: Option<bool>,
+}
+
+/// 文档导入结果。
+#[derive(Debug, Clone)]
+pub struct DocumentImportOutcome {
+    /// 导入结果：条目、切片与核验结论。
+    pub outcome: ImportOutcome,
+    /// 识别出的文档格式。
+    pub format: DocumentFormat,
+    /// 自动识别出的标题；没识别出来时为空。
+    pub detected_title: Option<String>,
 }
 
 /// 知识编排服务。
@@ -47,6 +93,45 @@ impl<'a> KnowledgeService<'a> {
     /// 导入一份资料：清洗、切块、核验、入库并建索引。
     pub fn import(&self, request: ImportRequest) -> Result<ImportOutcome, KnowledgeError> {
         Ok(self.runtime().import(request)?)
+    }
+
+    /// 导入一份**文件**：先解析出正文，再走导入流水线。
+    ///
+    /// 标题优先取调用方给的；没给就用文档里识别到的标题；
+    /// 都识别不到就用文件名（去掉扩展名）。
+    pub fn import_document(
+        &self,
+        request: DocumentImportRequest,
+    ) -> Result<DocumentImportOutcome, KnowledgeError> {
+        let format = DocumentFormat::from_file_name(&request.file_name)
+            .ok_or_else(|| KnowledgeError::UnsupportedFile(request.file_name.clone()))?;
+        let 解析 = parse_bytes(&request.bytes, format)?;
+
+        let 标题 = request
+            .title
+            .clone()
+            .or_else(|| 解析.title.clone())
+            .unwrap_or_else(|| 文件名标题(&request.file_name));
+
+        let outcome = self.runtime().import(ImportRequest {
+            person_id: request.person_id,
+            knowledge_id: None,
+            title: 标题,
+            knowledge_type: request.knowledge_type,
+            content: 解析.text,
+            source_uri: request.source_uri,
+            source_locator: None,
+            sensitivity: request.sensitivity,
+            valid_from: request.valid_from,
+            valid_until: request.valid_until,
+            needs_human: request.needs_human,
+        })?;
+
+        Ok(DocumentImportOutcome {
+            outcome,
+            format,
+            detected_title: 解析.title,
+        })
     }
 
     /// 列出知识条目。
@@ -101,5 +186,23 @@ impl<'a> KnowledgeService<'a> {
     pub fn reindex(&self, person_id: &str) -> Result<(), KnowledgeError> {
         self.runtime().reindex(person_id)?;
         Ok(())
+    }
+}
+
+/// 用文件名当标题：去掉扩展名与目录。
+fn 文件名标题(文件名: &str) -> String {
+    let 名字 = 文件名
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(文件名)
+        .trim();
+    let 去扩展名 = match 名字.rfind('.') {
+        Some(位置) if 位置 > 0 => &名字[..位置],
+        _ => 名字,
+    };
+    if 去扩展名.is_empty() {
+        名字.to_string()
+    } else {
+        去扩展名.to_string()
     }
 }

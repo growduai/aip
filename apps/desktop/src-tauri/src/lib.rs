@@ -57,6 +57,7 @@ pub fn run() {
             persona::compare_persona_versions,
             knowledge::list_knowledge,
             knowledge::import_knowledge,
+            knowledge::import_knowledge_file,
             knowledge::search_knowledge,
             knowledge::delete_knowledge,
             knowledge::review_knowledge,
