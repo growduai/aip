@@ -1,0 +1,235 @@
+//! 记忆运行时。
+//!
+//! 依据 `kernel.md` §2.2.5：记忆的**自动提取**允许，**自动写入**必须经人工确认。
+//! 因此运行时提供两条分开的路：`propose` 只产出待确认候选，
+//! `confirm` 才把记忆写进长期记忆。
+//!
+//! 依据 `kernel.md` §2.2.2：记忆不承载可独立核验的外部事实，
+//! 这类内容由分类器标出来之后走知识库，运行时直接拒收。
+//!
+//! 运行时只依赖 `vp_domain::ports` 里的仓储接口，不接触具体存储实现
+//! （`kernel.md` §8.1 约束 3）。
+
+use vp_domain::memory::{
+    MemoryEvent, MemoryEventType, MemoryFilter, MemoryItem, MemoryItemError, MemoryKind,
+    MemorySource, MemoryStatus,
+};
+use vp_domain::ports::{MemoryRepository, RepositoryError};
+
+/// 记忆运行时错误。
+#[derive(Debug, thiserror::Error)]
+pub enum MemoryError {
+    #[error("仓储错误：{0}")]
+    Repository(#[from] RepositoryError),
+
+    #[error("记忆条目参数不合法：{0}")]
+    InvalidItem(#[from] MemoryItemError),
+
+    #[error("找不到记忆：{0}")]
+    NotFound(String),
+
+    #[error("这条内容是可独立核验的外部事实，应当进知识库而不是记忆")]
+    BelongsToKnowledge,
+}
+
+/// 记忆候选的分类结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemoryTriage {
+    /// 交互经验与上下文，可以进记忆。
+    Experience,
+    /// 可独立核验的外部事实，应当走知识库。
+    ExternalFact,
+}
+
+/// 记忆候选。
+#[derive(Debug, Clone)]
+pub struct MemoryProposal {
+    /// 归属的数字人。
+    pub person_id: String,
+    /// 记忆类型（六类之一）。
+    pub memory_type: MemoryKind,
+    /// 记忆内容。
+    pub content: String,
+    /// 提取时给出的置信度。
+    pub confidence: Option<f64>,
+    /// 分类结果。
+    pub triage: MemoryTriage,
+    /// 来源：这条记忆是从哪儿来的。
+    pub source: MemorySource,
+}
+
+/// 记忆运行时。
+pub struct MemoryRuntime<'a> {
+    repo: &'a dyn MemoryRepository,
+}
+
+impl<'a> MemoryRuntime<'a> {
+    pub fn new(repo: &'a dyn MemoryRepository) -> Self {
+        Self { repo }
+    }
+
+    /// 生成一条记忆候选。
+    ///
+    /// 候选落在待确认态，尚未进入长期记忆。外部事实直接拒收。
+    pub fn propose(&self, proposal: MemoryProposal) -> Result<MemoryItem, MemoryError> {
+        if proposal.triage == MemoryTriage::ExternalFact {
+            return Err(MemoryError::BelongsToKnowledge);
+        }
+
+        let memory_id = format!("m-{}", uuid::Uuid::new_v4());
+        let mut item = MemoryItem::new(
+            proposal.person_id.clone(),
+            memory_id.clone(),
+            proposal.memory_type,
+            proposal.content.clone(),
+        )?;
+        item.confidence = proposal.confidence;
+
+        self.repo.save_item(&item)?;
+        self.repo.save_source(&MemorySource {
+            source_id: format!("{memory_id}:source"),
+            memory_id: memory_id.clone(),
+            kind: proposal.source.kind.clone(),
+            reference: proposal.source.reference.clone(),
+            occurred_at: proposal.source.occurred_at,
+        })?;
+        self.append_event(
+            &memory_id,
+            MemoryEventType::Created,
+            None,
+            Some("auto".to_string()),
+        )?;
+
+        Ok(item)
+    }
+
+    /// 人工确认候选，写入长期记忆。
+    ///
+    /// 没有确认人不算确认——自动提取的记忆不能自己把自己写进去。
+    pub fn confirm(&self, memory_id: &str, confirmed_by: &str) -> Result<MemoryItem, MemoryError> {
+        let mut item = self.load(memory_id)?;
+        item.confirm(confirmed_by)?;
+        self.repo.save_item(&item)?;
+        self.append_event(
+            memory_id,
+            MemoryEventType::Confirmed,
+            None,
+            Some(confirmed_by.to_string()),
+        )?;
+        Ok(item)
+    }
+
+    /// 拒绝候选：删除条目并留下删除事件。
+    pub fn reject(&self, memory_id: &str, actor: &str) -> Result<(), MemoryError> {
+        self.load(memory_id)?;
+        self.append_event(
+            memory_id,
+            MemoryEventType::Deleted,
+            None,
+            Some(actor.to_string()),
+        )?;
+        self.repo.delete_item(memory_id)?;
+        Ok(())
+    }
+
+    /// 修订记忆内容。
+    ///
+    /// 已确认的记忆被修订后退回待确认，要重新确认才能继续留在长期记忆里。
+    pub fn revise(
+        &self,
+        memory_id: &str,
+        content: &str,
+        actor: &str,
+    ) -> Result<MemoryItem, MemoryError> {
+        let mut item = self.load(memory_id)?;
+        item.revise(content)?;
+        self.repo.save_item(&item)?;
+        self.append_event(
+            memory_id,
+            MemoryEventType::Revised,
+            Some(content.to_string()),
+            Some(actor.to_string()),
+        )?;
+        Ok(item)
+    }
+
+    /// 标记记忆失效。
+    pub fn expire(&self, memory_id: &str, actor: &str) -> Result<(), MemoryError> {
+        let mut item = self.load(memory_id)?;
+        item.mark_expired()?;
+        self.repo.save_item(&item)?;
+        self.append_event(
+            memory_id,
+            MemoryEventType::Expired,
+            None,
+            Some(actor.to_string()),
+        )?;
+        Ok(())
+    }
+
+    /// 合并记忆：把一条记忆标记为已被另一条取代。
+    pub fn merge(
+        &self,
+        memory_id: &str,
+        into_id: &str,
+        actor: &str,
+    ) -> Result<(), MemoryError> {
+        let mut item = self.load(memory_id)?;
+        item.supersede()?;
+        self.repo.save_item(&item)?;
+        self.append_event(
+            memory_id,
+            MemoryEventType::Merged,
+            Some(into_id.to_string()),
+            Some(actor.to_string()),
+        )?;
+        Ok(())
+    }
+
+    /// 选出进入上下文的记忆。
+    ///
+    /// 只取已经人工确认的记忆：待确认的候选不是长期记忆。
+    pub fn select(
+        &self,
+        person_id: &str,
+        types: &[MemoryKind],
+        limit: usize,
+    ) -> Result<Vec<MemoryItem>, MemoryError> {
+        // 只取已经人工确认的记忆：待确认的候选不是长期记忆。
+        let filter = MemoryFilter::new().with_status(MemoryStatus::Confirmed);
+        let mut items = self.repo.list_items(person_id, &filter)?;
+
+        // 类型可能在仓储里是逐个条件，这里统一按类型集合过滤。
+        if !types.is_empty() {
+            items.retain(|item| types.contains(&item.memory_type));
+        }
+        items.truncate(limit);
+        Ok(items)
+    }
+
+    /// 读出一条记忆。
+    fn load(&self, memory_id: &str) -> Result<MemoryItem, MemoryError> {
+        self.repo
+            .load_item(memory_id)?
+            .ok_or_else(|| MemoryError::NotFound(memory_id.to_string()))
+    }
+
+    /// 追加一条事件。
+    fn append_event(
+        &self,
+        memory_id: &str,
+        event_type: MemoryEventType,
+        payload: Option<String>,
+        actor: Option<String>,
+    ) -> Result<(), MemoryError> {
+        self.repo.append_event(&MemoryEvent {
+            event_id: format!("e-{}", uuid::Uuid::new_v4()),
+            memory_id: memory_id.to_string(),
+            event_type,
+            payload,
+            actor,
+            occurred_at: chrono::Utc::now(),
+        })?;
+        Ok(())
+    }
+}
