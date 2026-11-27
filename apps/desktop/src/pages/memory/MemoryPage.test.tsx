@@ -6,8 +6,11 @@ import {
   confirmMemory,
   expireMemory,
   fetchMemories,
+  fetchMemoryConflicts,
   proposeMemory,
   rejectMemory,
+  resolveMemoryConflict,
+  type MemoryConflict,
   type MemoryItem,
 } from '../../services/memory';
 import { MemoryPage } from './MemoryPage';
@@ -17,14 +20,18 @@ vi.mock('../../services/memory', async (importOriginal) => {
   return {
     ...actual,
     fetchMemories: vi.fn(),
+    fetchMemoryConflicts: vi.fn(),
     proposeMemory: vi.fn(),
     confirmMemory: vi.fn(),
     rejectMemory: vi.fn(),
     expireMemory: vi.fn(),
+    resolveMemoryConflict: vi.fn(),
   };
 });
 
 const fetchMemoriesMock = vi.mocked(fetchMemories);
+const fetchConflictsMock = vi.mocked(fetchMemoryConflicts);
+const resolveConflictMock = vi.mocked(resolveMemoryConflict);
 const proposeMock = vi.mocked(proposeMemory);
 const confirmMock = vi.mocked(confirmMemory);
 const rejectMock = vi.mocked(rejectMemory);
@@ -51,10 +58,12 @@ function 记忆(overrides: Partial<MemoryItem> = {}): MemoryItem {
 beforeEach(() => {
   vi.clearAllMocks();
   fetchMemoriesMock.mockResolvedValue([]);
+  fetchConflictsMock.mockResolvedValue([]);
   proposeMock.mockResolvedValue(记忆({ status: 'candidate', confirmed_by: null }));
   confirmMock.mockResolvedValue(记忆());
   rejectMock.mockResolvedValue(undefined);
   expireMock.mockResolvedValue(undefined);
+  resolveConflictMock.mockResolvedValue(undefined);
 });
 
 describe('记忆页面', () => {
@@ -155,5 +164,89 @@ describe('记忆页面', () => {
 
     expect(await screen.findByText('项目背景内容')).toBeInTheDocument();
     expect(screen.queryByText('用户偏好源码级分析')).not.toBeInTheDocument();
+  });
+
+  it('冲突候选展示两条互相矛盾的记忆', async () => {
+    const 冲突: MemoryConflict = {
+      left: 记忆({ memory_id: 'm-1', content: '用户喜欢喝咖啡' }),
+      right: 记忆({ memory_id: 'm-2', content: '用户不喜欢喝咖啡' }),
+      kind: 'polarity',
+      similarity: 1,
+      note: '同一件事，两条记忆的语气相反',
+    };
+    fetchConflictsMock.mockResolvedValue([冲突]);
+
+    render(<MemoryPage />);
+
+    expect(await screen.findByText('用户喜欢喝咖啡')).toBeInTheDocument();
+    expect(screen.getByText('用户不喜欢喝咖啡')).toBeInTheDocument();
+    expect(screen.getByText(/语气相反/)).toBeInTheDocument();
+  });
+
+  it('没有冲突时给出说明', async () => {
+    render(<MemoryPage />);
+
+    expect(await screen.findByText('暂未发现互相矛盾的记忆。')).toBeInTheDocument();
+  });
+
+  it('保留某一条就把另一条处置掉', async () => {
+    const 冲突: MemoryConflict = {
+      left: 记忆({ memory_id: 'm-1', content: '用户喜欢喝咖啡' }),
+      right: 记忆({ memory_id: 'm-2', content: '用户不喜欢喝咖啡' }),
+      kind: 'polarity',
+      similarity: 1,
+      note: '同一件事，两条记忆的语气相反',
+    };
+    fetchConflictsMock.mockResolvedValue([冲突]);
+
+    render(<MemoryPage />);
+
+    const 按钮组 = await screen.findAllByRole('button', { name: '保留这条' });
+    await userEvent.click(按钮组[0]);
+
+    await waitFor(() => {
+      expect(resolveConflictMock).toHaveBeenCalledWith('m-1', 'm-2');
+    });
+  });
+
+  it('裁决失败时把原因显示出来', async () => {
+    resolveConflictMock.mockRejectedValue(new Error('记忆当前状态是 Candidate，不接受该操作'));
+    const 冲突: MemoryConflict = {
+      left: 记忆({ memory_id: 'm-1', content: '用户喜欢喝咖啡' }),
+      right: 记忆({ memory_id: 'm-2', content: '用户不喜欢喝咖啡' }),
+      kind: 'polarity',
+      similarity: 1,
+      note: '同一件事，两条记忆的语气相反',
+    };
+    fetchConflictsMock.mockResolvedValue([冲突]);
+
+    render(<MemoryPage />);
+
+    const 按钮组 = await screen.findAllByRole('button', { name: '保留这条' });
+    await userEvent.click(按钮组[0]);
+
+    expect(
+      await screen.findByText(/裁决失败：记忆当前状态是 Candidate/),
+    ).toBeInTheDocument();
+  });
+
+  it('标记为不是冲突后本次会话不再提示', async () => {
+    const 冲突: MemoryConflict = {
+      left: 记忆({ memory_id: 'm-1', content: '用户喜欢喝咖啡' }),
+      right: 记忆({ memory_id: 'm-2', content: '用户不喜欢喝咖啡' }),
+      kind: 'polarity',
+      similarity: 1,
+      note: '同一件事，两条记忆的语气相反',
+    };
+    fetchConflictsMock.mockResolvedValue([冲突]);
+
+    render(<MemoryPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '不是冲突' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('用户喜欢喝咖啡')).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText('暂未发现互相矛盾的记忆。')).toBeInTheDocument();
   });
 });

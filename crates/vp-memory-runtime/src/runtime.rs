@@ -190,6 +190,35 @@ impl<'a> MemoryRuntime<'a> {
         Ok(())
     }
 
+    /// 裁决一对冲突：保留 keep_id，处置另一条。
+    ///
+    /// 处置规则：
+    /// - 被保留的那条若是待确认候选，先由人工确认——保留就是让它进长期记忆；
+    /// - 被处置的那条若是待确认候选，直接拒绝（它还没进长期记忆）；
+    /// - 被处置的那条若是已确认记忆，标记为被保留的那条取代。
+    ///
+    /// 每一步都留下事件，裁决过程可回溯。
+    pub fn resolve_conflict(
+        &self,
+        keep_id: &str,
+        drop_id: &str,
+        actor: &str,
+    ) -> Result<(), MemoryError> {
+        let keep = self.load(keep_id)?;
+        let drop = self.load(drop_id)?;
+
+        if keep.status == MemoryStatus::Candidate {
+            self.confirm(keep_id, actor)?;
+        }
+
+        if drop.status == MemoryStatus::Candidate {
+            self.reject(drop_id, actor)?;
+        } else {
+            self.merge(drop_id, keep_id, actor)?;
+        }
+        Ok(())
+    }
+
     /// 选出进入上下文的记忆。
     ///
     /// 只取已经人工确认的记忆：待确认的候选不是长期记忆。

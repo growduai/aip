@@ -4,8 +4,11 @@ import {
   confirmMemory,
   expireMemory,
   fetchMemories,
+  fetchMemoryConflicts,
   proposeMemory,
   rejectMemory,
+  resolveMemoryConflict,
+  type MemoryConflict,
   type MemoryItem,
   type MemoryType,
 } from '../../services/memory';
@@ -38,6 +41,17 @@ const TYPES: MemoryType[] = [
   'reflection',
 ];
 
+/** 冲突种类标签。 */
+const CONFLICT_LABELS: Record<string, string> = {
+  polarity: '语气相反',
+  value: '取值不同',
+};
+
+/** 一对冲突的稳定标识：用来记住「本次会话已忽略」。 */
+function 冲突键(conflict: MemoryConflict): string {
+  return `${conflict.left.memory_id}-${conflict.right.memory_id}`;
+}
+
 /**
  * 记忆页面。
  *
@@ -47,6 +61,8 @@ const TYPES: MemoryType[] = [
  */
 export function MemoryPage() {
   const [items, setItems] = useState<MemoryItem[]>([]);
+  const [conflicts, setConflicts] = useState<MemoryConflict[]>([]);
+  const [已忽略, set已忽略] = useState<string[]>([]);
   const [filter, setFilter] = useState<'all' | MemoryType | 'candidate'>('all');
   const [content, setContent] = useState('');
   const [type, setType] = useState<MemoryType>('preference');
@@ -56,6 +72,9 @@ export function MemoryPage() {
     void fetchMemories()
       .then(setItems)
       .catch(() => setItems([]));
+    void fetchMemoryConflicts()
+      .then(setConflicts)
+      .catch(() => setConflicts([]));
   }, []);
 
   const visible = useMemo(() => {
@@ -68,8 +87,30 @@ export function MemoryPage() {
     return items.filter((item) => item.type === filter);
   }, [items, filter]);
 
+  const 待处理冲突 = useMemo(
+    () => conflicts.filter((conflict) => !已忽略.includes(冲突键(conflict))),
+    [conflicts, 已忽略],
+  );
+
   async function 刷新() {
     setItems(await fetchMemories());
+    setConflicts(await fetchMemoryConflicts());
+  }
+
+  async function 裁决冲突(保留: MemoryItem, 处置: MemoryItem) {
+    try {
+      await resolveMemoryConflict(保留.memory_id, 处置.memory_id);
+      await 刷新();
+      setNotice(`已保留「${保留.content}」，另一条已处置`);
+    } catch (错误) {
+      setNotice(`裁决失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
+  }
+
+  /** 标记为不是冲突：本次会话里不再提示。 */
+  function 忽略冲突(conflict: MemoryConflict) {
+    set已忽略((当前) => [...当前, 冲突键(conflict)]);
+    setNotice('已标记为不是冲突，本次会话不再提示');
   }
 
   async function 确认(memoryId: string) {
@@ -182,6 +223,54 @@ export function MemoryPage() {
 
         <section className="page-region" aria-label="治理设置">
           <h2 className="page-region-title">治理设置</h2>
+
+          <section className="memory-conflicts">
+            <h3 className="memory-conflicts-title">冲突候选</h3>
+            {待处理冲突.length === 0 ? (
+              <p className="memory-hint">暂未发现互相矛盾的记忆。</p>
+            ) : (
+              <ul className="memory-conflict-list">
+                {待处理冲突.map((conflict) => (
+                  <li
+                    key={冲突键(conflict)}
+                    className="memory-conflict"
+                  >
+                    <p className="memory-conflict-kind">
+                      {CONFLICT_LABELS[conflict.kind] ?? conflict.kind} · {conflict.note}
+                    </p>
+                    <div className="memory-conflict-sides">
+                      <div className="memory-conflict-side">
+                        <p className="memory-item-content">{conflict.left.content}</p>
+                        <button
+                          type="button"
+                          onClick={() => void 裁决冲突(conflict.left, conflict.right)}
+                        >
+                          保留这条
+                        </button>
+                      </div>
+                      <div className="memory-conflict-side">
+                        <p className="memory-item-content">{conflict.right.content}</p>
+                        <button
+                          type="button"
+                          onClick={() => void 裁决冲突(conflict.right, conflict.left)}
+                        >
+                          保留这条
+                        </button>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="memory-conflict-dismiss"
+                      onClick={() => 忽略冲突(conflict)}
+                    >
+                      不是冲突
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
           <form className="memory-form" onSubmit={新增}>
             <label htmlFor="memory-form-type">类型</label>
             <select

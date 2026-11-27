@@ -167,3 +167,89 @@ fn 拒绝候选会删掉条目() {
 
     assert!(memory.load_item(&item.memory_id).unwrap().is_none());
 }
+
+/// 生成一条指定内容的候选。
+fn 指定内容候选(编号: usize, 类型: MemoryKind, 内容: &str) -> MemoryProposal {
+    MemoryProposal {
+        person_id: "v-people-growdu".into(),
+        memory_type: 类型,
+        content: 内容.into(),
+        confidence: None,
+        triage: MemoryTriage::Experience,
+        source: MemorySource {
+            source_id: format!("s-{编号}"),
+            memory_id: String::new(),
+            kind: "conversation".into(),
+            reference: None,
+            occurred_at: None,
+        },
+    }
+}
+
+#[test]
+fn 互相矛盾的记忆会被挑出来() {
+    let (_dir, conn) = 数据库!();
+    let memory = SqliteMemoryRepository::new(&conn);
+    let service = MemoryService::new(&memory);
+
+    service
+        .propose(指定内容候选(1, MemoryKind::Preference, "用户喜欢喝咖啡"))
+        .expect("候选应当生成成功");
+    service
+        .propose(指定内容候选(
+            2,
+            MemoryKind::Preference,
+            "用户不喜欢喝咖啡",
+        ))
+        .expect("候选应当生成成功");
+
+    let 冲突 = service
+        .detect_conflicts("v-people-growdu")
+        .expect("冲突识别应当成功");
+
+    assert_eq!(冲突.len(), 1);
+    assert_eq!(冲突[0].kind, vp_memory_runtime::ConflictKind::Polarity);
+}
+
+#[test]
+fn 裁决保留一条之后冲突消失() {
+    let (_dir, conn) = 数据库!();
+    let memory = SqliteMemoryRepository::new(&conn);
+    let service = MemoryService::new(&memory);
+
+    let 一条 = service
+        .propose(指定内容候选(1, MemoryKind::Preference, "用户喜欢喝咖啡"))
+        .expect("候选应当生成成功");
+    let 另一条 = service
+        .propose(指定内容候选(
+            2,
+            MemoryKind::Preference,
+            "用户不喜欢喝咖啡",
+        ))
+        .expect("候选应当生成成功");
+
+    service
+        .confirm(&一条.memory_id, "editor-1")
+        .expect("确认应当成功");
+    service
+        .confirm(&另一条.memory_id, "editor-1")
+        .expect("确认应当成功");
+
+    service
+        .merge(&另一条.memory_id, &一条.memory_id, "editor-1")
+        .expect("合并应当成功");
+
+    let 冲突 = service
+        .detect_conflicts("v-people-growdu")
+        .expect("冲突识别应当成功");
+    assert!(冲突.is_empty(), "裁决之后不该再有冲突");
+
+    let 保留 = service
+        .list(
+            "v-people-growdu",
+            &MemoryFilter::new().with_status(MemoryStatus::Confirmed),
+        )
+        .expect("列出应当成功");
+    assert_eq!(保留.len(), 1, "只留下被保留的那条");
+    assert_eq!(保留[0].memory_id, 一条.memory_id);
+}

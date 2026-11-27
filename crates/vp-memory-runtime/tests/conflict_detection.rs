@@ -365,3 +365,74 @@ fn 确认过的记忆状态不变() {
         .expect("记忆还在");
     assert_eq!(读回.status, MemoryStatus::Candidate, "识别冲突不改变记忆");
 }
+
+#[test]
+fn 保留一条已确认的记忆会让另一条被取代() {
+    let 仓储 = 假记忆仓储::new();
+    let 运行时 = 运行时(&仓储);
+
+    let 一条 = 运行时
+        .propose(提案(1, MemoryKind::Preference, "用户喜欢喝咖啡"))
+        .expect("候选应当生成");
+    let 另一条 = 运行时
+        .propose(提案(2, MemoryKind::Preference, "用户不喜欢喝咖啡"))
+        .expect("候选应当生成");
+    运行时
+        .confirm(&一条.memory_id, "editor-1")
+        .expect("确认应当成功");
+    运行时
+        .confirm(&另一条.memory_id, "editor-1")
+        .expect("确认应当成功");
+
+    运行时
+        .resolve_conflict(&一条.memory_id, &另一条.memory_id, "editor-1")
+        .expect("裁决应当成功");
+
+    let 保留 = 仓储
+        .load_item(&一条.memory_id)
+        .expect("读回应当成功")
+        .expect("记忆还在");
+    let 被取代 = 仓储
+        .load_item(&另一条.memory_id)
+        .expect("读回应当成功")
+        .expect("记忆还在");
+    assert_eq!(保留.status, MemoryStatus::Confirmed);
+    assert_eq!(被取代.status, MemoryStatus::Superseded);
+}
+
+#[test]
+fn 保留一条候选会先确认它并拒绝另一条候选() {
+    let 仓储 = 假记忆仓储::new();
+    let 运行时 = 运行时(&仓储);
+
+    let 一条 = 运行时
+        .propose(提案(1, MemoryKind::Preference, "用户喜欢喝咖啡"))
+        .expect("候选应当生成");
+    let 另一条 = 运行时
+        .propose(提案(2, MemoryKind::Preference, "用户不喜欢喝咖啡"))
+        .expect("候选应当生成");
+
+    运行时
+        .resolve_conflict(&一条.memory_id, &另一条.memory_id, "editor-1")
+        .expect("裁决应当成功");
+
+    let 保留 = 仓储
+        .load_item(&一条.memory_id)
+        .expect("读回应当成功")
+        .expect("记忆还在");
+    assert_eq!(保留.status, MemoryStatus::Confirmed, "保留的候选要进长期记忆");
+    assert_eq!(保留.confirmed_by.as_deref(), Some("editor-1"));
+
+    assert!(
+        仓储.load_item(&另一条.memory_id).expect("读回应当成功").is_none(),
+        "被拒绝的候选应当被删掉"
+    );
+}
+
+#[test]
+fn 裁决不存在的记忆会报错() {
+    let 仓储 = 假记忆仓储::new();
+    let 运行时 = 运行时(&仓储);
+
+    assert!(运行时.resolve_conflict("m-不存在", "m-也没有", "editor-1").is_err());
+}

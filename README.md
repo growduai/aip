@@ -1,13 +1,17 @@
 # v-people
 
-本机单机的数字人系统。当前已完成 **P0 工程骨架** 与 **P1 人格管理**：
+本机单机的数字人系统。当前已完成 **P0 工程骨架**、**P1 人格管理** 与
+**P2 知识与记忆**：
 
 - P0：领域契约、存储 schema、应用编排层与桌面端外壳
 - P1：Persona Runtime、人格编辑器、四类资产、版本比较、发布与回滚、
   Persona Anchor
+- P2：知识七态生命周期、四层核验、文档解析与导入、FTS5 全文检索、
+  记忆六类四态、人工确认写入、冲突识别与裁决
 
-对话与知识属 P2，Agent 与 Skill 属 P3，反馈与人格成长属 P4——
-里程碑边界以 `kernel.md` §13 与 V1.2 的里程碑表为准。
+对话属 P3（Agent Runtime 与 Task Runtime），反馈与人格成长属 P4——
+里程碑边界以 `kernel.md` §13、裁定记录 `docs/design-alignment-v1.0.md` §5.1
+与 V1.2 的里程碑表为准。
 
 ## 文档优先级
 
@@ -38,7 +42,7 @@ crates/
   vp-task-runtime/        任务运行时
   vp-application/         编排层：命令入口、服务、工作流
 apps/desktop/
-  src/                    React + TypeScript 前端（8 页路由骨架，人格页已实现）
+  src/                    React + TypeScript 前端（8 页路由骨架，人格、知识、记忆三页已实现）
   src-tauri/              Tauri 2 桌面壳（仓库唯一的组合根）
   contract/               前后端共享的契约文件
 migrations/               SQLite schema
@@ -67,6 +71,47 @@ tools/                    文档一致性校验脚本
 - 回滚不是抹掉历史，而是用目标版本的资产重新发布一个新版本。
 - 任务启动时固定人格版本，执行期间人格怎么变都不影响这次任务。
 - Persona Anchor 由首个发布确立、后续沿用，红线被删会被漂移检查发现。
+
+## 知识与记忆（P2 已实现）
+
+| 能力 | 位置 |
+|---|---|
+| 知识七态生命周期、四层核验引擎 | `crates/vp-domain/src/knowledge` |
+| 文档解析：Markdown / TXT / PDF / DOCX | `crates/vp-knowledge-runtime/src/parser.rs` |
+| 导入流水线：清洗 → 切块 → 核验 → 入库 → 索引 | `crates/vp-knowledge-runtime/src/runtime.rs` |
+| FTS5 全文索引与中文检索 | `crates/vp-storage/src/repository/search.rs` |
+| 记忆六类四态、事件与来源 | `crates/vp-domain/src/memory` |
+| 记忆候选、确认、修订、失效、合并 | `crates/vp-memory-runtime/src/runtime.rs` |
+| 冲突识别与人工裁决 | `crates/vp-memory-runtime/src/conflict.rs` |
+| 知识与记忆的编排服务 | `crates/vp-application/src/services` |
+| 知识页、记忆页 | `apps/desktop/src/pages/knowledge`、`apps/desktop/src/pages/memory` |
+
+要点：
+
+- 知识与记忆是两条分开的路：知识承载可独立核验的外部事实，
+  记忆是不承载事实的长期经验（`kernel.md` §2.2.2）。
+- 记忆的自动提取只产出候选，写入长期记忆必须人工确认且必须带确认人；
+  修订已确认的记忆会退回待确认（`kernel.md` §2.2.5）。
+- 核验分四层：L0 确定性、L1 结构、L2 语义、L3 人工。L0 失败驳回条目，
+  L1 失败退回候选补元数据，L2 不一致转人工复核，L3 由人裁决，
+  裁决结果写进核验记录。
+- **L2 语义核验默认关闭**：默认开启会在用户不知情时把本地资料发往远程
+  并产生不可预期费用（`kernel.md` §2.7.4）。未启用 L2 时置信度显示
+  「未核验」而不是数字。
+- 文件导入支持 Markdown、TXT、PDF、DOCX；原始文件落 `data/assets/knowledge/`，
+  条目来源指向落盘后的资产文件。图片、音视频与 URL 需要 OCR、转写与联网
+  能力，当前明确报不支持，而不是导入一堆乱码。
+- 冲突识别只做确定性召回（语气相反、取值不同），判定权归人：裁决时
+  保留的那条若是候选会先被确认，另一条若是候选就拒绝掉，
+  若是已确认记忆就标记为被取代。
+
+## 当前边界
+
+- 对话（Chat）属 P3：`kernel.md` §13.4 把对话、创作任务与工具调用一起
+  放在 P3，P2 交付的是知识与记忆两条链路。对话页仍是路由骨架。
+- 知识检索目前是 FTS5 全文检索；向量检索待 provider 能力就位后补上。
+- 记忆事件类型固定六种（数据库 CHECK 约束），「判定为不冲突」这类裁决
+  暂不落库，前端在会话内记住已忽略的冲突对。
 
 ## 环境要求
 
@@ -105,3 +150,6 @@ npm run desktop:build
   data/assets/…           导入、知识、语音、图像、音视频与作品
   config/                 实例配置
 ```
+
+知识导入的原始文件落在 `data/assets/knowledge/`，文件名保留原名，
+便于在界面上辨认来源。

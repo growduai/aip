@@ -6,8 +6,9 @@
 use std::sync::Mutex;
 
 use v_people_desktop_lib::memory::{
-    confirm_memory_of, expire_memory_of, list_memories_of, propose_memory_of,
-    reject_memory_of, revise_memory_of, ProposeMemoryRequest,
+    confirm_memory_of, detect_memory_conflicts_of, expire_memory_of, list_memories_of,
+    merge_memory_of, propose_memory_of, reject_memory_of, revise_memory_of,
+    ProposeMemoryRequest,
 };
 use v_people_desktop_lib::AppState;
 use vp_domain::memory::{MemoryKind, MemoryStatus};
@@ -126,4 +127,75 @@ fn 外部事实不进记忆() {
 
     assert!(propose_memory_of(&state, request).is_err());
     assert!(list_memories_of(&state).expect("列表应当读得到").is_empty());
+}
+
+/// 生成一条指定内容的候选。
+fn 指定内容请求(类型: MemoryKind, 内容: &str) -> ProposeMemoryRequest {
+    ProposeMemoryRequest {
+        memory_type: 类型,
+        content: 内容.into(),
+        confidence: None,
+        triage: MemoryTriage::Experience,
+        source_kind: "conversation".into(),
+        source_reference: None,
+    }
+}
+
+#[test]
+fn 互相矛盾的记忆会被挑出来并带上内容() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    propose_memory_of(&state, 指定内容请求(MemoryKind::Preference, "用户喜欢喝咖啡"))
+        .expect("候选应当生成成功");
+    propose_memory_of(&state, 指定内容请求(MemoryKind::Preference, "用户不喜欢喝咖啡"))
+        .expect("候选应当生成成功");
+
+    let 冲突 = detect_memory_conflicts_of(&state).expect("冲突识别应当成功");
+
+    assert_eq!(冲突.len(), 1);
+    assert_eq!(冲突[0].kind, "polarity");
+    let 内容: Vec<&str> = vec![冲突[0].left.content.as_str(), 冲突[0].right.content.as_str()];
+    assert!(内容.contains(&"用户喜欢喝咖啡"));
+    assert!(内容.contains(&"用户不喜欢喝咖啡"));
+}
+
+#[test]
+fn 裁决保留一条之后冲突不再出现() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let 一条 = propose_memory_of(&state, 指定内容请求(MemoryKind::Preference, "用户喜欢喝咖啡"))
+        .expect("候选应当生成成功");
+    let 另一条 =
+        propose_memory_of(&state, 指定内容请求(MemoryKind::Preference, "用户不喜欢喝咖啡"))
+            .expect("候选应当生成成功");
+
+    confirm_memory_of(&state, 一条.memory_id.clone(), None).expect("确认应当成功");
+    confirm_memory_of(&state, 另一条.memory_id.clone(), None).expect("确认应当成功");
+
+    merge_memory_of(
+        &state,
+        另一条.memory_id.clone(),
+        一条.memory_id.clone(),
+        None,
+    )
+    .expect("合并应当成功");
+
+    let 冲突 = detect_memory_conflicts_of(&state).expect("冲突识别应当成功");
+    assert!(冲突.is_empty(), "裁决之后不该再有冲突");
+}
+
+#[test]
+fn 没有矛盾的记忆不报冲突() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    propose_memory_of(&state, 指定内容请求(MemoryKind::Preference, "用户偏好源码级分析"))
+        .expect("候选应当生成成功");
+    propose_memory_of(&state, 指定内容请求(MemoryKind::Preference, "用户偏好图表优先"))
+        .expect("候选应当生成成功");
+
+    let 冲突 = detect_memory_conflicts_of(&state).expect("冲突识别应当成功");
+    assert!(冲突.is_empty());
 }

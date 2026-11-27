@@ -69,6 +69,8 @@ pub fn run() {
             memory::revise_memory,
             memory::expire_memory,
             memory::merge_memory,
+            memory::detect_memory_conflicts,
+            memory::resolve_memory_conflict,
             memory::list_memory_events,
             memory::list_memory_sources,
         ])

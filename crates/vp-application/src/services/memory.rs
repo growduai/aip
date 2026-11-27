@@ -9,7 +9,7 @@
 use vp_domain::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemoryKind, MemorySource};
 use vp_domain::ports::{MemoryRepository, RepositoryError};
 use vp_memory_runtime::{
-    MemoryError as RuntimeError, MemoryProposal, MemoryRuntime,
+    MemoryConflict, MemoryError as RuntimeError, MemoryProposal, MemoryRuntime,
 };
 
 /// 记忆编排错误。
@@ -81,6 +81,24 @@ impl<'a> MemoryService<'a> {
     /// 合并记忆。
     pub fn merge(&self, memory_id: &str, into_id: &str, actor: &str) -> Result<(), MemoryError> {
         self.runtime().merge(memory_id, into_id, actor)?;
+        Ok(())
+    }
+
+    /// 找出互相矛盾的记忆候选对。
+    ///
+    /// 只做召回，判定权归人：系统不自动改写也不自动删除任何记忆。
+    pub fn detect_conflicts(&self, person_id: &str) -> Result<Vec<MemoryConflict>, MemoryError> {
+        Ok(self.runtime().detect_conflicts(person_id)?)
+    }
+
+    /// 裁决一对冲突：保留 keep_id，处置另一条。
+    pub fn resolve_conflict(
+        &self,
+        keep_id: &str,
+        drop_id: &str,
+        actor: &str,
+    ) -> Result<(), MemoryError> {
+        self.runtime().resolve_conflict(keep_id, drop_id, actor)?;
         Ok(())
     }
 

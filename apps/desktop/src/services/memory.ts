@@ -56,6 +56,18 @@ export interface MemorySource {
   occurred_at: string | null;
 }
 
+/** 冲突种类：`polarity` 语气相反，`value` 取值不同。 */
+export type ConflictKind = 'polarity' | 'value';
+
+/** 一对互相矛盾的记忆候选。 */
+export interface MemoryConflict {
+  left: MemoryItem;
+  right: MemoryItem;
+  kind: ConflictKind;
+  similarity: number;
+  note: string;
+}
+
 /** 候选请求。 */
 export interface ProposeMemoryRequest {
   type: MemoryType;
@@ -108,6 +120,28 @@ export async function reviseMemory(
 /** 标记记忆失效。 */
 export async function expireMemory(memoryId: string, actor?: string): Promise<void> {
   return await invoke<void>(contract.commands.expire, { memoryId, actor: actor ?? null });
+}
+
+/** 找出互相矛盾的记忆候选对。 */
+export async function fetchMemoryConflicts(): Promise<MemoryConflict[]> {
+  return await invoke<MemoryConflict[]>(contract.commands.conflicts);
+}
+
+/**
+ * 裁决一对冲突：保留 keepId，处置另一条。
+ *
+ * 被处置的那条若是候选就拒绝掉，若是已确认记忆就标记为被取代。
+ */
+export async function resolveMemoryConflict(
+  keepId: string,
+  dropId: string,
+  actor?: string,
+): Promise<void> {
+  return await invoke<void>(contract.commands.resolveConflict, {
+    keepId,
+    dropId,
+    actor: actor ?? null,
+  });
 }
 
 /** 读取记忆事件。 */

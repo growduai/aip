@@ -9,10 +9,11 @@
 //! 真正的逻辑在 `*_of(&AppState)` 里——后者可以被测试直接调用
 //! （Tauri 的 `State` 没有公开构造方式）。
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 use vp_application::services::memory::MemoryService;
 use vp_domain::memory::{MemoryEvent, MemoryItem, MemoryKind, MemorySource};
+use vp_domain::ports::MemoryRepository;
 use vp_memory_runtime::{MemoryProposal, MemoryTriage};
 use vp_storage::repository::OwnedMemoryRepository;
 
@@ -40,6 +41,21 @@ pub struct ProposeMemoryRequest {
     /// 来源内的具体指向。
     #[serde(default)]
     pub source_reference: Option<String>,
+}
+
+/// 记忆冲突候选（前端展示用）。
+#[derive(Debug, Clone, Serialize)]
+pub struct MemoryConflictDto {
+    /// 左侧记忆。
+    pub left: MemoryItem,
+    /// 右侧记忆。
+    pub right: MemoryItem,
+    /// 冲突种类：`polarity` 或 `value`。
+    pub kind: String,
+    /// 相似度。
+    pub similarity: f64,
+    /// 为什么判为冲突。
+    pub note: String,
 }
 
 /// 列出当前数字人的全部记忆。
@@ -209,6 +225,68 @@ pub fn merge_memory_of(
     let service = MemoryService::new(&*memory);
     let actor = actor.unwrap_or_else(|| DEFAULT_ACTOR.to_string());
     service.merge(&memory_id, &into_id, &actor).map_err(to_string)
+}
+
+/// 找出互相矛盾的记忆候选对。
+#[tauri::command]
+pub fn detect_memory_conflicts(state: State<'_, AppState>) -> Result<Vec<MemoryConflictDto>, String> {
+    detect_memory_conflicts_of(&state)
+}
+
+/// 找出互相矛盾的记忆候选对。
+///
+/// 只做召回：冲突判定权归人，系统不自动改写也不自动删除任何记忆。
+pub fn detect_memory_conflicts_of(state: &AppState) -> Result<Vec<MemoryConflictDto>, String> {
+    let memory = lock(state)?;
+    let service = MemoryService::new(&*memory);
+    let person_id = state.instance.person_id.clone();
+
+    let 冲突 = service.detect_conflicts(&person_id).map_err(to_string)?;
+    let mut 结果 = Vec::with_capacity(冲突.len());
+    for 命中 in 冲突 {
+        let 左边 = memory
+            .load_item(&命中.left_id)
+            .map_err(to_string)?
+            .ok_or_else(|| format!("找不到记忆：{}", 命中.left_id))?;
+        let 右边 = memory
+            .load_item(&命中.right_id)
+            .map_err(to_string)?
+            .ok_or_else(|| format!("找不到记忆：{}", 命中.right_id))?;
+        结果.push(MemoryConflictDto {
+            left: 左边,
+            right: 右边,
+            kind: 命中.kind.as_str().to_string(),
+            similarity: 命中.similarity,
+            note: 命中.note,
+        });
+    }
+    Ok(结果)
+}
+
+/// 裁决一对冲突：保留 keep_id，处置另一条。
+#[tauri::command]
+pub fn resolve_memory_conflict(
+    state: State<'_, AppState>,
+    keep_id: String,
+    drop_id: String,
+    actor: Option<String>,
+) -> Result<(), String> {
+    resolve_memory_conflict_of(&state, keep_id, drop_id, actor)
+}
+
+/// 裁决一对冲突：保留 keep_id，处置另一条。
+pub fn resolve_memory_conflict_of(
+    state: &AppState,
+    keep_id: String,
+    drop_id: String,
+    actor: Option<String>,
+) -> Result<(), String> {
+    let memory = lock(state)?;
+    let service = MemoryService::new(&*memory);
+    let actor = actor.unwrap_or_else(|| DEFAULT_ACTOR.to_string());
+    service
+        .resolve_conflict(&keep_id, &drop_id, &actor)
+        .map_err(to_string)
 }
 
 /// 读取记忆事件。
