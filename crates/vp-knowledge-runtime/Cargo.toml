@@ -13,3 +13,4 @@ vp-common = { workspace = true }
 thiserror = { workspace = true }
 sha2 = { workspace = true }
 chrono = { workspace = true }
+uuid = { workspace = true }
