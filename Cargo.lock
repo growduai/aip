@@ -4058,6 +4058,8 @@ dependencies = [
  "vp-common",
  "vp-domain",
  "vp-governance-runtime",
+ "vp-knowledge-runtime",
+ "vp-memory-runtime",
  "vp-persona-runtime",
  "vp-storage",
  "vp-task-runtime",
