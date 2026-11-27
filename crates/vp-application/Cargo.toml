@@ -13,6 +13,8 @@ vp-common = { workspace = true }
 vp-persona-runtime = { workspace = true }
 vp-task-runtime = { workspace = true }
 vp-governance-runtime = { workspace = true }
+thiserror = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 toml = { workspace = true }

@@ -8,6 +8,7 @@
 //! （`kernel.md` §8.1 约束 3）。
 
 pub mod anchor;
+pub mod compare;
 pub mod context;
 pub mod policy;
 pub mod runtime;
@@ -16,6 +17,7 @@ pub use anchor::{
     check_drift, check_output, AnchorDrift, ConsistencyReport, ConsistencyViolation, DriftReport,
     PersonaAnchor,
 };
+pub use compare::{diff, field_value, FieldChange};
 pub use context::PersonaRuntimeContext;
 pub use policy::{PersonaLoadPolicy, ALWAYS_LOADED, BASELINE};
 pub use runtime::{PersonaError, PersonaRuntime};

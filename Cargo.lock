@@ -4049,7 +4049,9 @@ name = "vp-application"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "serde_json",
  "tempfile",
+ "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
  "vp-common",
  "vp-domain",

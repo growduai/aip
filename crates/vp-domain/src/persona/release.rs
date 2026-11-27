@@ -138,6 +138,25 @@ impl PersonaRelease {
     pub fn rollback_target(&self) -> Option<&str> {
         self.previous_release_id.as_deref()
     }
+
+    /// 以同样的资产派生一个新版本。
+    ///
+    /// 用于回滚：回滚不是抹掉历史，而是用目标版本的资产重新发布一个新版本。
+    /// 锚点快照随源版本一并带过去——锚点是历史基准，不能在回滚时被重置。
+    pub fn derive_from(release_id: impl Into<String>, source: &PersonaRelease) -> Self {
+        Self {
+            release_id: release_id.into(),
+            person_id: source.person_id.clone(),
+            status: ReleaseStatus::Draft,
+            previous_release_id: None,
+            anchor_snapshot: source.anchor_snapshot.clone(),
+            evaluation_id: None,
+            approved_by: None,
+            created_at: Utc::now(),
+            published_at: None,
+            items: source.items.clone(),
+        }
+    }
 }
 
 /// 单类资产的校验和：取该资产规范化 JSON 的 SHA-256。
