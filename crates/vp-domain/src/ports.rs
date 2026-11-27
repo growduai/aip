@@ -7,6 +7,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::knowledge::{KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource};
 use crate::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use crate::task::{Task, TaskContextSnapshot};
 
@@ -101,4 +102,35 @@ pub trait TaskRepository {
 
     /// 读取任务的执行上下文快照。
     fn load_context(&self, task_id: &str) -> Result<Option<TaskContextSnapshot>, RepositoryError>;
+}
+
+/// 知识仓储。
+pub trait KnowledgeRepository {
+    /// 保存知识条目。同一个 `knowledge_id` 重复保存是覆盖写入。
+    fn save_item(&self, item: &KnowledgeItem) -> Result<(), RepositoryError>;
+
+    /// 读取知识条目。
+    fn load_item(&self, knowledge_id: &str) -> Result<Option<KnowledgeItem>, RepositoryError>;
+
+    /// 列出某个数字人的知识条目，按更新时间倒序。
+    fn list_items(
+        &self,
+        person_id: &str,
+        filter: &KnowledgeFilter,
+    ) -> Result<Vec<KnowledgeItem>, RepositoryError>;
+
+    /// 删除知识条目，切片与来源随之删除。
+    fn delete_item(&self, knowledge_id: &str) -> Result<(), RepositoryError>;
+
+    /// 保存知识切片。
+    fn save_chunks(&self, chunks: &[KnowledgeChunk]) -> Result<(), RepositoryError>;
+
+    /// 读取某个条目的全部切片，按切片序号排列。
+    fn list_chunks(&self, knowledge_id: &str) -> Result<Vec<KnowledgeChunk>, RepositoryError>;
+
+    /// 保存知识来源。
+    fn save_source(&self, source: &KnowledgeSource) -> Result<(), RepositoryError>;
+
+    /// 读取某个条目的全部来源。
+    fn list_sources(&self, knowledge_id: &str) -> Result<Vec<KnowledgeSource>, RepositoryError>;
 }

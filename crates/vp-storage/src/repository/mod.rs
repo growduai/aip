@@ -2,12 +2,14 @@
 //!
 //! 接口定义在 `vp_domain::ports`，本模块提供 SQLite 适配。
 
+pub mod knowledge;
 pub mod persona;
 pub mod person;
 pub mod owned;
 pub mod task;
 
-pub use owned::{OwnedPersonaRepository, OwnedPersonRepository, OwnedTaskRepository};
+pub use knowledge::SqliteKnowledgeRepository;
+pub use owned::{OwnedKnowledgeRepository, OwnedPersonaRepository, OwnedPersonRepository, OwnedTaskRepository};
 pub use persona::SqlitePersonaRepository;
 pub use person::SqlitePersonRepository;
 pub use task::SqliteTaskRepository;

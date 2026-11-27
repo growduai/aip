@@ -9,12 +9,17 @@
 use std::path::Path;
 
 use rusqlite::Connection;
+use vp_domain::knowledge::{KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource};
 use vp_domain::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
-use vp_domain::ports::{PersonRepository, PersonaRepository, RepositoryError, TaskRepository};
+use vp_domain::ports::{
+    KnowledgeRepository, PersonRepository, PersonaRepository, RepositoryError, TaskRepository,
+};
 use vp_domain::task::{Task, TaskContextSnapshot};
 
 use crate::error::StorageError;
-use crate::repository::{SqlitePersonaRepository, SqlitePersonRepository, SqliteTaskRepository};
+use crate::repository::{
+    SqliteKnowledgeRepository, SqlitePersonaRepository, SqlitePersonRepository, SqliteTaskRepository,
+};
 
 /// 自持连接的数字人仓储。
 #[derive(Debug)]
@@ -129,5 +134,58 @@ impl TaskRepository for OwnedTaskRepository {
 
     fn load_context(&self, task_id: &str) -> Result<Option<TaskContextSnapshot>, RepositoryError> {
         SqliteTaskRepository::new(&self.conn).load_context(task_id)
+    }
+}
+
+/// 自持连接的知识仓储。
+#[derive(Debug)]
+pub struct OwnedKnowledgeRepository {
+    conn: Connection,
+}
+
+impl OwnedKnowledgeRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl KnowledgeRepository for OwnedKnowledgeRepository {
+    fn save_item(&self, item: &KnowledgeItem) -> Result<(), RepositoryError> {
+        SqliteKnowledgeRepository::new(&self.conn).save_item(item)
+    }
+
+    fn load_item(&self, knowledge_id: &str) -> Result<Option<KnowledgeItem>, RepositoryError> {
+        SqliteKnowledgeRepository::new(&self.conn).load_item(knowledge_id)
+    }
+
+    fn list_items(
+        &self,
+        person_id: &str,
+        filter: &KnowledgeFilter,
+    ) -> Result<Vec<KnowledgeItem>, RepositoryError> {
+        SqliteKnowledgeRepository::new(&self.conn).list_items(person_id, filter)
+    }
+
+    fn delete_item(&self, knowledge_id: &str) -> Result<(), RepositoryError> {
+        SqliteKnowledgeRepository::new(&self.conn).delete_item(knowledge_id)
+    }
+
+    fn save_chunks(&self, chunks: &[KnowledgeChunk]) -> Result<(), RepositoryError> {
+        SqliteKnowledgeRepository::new(&self.conn).save_chunks(chunks)
+    }
+
+    fn list_chunks(&self, knowledge_id: &str) -> Result<Vec<KnowledgeChunk>, RepositoryError> {
+        SqliteKnowledgeRepository::new(&self.conn).list_chunks(knowledge_id)
+    }
+
+    fn save_source(&self, source: &KnowledgeSource) -> Result<(), RepositoryError> {
+        SqliteKnowledgeRepository::new(&self.conn).save_source(source)
+    }
+
+    fn list_sources(&self, knowledge_id: &str) -> Result<Vec<KnowledgeSource>, RepositoryError> {
+        SqliteKnowledgeRepository::new(&self.conn).list_sources(knowledge_id)
     }
 }

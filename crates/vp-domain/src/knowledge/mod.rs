@@ -3,10 +3,12 @@
 //! 依据 `kernel.md` §2.7：知识条目有七态生命周期，核验分四层，
 //! 前两层必开、后两层按需，且有三条硬约束。
 
+pub mod filter;
 pub mod item;
 pub mod lifecycle;
 pub mod verification;
 
+pub use filter::KnowledgeFilter;
 pub use item::{
     KnowledgeChunk, KnowledgeItem, KnowledgeItemError, KnowledgeSource, KnowledgeTransitionError,
     Sensitivity, SensitivityParseError,
