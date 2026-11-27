@@ -12,17 +12,18 @@ use rusqlite::Connection;
 use vp_domain::knowledge::{
     KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource, SearchHit, SearchQuery,
 };
+use vp_domain::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use vp_domain::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use vp_domain::ports::{
-    KnowledgeRepository, KnowledgeSearchRepository, PersonRepository, PersonaRepository,
-    RepositoryError, TaskRepository,
+    KnowledgeRepository, KnowledgeSearchRepository, MemoryRepository, PersonRepository,
+    PersonaRepository, RepositoryError, TaskRepository,
 };
 use vp_domain::task::{Task, TaskContextSnapshot};
 
 use crate::error::StorageError;
 use crate::repository::{
-    SqliteKnowledgeRepository, SqliteKnowledgeSearchRepository, SqlitePersonaRepository,
-    SqlitePersonRepository, SqliteTaskRepository,
+    SqliteKnowledgeRepository, SqliteKnowledgeSearchRepository, SqliteMemoryRepository,
+    SqlitePersonaRepository, SqlitePersonRepository, SqliteTaskRepository,
 };
 
 /// 自持连接的数字人仓储。
@@ -216,5 +217,58 @@ impl KnowledgeSearchRepository for OwnedKnowledgeSearchRepository {
 
     fn search(&self, query: &SearchQuery) -> Result<Vec<SearchHit>, RepositoryError> {
         SqliteKnowledgeSearchRepository::new(&self.conn).search(query)
+    }
+}
+
+/// 自持连接的记忆仓储。
+#[derive(Debug)]
+pub struct OwnedMemoryRepository {
+    conn: Connection,
+}
+
+impl OwnedMemoryRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl MemoryRepository for OwnedMemoryRepository {
+    fn save_item(&self, item: &MemoryItem) -> Result<(), RepositoryError> {
+        SqliteMemoryRepository::new(&self.conn).save_item(item)
+    }
+
+    fn load_item(&self, memory_id: &str) -> Result<Option<MemoryItem>, RepositoryError> {
+        SqliteMemoryRepository::new(&self.conn).load_item(memory_id)
+    }
+
+    fn list_items(
+        &self,
+        person_id: &str,
+        filter: &MemoryFilter,
+    ) -> Result<Vec<MemoryItem>, RepositoryError> {
+        SqliteMemoryRepository::new(&self.conn).list_items(person_id, filter)
+    }
+
+    fn delete_item(&self, memory_id: &str) -> Result<(), RepositoryError> {
+        SqliteMemoryRepository::new(&self.conn).delete_item(memory_id)
+    }
+
+    fn append_event(&self, event: &MemoryEvent) -> Result<(), RepositoryError> {
+        SqliteMemoryRepository::new(&self.conn).append_event(event)
+    }
+
+    fn list_events(&self, memory_id: &str) -> Result<Vec<MemoryEvent>, RepositoryError> {
+        SqliteMemoryRepository::new(&self.conn).list_events(memory_id)
+    }
+
+    fn save_source(&self, source: &MemorySource) -> Result<(), RepositoryError> {
+        SqliteMemoryRepository::new(&self.conn).save_source(source)
+    }
+
+    fn list_sources(&self, memory_id: &str) -> Result<Vec<MemorySource>, RepositoryError> {
+        SqliteMemoryRepository::new(&self.conn).list_sources(memory_id)
     }
 }
