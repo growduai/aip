@@ -1,7 +1,13 @@
 # v-people
 
-本机单机的数字人系统。当前处于 **P0 工程骨架** 阶段：领域契约、存储 schema、
-应用编排层与桌面端外壳已经就位，各页面的业务能力尚未实现。
+本机单机的数字人系统。当前已完成 **P0 工程骨架** 与 **P1 人格管理**：
+
+- P0：领域契约、存储 schema、应用编排层与桌面端外壳
+- P1：Persona Runtime、人格编辑器、四类资产、版本比较、发布与回滚、
+  Persona Anchor
+
+对话与知识属 P2，Agent 与 Skill 属 P3，反馈与人格成长属 P4——
+里程碑边界以 `kernel.md` §13 与 V1.2 的里程碑表为准。
 
 ## 文档优先级
 
@@ -32,7 +38,7 @@ crates/
   vp-task-runtime/        任务运行时
   vp-application/         编排层：命令入口、服务、工作流
 apps/desktop/
-  src/                    React + TypeScript 前端（8 页路由骨架）
+  src/                    React + TypeScript 前端（8 页路由骨架，人格页已实现）
   src-tauri/              Tauri 2 桌面壳（仓库唯一的组合根）
   contract/               前后端共享的契约文件
 migrations/               SQLite schema
@@ -42,6 +48,25 @@ tools/                    文档一致性校验脚本
 依赖方向由 `crates/vp-application/tests/workspace_layout.rs` 守卫：
 领域层不碰界面与供应商，运行时只走仓储接口而非具体存储，
 只有存储层可以直接依赖数据库驱动，组合职责只允许出现在桌面壳。
+
+## 人格（P1 已实现）
+
+| 能力 | 位置 |
+|---|---|
+| 人格加载、版本解析、约束生成、运行上下文 | `crates/vp-persona-runtime` |
+| Persona Anchor、漂移检查、一致性检查 | `crates/vp-persona-runtime/src/anchor.rs` |
+| 字段级版本比较 | `crates/vp-persona-runtime/src/compare.rs` |
+| 草稿、发布、回滚、任务版本绑定 | `crates/vp-application/src/services/persona.rs` |
+| 编辑器、页签、变更等级、版本比较 | `apps/desktop/src/pages/persona` |
+
+要点：
+
+- 人格契约是声明式资产，按任务类型**选择性加载**，恒定层（身份、红线、禁语、
+  安全约束）永远在场——不把所有资产无差别拼进上下文（`kernel.md` §2.1.3）。
+- 发布必须留下审批人、评测记录与明确的回滚目标（`kernel.md` §2.4.4、§7.3）。
+- 回滚不是抹掉历史，而是用目标版本的资产重新发布一个新版本。
+- 任务启动时固定人格版本，执行期间人格怎么变都不影响这次任务。
+- Persona Anchor 由首个发布确立、后续沿用，红线被删会被漂移检查发现。
 
 ## 环境要求
 
