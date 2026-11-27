@@ -136,6 +136,25 @@ impl PersonaAsset {
         }
     }
 
+    /// 资产校验和：取该资产规范化 JSON 的 SHA-256。
+    ///
+    /// 发布版本记录校验和；加载方据此判断资产是否在发布之后被改动过。
+    /// 写入与读取两侧必须用同一个实现，否则校验和无从比较。
+    pub fn checksum(&self) -> String {
+        use sha2::{Digest, Sha256};
+
+        let canonical = match self {
+            PersonaAsset::Identity(value) => serde_json::to_vec(value),
+            PersonaAsset::Tone(value) => serde_json::to_vec(value),
+            PersonaAsset::Stance(value) => serde_json::to_vec(value),
+            PersonaAsset::Taste(value) => serde_json::to_vec(value),
+        }
+        .expect("资产可序列化");
+
+        let digest = Sha256::digest(&canonical);
+        digest.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
     /// 取出身份资产；类别不匹配时返回 `None`。
     pub fn as_identity(&self) -> Option<&Identity> {
         match self {

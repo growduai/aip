@@ -5,10 +5,9 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::change_level::AssetKind;
-use super::contract::{ContractError, PersonaContract};
+use super::contract::{ContractError, PersonaAsset, PersonaContract};
 
 /// 发布版本状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,7 +87,7 @@ impl PersonaRelease {
             .map(|kind| ReleaseItem {
                 asset_kind: kind,
                 asset_id: format!("{}:{}:{asset_version}", contract.person_id, kind.as_str()),
-                asset_version: 1,
+                asset_version,
                 checksum: asset_checksum(contract, kind),
             })
             .collect();
@@ -143,15 +142,13 @@ impl PersonaRelease {
 
 /// 单类资产的校验和：取该资产规范化 JSON 的 SHA-256。
 fn asset_checksum(contract: &PersonaContract, kind: AssetKind) -> String {
-    let canonical = match kind {
-        AssetKind::Identity => serde_json::to_vec(&contract.identity),
-        AssetKind::Tone => serde_json::to_vec(&contract.tone),
-        AssetKind::Stance => serde_json::to_vec(&contract.stance),
-        AssetKind::Taste => serde_json::to_vec(&contract.taste),
-    }
-    .expect("资产可序列化");
-    let digest = Sha256::digest(&canonical);
-    digest.iter().map(|b| format!("{b:02x}")).collect()
+    let asset = match kind {
+        AssetKind::Identity => PersonaAsset::Identity(contract.identity.clone()),
+        AssetKind::Tone => PersonaAsset::Tone(contract.tone.clone()),
+        AssetKind::Stance => PersonaAsset::Stance(contract.stance.clone()),
+        AssetKind::Taste => PersonaAsset::Taste(contract.taste.clone()),
+    };
+    asset.checksum()
 }
 
 #[cfg(test)]
@@ -231,5 +228,18 @@ mod tests {
         let mut c = 契约();
         c.identity.display_name.clear();
         assert!(PersonaRelease::new_draft("r1", &c).is_err());
+    }
+
+    #[test]
+    fn 发布版本引用它自己声明的资产版本() {
+        // 资产版本必须与创建时传入的一致：写成固定的 1 会让指向 v2 资产的
+        // 发布版本实际引用 v1，解析时拿到的就是旧资产。
+        let c = 契约();
+        let release = PersonaRelease::new_draft_with_version("r1", &c, 2).expect("创建草稿");
+
+        for item in &release.items {
+            assert_eq!(item.asset_version, 2, "资产版本被写死了");
+            assert!(item.asset_id.ends_with(":2"), "资产标识也应带上版本号");
+        }
     }
 }
