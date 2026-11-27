@@ -1,0 +1,127 @@
+//! 任务恢复决策。
+//!
+//! 依据 `kernel.md` §2.6.3：应用异常退出后要能识别未执行、执行中未完成、
+//! 已完成、失败等待重试的任务；恢复时必须根据任务步骤的**幂等性**决定
+//! 是继续、重试还是要求人工处理，不能盲目重复执行所有步骤。
+//!
+//! **事件只负责通知，SQLite 中的任务状态才是恢复依据。**
+//! 这里的输入只有任务主记录与它的步骤列表，不依赖任何通知通道。
+
+use vp_domain::ports::{RepositoryError, TaskRepository};
+use vp_domain::task::{StepStatus, Task, TaskStatus, TaskStep};
+
+/// 恢复决策。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecoveryDecision {
+    /// 任务已经结束，不需要恢复。
+    Finished,
+
+    /// 从第几步继续执行。
+    Resume {
+        task_id: String,
+        next_step: i64,
+    },
+
+    /// 重试某一步。
+    Retry {
+        task_id: String,
+        step_id: String,
+        step_seq: i64,
+    },
+
+    /// 需要人工处理：这一步不能自动重跑。
+    NeedsHuman {
+        task_id: String,
+        step_id: String,
+        step_seq: i64,
+        reason: String,
+    },
+}
+
+/// 判断一个任务该怎么恢复。
+///
+/// 判据按「这一步做过什么」来定，不看任务停在哪一个状态：
+///
+/// - 已完成 → 结果留着，下一步继续（复用已有输出，不重跑）。
+/// - 已跳过 → 下一步继续。
+/// - 待执行 → 从这一步继续。
+/// - 失败 → 重试这一步：失败意味着这一步没做完。
+/// - 执行中 → 有幂等键才重试；没有幂等键就要求人工处理，
+///   因为重跑一个没有幂等保证的半途步骤可能造成重复副作用。
+pub fn decide_recovery(task: &Task, steps: &[TaskStep]) -> RecoveryDecision {
+    if !task.status.is_recoverable() {
+        return RecoveryDecision::Finished;
+    }
+
+    let 当前步 = steps
+        .iter()
+        .find(|s| s.seq == task.current_step)
+        .or_else(|| steps.iter().max_by_key(|s| s.seq));
+
+    let Some(step) = 当前步 else {
+        // 还没有任何步骤：从任务记录的当前步骤开始。
+        return RecoveryDecision::Resume {
+            task_id: task.task_id.clone(),
+            next_step: task.current_step,
+        };
+    };
+
+    match step.status {
+        StepStatus::Completed | StepStatus::Skipped => RecoveryDecision::Resume {
+            task_id: task.task_id.clone(),
+            next_step: step.seq + 1,
+        },
+        StepStatus::Pending => RecoveryDecision::Resume {
+            task_id: task.task_id.clone(),
+            next_step: step.seq,
+        },
+        StepStatus::Failed => RecoveryDecision::Retry {
+            task_id: task.task_id.clone(),
+            step_id: step.step_id.clone(),
+            step_seq: step.seq,
+        },
+        StepStatus::Running => {
+            if step.has_idempotency_key() {
+                RecoveryDecision::Retry {
+                    task_id: task.task_id.clone(),
+                    step_id: step.step_id.clone(),
+                    step_seq: step.seq,
+                }
+            } else {
+                RecoveryDecision::NeedsHuman {
+                    task_id: task.task_id.clone(),
+                    step_id: step.step_id.clone(),
+                    step_seq: step.seq,
+                    reason: "这一步没有幂等键，自动重跑可能造成重复副作用".into(),
+                }
+            }
+        }
+    }
+}
+
+/// 需要在启动时扫描恢复的状态。
+pub fn recoverable_statuses() -> Vec<TaskStatus> {
+    TaskStatus::all()
+        .into_iter()
+        .filter(|s| s.is_recoverable())
+        .collect()
+}
+
+/// 扫描某个数字人的未完成任务，给出每个任务的恢复决策。
+///
+/// 只看任务主记录里的状态；已结束的任务不在结果里。
+pub fn scan_recoverable(
+    repo: &dyn TaskRepository,
+    person_id: &str,
+) -> Result<Vec<(Task, RecoveryDecision)>, RepositoryError> {
+    let statuses = recoverable_statuses();
+    let tasks = repo.list_tasks(person_id, &statuses)?;
+
+    let mut 结果 = Vec::new();
+    for task in tasks {
+        let steps = repo.list_steps(&task.task_id)?;
+        let decision = decide_recovery(&task, &steps);
+        结果.push((task, decision));
+    }
+    Ok(结果)
+}

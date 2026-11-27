@@ -10,3 +10,6 @@ description = "任务运行时：生命周期状态机、步骤管理、持久�
 [dependencies]
 vp-domain = { workspace = true }
 vp-common = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+chrono = { workspace = true }

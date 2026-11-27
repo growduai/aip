@@ -1,0 +1,245 @@
+//! 任务恢复决策的行为测试。
+//!
+//! 依据 `kernel.md` §2.6.3：恢复时必须根据任务步骤的**幂等性**决定
+//! 是继续、重试还是要求人工处理，不能盲目重复执行所有步骤。
+
+mod common;
+
+use common::假任务仓储;
+use vp_domain::ports::TaskRepository;
+use vp_domain::task::{StepStatus, Task, TaskStatus, TaskStep};
+use vp_task_runtime::{decide_recovery, scan_recoverable, RecoveryDecision};
+
+fn 运行中的任务() -> Task {
+    let mut task = Task::new("v-people-growdu", "t-001", "chat").expect("任务参数应当合法");
+    task.transition_to(TaskStatus::Validating).unwrap();
+    task.transition_to(TaskStatus::Pending).unwrap();
+    task.transition_to(TaskStatus::Running).unwrap();
+    task
+}
+
+fn 步骤(seq: i64, status: StepStatus, 幂等键: Option<&str>) -> TaskStep {
+    let mut step = TaskStep::new("t-001", format!("step-{seq}"), seq, "检索知识")
+        .expect("步骤参数应当合法");
+    if let Some(键) = 幂等键 {
+        step.set_idempotency_key(键);
+    }
+    match status {
+        StepStatus::Pending => {}
+        StepStatus::Running => {
+            step.start().unwrap();
+        }
+        StepStatus::Completed => {
+            step.start().unwrap();
+            step.complete("输出").unwrap();
+        }
+        StepStatus::Failed => {
+            step.start().unwrap();
+            step.fail("超时").unwrap();
+        }
+        StepStatus::Skipped => {
+            step.skip().unwrap();
+        }
+    }
+    step
+}
+
+#[test]
+fn 已结束的任务不需要恢复() {
+    let mut task = 运行中的任务();
+    task.transition_to(TaskStatus::Completed).unwrap();
+
+    let decision = decide_recovery(&task, &[]);
+    assert_eq!(decision, RecoveryDecision::Finished);
+}
+
+#[test]
+fn 没有步骤时从当前步骤继续() {
+    let task = 运行中的任务();
+
+    let decision = decide_recovery(&task, &[]);
+    assert_eq!(
+        decision,
+        RecoveryDecision::Resume {
+            task_id: "t-001".into(),
+            next_step: 0,
+        }
+    );
+}
+
+#[test]
+fn 完成的步骤之后从下一步继续() {
+    let mut task = 运行中的任务();
+    task.set_current_step(0).unwrap();
+
+    let decision = decide_recovery(&task, &[步骤(0, StepStatus::Completed, None)]);
+    assert_eq!(
+        decision,
+        RecoveryDecision::Resume {
+            task_id: "t-001".into(),
+            next_step: 1,
+        },
+        "做完的步骤不该重跑"
+    );
+}
+
+#[test]
+fn 跳过的步骤之后从下一步继续() {
+    let mut task = 运行中的任务();
+    task.set_current_step(0).unwrap();
+
+    let decision = decide_recovery(&task, &[步骤(0, StepStatus::Skipped, None)]);
+    assert_eq!(
+        decision,
+        RecoveryDecision::Resume {
+            task_id: "t-001".into(),
+            next_step: 1,
+        }
+    );
+}
+
+#[test]
+fn 待执行的步骤从该步继续() {
+    let mut task = 运行中的任务();
+    task.set_current_step(0).unwrap();
+
+    let decision = decide_recovery(&task, &[步骤(0, StepStatus::Pending, None)]);
+    assert_eq!(
+        decision,
+        RecoveryDecision::Resume {
+            task_id: "t-001".into(),
+            next_step: 0,
+        }
+    );
+}
+
+#[test]
+fn 失败的步骤要重试() {
+    let mut task = 运行中的任务();
+    task.set_current_step(0).unwrap();
+
+    let decision = decide_recovery(&task, &[步骤(0, StepStatus::Failed, None)]);
+    assert_eq!(
+        decision,
+        RecoveryDecision::Retry {
+            task_id: "t-001".into(),
+            step_id: "step-0".into(),
+            step_seq: 0,
+        },
+        "失败意味着这一步没做完，可以重来"
+    );
+}
+
+#[test]
+fn 执行中且有幂等键的步骤要重试() {
+    let mut task = 运行中的任务();
+    task.set_current_step(0).unwrap();
+
+    let decision = decide_recovery(
+        &task,
+        &[步骤(0, StepStatus::Running, Some("search:逻辑解码"))],
+    );
+    assert_eq!(
+        decision,
+        RecoveryDecision::Retry {
+            task_id: "t-001".into(),
+            step_id: "step-0".into(),
+            step_seq: 0,
+        }
+    );
+}
+
+#[test]
+fn 执行中且没有幂等键的步骤要人工处理() {
+    let mut task = 运行中的任务();
+    task.set_current_step(0).unwrap();
+
+    let decision = decide_recovery(&task, &[步骤(0, StepStatus::Running, None)]);
+    match decision {
+        RecoveryDecision::NeedsHuman {
+            task_id,
+            step_id,
+            step_seq,
+            reason,
+        } => {
+            assert_eq!(task_id, "t-001");
+            assert_eq!(step_id, "step-0");
+            assert_eq!(step_seq, 0);
+            assert!(!reason.is_empty(), "要说清楚为什么不能自动重跑");
+        }
+        other => panic!("应当要求人工处理，实际是 {other:?}"),
+    }
+}
+
+#[test]
+fn 找不到当前步骤时退回最后一步() {
+    let mut task = 运行中的任务();
+    // current_step 指向一个不存在的步骤。
+    task.set_current_step(7).unwrap();
+
+    let decision = decide_recovery(&task, &[步骤(0, StepStatus::Completed, None)]);
+    assert_eq!(
+        decision,
+        RecoveryDecision::Resume {
+            task_id: "t-001".into(),
+            next_step: 1,
+        }
+    );
+}
+
+#[test]
+fn 扫描只找可恢复的任务() {
+    let repo = 假任务仓储::new();
+
+    let 未完成 = 运行中的任务();
+    repo.save_task(&未完成).unwrap();
+
+    let mut 已完成 = 运行中的任务();
+    已完成.task_id = "t-002".into();
+    已完成.transition_to(TaskStatus::Completed).unwrap();
+    repo.save_task(&已完成).unwrap();
+
+    let 扫描 = scan_recoverable(&repo, "v-people-growdu").expect("扫描应当成功");
+    assert_eq!(扫描.len(), 1, "已结束的任务不参与恢复");
+    assert_eq!(扫描[0].0.task_id, "t-001");
+}
+
+#[test]
+fn 扫描给出每个任务的恢复决策() {
+    let repo = 假任务仓储::new();
+
+    let mut task = 运行中的任务();
+    task.set_current_step(0).unwrap();
+    repo.save_task(&task).unwrap();
+
+    let mut step = 步骤(0, StepStatus::Running, None);
+    step.task_id = "t-001".into();
+    repo.save_step(&step).unwrap();
+
+    let 扫描 = scan_recoverable(&repo, "v-people-growdu").expect("扫描应当成功");
+    assert_eq!(扫描.len(), 1);
+    assert!(
+        matches!(扫描[0].1, RecoveryDecision::NeedsHuman { .. }),
+        "没有幂等键的执行中步骤应当要求人工处理"
+    );
+}
+
+#[test]
+fn 扫描只看当前数字人的任务() {
+    let repo = 假任务仓储::new();
+
+    let task = 运行中的任务();
+    repo.save_task(&task).unwrap();
+
+    let mut 别人的 = Task::new("v-people-别人", "t-other", "chat").expect("任务参数应当合法");
+    别人的
+        .transition_to(TaskStatus::Validating)
+        .unwrap();
+    别人的.transition_to(TaskStatus::Pending).unwrap();
+    别人的.transition_to(TaskStatus::Running).unwrap();
+    repo.save_task(&别人的).unwrap();
+
+    let 扫描 = scan_recoverable(&repo, "v-people-growdu").expect("扫描应当成功");
+    assert_eq!(扫描.len(), 1);
+    assert_eq!(扫描[0].0.task_id, "t-001");
+}
