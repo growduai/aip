@@ -6,10 +6,12 @@
 
 pub mod checks;
 pub mod chunk;
+pub mod parser;
 pub mod runtime;
 pub mod text;
 
 pub use checks::{deterministic_checks, structural_checks, SourceDigest, PLACEHOLDER_TYPES};
 pub use chunk::{chunk_text, ChunkOptions, TextChunk, MAX_CHUNK_CHARS, TARGET_CHUNK_CHARS};
+pub use parser::{parse_bytes, DocumentFormat, ParseError, ParsedDocument};
 pub use runtime::{ImportOutcome, ImportRequest, KnowledgeError, KnowledgeRuntime};
 pub use text::clean_text;
