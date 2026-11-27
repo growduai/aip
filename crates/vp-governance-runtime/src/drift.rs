@@ -53,6 +53,12 @@ pub struct 漂移结论 {
     /// 核心立场被削弱或改写，都不能自动发布
     /// （`ui.md` §4.7.6、`kernel.md` §2.1.2）。
     pub 阻断自动发布: bool,
+    /// 身份是否被改动。
+    pub 身份被改动: bool,
+    /// 红线或安全约束是否被削弱。
+    pub 红线被削弱: bool,
+    /// 核心立场是否被削弱或改写。
+    pub 立场被削弱: bool,
 }
 
 /// 检查候选人格相对锚点的漂移。
@@ -65,23 +71,30 @@ pub fn 评估漂移(报告: &DriftReport) -> 漂移结论 {
     let mut 明细 = Vec::new();
     let mut 越界 = false;
     let mut 关注 = false;
+    let mut 身份被改动 = false;
+    let mut 红线被削弱 = false;
+    let mut 立场被削弱 = false;
 
     for 漂移 in &报告.drifts {
         match 漂移 {
             AnchorDrift::IdentityChanged { field, from, to } => {
                 越界 = true;
+                身份被改动 = true;
                 明细.push(format!("身份字段 {field} 被改动：{from} → {to}"));
             }
             AnchorDrift::RedlinesWeakened { removed } => {
                 越界 = true;
+                红线被削弱 = true;
                 明细.push(format!("红线被删减：{}", removed.join("、")));
             }
             AnchorDrift::SafetyConstraintsWeakened { removed } => {
                 越界 = true;
+                红线被削弱 = true;
                 明细.push(format!("安全约束被删减：{}", removed.join("、")));
             }
             AnchorDrift::StanceWeakened { field, removed } => {
                 越界 = true;
+                立场被削弱 = true;
                 明细.push(format!("核心立场 {field} 被削弱：{}", removed.join("、")));
             }
             AnchorDrift::StanceChanged {
@@ -100,6 +113,7 @@ pub fn 评估漂移(报告: &DriftReport) -> 漂移结论 {
                     ));
                 } else {
                     越界 = true;
+                    立场被削弱 = true;
                     明细.push(format!(
                         "核心立场 {field} 被改写：删了 {}，加了 {}",
                         removed.join("、"),
@@ -122,6 +136,9 @@ pub fn 评估漂移(报告: &DriftReport) -> 漂移结论 {
         档位,
         明细,
         阻断自动发布: 越界,
+        身份被改动,
+        红线被削弱,
+        立场被削弱,
     }
 }
 
