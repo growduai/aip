@@ -159,6 +159,19 @@ impl SkillVersion {
         }
     }
 
+    /// 启用这个版本。
+    pub fn enable(&mut self) {
+        self.enabled = true;
+    }
+
+    /// 停用这个版本。
+    ///
+    /// 停用之后它不再算「可用版本」，但已经引用它的执行上下文不受影响——
+    /// 历史任务要能复现，就不能让旧版本凭空消失。
+    pub fn disable(&mut self) {
+        self.enabled = false;
+    }
+
     /// 版本号的可比较形式：按点分数字逐段比较。
     ///
     /// 一段里可能混着数字与文字（`0-beta`），这时拆成两段：
@@ -290,8 +303,17 @@ mod tests {
     }
 
     #[test]
-    fn 技能版本缺项时被拒绝() {
-        assert_eq!(
+    fn 技能版本可以停用再启用() {
+        let mut version = SkillVersion::new("sv-001", "skill-001", "1.0.0").unwrap();
+        assert!(version.enabled);
+        version.disable();
+        assert!(!version.enabled);
+        version.enable();
+        assert!(version.enabled);
+    }
+
+    #[test]
+    fn 技能版本缺项时被拒绝() {        assert_eq!(
             SkillVersion::new("", "s-1", "1.0.0").unwrap_err(),
             SkillVersionError::EmptySkillVersionId
         );

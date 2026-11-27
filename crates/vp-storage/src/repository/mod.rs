@@ -9,6 +9,7 @@ pub mod persona;
 pub mod person;
 pub mod owned;
 pub mod search;
+pub mod skill;
 pub mod task;
 
 pub use artifact::SqliteArtifactRepository;
@@ -16,11 +17,13 @@ pub use knowledge::SqliteKnowledgeRepository;
 pub use memory::SqliteMemoryRepository;
 pub use owned::{
     OwnedArtifactRepository, OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository,
-    OwnedMemoryRepository, OwnedPersonaRepository, OwnedPersonRepository, OwnedTaskRepository,
+    OwnedMemoryRepository, OwnedPersonaRepository, OwnedPersonRepository, OwnedSkillRepository,
+    OwnedTaskRepository,
 };
 pub use persona::SqlitePersonaRepository;
 pub use person::SqlitePersonRepository;
 pub use search::SqliteKnowledgeSearchRepository;
+pub use skill::SqliteSkillRepository;
 pub use task::SqliteTaskRepository;
 
 use chrono::{DateTime, Utc};

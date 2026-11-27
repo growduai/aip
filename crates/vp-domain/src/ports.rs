@@ -13,6 +13,7 @@ use crate::knowledge::{
 };
 use crate::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use crate::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
+use crate::skill::{Skill, SkillVersion};
 use crate::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
 /// 数字人主体。
@@ -153,6 +154,34 @@ pub trait ArtifactRepository {
 
     /// 列出某个数字人全部产物的溯源，按溯源创建时间倒序。
     fn list_provenance(&self, person_id: &str) -> Result<Vec<Provenance>, RepositoryError>;
+}
+
+/// 技能仓储。
+///
+/// 技能描述「这个能力是什么」，技能版本描述「某次执行具体用了哪一版」。
+/// 执行上下文固定的是版本，因此版本要能单独取出来，
+/// 且「最新的可用版本」要能一眼看出来（`kernel.md` §13.4）。
+pub trait SkillRepository {
+    /// 保存技能。同一个 `skill_id` 重复保存是覆盖写入。
+    fn save_skill(&self, skill: &Skill) -> Result<(), RepositoryError>;
+
+    /// 读取技能。
+    fn load_skill(&self, skill_id: &str) -> Result<Option<Skill>, RepositoryError>;
+
+    /// 列出技能。`enabled_only` 为真时只列出启用的技能。
+    fn list_skills(&self, enabled_only: bool) -> Result<Vec<Skill>, RepositoryError>;
+
+    /// 保存技能版本。同一个 `skill_version_id` 重复保存是覆盖写入。
+    fn save_version(&self, version: &SkillVersion) -> Result<(), RepositoryError>;
+
+    /// 读取技能版本。
+    fn load_version(&self, skill_version_id: &str) -> Result<Option<SkillVersion>, RepositoryError>;
+
+    /// 列出某个技能的全部版本，按版本号从新到旧排列。
+    fn list_versions(&self, skill_id: &str) -> Result<Vec<SkillVersion>, RepositoryError>;
+
+    /// 读取某个技能最新的可用版本。停用的版本不算可用。
+    fn latest_version(&self, skill_id: &str) -> Result<Option<SkillVersion>, RepositoryError>;
 }
 
 /// 知识仓储。

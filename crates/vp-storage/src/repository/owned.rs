@@ -17,14 +17,16 @@ use vp_domain::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use vp_domain::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use vp_domain::ports::{
     ArtifactRepository, KnowledgeRepository, KnowledgeSearchRepository, MemoryRepository,
-    PersonRepository, PersonaRepository, RepositoryError, TaskRepository,
+    PersonRepository, PersonaRepository, RepositoryError, SkillRepository, TaskRepository,
 };
+use vp_domain::skill::{Skill, SkillVersion};
 use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
 use crate::error::StorageError;
 use crate::repository::{
     SqliteArtifactRepository, SqliteKnowledgeRepository, SqliteKnowledgeSearchRepository,
-    SqliteMemoryRepository, SqlitePersonaRepository, SqlitePersonRepository, SqliteTaskRepository,
+    SqliteMemoryRepository, SqlitePersonaRepository, SqlitePersonRepository, SqliteSkillRepository,
+    SqliteTaskRepository,
 };
 
 /// 自持连接的数字人仓储。
@@ -201,6 +203,51 @@ impl ArtifactRepository for OwnedArtifactRepository {
 
     fn list_provenance(&self, person_id: &str) -> Result<Vec<Provenance>, RepositoryError> {
         SqliteArtifactRepository::new(&self.conn).list_provenance(person_id)
+    }
+}
+
+/// 自持连接的技能仓储。
+#[derive(Debug)]
+pub struct OwnedSkillRepository {
+    conn: Connection,
+}
+
+impl OwnedSkillRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl SkillRepository for OwnedSkillRepository {
+    fn save_skill(&self, skill: &Skill) -> Result<(), RepositoryError> {
+        SqliteSkillRepository::new(&self.conn).save_skill(skill)
+    }
+
+    fn load_skill(&self, skill_id: &str) -> Result<Option<Skill>, RepositoryError> {
+        SqliteSkillRepository::new(&self.conn).load_skill(skill_id)
+    }
+
+    fn list_skills(&self, enabled_only: bool) -> Result<Vec<Skill>, RepositoryError> {
+        SqliteSkillRepository::new(&self.conn).list_skills(enabled_only)
+    }
+
+    fn save_version(&self, version: &SkillVersion) -> Result<(), RepositoryError> {
+        SqliteSkillRepository::new(&self.conn).save_version(version)
+    }
+
+    fn load_version(&self, skill_version_id: &str) -> Result<Option<SkillVersion>, RepositoryError> {
+        SqliteSkillRepository::new(&self.conn).load_version(skill_version_id)
+    }
+
+    fn list_versions(&self, skill_id: &str) -> Result<Vec<SkillVersion>, RepositoryError> {
+        SqliteSkillRepository::new(&self.conn).list_versions(skill_id)
+    }
+
+    fn latest_version(&self, skill_id: &str) -> Result<Option<SkillVersion>, RepositoryError> {
+        SqliteSkillRepository::new(&self.conn).latest_version(skill_id)
     }
 }
 
