@@ -11,6 +11,8 @@ use std::path::Path;
 use rusqlite::Connection;
 use vp_domain::artifact::{Artifact, Provenance};
 use vp_domain::conversation::{Conversation, Message};
+use vp_domain::feedback::{FeedbackCategory, FeedbackEvent};
+use vp_domain::governance::{ChangeProposal, ProposalStatus};
 use vp_domain::knowledge::{
     KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSnapshot, KnowledgeSource, SearchHit,
     SearchQuery,
@@ -18,18 +20,19 @@ use vp_domain::knowledge::{
 use vp_domain::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use vp_domain::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use vp_domain::ports::{
-    ArtifactRepository, ConversationRepository, KnowledgeRepository, KnowledgeSearchRepository,
-    MemoryRepository, PersonRepository, PersonaRepository, RepositoryError, SkillRepository,
-    TaskRepository,
+    ArtifactRepository, ConversationRepository, FeedbackRepository, KnowledgeRepository,
+    KnowledgeSearchRepository, MemoryRepository, PersonRepository, PersonaRepository,
+    ProposalRepository, RepositoryError, SkillRepository, TaskRepository,
 };
 use vp_domain::skill::{Skill, SkillVersion};
 use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
 use crate::error::StorageError;
 use crate::repository::{
-    SqliteArtifactRepository, SqliteConversationRepository, SqliteKnowledgeRepository,
-    SqliteKnowledgeSearchRepository, SqliteMemoryRepository, SqlitePersonaRepository,
-    SqlitePersonRepository, SqliteSkillRepository, SqliteTaskRepository,
+    SqliteArtifactRepository, SqliteConversationRepository, SqliteFeedbackRepository,
+    SqliteKnowledgeRepository, SqliteKnowledgeSearchRepository, SqliteMemoryRepository,
+    SqlitePersonaRepository, SqlitePersonRepository, SqliteProposalRepository,
+    SqliteSkillRepository, SqliteTaskRepository,
 };
 
 /// 自持连接的数字人仓储。
@@ -441,5 +444,71 @@ impl MemoryRepository for OwnedMemoryRepository {
 
     fn list_sources(&self, memory_id: &str) -> Result<Vec<MemorySource>, RepositoryError> {
         SqliteMemoryRepository::new(&self.conn).list_sources(memory_id)
+    }
+}
+
+/// 自持连接的反馈事件仓储。
+#[derive(Debug)]
+pub struct OwnedFeedbackRepository {
+    conn: Connection,
+}
+
+impl OwnedFeedbackRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl FeedbackRepository for OwnedFeedbackRepository {
+    fn save_event(&self, event: &FeedbackEvent) -> Result<(), RepositoryError> {
+        SqliteFeedbackRepository::new(&self.conn).save_event(event)
+    }
+
+    fn load_event(&self, event_id: &str) -> Result<Option<FeedbackEvent>, RepositoryError> {
+        SqliteFeedbackRepository::new(&self.conn).load_event(event_id)
+    }
+
+    fn list_events(
+        &self,
+        person_id: &str,
+        categories: &[FeedbackCategory],
+    ) -> Result<Vec<FeedbackEvent>, RepositoryError> {
+        SqliteFeedbackRepository::new(&self.conn).list_events(person_id, categories)
+    }
+}
+
+/// 自持连接的变更提案仓储。
+#[derive(Debug)]
+pub struct OwnedProposalRepository {
+    conn: Connection,
+}
+
+impl OwnedProposalRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl ProposalRepository for OwnedProposalRepository {
+    fn save_proposal(&self, proposal: &ChangeProposal) -> Result<(), RepositoryError> {
+        SqliteProposalRepository::new(&self.conn).save_proposal(proposal)
+    }
+
+    fn load_proposal(&self, proposal_id: &str) -> Result<Option<ChangeProposal>, RepositoryError> {
+        SqliteProposalRepository::new(&self.conn).load_proposal(proposal_id)
+    }
+
+    fn list_proposals(
+        &self,
+        person_id: &str,
+        statuses: &[ProposalStatus],
+    ) -> Result<Vec<ChangeProposal>, RepositoryError> {
+        SqliteProposalRepository::new(&self.conn).list_proposals(person_id, statuses)
     }
 }

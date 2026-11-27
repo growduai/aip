@@ -4,26 +4,31 @@
 
 pub mod artifact;
 pub mod conversation;
+pub mod feedback;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
 pub mod person;
 pub mod owned;
+pub mod proposal;
 pub mod search;
 pub mod skill;
 pub mod task;
 
 pub use artifact::SqliteArtifactRepository;
 pub use conversation::SqliteConversationRepository;
+pub use feedback::SqliteFeedbackRepository;
 pub use knowledge::SqliteKnowledgeRepository;
 pub use memory::SqliteMemoryRepository;
 pub use owned::{
-    OwnedArtifactRepository, OwnedConversationRepository, OwnedKnowledgeRepository,
-    OwnedKnowledgeSearchRepository, OwnedMemoryRepository, OwnedPersonaRepository,
-    OwnedPersonRepository, OwnedSkillRepository, OwnedTaskRepository,
+    OwnedArtifactRepository, OwnedConversationRepository, OwnedFeedbackRepository,
+    OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository, OwnedMemoryRepository,
+    OwnedPersonaRepository, OwnedPersonRepository, OwnedProposalRepository,
+    OwnedSkillRepository, OwnedTaskRepository,
 };
 pub use persona::SqlitePersonaRepository;
 pub use person::SqlitePersonRepository;
+pub use proposal::SqliteProposalRepository;
 pub use search::SqliteKnowledgeSearchRepository;
 pub use skill::SqliteSkillRepository;
 pub use task::SqliteTaskRepository;
