@@ -6,9 +6,16 @@
 //! 这一层只描述「治理对象是什么、允许怎么走」，
 //! 不替治理运行时做判断，也不碰界面与具体存储。
 
+pub mod audit;
+pub mod evaluation;
 pub mod level;
 pub mod proposal;
 
+pub use audit::{AuditError, AuditEvent};
+pub use evaluation::{
+    Evaluation, EvaluationError, EvaluationSuite, EvaluationSuiteParseError, GateOutcome,
+    ReleaseGate, ReleaseGateParseError, SuiteResult,
+};
 pub use level::{ChangeLevel, ChangeLevelParseError};
 pub use proposal::{
     ChangeProposal, ProposalError, ProposalOperation, ProposalOperationParseError, ProposalRisk,
