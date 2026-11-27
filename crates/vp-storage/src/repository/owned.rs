@@ -12,7 +12,7 @@ use rusqlite::Connection;
 use vp_domain::artifact::{Artifact, Provenance};
 use vp_domain::conversation::{Conversation, Message};
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent};
-use vp_domain::governance::{ChangeProposal, ProposalStatus};
+use vp_domain::governance::{AuditEvent, ChangeProposal, Evaluation, ProposalStatus, ReleaseRecord};
 use vp_domain::knowledge::{
     KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSnapshot, KnowledgeSource, SearchHit,
     SearchQuery,
@@ -20,18 +20,20 @@ use vp_domain::knowledge::{
 use vp_domain::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use vp_domain::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use vp_domain::ports::{
-    ArtifactRepository, ConversationRepository, FeedbackRepository, KnowledgeRepository,
-    KnowledgeSearchRepository, MemoryRepository, PersonRepository, PersonaRepository,
-    ProposalRepository, RepositoryError, SkillRepository, TaskRepository,
+    ArtifactRepository, AuditRepository, ConversationRepository, EvaluationRepository,
+    FeedbackRepository, KnowledgeRepository, KnowledgeSearchRepository, MemoryRepository,
+    PersonRepository, PersonaRepository, ProposalRepository, ReleaseRepository, RepositoryError,
+    SkillRepository, TaskRepository,
 };
 use vp_domain::skill::{Skill, SkillVersion};
 use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
 use crate::error::StorageError;
 use crate::repository::{
-    SqliteArtifactRepository, SqliteConversationRepository, SqliteFeedbackRepository,
-    SqliteKnowledgeRepository, SqliteKnowledgeSearchRepository, SqliteMemoryRepository,
-    SqlitePersonaRepository, SqlitePersonRepository, SqliteProposalRepository,
+    SqliteArtifactRepository, SqliteAuditRepository, SqliteConversationRepository,
+    SqliteEvaluationRepository, SqliteFeedbackRepository, SqliteKnowledgeRepository,
+    SqliteKnowledgeSearchRepository, SqliteMemoryRepository, SqlitePersonaRepository,
+    SqlitePersonRepository, SqliteProposalRepository, SqliteReleaseRepository,
     SqliteSkillRepository, SqliteTaskRepository,
 };
 
@@ -510,5 +512,88 @@ impl ProposalRepository for OwnedProposalRepository {
         statuses: &[ProposalStatus],
     ) -> Result<Vec<ChangeProposal>, RepositoryError> {
         SqliteProposalRepository::new(&self.conn).list_proposals(person_id, statuses)
+    }
+}
+
+/// 自持连接的评测记录仓储。
+#[derive(Debug)]
+pub struct OwnedEvaluationRepository {
+    conn: Connection,
+}
+
+impl OwnedEvaluationRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl EvaluationRepository for OwnedEvaluationRepository {
+    fn save_evaluation(&self, evaluation: &Evaluation) -> Result<(), RepositoryError> {
+        SqliteEvaluationRepository::new(&self.conn).save_evaluation(evaluation)
+    }
+
+    fn load_evaluation(&self, evaluation_id: &str) -> Result<Option<Evaluation>, RepositoryError> {
+        SqliteEvaluationRepository::new(&self.conn).load_evaluation(evaluation_id)
+    }
+
+    fn list_evaluations(&self, person_id: &str) -> Result<Vec<Evaluation>, RepositoryError> {
+        SqliteEvaluationRepository::new(&self.conn).list_evaluations(person_id)
+    }
+}
+
+/// 自持连接的审计事件仓储。
+#[derive(Debug)]
+pub struct OwnedAuditRepository {
+    conn: Connection,
+}
+
+impl OwnedAuditRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl AuditRepository for OwnedAuditRepository {
+    fn append_event(&self, event: &AuditEvent) -> Result<(), RepositoryError> {
+        SqliteAuditRepository::new(&self.conn).append_event(event)
+    }
+
+    fn list_events(&self, person_id: &str) -> Result<Vec<AuditEvent>, RepositoryError> {
+        SqliteAuditRepository::new(&self.conn).list_events(person_id)
+    }
+}
+
+/// 自持连接的发布记录仓储。
+#[derive(Debug)]
+pub struct OwnedReleaseRepository {
+    conn: Connection,
+}
+
+impl OwnedReleaseRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl ReleaseRepository for OwnedReleaseRepository {
+    fn save_release(&self, record: &ReleaseRecord) -> Result<(), RepositoryError> {
+        SqliteReleaseRepository::new(&self.conn).save_release(record)
+    }
+
+    fn load_release(&self, release_id: &str) -> Result<Option<ReleaseRecord>, RepositoryError> {
+        SqliteReleaseRepository::new(&self.conn).load_release(release_id)
+    }
+
+    fn list_releases(&self, person_id: &str) -> Result<Vec<ReleaseRecord>, RepositoryError> {
+        SqliteReleaseRepository::new(&self.conn).list_releases(person_id)
     }
 }
