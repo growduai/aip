@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use vp_domain::knowledge::{
-    KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource, SearchHit, SearchQuery,
+    KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSnapshot, KnowledgeSource, SearchHit,
+    SearchQuery,
 };
 use vp_domain::ports::{KnowledgeRepository, KnowledgeSearchRepository, RepositoryError};
 
@@ -25,6 +26,7 @@ pub struct 假知识仓储 {
     条目: 条目表,
     切片: 切片表,
     来源: RefCell<BTreeMap<String, Vec<KnowledgeSource>>>,
+    快照: RefCell<BTreeMap<String, KnowledgeSnapshot>>,
 }
 
 impl 假知识仓储 {
@@ -33,6 +35,7 @@ impl 假知识仓储 {
             条目: Rc::new(RefCell::new(BTreeMap::new())),
             切片: Rc::new(RefCell::new(BTreeMap::new())),
             来源: RefCell::new(BTreeMap::new()),
+            快照: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -147,6 +150,20 @@ impl KnowledgeRepository for 假知识仓储 {
             .get(knowledge_id)
             .cloned()
             .unwrap_or_default())
+    }
+
+    fn save_snapshot(&self, snapshot: &KnowledgeSnapshot) -> Result<(), RepositoryError> {
+        self.快照
+            .borrow_mut()
+            .insert(snapshot.snapshot_id.clone(), snapshot.clone());
+        Ok(())
+    }
+
+    fn load_snapshot(
+        &self,
+        snapshot_id: &str,
+    ) -> Result<Option<KnowledgeSnapshot>, RepositoryError> {
+        Ok(self.快照.borrow().get(snapshot_id).cloned())
     }
 }
 

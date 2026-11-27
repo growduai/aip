@@ -107,7 +107,7 @@ pub struct AgentRuntime<'a> {
     persona: &'a PersonaRuntime<'a>,
     tasks: &'a dyn TaskRepository,
     planner: &'a dyn Planner,
-    tools: BTreeMap<String, Box<dyn Tool>>,
+    tools: BTreeMap<String, Box<dyn Tool<'a> + 'a>>,
 }
 
 impl<'a> AgentRuntime<'a> {
@@ -126,7 +126,7 @@ impl<'a> AgentRuntime<'a> {
     }
 
     /// 装一个工具。同名工具会被替换。
-    pub fn with_tool(mut self, tool: Box<dyn Tool>) -> Self {
+    pub fn with_tool(mut self, tool: Box<dyn Tool<'a> + 'a>) -> Self {
         self.tools.insert(tool.name().to_string(), tool);
         self
     }
@@ -137,6 +137,9 @@ impl<'a> AgentRuntime<'a> {
     }
 
     /// 执行一个任务。
+    ///
+    /// 任务记录在这里建出来：任务一建好就落库，
+    /// 界面上立刻能看到它，不用等跑完才出现。
     pub fn execute(&self, request: ExecutionRequest) -> Result<ExecutionOutcome, AgentError> {
         let mut task = Task::new(
             request.person_id.clone(),
@@ -145,6 +148,23 @@ impl<'a> AgentRuntime<'a> {
         )?;
         task.set_input(request.user_request.clone());
         self.tasks.save_task(&task)?;
+        self.execute_existing(task, request)
+    }
+
+    /// 执行一个已经建好的任务。
+    ///
+    /// 任务必须处于 `created` 状态——那是新建任务的状态。
+    pub fn execute_existing(
+        &self,
+        mut task: Task,
+        request: ExecutionRequest,
+    ) -> Result<ExecutionOutcome, AgentError> {
+        if task.status != TaskStatus::Created {
+            return Err(AgentError::InvalidPlan(format!(
+                "任务当前是 {:?}，不是新建状态",
+                task.status
+            )));
+        }
 
         // 校验：先确认这份计划能跑，再把任务推进到排队。
         task.transition_to(TaskStatus::Validating)?;

@@ -7,12 +7,12 @@
 use rusqlite::types::Value;
 use rusqlite::{Connection, Row};
 use vp_domain::knowledge::{
-    KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeLifecycle, KnowledgeSource,
-    Sensitivity, VerificationStatus, Verifier,
+    KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeLifecycle, KnowledgeSnapshot,
+    KnowledgeSource, Sensitivity, VerificationStatus, Verifier,
 };
 use vp_domain::ports::{KnowledgeRepository, RepositoryError};
 
-use super::{format_time, parse_time, storage_err};
+use super::{format_time, from_json, parse_time, storage_err, to_json};
 
 /// 基于 SQLite 的知识仓储。
 pub struct SqliteKnowledgeRepository<'a> {
@@ -311,6 +311,55 @@ impl KnowledgeRepository for SqliteKnowledgeRepository<'_> {
             });
         }
         Ok(sources)
+    }
+
+    fn save_snapshot(&self, snapshot: &KnowledgeSnapshot) -> Result<(), RepositoryError> {
+        self.conn
+            .execute(
+                "INSERT INTO knowledge_snapshots
+                    (snapshot_id, person_id, item_ids, created_at)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(snapshot_id) DO UPDATE SET
+                    person_id  = excluded.person_id,
+                    item_ids   = excluded.item_ids,
+                    created_at = excluded.created_at",
+                rusqlite::params![
+                    snapshot.snapshot_id,
+                    snapshot.person_id,
+                    to_json(&snapshot.item_ids)?,
+                    format_time(snapshot.created_at),
+                ],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn load_snapshot(
+        &self,
+        snapshot_id: &str,
+    ) -> Result<Option<KnowledgeSnapshot>, RepositoryError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT snapshot_id, person_id, item_ids, created_at
+                 FROM knowledge_snapshots WHERE snapshot_id = ?1",
+            )
+            .map_err(storage_err)?;
+
+        let mut rows = stmt.query([snapshot_id]).map_err(storage_err)?;
+        let Some(row) = rows.next().map_err(storage_err)? else {
+            return Ok(None);
+        };
+
+        let item_ids: String = row.get(2).map_err(storage_err)?;
+        let created_at: String = row.get(3).map_err(storage_err)?;
+
+        Ok(Some(KnowledgeSnapshot {
+            snapshot_id: row.get(0).map_err(storage_err)?,
+            person_id: row.get(1).map_err(storage_err)?,
+            item_ids: from_json(&item_ids)?,
+            created_at: parse_time(&created_at)?,
+        }))
     }
 }
 

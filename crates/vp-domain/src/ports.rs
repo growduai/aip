@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use crate::artifact::{Artifact, Provenance};
 use crate::conversation::{Conversation, Message};
 use crate::knowledge::{
-    KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource, SearchHit, SearchQuery,
+    KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSnapshot, KnowledgeSource, SearchHit,
+    SearchQuery,
 };
 use crate::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use crate::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
@@ -247,6 +248,12 @@ pub trait KnowledgeRepository {
 
     /// 读取某个条目的全部来源。
     fn list_sources(&self, knowledge_id: &str) -> Result<Vec<KnowledgeSource>, RepositoryError>;
+
+    /// 保存知识快照。同一个 `snapshot_id` 重复保存是覆盖写入。
+    fn save_snapshot(&self, snapshot: &KnowledgeSnapshot) -> Result<(), RepositoryError>;
+
+    /// 读取知识快照。
+    fn load_snapshot(&self, snapshot_id: &str) -> Result<Option<KnowledgeSnapshot>, RepositoryError>;
 }
 
 /// 记忆仓储。

@@ -49,7 +49,14 @@ pub struct ToolContext<'a> {
 }
 
 /// 智能体在执行步骤时能调用的外部能力。
-pub trait Tool: Send + Sync {
+///
+/// 生命周期是工具借用外部资源的范围——检索工具要借检索仓储，
+/// 生成工具要借产物仓储与资产目录。
+///
+/// 这里不要求 `Send + Sync`：P3 的执行是同步的，
+/// 而仓储实现未必跨线程安全——`rusqlite::Connection` 就不是 `Sync`。
+/// 强制这个约束只会逼着存储层绕开自己的连接模型。
+pub trait Tool<'a> {
     /// 工具名。计划里按名字引用。
     fn name(&self) -> &str;
 

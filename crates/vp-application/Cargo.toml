@@ -15,9 +15,13 @@ vp-task-runtime = { workspace = true }
 vp-governance-runtime = { workspace = true }
 vp-knowledge-runtime = { workspace = true }
 vp-memory-runtime = { workspace = true }
+vp-agent-runtime = { workspace = true }
+vp-expression-runtime = { workspace = true }
+vp-provider = { workspace = true }
 thiserror = { workspace = true }
 serde_json = { workspace = true }
 chrono = { workspace = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
 toml = { workspace = true }

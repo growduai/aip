@@ -1,6 +1,11 @@
 //! 应用服务：跨 Runtime 的业务编排。
 
+pub mod chat;
+pub mod env;
 pub mod instance;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
+pub mod studio;
+pub mod task;
+pub mod tools;

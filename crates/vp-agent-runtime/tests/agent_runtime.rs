@@ -45,7 +45,7 @@ impl 记录工具 {
     }
 }
 
-impl Tool for 记录工具 {
+impl Tool<'_> for 记录工具 {
     fn name(&self) -> &str {
         "记录"
     }

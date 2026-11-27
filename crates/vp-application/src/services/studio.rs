@@ -1,0 +1,148 @@
+//! 创作编排服务。
+//!
+//! 依据 `kernel.md` §5.2 与 `ui.md` §4.6：创作工坊把数字人的人格与知识
+//! 投影到具体表达形式，产物统一进 Artifacts，「我的作品」展示最近产物。
+
+use vp_agent_runtime::ExecutionRequest;
+use vp_domain::artifact::Artifact;
+use vp_domain::ports::RepositoryError;
+use vp_domain::task::Task;
+
+use crate::services::chat::new_id;
+use crate::services::env::{ExecutionEnv, 创作模板版本, 隐私策略版本};
+use crate::services::tools::{生成工具, 知识检索工具};
+
+/// 创作编排错误。
+#[derive(Debug, thiserror::Error)]
+pub enum StudioError {
+    #[error("仓储操作失败：{0}")]
+    Repository(#[from] RepositoryError),
+
+    #[error("智能体运行时错误：{0}")]
+    Agent(#[from] vp_agent_runtime::AgentError),
+
+    #[error("找不到任务：{0}")]
+    TaskNotFound(String),
+
+    #[error("创作要求为空")]
+    EmptyInput,
+}
+
+/// 一次创作的结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StudioOutcome {
+    pub task: Task,
+    /// 这一轮产出的产物。
+    pub artifacts: Vec<Artifact>,
+    /// 最终内容。
+    pub output: String,
+}
+
+/// 创作编排服务。
+pub struct StudioService<'a> {
+    env: &'a ExecutionEnv<'a>,
+}
+
+impl<'a> StudioService<'a> {
+    pub fn new(env: &'a ExecutionEnv<'a>) -> Self {
+        Self { env }
+    }
+
+    /// 建一个创作任务。任务先落库，界面上立刻能看到它。
+    pub fn create_task(
+        &self,
+        person_id: &str,
+        task_type: &str,
+        input: &str,
+    ) -> Result<Task, StudioError> {
+        if input.trim().is_empty() {
+            return Err(StudioError::EmptyInput);
+        }
+
+        let mut task = Task::new(person_id, new_id("t"), task_type)
+            .map_err(|_| StudioError::EmptyInput)?;
+        task.set_input(input);
+        self.env.tasks.save_task(&task)?;
+        Ok(task)
+    }
+
+    /// 跑一个创作任务。
+    pub fn run(&self, task_id: &str) -> Result<StudioOutcome, StudioError> {
+        let task = self
+            .env
+            .tasks
+            .load_task(task_id)?
+            .ok_or_else(|| StudioError::TaskNotFound(task_id.to_string()))?;
+
+        let input = task.input.clone().unwrap_or_default();
+        if input.trim().is_empty() {
+            return Err(StudioError::EmptyInput);
+        }
+
+        let request = self.build_request(&task, &input)?;
+        let planner = self.env.planner();
+        let runtime = vp_agent_runtime::AgentRuntime::new(self.env.persona, self.env.tasks, &planner)
+            .with_tool(Box::new(知识检索工具::new(self.env.knowledge_search)))
+            .with_tool(Box::new(生成工具::new(
+                self.env.provider,
+                self.env.artifacts,
+                &self.env.assets_dir,
+            )));
+
+        let 结局 = runtime.execute_existing(task, request)?;
+
+        let artifacts = self.env.artifacts.list_artifacts(
+            结局.task.person_id.as_str(),
+            Some(结局.task.task_id.as_str()),
+        )?;
+
+        Ok(StudioOutcome {
+            task: 结局.task,
+            artifacts,
+            output: 结局.output,
+        })
+    }
+
+    /// 列出某个数字人的产物，按创建时间倒序。
+    pub fn artifacts(&self, person_id: &str) -> Result<Vec<Artifact>, StudioError> {
+        Ok(self.env.artifacts.list_artifacts(person_id, None)?)
+    }
+
+    /// 读出某个产物的溯源。
+    pub fn provenance(
+        &self,
+        artifact_id: &str,
+    ) -> Result<Option<vp_domain::artifact::Provenance>, StudioError> {
+        Ok(self.env.artifacts.load_provenance(artifact_id)?)
+    }
+
+    /// 造一份执行请求。
+    fn build_request(
+        &self,
+        task: &Task,
+        input: &str,
+    ) -> Result<ExecutionRequest, StudioError> {
+        let capability = self.env.capability();
+        let knowledge_snapshot_id = self
+            .env
+            .freeze_knowledge_snapshot(&task.person_id, &new_id("ks"))?;
+
+        Ok(ExecutionRequest {
+            person_id: task.person_id.clone(),
+            task_id: task.task_id.clone(),
+            task_type: task.task_type.clone(),
+            user_request: input.to_string(),
+            persona_release_id: None,
+            knowledge_snapshot_id,
+            prompt_template_version: 创作模板版本.to_string(),
+            provider_id: capability.provider_id,
+            model_id: capability.model_id,
+            model_version: capability.model_version,
+            parameters: Default::default(),
+            memory_selection: Vec::new(),
+            skill_versions: Vec::new(),
+            tool_versions: Vec::new(),
+            privacy_policy_version: 隐私策略版本.to_string(),
+        })
+    }
+}

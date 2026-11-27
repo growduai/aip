@@ -1,0 +1,116 @@
+//! 执行环境：跑一次任务需要的全部依赖。
+//!
+//! 编排层通过接口协作，不直接依赖具体存储实现
+//! （`kernel.md` §8.1 约束 3）。依赖由桌面壳这个组合根注入。
+
+use std::path::PathBuf;
+
+use vp_agent_runtime::{PlanStep, StandardPlanner, TaskPlan};
+use vp_domain::knowledge::{KnowledgeFilter, KnowledgeSnapshot};
+use vp_domain::ports::{
+    ArtifactRepository, ConversationRepository, KnowledgeRepository, KnowledgeSearchRepository,
+    RepositoryError, TaskRepository,
+};
+use vp_persona_runtime::runtime::PersonaRuntime;
+use vp_provider::ModelAdapter;
+
+/// 提示模板版本。
+///
+/// 模板版本要跟着产物一起冻结下来：换模板就是换了一次生成，
+/// 产物溯源里要能看出来用的是哪一版。
+pub const 对话模板版本: &str = "chat-v1";
+pub const 创作模板版本: &str = "studio-v1";
+
+/// 隐私策略版本。
+pub const 隐私策略版本: &str = "privacy-v1";
+
+/// 供应方与模型的标识。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Capability {
+    pub provider_id: String,
+    pub model_id: String,
+    pub model_version: Option<String>,
+}
+
+/// 执行环境。
+///
+/// 对话与创作共用同一套依赖：人格上下文、任务仓储、产物仓储、
+/// 会话仓储、知识仓储与检索、模型供应方、资产目录。
+pub struct ExecutionEnv<'a> {
+    /// 人格运行时：人格上下文的唯一入口。
+    pub persona: &'a PersonaRuntime<'a>,
+    /// 任务仓储。
+    pub tasks: &'a dyn TaskRepository,
+    /// 产物与溯源仓储。
+    pub artifacts: &'a dyn ArtifactRepository,
+    /// 会话与消息仓储。
+    pub conversations: &'a dyn ConversationRepository,
+    /// 知识仓储。
+    pub knowledge: &'a dyn KnowledgeRepository,
+    /// 知识检索仓储。
+    pub knowledge_search: &'a dyn KnowledgeSearchRepository,
+    /// 模型供应方。
+    pub provider: &'a dyn ModelAdapter,
+    /// 产物落盘的资产目录。
+    pub assets_dir: PathBuf,
+}
+
+impl ExecutionEnv<'_> {
+    /// 当前供应方与模型的标识。
+    ///
+    /// 取供应方自己报的第一款模型：模型标识要来自供应方，
+    /// 不能由调用方随口填一个。
+    pub fn capability(&self) -> Capability {
+        let models = self.provider.models();
+        let model = models.first();
+        Capability {
+            provider_id: self.provider.provider_id().to_string(),
+            model_id: model
+                .map(|m| m.model_id.clone())
+                .unwrap_or_else(|| self.provider.provider_id().to_string()),
+            model_version: model.and_then(|m| m.model_version.clone()),
+        }
+    }
+
+    /// 按任务类型给出标准计划。
+    ///
+    /// 同类任务每次走同一条步骤序列：任务恢复时才能按步骤序号对上号。
+    pub fn planner(&self) -> StandardPlanner {
+        StandardPlanner::new(创作计划()).with_template("chat", 对话计划())
+    }
+
+    /// 冻结当前可用的知识条目，返回快照标识。
+    ///
+    /// 快照记的是「这次执行能看到哪些知识条目」。
+    /// 条目之后被改动、被停用，都不影响已经跑完的那次执行。
+    pub fn freeze_knowledge_snapshot(
+        &self,
+        person_id: &str,
+        snapshot_id: &str,
+    ) -> Result<String, RepositoryError> {
+        let items = self
+            .knowledge
+            .list_items(person_id, &KnowledgeFilter::new())?;
+        let item_ids: Vec<String> = items.into_iter().map(|i| i.knowledge_id).collect();
+        let snapshot = KnowledgeSnapshot::new(snapshot_id, person_id, item_ids)
+            .expect("快照标识与数字人都不为空");
+        self.knowledge.save_snapshot(&snapshot)?;
+        Ok(snapshot.snapshot_id)
+    }
+}
+
+/// 对话计划：先检索知识，再生成回答。
+pub fn 对话计划() -> TaskPlan {
+    TaskPlan::new(vec![
+        PlanStep::new("检索知识", "knowledge.search", "{request}"),
+        PlanStep::new("生成回答", "expression.generate", "{request}\n{history}"),
+    ])
+}
+
+/// 创作计划：先检索知识，再生成产出。
+pub fn 创作计划() -> TaskPlan {
+    TaskPlan::new(vec![
+        PlanStep::new("检索知识", "knowledge.search", "{request}"),
+        PlanStep::new("生成产出", "expression.generate", "{request}\n{history}"),
+    ])
+}

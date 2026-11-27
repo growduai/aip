@@ -7,6 +7,7 @@ pub mod filter;
 pub mod item;
 pub mod lifecycle;
 pub mod search;
+pub mod snapshot;
 pub mod verification;
 
 pub use filter::KnowledgeFilter;
@@ -16,6 +17,7 @@ pub use item::{
 };
 pub use lifecycle::{KnowledgeLifecycle, KnowledgeLifecycleParseError};
 pub use search::{SearchHit, SearchQuery, DEFAULT_SEARCH_LIMIT};
+pub use snapshot::{KnowledgeSnapshot, KnowledgeSnapshotError};
 pub use verification::{
     summary_of, verify, DeterministicChecks, LayerOutcome, SemanticOutcome, SemanticVerdict,
     StructuralChecks, VerificationDecision, VerificationLayer, VerificationOutcome,

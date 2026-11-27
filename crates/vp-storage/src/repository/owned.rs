@@ -12,7 +12,8 @@ use rusqlite::Connection;
 use vp_domain::artifact::{Artifact, Provenance};
 use vp_domain::conversation::{Conversation, Message};
 use vp_domain::knowledge::{
-    KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource, SearchHit, SearchQuery,
+    KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSnapshot, KnowledgeSource, SearchHit,
+    SearchQuery,
 };
 use vp_domain::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use vp_domain::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
@@ -351,6 +352,17 @@ impl KnowledgeRepository for OwnedKnowledgeRepository {
 
     fn list_sources(&self, knowledge_id: &str) -> Result<Vec<KnowledgeSource>, RepositoryError> {
         SqliteKnowledgeRepository::new(&self.conn).list_sources(knowledge_id)
+    }
+
+    fn save_snapshot(&self, snapshot: &KnowledgeSnapshot) -> Result<(), RepositoryError> {
+        SqliteKnowledgeRepository::new(&self.conn).save_snapshot(snapshot)
+    }
+
+    fn load_snapshot(
+        &self,
+        snapshot_id: &str,
+    ) -> Result<Option<KnowledgeSnapshot>, RepositoryError> {
+        SqliteKnowledgeRepository::new(&self.conn).load_snapshot(snapshot_id)
     }
 }
 

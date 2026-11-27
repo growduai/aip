@@ -1,0 +1,139 @@
+//! 智能体可用的工具。
+//!
+//! 工具是编排层给智能体装的外部能力：知识检索、产物生成。
+//! 智能体运行时只认工具接口，不认具体实现
+//! （`kernel.md` §8.1 约束 3）。
+
+use std::path::PathBuf;
+
+use vp_agent_runtime::{Tool, ToolContext, ToolError, ToolOutput};
+use vp_domain::artifact::KnowledgeClaimRef;
+use vp_domain::knowledge::SearchQuery;
+use vp_domain::ports::{ArtifactRepository, KnowledgeSearchRepository};
+use vp_expression_runtime::{ExpressionRequest, ExpressionRuntime};
+use vp_provider::ModelAdapter;
+
+/// 知识检索工具。
+///
+/// 检索是只读的：同样的查询重跑不会造成额外副作用，
+/// 所以它带幂等键，恢复时可以放心重来。
+pub struct 知识检索工具<'a> {
+    search: &'a dyn KnowledgeSearchRepository,
+}
+
+impl<'a> 知识检索工具<'a> {
+    pub fn new(search: &'a dyn KnowledgeSearchRepository) -> Self {
+        Self { search }
+    }
+}
+
+impl Tool<'_> for 知识检索工具<'_> {
+    fn name(&self) -> &str {
+        "knowledge.search"
+    }
+
+    fn idempotency_key(&self, input: &str) -> Option<String> {
+        Some(format!("knowledge.search:{input}"))
+    }
+
+    fn invoke(
+        &self,
+        input: &str,
+        context: &ToolContext<'_>,
+    ) -> Result<ToolOutput, ToolError> {
+        let query = SearchQuery::for_retrieval(&context.request.person_id, input);
+        let hits = self
+            .search
+            .search(&query)
+            .map_err(|e| ToolError::Failed {
+                name: "knowledge.search".to_string(),
+                reason: e.to_string(),
+            })?;
+
+        let mut 片段: Vec<String> = Vec::new();
+        let mut 引用: Vec<KnowledgeClaimRef> = Vec::new();
+        for hit in &hits {
+            片段.push(format!("【{}】{}", hit.title, hit.content));
+            引用.push(KnowledgeClaimRef {
+                knowledge_id: hit.knowledge_id.clone(),
+                chunk_id: Some(hit.chunk_id.clone()),
+                source_uri: Some(hit.source_uri.clone()),
+            });
+        }
+
+        Ok(ToolOutput {
+            output: 片段.join("\n"),
+            claim_refs: 引用,
+        })
+    }
+}
+
+/// 产物生成工具。
+///
+/// 生成走表达运行时：内容落盘到资产目录，并记下产物与溯源。
+pub struct 生成工具<'a> {
+    provider: &'a dyn ModelAdapter,
+    artifacts: &'a dyn ArtifactRepository,
+    assets_dir: PathBuf,
+}
+
+impl<'a> 生成工具<'a> {
+    pub fn new(
+        provider: &'a dyn ModelAdapter,
+        artifacts: &'a dyn ArtifactRepository,
+        assets_dir: impl Into<PathBuf>,
+    ) -> Self {
+        Self {
+            provider,
+            artifacts,
+            assets_dir: assets_dir.into(),
+        }
+    }
+}
+
+impl Tool<'_> for 生成工具<'_> {
+    fn name(&self) -> &str {
+        "expression.generate"
+    }
+
+    fn invoke(
+        &self,
+        input: &str,
+        context: &ToolContext<'_>,
+    ) -> Result<ToolOutput, ToolError> {
+        let request = ExpressionRequest {
+            person_id: context.request.person_id.clone(),
+            provider_id: context.request.provider_id.clone(),
+            task_id: Some(context.request.task_id.clone()),
+            artifact_id: format!("{}-artifact", context.request.task_id),
+            title: None,
+            persona_release_id: Some(context.persona.persona_release_id.clone()),
+            knowledge_snapshot_id: Some(context.request.knowledge_snapshot_id.clone()),
+            memory_selection: None,
+            skill_version_id: context
+                .request
+                .skill_versions
+                .first()
+                .map(|s| s.skill_id.clone()),
+            prompt_template_version: Some(context.request.prompt_template_version.clone()),
+            model_id: context.request.model_id.clone(),
+            system_prompt: context.system_prompt.to_string(),
+            user_prompt: input.to_string(),
+            context: context.history.to_vec(),
+            parameters: context.request.parameters.clone(),
+            claim_refs: context.claim_refs.to_vec(),
+        };
+
+        let 结局 = ExpressionRuntime::new(self.provider, self.artifacts, &self.assets_dir)
+            .express(request)
+            .map_err(|e| ToolError::Failed {
+                name: "expression.generate".to_string(),
+                reason: e.to_string(),
+            })?;
+
+        Ok(ToolOutput {
+            output: 结局.content,
+            claim_refs: 结局.provenance.claim_refs,
+        })
+    }
+}

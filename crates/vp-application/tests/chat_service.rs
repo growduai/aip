@@ -1,0 +1,335 @@
+//! 对话编排服务的集成测试。
+//!
+//! 覆盖 P3-C12：一次发送要走完「记用户消息 → 建任务 → 冻结上下文 →
+//! 跑智能体 → 记数字人回复」这一整条链路，跑在真实 SQLite 上。
+//! 应用层只经由仓储接口访问数据，不直接依赖数据库驱动
+//! （`kernel.md` §8.1 约束 5）。
+
+mod common;
+
+use chrono::Utc;
+use vp_application::services::chat::ChatService;
+use vp_application::services::env::ExecutionEnv;
+use vp_domain::conversation::MessageRole;
+use vp_domain::ports::{PersonRepository, PersonaRepository, TaskRepository, VPerson};
+use vp_knowledge_runtime::ImportRequest;
+use vp_persona_runtime::runtime::PersonaRuntime;
+use vp_provider::MockProvider;
+use vp_storage::repository::{
+    SqliteArtifactRepository, SqliteConversationRepository, SqliteKnowledgeRepository,
+    SqliteKnowledgeSearchRepository, SqlitePersonRepository, SqlitePersonaRepository,
+    SqliteTaskRepository,
+};
+use vp_storage::sqlite::{apply_migrations, open_database};
+
+/// 建好一个带数字人与已发布人格的实例数据库。
+macro_rules! 实例 {
+    () => {{
+        let dir = tempfile::tempdir().expect("创建临时目录");
+        let conn = open_database(&dir.path().join("vpeople.sqlite")).expect("打开数据库");
+        apply_migrations(&conn).expect("执行迁移");
+
+        SqlitePersonRepository::new(&conn)
+            .upsert_person(&VPerson {
+                person_id: "v-people-growdu".into(),
+                display_name: "Growdu".into(),
+                positioning: "技术型数字人".into(),
+                instance_id: "inst-001".into(),
+                created_at: Utc::now(),
+                updated_at: Utc::now(),
+            })
+            .expect("保存数字人");
+
+        let contract = common::契约();
+        let persona_repo = SqlitePersonaRepository::new(&conn);
+        persona_repo
+            .save_assets(&contract, 1)
+            .expect("保存人格资产");
+        let release = common::已发布版本();
+        persona_repo
+            .save_release(&release)
+            .expect("保存人格发布版本");
+
+        (dir, conn)
+    }};
+}
+
+#[test]
+fn 发一条消息会记下这一轮的两条消息() {
+    let (_dir, conn) = 实例!();
+    let provider = MockProvider::new();
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let persona = PersonaRuntime::new(&persona_repo);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let artifact_repo = SqliteArtifactRepository::new(&conn);
+    let conversation_repo = SqliteConversationRepository::new(&conn);
+    let knowledge_repo = SqliteKnowledgeRepository::new(&conn);
+    let search_repo = SqliteKnowledgeSearchRepository::new(&conn);
+
+    let env = ExecutionEnv {
+        persona: &persona,
+        tasks: &task_repo,
+        artifacts: &artifact_repo,
+        conversations: &conversation_repo,
+        knowledge: &knowledge_repo,
+        knowledge_search: &search_repo,
+        provider: &provider,
+        assets_dir: _dir.path().join("assets"),
+    };
+    let service = ChatService::new(&env);
+
+    let conversation = service
+        .create_conversation("v-people-growdu", None)
+        .expect("开一段对话");
+    assert!(conversation.title.is_none());
+
+    let 结局 = service
+        .send_message(&conversation.conversation_id, "逻辑解码怎么用？")
+        .expect("发送应当成功");
+
+    assert_eq!(结局.user_message.role, MessageRole::User);
+    assert_eq!(结局.user_message.content, "逻辑解码怎么用？");
+    assert_eq!(结局.assistant_message.role, MessageRole::Assistant);
+    assert!(!结局.assistant_message.content.is_empty());
+    assert_eq!(结局.user_message.seq, 0);
+    assert_eq!(结局.assistant_message.seq, 1);
+
+    let 消息列表 = service
+        .messages(&conversation.conversation_id)
+        .expect("读取消息应当成功");
+    assert_eq!(消息列表.len(), 2);
+}
+
+#[test]
+fn 第一条消息会定下会话标题() {
+    let (_dir, conn) = 实例!();
+    let provider = MockProvider::new();
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let persona = PersonaRuntime::new(&persona_repo);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let artifact_repo = SqliteArtifactRepository::new(&conn);
+    let conversation_repo = SqliteConversationRepository::new(&conn);
+    let knowledge_repo = SqliteKnowledgeRepository::new(&conn);
+    let search_repo = SqliteKnowledgeSearchRepository::new(&conn);
+
+    let env = ExecutionEnv {
+        persona: &persona,
+        tasks: &task_repo,
+        artifacts: &artifact_repo,
+        conversations: &conversation_repo,
+        knowledge: &knowledge_repo,
+        knowledge_search: &search_repo,
+        provider: &provider,
+        assets_dir: _dir.path().join("assets"),
+    };
+    let service = ChatService::new(&env);
+
+    let conversation = service
+        .create_conversation("v-people-growdu", None)
+        .expect("开一段对话");
+    service
+        .send_message(&conversation.conversation_id, "逻辑解码怎么用？")
+        .expect("发送应当成功");
+
+    let 会话列表 = service
+        .conversations("v-people-growdu")
+        .expect("读取会话应当成功");
+    assert_eq!(会话列表.len(), 1);
+    assert_eq!(会话列表[0].title.as_deref(), Some("逻辑解码怎么用？"));
+}
+
+#[test]
+fn 对话会建出任务并冻结执行上下文() {
+    let (_dir, conn) = 实例!();
+    let provider = MockProvider::new();
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let persona = PersonaRuntime::new(&persona_repo);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let artifact_repo = SqliteArtifactRepository::new(&conn);
+    let conversation_repo = SqliteConversationRepository::new(&conn);
+    let knowledge_repo = SqliteKnowledgeRepository::new(&conn);
+    let search_repo = SqliteKnowledgeSearchRepository::new(&conn);
+
+    let env = ExecutionEnv {
+        persona: &persona,
+        tasks: &task_repo,
+        artifacts: &artifact_repo,
+        conversations: &conversation_repo,
+        knowledge: &knowledge_repo,
+        knowledge_search: &search_repo,
+        provider: &provider,
+        assets_dir: _dir.path().join("assets"),
+    };
+    let service = ChatService::new(&env);
+
+    let conversation = service
+        .create_conversation("v-people-growdu", None)
+        .expect("开一段对话");
+    let 结局 = service
+        .send_message(&conversation.conversation_id, "逻辑解码怎么用？")
+        .expect("发送应当成功");
+
+    let task = task_repo
+        .load_task(&结局.task.task_id)
+        .expect("读取应当成功")
+        .expect("任务已经落库");
+    assert_eq!(task.status, vp_domain::task::TaskStatus::Completed);
+    assert_eq!(task.task_type, "chat");
+
+    let 步骤 = task_repo
+        .list_steps(&结局.task.task_id)
+        .expect("读取应当成功");
+    assert_eq!(步骤.len(), 2, "对话要走检索与生成两步");
+
+    let 上下文 = task_repo
+        .load_context(&结局.task.task_id)
+        .expect("读取应当成功")
+        .expect("上下文已经落库");
+    assert_eq!(上下文.persona_release_id, "rel-001");
+    assert_eq!(上下文.provider_id, "local");
+    assert_eq!(上下文.model_id, "mock-text");
+    assert_eq!(上下文.prompt_template_version, "chat-v1");
+    assert!(!上下文.knowledge_snapshot_id.is_empty());
+}
+
+#[test]
+fn 引用到的知识会跟着回答一起记下() {
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let conn = open_database(&dir.path().join("vpeople.sqlite")).expect("打开数据库");
+    apply_migrations(&conn).expect("执行迁移");
+
+    SqlitePersonRepository::new(&conn)
+        .upsert_person(&VPerson {
+            person_id: "v-people-growdu".into(),
+            display_name: "Growdu".into(),
+            positioning: "技术型数字人".into(),
+            instance_id: "inst-001".into(),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        })
+        .expect("保存数字人");
+
+    // 知识与数字人要在同一个库里，这里直接在同一库里导入。
+    let knowledge_repo = SqliteKnowledgeRepository::new(&conn);
+    let search_repo = SqliteKnowledgeSearchRepository::new(&conn);
+    vp_knowledge_runtime::KnowledgeRuntime::new(&knowledge_repo, &search_repo)
+        .import(ImportRequest {
+            person_id: "v-people-growdu".into(),
+            knowledge_id: Some("k-logical-decode".into()),
+            title: "逻辑解码".into(),
+            knowledge_type: "技术笔记".into(),
+            content: "逻辑解码把字节流还原成源程序，是数据库内核的执行入口。".into(),
+            source_uri: "file:///notes/logical-decode.md".into(),
+            source_locator: None,
+            sensitivity: vp_domain::knowledge::Sensitivity::Normal,
+            valid_from: None,
+            valid_until: None,
+            needs_human: None,
+        })
+        .expect("导入知识");
+
+    let contract = common::契约();
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    persona_repo.save_assets(&contract, 1).expect("保存人格资产");
+    persona_repo
+        .save_release(&common::已发布版本())
+        .expect("保存人格发布版本");
+
+    let provider = MockProvider::new();
+    let persona = PersonaRuntime::new(&persona_repo);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let artifact_repo = SqliteArtifactRepository::new(&conn);
+    let conversation_repo = SqliteConversationRepository::new(&conn);
+
+    let env = ExecutionEnv {
+        persona: &persona,
+        tasks: &task_repo,
+        artifacts: &artifact_repo,
+        conversations: &conversation_repo,
+        knowledge: &knowledge_repo,
+        knowledge_search: &search_repo,
+        provider: &provider,
+        assets_dir: dir.path().join("assets"),
+    };
+    let service = ChatService::new(&env);
+
+    let conversation = service
+        .create_conversation("v-people-growdu", None)
+        .expect("开一段对话");
+    let 结局 = service
+        .send_message(&conversation.conversation_id, "逻辑解码")
+        .expect("发送应当成功");
+
+    assert!(
+        !结局.assistant_message.citations.is_empty(),
+        "回答引用到的知识要跟着记下来"
+    );
+    assert_eq!(
+        结局.assistant_message.citations[0].knowledge_id,
+        "k-logical-decode"
+    );
+}
+
+#[test]
+fn 对不存在的会话发消息会报错() {
+    let (_dir, conn) = 实例!();
+    let provider = MockProvider::new();
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let persona = PersonaRuntime::new(&persona_repo);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let artifact_repo = SqliteArtifactRepository::new(&conn);
+    let conversation_repo = SqliteConversationRepository::new(&conn);
+    let knowledge_repo = SqliteKnowledgeRepository::new(&conn);
+    let search_repo = SqliteKnowledgeSearchRepository::new(&conn);
+
+    let env = ExecutionEnv {
+        persona: &persona,
+        tasks: &task_repo,
+        artifacts: &artifact_repo,
+        conversations: &conversation_repo,
+        knowledge: &knowledge_repo,
+        knowledge_search: &search_repo,
+        provider: &provider,
+        assets_dir: _dir.path().join("assets"),
+    };
+    let service = ChatService::new(&env);
+
+    let 结果 = service.send_message("不存在的会话", "你好");
+    assert!(结果.is_err());
+}
+
+#[test]
+fn 空消息会被拒绝() {
+    let (_dir, conn) = 实例!();
+    let provider = MockProvider::new();
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let persona = PersonaRuntime::new(&persona_repo);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let artifact_repo = SqliteArtifactRepository::new(&conn);
+    let conversation_repo = SqliteConversationRepository::new(&conn);
+    let knowledge_repo = SqliteKnowledgeRepository::new(&conn);
+    let search_repo = SqliteKnowledgeSearchRepository::new(&conn);
+
+    let env = ExecutionEnv {
+        persona: &persona,
+        tasks: &task_repo,
+        artifacts: &artifact_repo,
+        conversations: &conversation_repo,
+        knowledge: &knowledge_repo,
+        knowledge_search: &search_repo,
+        provider: &provider,
+        assets_dir: _dir.path().join("assets"),
+    };
+    let service = ChatService::new(&env);
+
+    let conversation = service
+        .create_conversation("v-people-growdu", None)
+        .expect("开一段对话");
+    let 结果 = service.send_message(&conversation.conversation_id, "   ");
+    assert!(结果.is_err(), "空消息不该发出去");
+}

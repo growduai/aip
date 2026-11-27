@@ -314,7 +314,7 @@ impl 回显工具 {
     }
 }
 
-impl vp_agent_runtime::Tool for 回显工具 {
+impl vp_agent_runtime::Tool<'_> for 回显工具 {
     fn name(&self) -> &str {
         &self.名字
     }
@@ -352,7 +352,7 @@ impl 失败工具 {
     }
 }
 
-impl vp_agent_runtime::Tool for 失败工具 {
+impl vp_agent_runtime::Tool<'_> for 失败工具 {
     fn name(&self) -> &str {
         &self.名字
     }
