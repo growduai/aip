@@ -10,6 +10,7 @@ pub mod audit;
 pub mod evaluation;
 pub mod level;
 pub mod proposal;
+pub mod release;
 
 pub use audit::{AuditError, AuditEvent};
 pub use evaluation::{
@@ -20,4 +21,8 @@ pub use level::{ChangeLevel, ChangeLevelParseError};
 pub use proposal::{
     ChangeProposal, ProposalError, ProposalOperation, ProposalOperationParseError, ProposalRisk,
     ProposalRiskParseError, ProposalStatus, ProposalStatusParseError,
+};
+pub use release::{
+    ReleaseKind, ReleaseKindParseError, ReleaseRecord, ReleaseRecordError, ReleaseStatus,
+    ReleaseStatusParseError,
 };

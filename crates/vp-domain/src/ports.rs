@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::artifact::{Artifact, Provenance};
 use crate::conversation::{Conversation, Message};
+use crate::feedback::{FeedbackCategory, FeedbackEvent};
+use crate::governance::{
+    AuditEvent, ChangeProposal, Evaluation, ProposalStatus, ReleaseRecord,
+};
 use crate::knowledge::{
     KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSnapshot, KnowledgeSource, SearchHit,
     SearchQuery,
@@ -297,4 +301,79 @@ pub trait KnowledgeSearchRepository {
 
     /// 检索知识切片，返回带来源追踪的命中。
     fn search(&self, query: &SearchQuery) -> Result<Vec<SearchHit>, RepositoryError>;
+}
+
+/// 反馈事件端口。
+///
+/// 反馈是人格进化的入口：先落成事件，再按分类决定归谁管
+/// （`kernel.md` §2.4.2）。
+pub trait FeedbackRepository {
+    /// 保存一条反馈事件。同一个 `event_id` 重复保存是覆盖写入。
+    fn save_event(&self, event: &FeedbackEvent) -> Result<(), RepositoryError>;
+
+    /// 读取一条反馈事件。
+    fn load_event(&self, event_id: &str) -> Result<Option<FeedbackEvent>, RepositoryError>;
+
+    /// 列出某个数字人的反馈事件，按发生时间倒序。
+    ///
+    /// 分类列表为空表示全部。
+    fn list_events(
+        &self,
+        person_id: &str,
+        categories: &[FeedbackCategory],
+    ) -> Result<Vec<FeedbackEvent>, RepositoryError>;
+}
+
+/// 变更提案端口。
+pub trait ProposalRepository {
+    /// 保存一条提案。同一个 `proposal_id` 重复保存是覆盖写入。
+    fn save_proposal(&self, proposal: &ChangeProposal) -> Result<(), RepositoryError>;
+
+    /// 读取一条提案。
+    fn load_proposal(&self, proposal_id: &str) -> Result<Option<ChangeProposal>, RepositoryError>;
+
+    /// 列出某个数字人的提案，按创建时间倒序。
+    ///
+    /// 状态列表为空表示全部。
+    fn list_proposals(
+        &self,
+        person_id: &str,
+        statuses: &[ProposalStatus],
+    ) -> Result<Vec<ChangeProposal>, RepositoryError>;
+}
+
+/// 评测记录端口。
+pub trait EvaluationRepository {
+    /// 保存一次评测。同一个 `evaluation_id` 重复保存是覆盖写入。
+    fn save_evaluation(&self, evaluation: &Evaluation) -> Result<(), RepositoryError>;
+
+    /// 读取一次评测。
+    fn load_evaluation(&self, evaluation_id: &str) -> Result<Option<Evaluation>, RepositoryError>;
+
+    /// 列出某个数字人的评测记录，按评测时间倒序。
+    fn list_evaluations(&self, person_id: &str) -> Result<Vec<Evaluation>, RepositoryError>;
+}
+
+/// 审计事件端口。
+pub trait AuditRepository {
+    /// 追加一条审计事件。
+    fn append_event(&self, event: &AuditEvent) -> Result<(), RepositoryError>;
+
+    /// 列出某个数字人的审计事件，按发生时间排列。
+    fn list_events(&self, person_id: &str) -> Result<Vec<AuditEvent>, RepositoryError>;
+}
+
+/// 发布记录端口。
+///
+/// 发布记录是「发了哪一版、凭什么发的、回到哪一版」的留痕
+/// （`kernel.md` §2.4.4）。
+pub trait ReleaseRepository {
+    /// 保存一条发布记录。同一个 `release_id` 重复保存是覆盖写入。
+    fn save_release(&self, record: &ReleaseRecord) -> Result<(), RepositoryError>;
+
+    /// 读取一条发布记录。
+    fn load_release(&self, release_id: &str) -> Result<Option<ReleaseRecord>, RepositoryError>;
+
+    /// 列出某个数字人的发布记录，按发布时间倒序。
+    fn list_releases(&self, person_id: &str) -> Result<Vec<ReleaseRecord>, RepositoryError>;
 }
