@@ -11,3 +11,6 @@ description = "智能体运行时：任务规划、工具调用、多步执行�
 vp-domain = { workspace = true }
 vp-common = { workspace = true }
 vp-persona-runtime = { workspace = true }
+thiserror = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
