@@ -59,6 +59,7 @@ pub fn run() {
             knowledge::import_knowledge,
             knowledge::search_knowledge,
             knowledge::delete_knowledge,
+            knowledge::review_knowledge,
             knowledge::reindex_knowledge,
             memory::list_memories,
             memory::propose_memory,

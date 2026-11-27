@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use v_people_desktop_lib::knowledge::{
     delete_knowledge_of, import_knowledge_of, list_knowledge_of, reindex_knowledge_of,
-    search_knowledge_of, ImportKnowledgeRequest,
+    review_knowledge_of, search_knowledge_of, ImportKnowledgeRequest,
 };
 use v_people_desktop_lib::AppState;
 use vp_domain::knowledge::{KnowledgeLifecycle, VerificationStatus};
@@ -123,4 +123,41 @@ fn 空内容导入会报错() {
     request.content = "   ".into();
 
     assert!(import_knowledge_of(&state, request).is_err());
+}
+
+#[test]
+fn 待复核条目可以人工裁决() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let mut request = 导入请求();
+    request.needs_human = Some(true);
+    let outcome = import_knowledge_of(&state, request).expect("导入应当成功");
+    assert_eq!(outcome.item.verification_status, VerificationStatus::Flagged);
+
+    let reviewed = review_knowledge_of(
+        &state,
+        outcome.item.knowledge_id.clone(),
+        true,
+        Some("editor-1".into()),
+    )
+    .expect("裁决应当成功");
+
+    assert_eq!(reviewed.lifecycle, KnowledgeLifecycle::Active);
+    assert_eq!(reviewed.verification_status, VerificationStatus::Passed);
+}
+
+#[test]
+fn 裁决不通过则条目驳回() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let mut request = 导入请求();
+    request.needs_human = Some(true);
+    let outcome = import_knowledge_of(&state, request).expect("导入应当成功");
+
+    let reviewed = review_knowledge_of(&state, outcome.item.knowledge_id.clone(), false, None)
+        .expect("裁决应当成功");
+
+    assert_eq!(reviewed.lifecycle, KnowledgeLifecycle::Rejected);
 }

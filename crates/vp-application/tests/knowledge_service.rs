@@ -141,3 +141,44 @@ fn 删除不存在的条目会报错() {
         Err(KnowledgeError::NotFound(_))
     ));
 }
+
+#[test]
+fn 人工裁决让待复核条目生效() {
+    let (_dir, conn) = 数据库!();
+    let knowledge = SqliteKnowledgeRepository::new(&conn);
+    let search = SqliteKnowledgeSearchRepository::new(&conn);
+    let service = KnowledgeService::new(&knowledge, &search);
+
+    let mut request = 请求();
+    request.needs_human = Some(true);
+    let outcome = service.import(request).expect("导入应当成功");
+    assert_eq!(outcome.item.lifecycle, KnowledgeLifecycle::Validating);
+    assert_eq!(outcome.item.verification_status, VerificationStatus::Flagged);
+
+    let reviewed = service
+        .human_review(&outcome.item.knowledge_id, true, "editor-1")
+        .expect("裁决应当成功");
+
+    assert_eq!(reviewed.lifecycle, KnowledgeLifecycle::Active);
+    assert_eq!(reviewed.verification_status, VerificationStatus::Passed);
+    assert_eq!(reviewed.verifier, Some(vp_domain::knowledge::Verifier::HumanBy("editor-1".into())));
+}
+
+#[test]
+fn 人工裁决不通过则条目驳回() {
+    let (_dir, conn) = 数据库!();
+    let knowledge = SqliteKnowledgeRepository::new(&conn);
+    let search = SqliteKnowledgeSearchRepository::new(&conn);
+    let service = KnowledgeService::new(&knowledge, &search);
+
+    let mut request = 请求();
+    request.needs_human = Some(true);
+    let outcome = service.import(request).expect("导入应当成功");
+
+    let reviewed = service
+        .human_review(&outcome.item.knowledge_id, false, "editor-1")
+        .expect("裁决应当成功");
+
+    assert_eq!(reviewed.lifecycle, KnowledgeLifecycle::Rejected);
+    assert_eq!(reviewed.verification_status, VerificationStatus::Rejected);
+}

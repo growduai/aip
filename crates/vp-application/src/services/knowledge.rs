@@ -3,7 +3,7 @@
 //! 应用层通过仓储接口协调知识的导入、检索与治理，
 //! 并**不直接依赖具体存储实现**（`kernel.md` §8.1 约束 3）。
 
-use vp_domain::knowledge::{KnowledgeFilter, KnowledgeItem, SearchHit};
+use vp_domain::knowledge::{KnowledgeFilter, KnowledgeItem, KnowledgeItemError, SearchHit};
 use vp_domain::ports::{KnowledgeRepository, KnowledgeSearchRepository, RepositoryError};
 use vp_knowledge_runtime::{
     ImportOutcome, ImportRequest, KnowledgeError as RuntimeError, KnowledgeRuntime,
@@ -20,6 +20,9 @@ pub enum KnowledgeError {
 
     #[error("找不到知识条目：{0}")]
     NotFound(String),
+
+    #[error("知识条目不合法：{0}")]
+    InvalidItem(#[from] KnowledgeItemError),
 }
 
 /// 知识编排服务。
@@ -74,6 +77,24 @@ impl<'a> KnowledgeService<'a> {
         self.knowledge.delete_item(knowledge_id)?;
         self.runtime().reindex(&item.person_id)?;
         Ok(())
+    }
+
+    /// 人工裁决待复核条目（L3）。
+    ///
+    /// 通过则条目生效，不通过则驳回；裁决结果写进核验人与核验时间。
+    pub fn human_review(
+        &self,
+        knowledge_id: &str,
+        approved: bool,
+        editor_id: &str,
+    ) -> Result<KnowledgeItem, KnowledgeError> {
+        let mut item = self
+            .knowledge
+            .load_item(knowledge_id)?
+            .ok_or_else(|| KnowledgeError::NotFound(knowledge_id.to_string()))?;
+        item.record_human_review(approved, Some(editor_id))?;
+        self.knowledge.save_item(&item)?;
+        Ok(item)
     }
 
     /// 重建某个数字人的全文索引。

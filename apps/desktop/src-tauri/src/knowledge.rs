@@ -156,6 +156,32 @@ pub fn delete_knowledge_of(state: &AppState, knowledge_id: String) -> Result<(),
     service.remove(&knowledge_id).map_err(to_string)
 }
 
+/// 人工裁决待复核条目（L3）。
+#[tauri::command]
+pub fn review_knowledge(
+    state: State<'_, AppState>,
+    knowledge_id: String,
+    approved: bool,
+    editor_id: Option<String>,
+) -> Result<KnowledgeItem, String> {
+    review_knowledge_of(&state, knowledge_id, approved, editor_id)
+}
+
+/// 人工裁决待复核条目（L3）。
+pub fn review_knowledge_of(
+    state: &AppState,
+    knowledge_id: String,
+    approved: bool,
+    editor_id: Option<String>,
+) -> Result<KnowledgeItem, String> {
+    let repos = lock(state)?;
+    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search);
+    let editor = editor_id.unwrap_or_else(|| "user".to_string());
+    service
+        .human_review(&knowledge_id, approved, &editor)
+        .map_err(to_string)
+}
+
 /// 重建全文索引。
 #[tauri::command]
 pub fn reindex_knowledge(state: State<'_, AppState>) -> Result<(), String> {
