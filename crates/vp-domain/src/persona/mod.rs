@@ -4,7 +4,7 @@ pub mod change_level;
 pub mod contract;
 pub mod release;
 
-pub use change_level::{AssetKind, ChangeLevel, ContractField};
+pub use change_level::{AssetKind, ChangeLevel, ChangeLevelParseError, ContractField};
 pub use contract::{
     ContractError, Identity, PersonaAsset, PersonaContract, Stance, Taste, Tone,
     SUPPORTED_SCHEMA_VERSION,

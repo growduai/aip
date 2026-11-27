@@ -46,7 +46,7 @@ fn 反馈到提案到评测到发布能走通一整条链() {
     proposal.set_value("先给结论，再解释机制");
     proposal.set_evidence(feedback.event_id.clone());
     proposal.set_rationale("用户多次反馈开头太啰嗦");
-    assert_eq!(proposal.level(), Some(ChangeLevel::L3));
+    assert_eq!(proposal.level(), Some(ChangeLevel::L3Expression));
     assert!(!proposal.requires_human_approval());
 
     // 3. 提案提交评测。

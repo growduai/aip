@@ -8,7 +8,6 @@
 
 pub mod audit;
 pub mod evaluation;
-pub mod level;
 pub mod proposal;
 pub mod release;
 
@@ -17,7 +16,9 @@ pub use evaluation::{
     Evaluation, EvaluationError, EvaluationSuite, EvaluationSuiteParseError, GateOutcome,
     ReleaseGate, ReleaseGateParseError, SuiteResult,
 };
-pub use level::{ChangeLevel, ChangeLevelParseError};
+// 变更等级只有一处定义（人格层的 ContractField 推出来的），
+// 这里转出去只是为了让治理相关的代码读起来顺。
+pub use crate::persona::{ChangeLevel, ChangeLevelParseError};
 pub use proposal::{
     ChangeProposal, ProposalError, ProposalOperation, ProposalOperationParseError, ProposalRisk,
     ProposalRiskParseError, ProposalStatus, ProposalStatusParseError,

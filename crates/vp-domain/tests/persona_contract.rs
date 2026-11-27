@@ -181,6 +181,57 @@ fn 受众属于身份层() {
 }
 
 #[test]
+fn 字段路径表与裁定表逐字对应() {
+    // 字段路径是提案与界面之间的契约。这里写字面量，
+    // 不从实现里取值——否则改了实现，守卫也跟着改，永远绿。
+    let 期望: &[(&str, ContractField)] = &[
+        ("identity.display_name", ContractField::IdentityDisplayName),
+        ("identity.positioning", ContractField::IdentityPositioning),
+        ("identity.background", ContractField::IdentityBackground),
+        ("identity.audience", ContractField::IdentityAudience),
+        ("identity.redlines", ContractField::IdentityRedlines),
+        ("tone.language", ContractField::ToneLanguage),
+        ("tone.style", ContractField::ToneStyle),
+        ("tone.preferences", ContractField::TonePreferences),
+        ("tone.forbidden_phrases", ContractField::ToneForbiddenPhrases),
+        ("tone.vocabulary", ContractField::ToneVocabulary),
+        ("tone.output_format", ContractField::ToneOutputFormat),
+        ("stance.traits", ContractField::StanceTraits),
+        ("stance.temperament", ContractField::StanceTemperament),
+        ("stance.values", ContractField::StanceValues),
+        ("stance.principles", ContractField::StancePrinciples),
+        ("stance.decision_rules", ContractField::StanceDecisionRules),
+        ("stance.allowed_behaviors", ContractField::StanceAllowedBehaviors),
+        ("stance.forbidden_behaviors", ContractField::StanceForbiddenBehaviors),
+        ("stance.uncertainty_policy", ContractField::StanceUncertaintyPolicy),
+        ("stance.safety_constraints", ContractField::StanceSafetyConstraints),
+        ("taste.topics", ContractField::TasteTopics),
+        ("taste.formats", ContractField::TasteFormats),
+        ("taste.aesthetic", ContractField::TasteAesthetic),
+        ("taste.preferred_models", ContractField::TastePreferredModels),
+        ("taste.preferred_tools", ContractField::TastePreferredTools),
+        ("taste.modality_preferences", ContractField::TasteModalityPreferences),
+    ];
+
+    for (路径, 字段) in 期望 {
+        assert_eq!(
+            ContractField::of_target(路径),
+            Some(*字段),
+            "{路径} 对应的字段不对"
+        );
+    }
+
+    // 反过来也要齐：每个可治理字段都得有路径，
+    // 否则界面上写不出来的字段就会被人提一条提不出等级的提案。
+    for field in PersonaContract::all_fields() {
+        assert!(
+            期望.iter().any(|(_, f)| f == field),
+            "{field:?} 没有对应的字段路径"
+        );
+    }
+}
+
+#[test]
 fn 按等级可以筛出受该等级管辖的字段() {
     let l0 = PersonaContract::fields_at_level(ChangeLevel::L0Identity);
     assert!(!l0.is_empty());
