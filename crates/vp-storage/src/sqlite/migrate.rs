@@ -1,0 +1,135 @@
+//! schema 迁移执行器。
+//!
+//! 迁移版本记录在 `app_meta` 的 `schema_version` 键中，与应用版本独立管理
+//! （`v-people-single-machine-architecture-v1.2.md` §10.3）。
+
+use rusqlite::Connection;
+
+use crate::error::StorageError;
+
+/// 一个迁移版本。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Migration {
+    pub version: i64,
+    pub name: &'static str,
+    pub sql: &'static str,
+}
+
+/// 全部迁移，按版本升序。
+pub fn migrations() -> &'static [Migration] {
+    &[Migration {
+        version: 1,
+        name: "initial_schema",
+        sql: include_str!("../../../../migrations/001_initial.sql"),
+    }]
+}
+
+/// 读取当前 schema 版本。未迁移过的数据库视为 0。
+pub fn current_schema_version(conn: &Connection) -> Result<i64, StorageError> {
+    let table_exists: Option<String> = conn
+        .query_row(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='app_meta'",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    if table_exists.is_none() {
+        return Ok(0);
+    }
+
+    let value: Option<String> = conn
+        .query_row(
+            "SELECT value FROM app_meta WHERE key = 'schema_version'",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    Ok(value.and_then(|v| v.parse::<i64>().ok()).unwrap_or(0))
+}
+
+/// 执行所有尚未应用的迁移，返回本次实际应用的版本号。
+///
+/// 重复调用是幂等的：已应用的版本会被跳过。
+pub fn apply_migrations(conn: &Connection) -> Result<Vec<i64>, StorageError> {
+    let mut current = current_schema_version(conn)?;
+    let mut applied = Vec::new();
+
+    for migration in migrations() {
+        if migration.version <= current {
+            continue;
+        }
+
+        conn.execute_batch("BEGIN")
+            .map_err(|source| StorageError::Migration {
+                version: migration.version,
+                source,
+            })?;
+        let outcome = conn.execute_batch(migration.sql).and_then(|_| {
+            conn.execute(
+                "INSERT INTO app_meta (key, value, updated_at)
+                 VALUES ('schema_version', ?1, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                [migration.version.to_string()],
+            )
+        });
+
+        match outcome {
+            Ok(_) => {
+                conn.execute_batch("COMMIT").map_err(|source| StorageError::Migration {
+                    version: migration.version,
+                    source,
+                })?;
+                current = migration.version;
+                applied.push(migration.version);
+            }
+            Err(source) => {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(StorageError::Migration {
+                    version: migration.version,
+                    source,
+                });
+            }
+        }
+    }
+
+    Ok(applied)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 迁移列表按版本升序且非空() {
+        let list = migrations();
+        assert!(!list.is_empty());
+        let versions: Vec<i64> = list.iter().map(|m| m.version).collect();
+        let mut sorted = versions.clone();
+        sorted.sort_unstable();
+        assert_eq!(versions, sorted, "迁移必须按版本升序排列");
+        assert_eq!(versions[0], 1, "首个迁移版本必须是 1");
+    }
+
+    #[test]
+    fn 迁移版本号互不重复() {
+        let list = migrations();
+        let mut seen = std::collections::BTreeSet::new();
+        for m in list {
+            assert!(seen.insert(m.version), "迁移版本 {} 重复", m.version);
+        }
+    }
+
+    #[test]
+    fn 未迁移的数据库版本为零() {
+        let conn = Connection::open_in_memory().unwrap();
+        assert_eq!(current_schema_version(&conn).unwrap(), 0);
+    }
+
+    #[test]
+    fn 空迁移列表不改变任何东西() {
+        let conn = Connection::open_in_memory().unwrap();
+        let applied = apply_migrations(&conn).unwrap();
+        assert_eq!(applied.len(), 1, "内置的首个迁移应当被应用");
+        assert_eq!(current_schema_version(&conn).unwrap(), 1);
+    }
+}

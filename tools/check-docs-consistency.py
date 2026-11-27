@@ -281,6 +281,54 @@ def check_cross_document(files: dict[str, str], rep: Report) -> None:
     )
 
 
+def check_sql_schema(root: Path, files: dict[str, str], rep: Report) -> None:
+    """SQL schema 与 kernel.md §6.1 的表清单必须逐名一致。"""
+    print("\n[11] SQL schema 与 kernel.md 表清单一致")
+    migrations_dir = root / "migrations"
+    if not migrations_dir.is_dir():
+        rep.check(False, "migrations/ 目录存在")
+        return
+
+    sql_tables: set[str] = set()
+    for sql_file in sorted(migrations_dir.glob("*.sql")):
+        text = sql_file.read_text(encoding="utf-8")
+        # 捕获任意标识符（含非 ASCII），避免用中文表名绕过检查。
+        sql_tables |= set(
+            re.findall(r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?([^\s(]+)", text, re.IGNORECASE)
+        )
+
+    kernel = files[KERNEL]
+    section = section_body(kernel, "## 6.1 核心实体", "## 6.2 核心实体关系")
+    doc_tables = set(re.findall(r"^\| ([a-z_]{4,}) \|", section, re.M))
+
+    rep.check(
+        len(sql_tables) == EXPECTED_TABLE_COUNT,
+        f"SQL 建表数量 = {EXPECTED_TABLE_COUNT}",
+        f"实际 {len(sql_tables)}: {sorted(sql_tables)}",
+    )
+    missing = doc_tables - sql_tables
+    extra = sql_tables - doc_tables
+    rep.check(
+        not missing and not extra,
+        "SQL 表清单与 kernel.md §6.1 逐名一致",
+        f"缺 {sorted(missing)}；多 {sorted(extra)}",
+    )
+
+    # 迁移文件中的版本号必须连续且从 1 开始。
+    versions = sorted(
+        int(m.group(1))
+        for m in (
+            re.match(r"^(\d+)_", f.name) for f in migrations_dir.glob("*.sql")
+        )
+        if m
+    )
+    rep.check(
+        versions == list(range(1, len(versions) + 1)),
+        "迁移版本号连续且从 1 开始",
+        f"实际 {versions}",
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -307,6 +355,7 @@ def main() -> int:
     check_self_consistency(files, rep)
     if args.cross:
         check_cross_document(files, rep)
+        check_sql_schema(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

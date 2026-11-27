@@ -11,3 +11,7 @@ description = "存储适配器：SQLite 实现与本地文件系统。不被任�
 vp-domain = { workspace = true }
 vp-common = { workspace = true }
 rusqlite = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,1 +1,9 @@
-//! 存储适配器：SQLite 实现与本地文件系统。不被任何运行时直接依赖。
+//! v-people 存储适配层。
+//!
+//! 本层是唯一允许直接依赖数据库驱动与文件系统的 crate（`kernel.md` §8.1 约束 5）。
+//! 运行时通过 `vp-domain` 定义的仓储接口访问数据，不直接依赖本层。
+
+pub mod error;
+pub mod sqlite;
+
+pub use error::StorageError;
