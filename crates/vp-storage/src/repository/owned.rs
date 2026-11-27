@@ -9,21 +9,22 @@
 use std::path::Path;
 
 use rusqlite::Connection;
+use vp_domain::artifact::{Artifact, Provenance};
 use vp_domain::knowledge::{
     KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource, SearchHit, SearchQuery,
 };
 use vp_domain::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use vp_domain::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use vp_domain::ports::{
-    KnowledgeRepository, KnowledgeSearchRepository, MemoryRepository, PersonRepository,
-    PersonaRepository, RepositoryError, TaskRepository,
+    ArtifactRepository, KnowledgeRepository, KnowledgeSearchRepository, MemoryRepository,
+    PersonRepository, PersonaRepository, RepositoryError, TaskRepository,
 };
 use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
 use crate::error::StorageError;
 use crate::repository::{
-    SqliteKnowledgeRepository, SqliteKnowledgeSearchRepository, SqliteMemoryRepository,
-    SqlitePersonaRepository, SqlitePersonRepository, SqliteTaskRepository,
+    SqliteArtifactRepository, SqliteKnowledgeRepository, SqliteKnowledgeSearchRepository,
+    SqliteMemoryRepository, SqlitePersonaRepository, SqlitePersonRepository, SqliteTaskRepository,
 };
 
 /// 自持连接的数字人仓储。
@@ -155,6 +156,51 @@ impl TaskRepository for OwnedTaskRepository {
         statuses: &[TaskStatus],
     ) -> Result<Vec<Task>, RepositoryError> {
         SqliteTaskRepository::new(&self.conn).list_tasks(person_id, statuses)
+    }
+}
+
+/// 自持连接的产物与溯源仓储。
+#[derive(Debug)]
+pub struct OwnedArtifactRepository {
+    conn: Connection,
+}
+
+impl OwnedArtifactRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl ArtifactRepository for OwnedArtifactRepository {
+    fn save_artifact(&self, artifact: &Artifact) -> Result<(), RepositoryError> {
+        SqliteArtifactRepository::new(&self.conn).save_artifact(artifact)
+    }
+
+    fn load_artifact(&self, artifact_id: &str) -> Result<Option<Artifact>, RepositoryError> {
+        SqliteArtifactRepository::new(&self.conn).load_artifact(artifact_id)
+    }
+
+    fn list_artifacts(
+        &self,
+        person_id: &str,
+        task_id: Option<&str>,
+    ) -> Result<Vec<Artifact>, RepositoryError> {
+        SqliteArtifactRepository::new(&self.conn).list_artifacts(person_id, task_id)
+    }
+
+    fn save_provenance(&self, provenance: &Provenance) -> Result<(), RepositoryError> {
+        SqliteArtifactRepository::new(&self.conn).save_provenance(provenance)
+    }
+
+    fn load_provenance(&self, artifact_id: &str) -> Result<Option<Provenance>, RepositoryError> {
+        SqliteArtifactRepository::new(&self.conn).load_provenance(artifact_id)
+    }
+
+    fn list_provenance(&self, person_id: &str) -> Result<Vec<Provenance>, RepositoryError> {
+        SqliteArtifactRepository::new(&self.conn).list_provenance(person_id)
     }
 }
 

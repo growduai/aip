@@ -7,6 +7,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::artifact::{Artifact, Provenance};
 use crate::knowledge::{
     KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource, SearchHit, SearchQuery,
 };
@@ -121,6 +122,37 @@ pub trait TaskRepository {
         person_id: &str,
         statuses: &[TaskStatus],
     ) -> Result<Vec<Task>, RepositoryError>;
+}
+
+/// 产物与溯源仓储。
+///
+/// 产物和它的溯源是一一对应的：溯源没有产物就没有意义，
+/// 因此两者放在同一个接口里，由存储层保证「存溯源前产物已经在」，
+/// 避免留下一条追不到出处的溯源记录（`kernel.md` §7.4）。
+pub trait ArtifactRepository {
+    /// 保存产物。同一个 `artifact_id` 重复保存是覆盖写入。
+    fn save_artifact(&self, artifact: &Artifact) -> Result<(), RepositoryError>;
+
+    /// 读取产物。
+    fn load_artifact(&self, artifact_id: &str) -> Result<Option<Artifact>, RepositoryError>;
+
+    /// 列出某个数字人的产物，按创建时间倒序。
+    ///
+    /// `task_id` 为 `Some` 时只列出该任务的产物。
+    fn list_artifacts(
+        &self,
+        person_id: &str,
+        task_id: Option<&str>,
+    ) -> Result<Vec<Artifact>, RepositoryError>;
+
+    /// 保存产物溯源。同一个 `artifact_id` 重复保存是覆盖写入。
+    fn save_provenance(&self, provenance: &Provenance) -> Result<(), RepositoryError>;
+
+    /// 读取产物溯源。
+    fn load_provenance(&self, artifact_id: &str) -> Result<Option<Provenance>, RepositoryError>;
+
+    /// 列出某个数字人全部产物的溯源，按溯源创建时间倒序。
+    fn list_provenance(&self, person_id: &str) -> Result<Vec<Provenance>, RepositoryError>;
 }
 
 /// 知识仓储。
