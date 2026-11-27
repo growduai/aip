@@ -4,6 +4,7 @@
 //! 之间依赖的仓储接口。约束见 `kernel.md` §8.1 —— 本层不依赖界面框架，
 //! 也不直接依赖任何具体模型供应商。
 
+pub mod artifact;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
