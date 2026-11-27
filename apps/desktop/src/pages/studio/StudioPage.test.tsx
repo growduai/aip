@@ -12,6 +12,7 @@ import {
 import {
   cancelTask,
   deleteTask,
+  fetchRecoveryPlans,
   fetchTaskDetail,
   fetchTasks,
   pauseTask,
@@ -38,6 +39,7 @@ vi.mock('../../services/task', async (importOriginal) => {
   return {
     ...actual,
     fetchTasks: vi.fn(),
+    fetchRecoveryPlans: vi.fn(),
     fetchTaskDetail: vi.fn(),
     pauseTask: vi.fn(),
     resumeTask: vi.fn(),
@@ -52,6 +54,7 @@ const runMock = vi.mocked(runStudioTask);
 const artifactsMock = vi.mocked(fetchArtifacts);
 const provenanceMock = vi.mocked(fetchProvenance);
 const tasksMock = vi.mocked(fetchTasks);
+const plansMock = vi.mocked(fetchRecoveryPlans);
 const detailMock = vi.mocked(fetchTaskDetail);
 const pauseMock = vi.mocked(pauseTask);
 const resumeMock = vi.mocked(resumeTask);
@@ -166,6 +169,7 @@ function 详情(): TaskDetail {
 beforeEach(() => {
   vi.clearAllMocks();
   tasksMock.mockResolvedValue([任务()]);
+  plansMock.mockResolvedValue([]);
   artifactsMock.mockResolvedValue([产物()]);
   createMock.mockResolvedValue(任务());
   runMock.mockResolvedValue({
@@ -277,5 +281,62 @@ describe('创作工坊页面', () => {
     await userEvent.click(screen.getByRole('button', { name: '创建并运行' }));
 
     expect(await screen.findByText('创作失败：创作要求为空')).toBeInTheDocument();
+  });
+
+  it('未完成任务会给出恢复决策', async () => {
+    plansMock.mockResolvedValue([
+      {
+        task: 任务({ task_id: 't-2', status: 'pending', input: '上次没写完的文章' }),
+        action: { action: 'resume', task_id: 't-2', next_step: 1 },
+      },
+    ]);
+
+    render(<StudioPage />);
+
+    expect(await screen.findByText('待恢复任务')).toBeInTheDocument();
+    expect(screen.getByText('上次没写完的文章')).toBeInTheDocument();
+    expect(screen.getByText('从第 2 步继续')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '继续执行' })).toBeInTheDocument();
+  });
+
+  it('需要人工处理的任务把原因说清楚', async () => {
+    plansMock.mockResolvedValue([
+      {
+        task: 任务({ task_id: 't-3', status: 'running', input: '半途而废的任务' }),
+        action: {
+          action: 'needs_human',
+          task_id: 't-3',
+          step_id: 's-1',
+          step_seq: 1,
+          reason: '这一步没有幂等键，自动重跑可能造成重复副作用',
+        },
+      },
+    ]);
+
+    render(<StudioPage />);
+
+    expect(
+      await screen.findByText(
+        '第 2 步需要人工处理：这一步没有幂等键，自动重跑可能造成重复副作用',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '继续执行' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '取消任务' })).toBeInTheDocument();
+  });
+
+  it('按恢复决策继续任务', async () => {
+    plansMock.mockResolvedValue([
+      {
+        task: 任务({ task_id: 't-2', status: 'pending' }),
+        action: { action: 'resume', task_id: 't-2', next_step: 1 },
+      },
+    ]);
+
+    render(<StudioPage />);
+    await userEvent.click(await screen.findByRole('button', { name: '继续执行' }));
+
+    await waitFor(() => {
+      expect(resumeMock).toHaveBeenCalledWith('t-2');
+    });
   });
 });

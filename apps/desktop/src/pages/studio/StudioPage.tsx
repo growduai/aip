@@ -10,11 +10,13 @@ import {
 import {
   cancelTask,
   deleteTask,
+  fetchRecoveryPlans,
   fetchTaskDetail,
   fetchTasks,
   pauseTask,
   resumeTask,
   retryTask,
+  type RecoveryPlan,
   type TaskDetail,
 } from '../../services/task';
 import { TASK_STATUS_LABELS, type Artifact, type Provenance, type Task } from '../../services/model';
@@ -53,10 +55,12 @@ export function StudioPage() {
   const [run, setRun] = useState<StudioRun | null>(null);
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [provenance, setProvenance] = useState<Provenance | null>(null);
+  const [plans, setPlans] = useState<RecoveryPlan[]>([]);
 
   const 刷新 = useCallback(async () => {
     setTasks(await fetchTasks());
     setArtifacts(await fetchArtifacts());
+    setPlans(await fetchRecoveryPlans());
   }, []);
 
   useEffect(() => {
@@ -171,6 +175,47 @@ export function StudioPage() {
 
         <section className="page-region" aria-label="任务列表">
           <h2 className="page-region-title">创作任务</h2>
+
+          {plans.length > 0 ? (
+            <div className="studio-recovery">
+              <h3 className="studio-recovery-title">待恢复任务</h3>
+              <ul className="studio-recovery-list">
+                {plans.map((plan) => (
+                  <li key={plan.task.task_id} className="studio-recovery-item">
+                    <p className="studio-recovery-name">
+                      {plan.task.input ?? plan.task.task_id}
+                    </p>
+                    <p className="studio-recovery-action">{恢复说明(plan)}</p>
+                    <div className="studio-task-actions">
+                      {plan.action.action === 'resume' ? (
+                        <button
+                          type="button"
+                          onClick={() => void 操作(() => resumeTask(plan.task.task_id))}
+                        >
+                          继续执行
+                        </button>
+                      ) : null}
+                      {plan.action.action === 'retry' ? (
+                        <button
+                          type="button"
+                          onClick={() => void 操作(() => retryTask(plan.task.task_id))}
+                        >
+                          重试这一步
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => void 操作(() => cancelTask(plan.task.task_id))}
+                      >
+                        取消任务
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           <ul className="studio-task-list">
             {tasks.map((task) => (
               <li key={task.task_id} className="studio-task">
@@ -266,4 +311,25 @@ export function StudioPage() {
       </div>
     </div>
   );
+}
+
+/**
+ * 把恢复决策翻译成一句人话。
+ *
+ * 恢复的依据是 SQLite 里的任务状态，决策按步骤幂等性给
+ * （`kernel.md` §2.6.3）：下一步继续、重试这一步，
+ * 或者这一步不能自动重跑、要人来处理。
+ */
+function 恢复说明(plan: RecoveryPlan): string {
+  const action = plan.action;
+  if (action.action === 'resume') {
+    return `从第 ${action.next_step + 1} 步继续`;
+  }
+  if (action.action === 'retry') {
+    return `重试第 ${action.step_seq + 1} 步`;
+  }
+  if (action.action === 'needs_human') {
+    return `第 ${action.step_seq + 1} 步需要人工处理：${action.reason}`;
+  }
+  return '任务已经结束，不需要恢复';
 }

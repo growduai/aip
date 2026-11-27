@@ -845,3 +845,37 @@ body {
   text-align: left;
   cursor: pointer;
 }
+
+.studio-recovery {
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid var(--warning);
+  border-radius: 10px;
+  background: var(--bg-panel-alt);
+}
+
+.studio-recovery-title {
+  margin: 0 0 8px;
+  font-size: var(--size-card-title);
+}
+
+.studio-recovery-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.studio-recovery-item {
+  margin-bottom: 12px;
+}
+
+.studio-recovery-name {
+  margin: 0 0 4px;
+  font-size: var(--size-body);
+}
+
+.studio-recovery-action {
+  margin: 0 0 6px;
+  font-size: var(--size-caption);
+  color: var(--warning);
+}
