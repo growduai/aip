@@ -4,8 +4,10 @@
 
 pub mod persona;
 pub mod person;
+pub mod owned;
 pub mod task;
 
+pub use owned::OwnedPersonRepository;
 pub use persona::SqlitePersonaRepository;
 pub use person::SqlitePersonRepository;
 pub use task::SqliteTaskRepository;

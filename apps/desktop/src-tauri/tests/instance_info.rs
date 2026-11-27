@@ -5,9 +5,14 @@
 //! 任何一侧改动字段名，测试立刻变红。
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use serde_json::Value;
-use v_people_desktop_lib::InstanceInfoDto;
+use vp_domain::ports::{PersonRepository, VPerson};
+use vp_storage::bootstrap::ensure_instance;
+use vp_storage::repository::OwnedPersonRepository;
+use v_people_desktop_lib::commands::instance_info;
+use v_people_desktop_lib::{AppState, InstanceInfoDto};
 
 fn contract_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../contract/instance-info.json")
@@ -26,6 +31,17 @@ fn sample_dto() -> InstanceInfoDto {
         schema_version: 1,
         root: "/tmp/vpeople".to_string(),
         person_created: true,
+    }
+}
+
+/// 按组合根的方式搭出应用状态：初始化实例 + 打开它的仓储。
+fn 启动实例(root: &std::path::Path) -> AppState {
+    let instance = ensure_instance(root, "v-people").expect("初始化实例失败");
+    let people =
+        OwnedPersonRepository::open(&vp_storage::bootstrap::database_path(root)).expect("打开实例数据库");
+    AppState {
+        instance,
+        people: Mutex::new(people),
     }
 }
 
@@ -60,9 +76,9 @@ fn 序列化字段名与前端契约一致() {
 #[test]
 fn 初始化后的实例能读出信息() {
     let root = tempfile::tempdir().expect("创建临时目录失败");
-    let info = vp_storage::bootstrap::ensure_instance(root.path(), "v-people").expect("初始化实例失败");
+    let state = 启动实例(root.path());
 
-    let dto = InstanceInfoDto::from(&info);
+    let dto = instance_info(&state).expect("汇总实例信息");
     assert_eq!(dto.display_name, "v-people");
     assert!(!dto.instance_id.is_empty());
     assert!(dto.person_id.starts_with("v-people-"));
@@ -81,4 +97,33 @@ fn 重复初始化不重复创建数字人() {
     assert!(!second.person_created);
     assert_eq!(first.instance_id, second.instance_id);
     assert_eq!(first.person_id, second.person_id);
+}
+
+#[test]
+fn 显示名经由仓储接口实时读取() {
+    // 组合根不缓存显示名：改库之后，命令必须读到新值。
+    // 这条断言保证桌面壳真的走了「编排层 → 仓储接口 → 适配器」这条接缝，
+    // 而不是把启动时的快照原样回吐。
+    let root = tempfile::tempdir().expect("创建临时目录失败");
+    let state = 启动实例(root.path());
+    let instance = state.instance.clone();
+
+    let people = state
+        .people
+        .lock()
+        .expect("获取数字人仓储");
+    people
+        .upsert_person(&VPerson {
+            person_id: instance.person_id.clone(),
+            display_name: "改名之后".into(),
+            positioning: String::new(),
+            instance_id: instance.instance_id.clone(),
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        })
+        .expect("更新数字人");
+    drop(people);
+
+    let dto = instance_info(&state).expect("汇总实例信息");
+    assert_eq!(dto.display_name, "改名之后");
 }

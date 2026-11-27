@@ -23,4 +23,5 @@ vp-domain = { workspace = true }
 vp-storage = { workspace = true }
 
 [dev-dependencies]
+chrono = { workspace = true }
 tempfile = "3"

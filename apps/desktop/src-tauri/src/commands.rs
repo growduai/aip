@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 use tauri::State;
+use vp_application::services::instance::InstanceService;
 
 use crate::AppState;
 
@@ -20,21 +21,40 @@ pub struct InstanceInfoDto {
     pub person_created: bool,
 }
 
-impl From<&vp_storage::bootstrap::InstanceInfo> for InstanceInfoDto {
-    fn from(info: &vp_storage::bootstrap::InstanceInfo) -> Self {
-        Self {
-            instance_id: info.instance_id.clone(),
-            person_id: info.person_id.clone(),
-            display_name: info.display_name.clone(),
-            schema_version: info.schema_version,
-            root: info.root.to_string_lossy().to_string(),
-            person_created: info.person_created,
-        }
-    }
+/// 汇总当前实例信息。
+///
+/// 数字人显示名实时经由仓储接口读取（编排层 → 接口 → 适配器），
+/// 不回吐启动时的快照。
+pub fn instance_info(state: &AppState) -> Result<InstanceInfoDto, String> {
+    let instance = &state.instance;
+    let root = instance.root.to_string_lossy().to_string();
+
+    let people = state
+        .people
+        .lock()
+        .map_err(|_| "数字人仓储不可用".to_string())?;
+
+    let overview = InstanceService::new(&*people)
+        .overview(
+            &instance.instance_id,
+            &instance.person_id,
+            instance.schema_version,
+            &root,
+        )
+        .map_err(|error| error.to_string())?;
+
+    Ok(InstanceInfoDto {
+        instance_id: overview.instance_id,
+        person_id: overview.person_id,
+        display_name: overview.display_name,
+        schema_version: overview.schema_version,
+        root: overview.root,
+        person_created: instance.person_created,
+    })
 }
 
 /// 读取当前实例信息。
 #[tauri::command]
 pub fn get_instance_info(state: State<'_, AppState>) -> Result<InstanceInfoDto, String> {
-    Ok(InstanceInfoDto::from(&state.instance))
+    instance_info(&state)
 }

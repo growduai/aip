@@ -44,6 +44,13 @@ pub struct InstanceInfo {
     pub person_created: bool,
 }
 
+/// 实例数据库文件路径。
+///
+/// 路径规则只在这里定义一次，组合根与内部实现共用。
+pub fn database_path(root: &Path) -> PathBuf {
+    root.join("data").join("vpeople.sqlite")
+}
+
 /// 确保实例目录、数据库与数字人齐备。
 ///
 /// 幂等：重复调用不会重复创建目录、重复迁移或重复创建数字人。
@@ -54,7 +61,7 @@ pub fn ensure_instance(root: &Path, display_name: &str) -> Result<InstanceInfo, 
 
     ensure_directories(root)?;
 
-    let db_path = root.join("data").join("vpeople.sqlite");
+    let db_path = database_path(root);
     let conn = open_database(&db_path)?;
     apply_migrations(&conn)?;
     let schema_version = current_schema_version(&conn)?;
