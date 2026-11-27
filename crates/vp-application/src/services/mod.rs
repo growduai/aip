@@ -2,6 +2,7 @@
 
 pub mod chat;
 pub mod env;
+pub mod governance;
 pub mod instance;
 pub mod knowledge;
 pub mod memory;
