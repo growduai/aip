@@ -10,4 +10,6 @@ description = "治理运行时：反馈分类、变更提案、评测、审批�
 [dependencies]
 vp-domain = { workspace = true }
 vp-common = { workspace = true }
+vp-persona-runtime = { workspace = true }
 thiserror = { workspace = true }
+serde = { workspace = true }
