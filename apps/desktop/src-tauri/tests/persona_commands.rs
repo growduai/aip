@@ -12,7 +12,10 @@ use v_people_desktop_lib::persona::{
 use v_people_desktop_lib::AppState;
 use vp_domain::persona::{Identity, PersonaContract, Stance, Taste, Tone};
 use vp_storage::bootstrap::{database_path, ensure_instance};
-use vp_storage::repository::{OwnedPersonaRepository, OwnedPersonRepository, OwnedTaskRepository};
+use vp_storage::repository::{
+    OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository, OwnedMemoryRepository,
+    OwnedPersonaRepository, OwnedPersonRepository, OwnedTaskRepository,
+};
 
 fn 状态(root: &std::path::Path) -> AppState {
     let instance = ensure_instance(root, "v-people").expect("初始化实例");
@@ -23,6 +26,11 @@ fn 状态(root: &std::path::Path) -> AppState {
         people: Mutex::new(OwnedPersonRepository::open(&db_path).expect("打开数字人仓储")),
         persona: Mutex::new(OwnedPersonaRepository::open(&db_path).expect("打开人格仓储")),
         tasks: Mutex::new(OwnedTaskRepository::open(&db_path).expect("打开任务仓储")),
+        knowledge: Mutex::new(OwnedKnowledgeRepository::open(&db_path).expect("打开知识仓储")),
+        knowledge_search: Mutex::new(
+            OwnedKnowledgeSearchRepository::open(&db_path).expect("打开知识检索仓储"),
+        ),
+        memory: Mutex::new(OwnedMemoryRepository::open(&db_path).expect("打开记忆仓储")),
     }
 }
 

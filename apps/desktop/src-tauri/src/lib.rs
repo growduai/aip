@@ -5,6 +5,8 @@
 //! 它禁止的是**编排层或运行时**依赖具体存储实现。
 
 pub mod commands;
+pub mod knowledge;
+pub mod memory;
 pub mod persona;
 
 use std::sync::Mutex;
@@ -12,6 +14,7 @@ use std::sync::Mutex;
 use tauri::Manager;
 use vp_storage::bootstrap::{database_path, ensure_instance, InstanceInfo};
 use vp_storage::repository::{
+    OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository, OwnedMemoryRepository,
     OwnedPersonaRepository, OwnedPersonRepository, OwnedTaskRepository,
 };
 
@@ -33,6 +36,12 @@ pub struct AppState {
     pub persona: Mutex<OwnedPersonaRepository>,
     /// 任务仓储。
     pub tasks: Mutex<OwnedTaskRepository>,
+    /// 知识仓储。
+    pub knowledge: Mutex<OwnedKnowledgeRepository>,
+    /// 知识检索仓储（全文索引）。
+    pub knowledge_search: Mutex<OwnedKnowledgeSearchRepository>,
+    /// 记忆仓储。
+    pub memory: Mutex<OwnedMemoryRepository>,
 }
 
 /// 启动桌面端。
@@ -46,6 +55,20 @@ pub fn run() {
             persona::publish_persona,
             persona::rollback_persona,
             persona::compare_persona_versions,
+            knowledge::list_knowledge,
+            knowledge::import_knowledge,
+            knowledge::search_knowledge,
+            knowledge::delete_knowledge,
+            knowledge::reindex_knowledge,
+            memory::list_memories,
+            memory::propose_memory,
+            memory::confirm_memory,
+            memory::reject_memory,
+            memory::revise_memory,
+            memory::expire_memory,
+            memory::merge_memory,
+            memory::list_memory_events,
+            memory::list_memory_sources,
         ])
         .setup(|app| {
             // 一个应用实例对应一个独立的数据目录（kernel.md §11）。
@@ -55,11 +78,17 @@ pub fn run() {
             let people = OwnedPersonRepository::open(&db_path)?;
             let persona = OwnedPersonaRepository::open(&db_path)?;
             let tasks = OwnedTaskRepository::open(&db_path)?;
+            let knowledge = OwnedKnowledgeRepository::open(&db_path)?;
+            let knowledge_search = OwnedKnowledgeSearchRepository::open(&db_path)?;
+            let memory = OwnedMemoryRepository::open(&db_path)?;
             app.manage(AppState {
                 instance,
                 people: Mutex::new(people),
                 persona: Mutex::new(persona),
                 tasks: Mutex::new(tasks),
+                knowledge: Mutex::new(knowledge),
+                knowledge_search: Mutex::new(knowledge_search),
+                memory: Mutex::new(memory),
             });
             Ok(())
         })

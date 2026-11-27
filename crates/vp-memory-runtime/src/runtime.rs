@@ -33,9 +33,11 @@ pub enum MemoryError {
 }
 
 /// 记忆候选的分类结果。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MemoryTriage {
     /// 交互经验与上下文，可以进记忆。
+    #[default]
     Experience,
     /// 可独立核验的外部事实，应当走知识库。
     ExternalFact,

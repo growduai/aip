@@ -3,6 +3,8 @@
 //! 依据 `kernel.md` §2.7.6：第一阶段检索用 SQLite FTS5、元数据过滤、
 //! 关键词匹配与来源追踪。
 
+use serde::{Deserialize, Serialize};
+
 use super::lifecycle::KnowledgeLifecycle;
 use super::verification::VerificationStatus;
 
@@ -10,7 +12,7 @@ use super::verification::VerificationStatus;
 pub const DEFAULT_SEARCH_LIMIT: usize = 10;
 
 /// 检索条件。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SearchQuery {
     /// 检索范围：只在这个数字人的知识里找。
     pub person_id: String,
@@ -66,7 +68,7 @@ impl SearchQuery {
 }
 
 /// 检索命中。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SearchHit {
     /// 命中的切片标识。
     pub chunk_id: String,

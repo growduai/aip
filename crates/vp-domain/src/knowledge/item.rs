@@ -12,9 +12,13 @@ use super::verification::{VerificationOutcome, VerificationStatus, Verifier};
 /// 知识条目的敏感级别。
 ///
 /// 依据 `kernel.md` §2.7.4：`sensitivity` 为高是触发 L3 人工裁决的规则之一。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Sensitivity {
+    /// 普通敏感级别，也是默认值。
+    #[default]
     Normal,
     High,
 }

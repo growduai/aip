@@ -4015,6 +4015,8 @@ dependencies = [
  "uuid",
  "vp-application",
  "vp-domain",
+ "vp-knowledge-runtime",
+ "vp-memory-runtime",
  "vp-persona-runtime",
  "vp-storage",
 ]
@@ -4115,6 +4117,7 @@ name = "vp-memory-runtime"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "serde",
  "thiserror 2.0.21",
  "uuid",
  "vp-common",

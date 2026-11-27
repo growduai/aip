@@ -11,6 +11,7 @@ use serde_json::Value;
 use vp_domain::ports::{PersonRepository, VPerson};
 use vp_storage::bootstrap::{database_path, ensure_instance};
 use vp_storage::repository::{
+    OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository, OwnedMemoryRepository,
     OwnedPersonaRepository, OwnedPersonRepository, OwnedTaskRepository,
 };
 use v_people_desktop_lib::commands::instance_info;
@@ -45,6 +46,11 @@ fn 启动实例(root: &std::path::Path) -> AppState {
         people: Mutex::new(OwnedPersonRepository::open(&db_path).expect("打开数字人仓储")),
         persona: Mutex::new(OwnedPersonaRepository::open(&db_path).expect("打开人格仓储")),
         tasks: Mutex::new(OwnedTaskRepository::open(&db_path).expect("打开任务仓储")),
+        knowledge: Mutex::new(OwnedKnowledgeRepository::open(&db_path).expect("打开知识仓储")),
+        knowledge_search: Mutex::new(
+            OwnedKnowledgeSearchRepository::open(&db_path).expect("打开知识检索仓储"),
+        ),
+        memory: Mutex::new(OwnedMemoryRepository::open(&db_path).expect("打开记忆仓储")),
     }
 }
 

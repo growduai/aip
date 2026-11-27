@@ -11,5 +11,6 @@ description = "记忆运行时：候选提取、分类、检索、合并、冲�
 vp-domain = { workspace = true }
 vp-common = { workspace = true }
 thiserror = { workspace = true }
+serde = { workspace = true }
 chrono = { workspace = true }
 uuid = { workspace = true }
