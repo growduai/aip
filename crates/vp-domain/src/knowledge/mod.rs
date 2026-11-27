@@ -6,6 +6,7 @@
 pub mod filter;
 pub mod item;
 pub mod lifecycle;
+pub mod search;
 pub mod verification;
 
 pub use filter::KnowledgeFilter;
@@ -14,6 +15,7 @@ pub use item::{
     Sensitivity, SensitivityParseError,
 };
 pub use lifecycle::{KnowledgeLifecycle, KnowledgeLifecycleParseError};
+pub use search::{SearchHit, SearchQuery, DEFAULT_SEARCH_LIMIT};
 pub use verification::{
     summary_of, verify, DeterministicChecks, LayerOutcome, SemanticOutcome, SemanticVerdict,
     StructuralChecks, VerificationDecision, VerificationLayer, VerificationOutcome,

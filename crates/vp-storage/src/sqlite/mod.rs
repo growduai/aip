@@ -35,7 +35,11 @@ pub fn open_database(path: &Path) -> Result<Connection, StorageError> {
     Ok(conn)
 }
 
-/// 列出数据库中的用户表名（不含 SQLite 内部表与 FTS 影子表）。
+/// 列出数据库中的用户表名（不含 SQLite 内部表、FTS 影子表与 FTS 虚拟表）。
+///
+/// 全文索引用的是 FTS5 虚拟表，它在 `sqlite_master` 里也是 `type = 'table'，
+/// 但不是业务表——`kernel.md` §6.1 的「31 张核心表」指的是业务表，
+/// 索引表另计在 `knowledge_indexes` 里。这里按建表语句把它排除。
 pub fn user_tables(conn: &Connection) -> std::collections::BTreeSet<String> {
     let mut stmt = match conn.prepare(
         "SELECT name FROM sqlite_master
@@ -46,6 +50,7 @@ pub fn user_tables(conn: &Connection) -> std::collections::BTreeSet<String> {
            AND name NOT LIKE '%_content'
            AND name NOT LIKE '%_docsize'
            AND name NOT LIKE '%_config'
+           AND sql NOT LIKE 'CREATE VIRTUAL TABLE%'
          ORDER BY name",
     ) {
         Ok(stmt) => stmt,

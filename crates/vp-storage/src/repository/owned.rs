@@ -9,16 +9,20 @@
 use std::path::Path;
 
 use rusqlite::Connection;
-use vp_domain::knowledge::{KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource};
+use vp_domain::knowledge::{
+    KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource, SearchHit, SearchQuery,
+};
 use vp_domain::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use vp_domain::ports::{
-    KnowledgeRepository, PersonRepository, PersonaRepository, RepositoryError, TaskRepository,
+    KnowledgeRepository, KnowledgeSearchRepository, PersonRepository, PersonaRepository,
+    RepositoryError, TaskRepository,
 };
 use vp_domain::task::{Task, TaskContextSnapshot};
 
 use crate::error::StorageError;
 use crate::repository::{
-    SqliteKnowledgeRepository, SqlitePersonaRepository, SqlitePersonRepository, SqliteTaskRepository,
+    SqliteKnowledgeRepository, SqliteKnowledgeSearchRepository, SqlitePersonaRepository,
+    SqlitePersonRepository, SqliteTaskRepository,
 };
 
 /// 自持连接的数字人仓储。
@@ -187,5 +191,30 @@ impl KnowledgeRepository for OwnedKnowledgeRepository {
 
     fn list_sources(&self, knowledge_id: &str) -> Result<Vec<KnowledgeSource>, RepositoryError> {
         SqliteKnowledgeRepository::new(&self.conn).list_sources(knowledge_id)
+    }
+}
+
+/// 自持连接的知识检索仓储。
+#[derive(Debug)]
+pub struct OwnedKnowledgeSearchRepository {
+    conn: Connection,
+}
+
+impl OwnedKnowledgeSearchRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl KnowledgeSearchRepository for OwnedKnowledgeSearchRepository {
+    fn rebuild_index(&self, person_id: &str) -> Result<(), RepositoryError> {
+        SqliteKnowledgeSearchRepository::new(&self.conn).rebuild_index(person_id)
+    }
+
+    fn search(&self, query: &SearchQuery) -> Result<Vec<SearchHit>, RepositoryError> {
+        SqliteKnowledgeSearchRepository::new(&self.conn).search(query)
     }
 }

@@ -7,7 +7,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::knowledge::{KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource};
+use crate::knowledge::{
+    KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource, SearchHit, SearchQuery,
+};
 use crate::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use crate::task::{Task, TaskContextSnapshot};
 
@@ -133,4 +135,16 @@ pub trait KnowledgeRepository {
 
     /// 读取某个条目的全部来源。
     fn list_sources(&self, knowledge_id: &str) -> Result<Vec<KnowledgeSource>, RepositoryError>;
+}
+
+/// 知识检索端口。
+///
+/// 检索与存储分开：条目数据在知识仓储里，索引与查询在检索仓储里。
+/// 索引可以随时重建，不影响条目本身。
+pub trait KnowledgeSearchRepository {
+    /// 为某个数字人重建全文索引。
+    fn rebuild_index(&self, person_id: &str) -> Result<(), RepositoryError>;
+
+    /// 检索知识切片，返回带来源追踪的命中。
+    fn search(&self, query: &SearchQuery) -> Result<Vec<SearchHit>, RepositoryError>;
 }
