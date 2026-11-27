@@ -1,0 +1,50 @@
+{
+  "commands": {
+    "recordFeedback": "record_governance_feedback",
+    "listFeedbacks": "list_governance_feedbacks",
+    "correctCategory": "correct_feedback_category",
+    "generateProposal": "generate_proposal_from_feedback",
+    "createProposal": "create_governance_proposal",
+    "listProposals": "list_governance_proposals",
+    "submitEvaluation": "submit_proposal_evaluation",
+    "approveProposal": "approve_governance_proposal",
+    "publishProposal": "publish_governance_proposal",
+    "listEvaluations": "list_governance_evaluations",
+    "listReleases": "list_governance_releases",
+    "rollbackRelease": "rollback_governance_release",
+    "checkDrift": "check_persona_drift",
+    "listAuditEvents": "list_governance_audit_events",
+    "overview": "governance_overview"
+  },
+  "feedbackCategories": [
+    "fact",
+    "technical",
+    "retrieval",
+    "tone",
+    "stance",
+    "taste",
+    "structural",
+    "compliance",
+    "session_preference"
+  ],
+  "feedbackSources": [
+    "answer_edit",
+    "answer_rating",
+    "artifact_edit",
+    "user_suggestion",
+    "evaluation",
+    "usage_metric",
+    "self_reflection"
+  ],
+  "feedbackOwners": ["knowledge", "persona", "skill_template", "governance", "session"],
+  "proposalStatuses": [
+    "draft",
+    "pending_approval",
+    "approved",
+    "rejected",
+    "published",
+    "rolled_back"
+  ],
+  "proposalOperations": ["set", "append", "remove"],
+  "driftTiers": ["normal", "watch", "out_of_bounds"]
+}

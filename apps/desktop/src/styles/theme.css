@@ -879,3 +879,139 @@ body {
   font-size: var(--size-caption);
   color: var(--warning);
 }
+
+/* ---------- 人格进化页 ---------- */
+
+.evolution-notice {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
+.evolution-metric {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
+.evolution-trend {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 48px;
+  padding: 0;
+  margin: 12px 0 0;
+  list-style: none;
+}
+
+.evolution-trend-item {
+  flex: 1;
+  min-width: 6px;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--bg-panel-alt);
+}
+
+.evolution-trend-item[data-passed='yes'] {
+  background: var(--success);
+}
+
+.evolution-trend-item[data-passed='no'] {
+  background: var(--danger);
+}
+
+.evolution-tier {
+  margin: 0 0 8px;
+  font-size: var(--size-card-title);
+  font-weight: 600;
+}
+
+.evolution-tier[data-tier='normal'] {
+  color: var(--success);
+}
+
+.evolution-tier[data-tier='watch'] {
+  color: var(--warning);
+}
+
+.evolution-tier[data-tier='out_of_bounds'] {
+  color: var(--danger);
+}
+
+.evolution-drift-details {
+  padding-left: 18px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
+.evolution-proposals,
+.evolution-feedbacks {
+  padding: 0;
+  margin: 0 0 16px;
+  list-style: none;
+}
+
+.evolution-proposal,
+.evolution-feedback-item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.evolution-proposal-title,
+.evolution-feedback-text {
+  margin: 0 0 4px;
+  font-size: var(--size-body);
+}
+
+.evolution-proposal-value {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
+.evolution-proposal-status {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
+.evolution-proposal-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.evolution-new-proposal {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.evolution-form-title {
+  margin: 0 0 10px;
+  font-size: var(--size-card-title);
+}
+
+.evolution-form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
+.evolution-form-row select,
+.evolution-form-row input {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--size-caption);
+}
+
+.evolution-feedback {
+  grid-column: 1 / -1;
+}
