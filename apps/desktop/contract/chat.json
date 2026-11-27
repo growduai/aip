@@ -1,0 +1,9 @@
+{
+  "commands": {
+    "list": "list_conversations",
+    "create": "create_conversation",
+    "messages": "list_messages",
+    "send": "send_message"
+  },
+  "roles": ["user", "assistant", "system", "tool"]
+}

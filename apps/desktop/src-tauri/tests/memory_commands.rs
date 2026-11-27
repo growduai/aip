@@ -3,8 +3,6 @@
 //! 命令逻辑放在 `*_of(&AppState)` 里，可被直接调用：
 //! Tauri 的 `State` 没有公开构造方式。
 
-use std::sync::Mutex;
-
 use v_people_desktop_lib::memory::{
     confirm_memory_of, detect_memory_conflicts_of, expire_memory_of, list_memories_of,
     merge_memory_of, propose_memory_of, reject_memory_of, revise_memory_of,
@@ -13,27 +11,9 @@ use v_people_desktop_lib::memory::{
 use v_people_desktop_lib::AppState;
 use vp_domain::memory::{MemoryKind, MemoryStatus};
 use vp_memory_runtime::MemoryTriage;
-use vp_storage::bootstrap::{database_path, ensure_instance};
-use vp_storage::repository::{
-    OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository, OwnedMemoryRepository,
-    OwnedPersonaRepository, OwnedPersonRepository, OwnedTaskRepository,
-};
 
 fn 状态(root: &std::path::Path) -> AppState {
-    let instance = ensure_instance(root, "v-people").expect("初始化实例");
-    let db_path = database_path(root);
-
-    AppState {
-        instance,
-        people: Mutex::new(OwnedPersonRepository::open(&db_path).expect("打开数字人仓储")),
-        persona: Mutex::new(OwnedPersonaRepository::open(&db_path).expect("打开人格仓储")),
-        tasks: Mutex::new(OwnedTaskRepository::open(&db_path).expect("打开任务仓储")),
-        knowledge: Mutex::new(OwnedKnowledgeRepository::open(&db_path).expect("打开知识仓储")),
-        knowledge_search: Mutex::new(
-            OwnedKnowledgeSearchRepository::open(&db_path).expect("打开知识检索仓储"),
-        ),
-        memory: Mutex::new(OwnedMemoryRepository::open(&db_path).expect("打开记忆仓储")),
-    }
+    AppState::open(root, "v-people").expect("初始化实例")
 }
 
 fn 候选请求() -> ProposeMemoryRequest {

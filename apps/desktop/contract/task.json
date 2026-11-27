@@ -1,0 +1,27 @@
+{
+  "commands": {
+    "list": "list_tasks",
+    "detail": "get_task_detail",
+    "pause": "pause_task",
+    "resume": "resume_task",
+    "cancel": "cancel_task",
+    "retry": "retry_task",
+    "remove": "delete_task",
+    "recover": "recover_tasks"
+  },
+  "taskStatuses": [
+    "created",
+    "validating",
+    "pending",
+    "running",
+    "waiting_tool",
+    "reviewing",
+    "paused",
+    "completed",
+    "failed",
+    "cancelled",
+    "rejected",
+    "archived"
+  ],
+  "recoveryActions": ["finished", "resume", "retry", "needs_human"]
+}

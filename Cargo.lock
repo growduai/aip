@@ -4340,7 +4340,9 @@ dependencies = [
  "vp-knowledge-runtime",
  "vp-memory-runtime",
  "vp-persona-runtime",
+ "vp-provider",
  "vp-storage",
+ "vp-task-runtime",
 ]
 
 [[package]]

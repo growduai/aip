@@ -5,15 +5,9 @@
 //! 任何一侧改动字段名，测试立刻变红。
 
 use std::path::PathBuf;
-use std::sync::Mutex;
 
 use serde_json::Value;
 use vp_domain::ports::{PersonRepository, VPerson};
-use vp_storage::bootstrap::{database_path, ensure_instance};
-use vp_storage::repository::{
-    OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository, OwnedMemoryRepository,
-    OwnedPersonaRepository, OwnedPersonRepository, OwnedTaskRepository,
-};
 use v_people_desktop_lib::commands::instance_info;
 use v_people_desktop_lib::{AppState, InstanceInfoDto};
 
@@ -39,19 +33,7 @@ fn sample_dto() -> InstanceInfoDto {
 
 /// 按组合根的方式搭出应用状态：初始化实例 + 打开它的仓储。
 fn 启动实例(root: &std::path::Path) -> AppState {
-    let instance = ensure_instance(root, "v-people").expect("初始化实例失败");
-    let db_path = database_path(root);
-    AppState {
-        instance,
-        people: Mutex::new(OwnedPersonRepository::open(&db_path).expect("打开数字人仓储")),
-        persona: Mutex::new(OwnedPersonaRepository::open(&db_path).expect("打开人格仓储")),
-        tasks: Mutex::new(OwnedTaskRepository::open(&db_path).expect("打开任务仓储")),
-        knowledge: Mutex::new(OwnedKnowledgeRepository::open(&db_path).expect("打开知识仓储")),
-        knowledge_search: Mutex::new(
-            OwnedKnowledgeSearchRepository::open(&db_path).expect("打开知识检索仓储"),
-        ),
-        memory: Mutex::new(OwnedMemoryRepository::open(&db_path).expect("打开记忆仓储")),
-    }
+    AppState::open(root, "v-people").expect("初始化实例失败")
 }
 
 #[test]

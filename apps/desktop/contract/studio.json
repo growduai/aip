@@ -1,0 +1,9 @@
+{
+  "commands": {
+    "createTask": "create_studio_task",
+    "runTask": "run_studio_task",
+    "listArtifacts": "list_artifacts",
+    "getProvenance": "get_artifact_provenance"
+  },
+  "modalities": ["text", "image", "audio", "video", "document"]
+}

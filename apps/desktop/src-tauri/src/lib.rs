@@ -4,19 +4,27 @@
 //! `kernel.md` §8.1 的依赖约束不禁止组合根同时依赖编排层与存储层——
 //! 它禁止的是**编排层或运行时**依赖具体存储实现。
 
+pub mod chat;
 pub mod commands;
+pub mod execution;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
+pub mod studio;
+pub mod task;
 
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use tauri::Manager;
+use vp_provider::MockProvider;
 use vp_storage::bootstrap::{database_path, ensure_instance, InstanceInfo};
 use vp_storage::repository::{
-    OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository, OwnedMemoryRepository,
-    OwnedPersonaRepository, OwnedPersonRepository, OwnedTaskRepository,
+    OwnedArtifactRepository, OwnedConversationRepository, OwnedKnowledgeRepository,
+    OwnedKnowledgeSearchRepository, OwnedMemoryRepository, OwnedPersonaRepository,
+    OwnedPersonRepository, OwnedTaskRepository,
 };
+use vp_storage::StorageError;
 
 pub use commands::InstanceInfoDto;
 
@@ -36,12 +44,55 @@ pub struct AppState {
     pub persona: Mutex<OwnedPersonaRepository>,
     /// 任务仓储。
     pub tasks: Mutex<OwnedTaskRepository>,
+    /// 产物与溯源仓储。
+    pub artifacts: Mutex<OwnedArtifactRepository>,
+    /// 会话与消息仓储。
+    pub conversations: Mutex<OwnedConversationRepository>,
     /// 知识仓储。
     pub knowledge: Mutex<OwnedKnowledgeRepository>,
     /// 知识检索仓储（全文索引）。
     pub knowledge_search: Mutex<OwnedKnowledgeSearchRepository>,
     /// 记忆仓储。
     pub memory: Mutex<OwnedMemoryRepository>,
+    /// 模型供应方。
+    ///
+    /// P3 用本地 mock 供应方：它不联网、不花钱、结果可复现，
+    /// 让整条任务链路能在这台机器上跑通（`kernel.md` §13.4）。
+    pub provider: MockProvider,
+    /// 产物落盘目录。
+    pub assets_dir: PathBuf,
+}
+
+impl AppState {
+    /// 初始化实例并装配全部仓储。
+    ///
+    /// 组合根只有这一个入口：实例目录、数据库、迁移与首个数字人
+    /// 都在这里一次备齐（`kernel.md` §11）。
+    pub fn open(root: &Path, display_name: &str) -> Result<Self, StorageError> {
+        let instance = ensure_instance(root, display_name)?;
+        let db_path = database_path(root);
+
+        Ok(Self {
+            instance,
+            people: Mutex::new(OwnedPersonRepository::open(&db_path)?),
+            persona: Mutex::new(OwnedPersonaRepository::open(&db_path)?),
+            tasks: Mutex::new(OwnedTaskRepository::open(&db_path)?),
+            artifacts: Mutex::new(OwnedArtifactRepository::open(&db_path)?),
+            conversations: Mutex::new(OwnedConversationRepository::open(&db_path)?),
+            knowledge: Mutex::new(OwnedKnowledgeRepository::open(&db_path)?),
+            knowledge_search: Mutex::new(OwnedKnowledgeSearchRepository::open(&db_path)?),
+            memory: Mutex::new(OwnedMemoryRepository::open(&db_path)?),
+            provider: MockProvider::new(),
+            assets_dir: 产物目录(root),
+        })
+    }
+}
+
+/// 产物落盘目录。
+///
+/// 目录结构由实例初始化创建（`vp_storage::bootstrap`），这里只取路径。
+fn 产物目录(root: &Path) -> PathBuf {
+    root.join("data").join("assets").join("artifacts")
 }
 
 /// 启动桌面端。
@@ -73,27 +124,28 @@ pub fn run() {
             memory::resolve_memory_conflict,
             memory::list_memory_events,
             memory::list_memory_sources,
+            chat::list_conversations,
+            chat::create_conversation,
+            chat::list_messages,
+            chat::send_message,
+            studio::create_studio_task,
+            studio::run_studio_task,
+            studio::list_artifacts,
+            studio::get_artifact_provenance,
+            task::list_tasks,
+            task::get_task_detail,
+            task::pause_task,
+            task::resume_task,
+            task::cancel_task,
+            task::retry_task,
+            task::delete_task,
+            task::recover_tasks,
         ])
         .setup(|app| {
             // 一个应用实例对应一个独立的数据目录（kernel.md §11）。
             let root = app.path().app_data_dir()?;
-            let instance = ensure_instance(&root, DEFAULT_PERSON_NAME)?;
-            let db_path = database_path(&root);
-            let people = OwnedPersonRepository::open(&db_path)?;
-            let persona = OwnedPersonaRepository::open(&db_path)?;
-            let tasks = OwnedTaskRepository::open(&db_path)?;
-            let knowledge = OwnedKnowledgeRepository::open(&db_path)?;
-            let knowledge_search = OwnedKnowledgeSearchRepository::open(&db_path)?;
-            let memory = OwnedMemoryRepository::open(&db_path)?;
-            app.manage(AppState {
-                instance,
-                people: Mutex::new(people),
-                persona: Mutex::new(persona),
-                tasks: Mutex::new(tasks),
-                knowledge: Mutex::new(knowledge),
-                knowledge_search: Mutex::new(knowledge_search),
-                memory: Mutex::new(memory),
-            });
+            let state = AppState::open(&root, DEFAULT_PERSON_NAME)?;
+            app.manage(state);
             Ok(())
         })
         .run(tauri::generate_context!())
