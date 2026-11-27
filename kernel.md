@@ -710,21 +710,79 @@ stateDiagram-v2
 
 **生命周期枚举：** `candidate` `validating` `active` `rejected` `superseded` `expired` `archived`
 
+`validating` 状态内部执行分层核验（L0 确定性 → L1 结构 → L2 语义（可选）→ L3 人工），判定规则见 §2.7.4。
+
 事实与观点必须分离。系统应保留来源和时间语义，避免将旧事实当作当前事实，也避免将推断误标为事实。
 
-### 2.7.4 知识条目完整字段
+### 2.7.4 知识核验分层
+
+核验要回答两个不同的问题，必须分开：
+
+1. **可溯源性**——这条知识是否确实来自所声明的来源，内容未被篡改或错位？
+2. **抽取保真度**——切块与摘要是否忠实于原文，有没有引入原文没有的断言？
+
+第 1 个问题可以**确定性**回答；第 2 个问题只能靠模型判别或人工。
+
+**来源文档本身的内容是否为真，不在核验范围内。** 那是来源作者的责任，走「反馈 → 知识修订」流程解决（`feedback_events` 的 `fact` / `technical` 分类），不靠导入时的核验解决。
+
+核验分四层，前两层必开，后两层按需：
+
+| 层 | 判据 | 手段 | 结论 |
+|---|---|---|---|
+| **L0 确定性** | 可溯源性 | SHA-256 校验、解析成功、chunk 可回溯到原文 span、编码正常、非空 | 不通过 → `rejected`；通过 → 进入 L1 |
+| **L1 结构** | 元数据与去重 | 元数据完整度、精确与近似去重、分类可判定、时效字段齐全 | 不通过 → 退回 `candidate` 待补元数据 |
+| **L2 语义（可选）** | 抽取保真度 | 模型判别「chunk 是否忠实于原文、是否含原文没有的断言」 | 不一致或不确定 → 转 L3；一致 → 放行 |
+| **L3 人工** | 争议裁决 | 抽样复核、敏感条目、用户指定条目 | 通过 → `active`；否则 → `rejected` 或修订 |
+
+**三条硬约束：**
+
+1. **L2 无升级权。** 模型判别「一致」不能单独把条目判为 `active`，只决定是否触发人工；模型判别「不一致」直接转人工复核。模型误判的后果是**增加人工量，而不是污染知识库**。
+2. **L2 只在 L0、L1 均通过后运行。** 不可溯源的内容不值得花费模型调用。
+3. **L2 的隐私规则与创作同规。** 只发送当前 chunk 与其原文 span，不发送整个知识库；本地模型优先；远程调用前显式说明发送范围。用户禁止远程推理时 L2 自动跳过，L0、L1、L3 不受影响。
+
+**自动发布为 `active` 的条件：**
+
+```text
+L0 通过 且 L1 通过 且 (L2 未启用 或 L2 通过) 且 未触发 L3
+```
+
+**L2 默认关闭。** 理由：核验属于后台批量处理，不属于「完成当前任务所需的最小上下文」（见 §11.2）。默认开启会在用户不知情的情况下把本地资料发往远程，并产生不可预期的调用成本。用户可在设置中按导入批次显式开启。
+
+**L3 的触发是规则化的**，不依赖「抽空看看」：
+
+- L2 判为不一致或不确定；
+- 导入批次按类别分层抽样（技术文档与个人经验抽样率不同）；
+- `sensitivity` 为高；
+- 用户显式标记为待核验。
+
+**`confidence` 的语义：** 仅在启用 L2 且 L2 通过时由模型给出；未启用 L2 时为 `null`。
+
+> `null` 表示「未做语义核验」，`0.98` 表示「模型认为保真」。二者不可混同——把未核验条目的置信度默认填成 1.0，等于用假确定性掩盖证据缺口。
+
+### 2.7.5 知识条目完整字段
 
 ```text
 knowledge_id / title / type / content
-source_uri / source_locator
+source_uri / source_locator / source_sha256
 created_at / updated_at
 valid_from / valid_until
-confidence / verification_status
+verification_status / verification_layers / verifier / verified_at
+confidence
 lifecycle / version / sensitivity
 supersedes / conflicts_with
 ```
 
-### 2.7.5 检索设计
+**核验相关字段：**
+
+| 字段 | 取值 |
+|---|---|
+| `verification_status` | `unverified` / `passed` / `flagged` / `rejected` |
+| `verification_layers` | 各层结论记录，如 `L0:pass,L1:pass,L2:skip,L3:n/a` |
+| `verifier` | `deterministic` / `model` / `human` / `human:<editor_id>` |
+| `verified_at` | 核验完成时间戳 |
+| `confidence` | L2 通过时由模型给出；未启用 L2 时为 `null` |
+
+### 2.7.6 检索设计
 
 第一阶段：
 

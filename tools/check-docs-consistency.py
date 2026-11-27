@@ -47,6 +47,7 @@ KNOWLEDGE_LIFECYCLE = [
     "candidate", "validating", "active", "rejected", "superseded",
     "expired", "archived",
 ]
+VERIFICATION_STATUSES = ["unverified", "passed", "flagged", "rejected"]
 MEMORY_TYPES = [
     "preference", "experience", "project", "context", "interaction", "reflection",
 ]
@@ -168,6 +169,7 @@ def check_cross_document(files: dict[str, str], rep: Report) -> None:
         ("反馈分类", FEEDBACK_CATEGORIES),
         ("评测集", EVALUATION_SETS),
         ("知识生命周期", KNOWLEDGE_LIFECYCLE),
+        ("知识核验状态", VERIFICATION_STATUSES),
         ("记忆类型", MEMORY_TYPES),
     ]:
         for name in (KERNEL, UI):
