@@ -162,8 +162,8 @@ impl<'a> PersonaService<'a> {
         left_release_id: &str,
         right_release_id: &str,
     ) -> Result<Vec<FieldChange>, PersonaError> {
-        let left = self.contract_of(left_release_id)?;
-        let right = self.contract_of(right_release_id)?;
+        let left = self.contract_of_release(left_release_id)?;
+        let right = self.contract_of_release(right_release_id)?;
         Ok(diff(&left, &right))
     }
 
@@ -219,18 +219,26 @@ impl<'a> PersonaService<'a> {
         Ok(check_drift(&anchor, &contract))
     }
 
+    /// 当前生效的发布版本。
+    pub fn active_release(&self, person_id: &str) -> Result<Option<PersonaRelease>, PersonaError> {
+        Ok(self
+            .persona
+            .latest_released(person_id)
+            .map_err(RuntimeError::from)?)
+    }
+
+    /// 发布版本对应的契约。
+    pub fn contract_of_release(&self, release_id: &str) -> Result<PersonaContract, PersonaError> {
+        let release = self.release_of(release_id)?;
+        Ok(self.runtime().parse_release(&release)?)
+    }
+
     /// 读取发布版本。
     fn release_of(&self, release_id: &str) -> Result<PersonaRelease, PersonaError> {
         self.persona
             .load_release(release_id)
             .map_err(RuntimeError::from)?
             .ok_or_else(|| PersonaError::ReleaseNotFound(release_id.to_string()))
-    }
-
-    /// 读取发布版本对应的契约。
-    fn contract_of(&self, release_id: &str) -> Result<PersonaContract, PersonaError> {
-        let release = self.release_of(release_id)?;
-        Ok(self.runtime().parse_release(&release)?)
     }
 
     /// 下一个资产版本号。

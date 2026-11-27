@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use vp_domain::persona::{ContractField, PersonaContract};
 
 /// 一个字段在两个版本之间的差异。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FieldChange {
     pub field: ContractField,
     /// 左版本的字段值（规范化表示）。

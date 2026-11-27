@@ -1,20 +1,22 @@
-//! 自持连接的数字人仓储。
+//! 自持连接的仓储。
 //!
 //! 组合根需要长期持有仓储，但它不允许直接依赖数据库驱动
 //! （`kernel.md` §8.1 约束 5），因此由存储层提供这个入口：
-//! 外部只看到 `vp_domain::ports::PersonRepository`，看不到 `rusqlite`。
+//! 外部只看到 `vp_domain::ports` 里的接口，看不到 `rusqlite`。
+//!
+//! SQL 实现仍然只有一份：这里委托给既有的 SQLite 仓储。
 
 use std::path::Path;
 
 use rusqlite::Connection;
-use vp_domain::ports::{PersonRepository, RepositoryError, VPerson};
+use vp_domain::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
+use vp_domain::ports::{PersonRepository, PersonaRepository, RepositoryError, TaskRepository};
+use vp_domain::task::{Task, TaskContextSnapshot};
 
 use crate::error::StorageError;
-use crate::repository::SqlitePersonRepository;
+use crate::repository::{SqlitePersonaRepository, SqlitePersonRepository, SqliteTaskRepository};
 
 /// 自持连接的数字人仓储。
-///
-/// SQL 实现仍然只有一份：这里委托给 `SqlitePersonRepository`。
 #[derive(Debug)]
 pub struct OwnedPersonRepository {
     conn: Connection,
@@ -30,11 +32,102 @@ impl OwnedPersonRepository {
 }
 
 impl PersonRepository for OwnedPersonRepository {
-    fn upsert_person(&self, person: &VPerson) -> Result<(), RepositoryError> {
+    fn upsert_person(&self, person: &vp_domain::ports::VPerson) -> Result<(), RepositoryError> {
         SqlitePersonRepository::new(&self.conn).upsert_person(person)
     }
 
-    fn get_person(&self, person_id: &str) -> Result<Option<VPerson>, RepositoryError> {
+    fn get_person(&self, person_id: &str) -> Result<Option<vp_domain::ports::VPerson>, RepositoryError> {
         SqlitePersonRepository::new(&self.conn).get_person(person_id)
+    }
+}
+
+/// 自持连接的人格仓储。
+#[derive(Debug)]
+pub struct OwnedPersonaRepository {
+    conn: Connection,
+}
+
+impl OwnedPersonaRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl PersonaRepository for OwnedPersonaRepository {
+    fn save_assets(
+        &self,
+        contract: &PersonaContract,
+        version: i64,
+    ) -> Result<(), RepositoryError> {
+        SqlitePersonaRepository::new(&self.conn).save_assets(contract, version)
+    }
+
+    fn load_contract(
+        &self,
+        person_id: &str,
+        version: i64,
+    ) -> Result<Option<PersonaContract>, RepositoryError> {
+        SqlitePersonaRepository::new(&self.conn).load_contract(person_id, version)
+    }
+
+    fn load_asset(
+        &self,
+        person_id: &str,
+        kind: AssetKind,
+        version: i64,
+    ) -> Result<Option<PersonaAsset>, RepositoryError> {
+        SqlitePersonaRepository::new(&self.conn).load_asset(person_id, kind, version)
+    }
+
+    fn save_release(&self, release: &PersonaRelease) -> Result<(), RepositoryError> {
+        SqlitePersonaRepository::new(&self.conn).save_release(release)
+    }
+
+    fn load_release(&self, release_id: &str) -> Result<Option<PersonaRelease>, RepositoryError> {
+        SqlitePersonaRepository::new(&self.conn).load_release(release_id)
+    }
+
+    fn latest_released(&self, person_id: &str) -> Result<Option<PersonaRelease>, RepositoryError> {
+        SqlitePersonaRepository::new(&self.conn).latest_released(person_id)
+    }
+
+    fn list_releases(&self, person_id: &str) -> Result<Vec<PersonaRelease>, RepositoryError> {
+        SqlitePersonaRepository::new(&self.conn).list_releases(person_id)
+    }
+}
+
+/// 自持连接的任务仓储。
+#[derive(Debug)]
+pub struct OwnedTaskRepository {
+    conn: Connection,
+}
+
+impl OwnedTaskRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl TaskRepository for OwnedTaskRepository {
+    fn save_task(&self, task: &Task) -> Result<(), RepositoryError> {
+        SqliteTaskRepository::new(&self.conn).save_task(task)
+    }
+
+    fn load_task(&self, task_id: &str) -> Result<Option<Task>, RepositoryError> {
+        SqliteTaskRepository::new(&self.conn).load_task(task_id)
+    }
+
+    fn save_context(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError> {
+        SqliteTaskRepository::new(&self.conn).save_context(snapshot)
+    }
+
+    fn load_context(&self, task_id: &str) -> Result<Option<TaskContextSnapshot>, RepositoryError> {
+        SqliteTaskRepository::new(&self.conn).load_context(task_id)
     }
 }

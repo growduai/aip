@@ -4012,8 +4012,10 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tempfile",
+ "uuid",
  "vp-application",
  "vp-domain",
+ "vp-persona-runtime",
  "vp-storage",
 ]
 
