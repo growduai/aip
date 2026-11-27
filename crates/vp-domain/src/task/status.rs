@@ -1,0 +1,271 @@
+//! 任务生命周期状态机。
+//!
+//! 依据 `kernel.md` §2.6.1：状态是跨层共享契约，数据库枚举、Worker 逻辑、
+//! 前端状态标签、事件名必须一一对应。
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+/// 任务状态，共 12 个。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskStatus {
+    Created,
+    Validating,
+    Pending,
+    Running,
+    WaitingTool,
+    Reviewing,
+    Paused,
+    Completed,
+    Failed,
+    Cancelled,
+    Rejected,
+    Archived,
+}
+
+/// 状态字符串解析失败。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("未知的任务状态：{0}")]
+pub struct TaskStatusParseError(pub String);
+
+impl TaskStatus {
+    /// 全部状态。
+    pub fn all() -> [TaskStatus; 12] {
+        [
+            TaskStatus::Created,
+            TaskStatus::Validating,
+            TaskStatus::Pending,
+            TaskStatus::Running,
+            TaskStatus::WaitingTool,
+            TaskStatus::Reviewing,
+            TaskStatus::Paused,
+            TaskStatus::Completed,
+            TaskStatus::Failed,
+            TaskStatus::Cancelled,
+            TaskStatus::Rejected,
+            TaskStatus::Archived,
+        ]
+    }
+
+    /// 状态的稳定标识，用于持久化与跨文档契约。
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TaskStatus::Created => "created",
+            TaskStatus::Validating => "validating",
+            TaskStatus::Pending => "pending",
+            TaskStatus::Running => "running",
+            TaskStatus::WaitingTool => "waiting_tool",
+            TaskStatus::Reviewing => "reviewing",
+            TaskStatus::Paused => "paused",
+            TaskStatus::Completed => "completed",
+            TaskStatus::Failed => "failed",
+            TaskStatus::Cancelled => "cancelled",
+            TaskStatus::Rejected => "rejected",
+            TaskStatus::Archived => "archived",
+        }
+    }
+
+    /// 解析状态字符串。
+    ///
+    /// 同时实现 `std::str::FromStr`，便于与标准库约定保持一致。
+    pub fn parse(text: &str) -> Result<Self, TaskStatusParseError> {
+        TaskStatus::all()
+            .into_iter()
+            .find(|s| s.as_str() == text)
+            .ok_or_else(|| TaskStatusParseError(text.to_string()))
+    }
+
+    /// 是否为终态：此后不再有任何流转。
+    pub fn is_terminal(&self) -> bool {
+        matches!(self, TaskStatus::Rejected | TaskStatus::Archived)
+    }
+
+    /// 允许的后继状态。
+    ///
+    /// 依据 `kernel.md` §2.6.1 的状态图。
+    pub fn allowed_transitions(&self) -> &'static [TaskStatus] {
+        use TaskStatus::*;
+        match self {
+            Created => &[Validating],
+            Validating => &[Pending, Rejected],
+            Pending => &[Running],
+            Running => &[WaitingTool, Reviewing, Completed, Failed, Cancelled, Paused],
+            WaitingTool => &[Running],
+            Reviewing => &[Running, Completed],
+            Paused => &[Pending],
+            Failed => &[Pending],
+            Completed => &[Archived],
+            Cancelled => &[Archived],
+            Rejected => &[],
+            Archived => &[],
+        }
+    }
+}
+
+/// 非法状态转移。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("任务状态不能从 {from:?} 转移到 {to:?}")]
+pub struct TaskTransitionError {
+    pub from: TaskStatus,
+    pub to: TaskStatus,
+}
+
+/// 任务创建参数错误。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TaskError {
+    #[error("任务缺少 task_id")]
+    EmptyTaskId,
+    #[error("任务缺少 task_type")]
+    EmptyTaskType,
+}
+
+impl std::str::FromStr for TaskStatus {
+    type Err = TaskStatusParseError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        TaskStatus::parse(text)
+    }
+}
+
+/// 任务主记录。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Task {
+    pub task_id: String,
+    pub task_type: String,
+    pub status: TaskStatus,
+    pub retry_count: u32,
+    pub created_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<DateTime<Utc>>,
+}
+
+impl Task {
+    /// 创建处于 `created` 状态的任务。
+    pub fn new(
+        task_id: impl Into<String>,
+        task_type: impl Into<String>,
+    ) -> Result<Self, TaskError> {
+        let task_id = task_id.into();
+        let task_type = task_type.into();
+        if task_id.trim().is_empty() {
+            return Err(TaskError::EmptyTaskId);
+        }
+        if task_type.trim().is_empty() {
+            return Err(TaskError::EmptyTaskType);
+        }
+        Ok(Self {
+            task_id,
+            task_type,
+            status: TaskStatus::Created,
+            retry_count: 0,
+            created_at: Utc::now(),
+            started_at: None,
+            finished_at: None,
+        })
+    }
+
+    /// 推进到下一个状态。
+    ///
+    /// 非法转移会被拒绝并保持原状态不变；重试、开始与结束时间一并记账。
+    pub fn transition_to(&mut self, next: TaskStatus) -> Result<(), TaskTransitionError> {
+        if !self.status.allowed_transitions().contains(&next) {
+            return Err(TaskTransitionError {
+                from: self.status,
+                to: next,
+            });
+        }
+
+        let now = Utc::now();
+        if next == TaskStatus::Running && self.started_at.is_none() {
+            self.started_at = Some(now);
+        }
+        if next == TaskStatus::Pending && self.started_at.is_some() {
+            // 已经启动过的任务被重新排队，说明这是一次重试。
+            self.retry_count += 1;
+        }
+        if matches!(
+            next,
+            TaskStatus::Completed
+                | TaskStatus::Failed
+                | TaskStatus::Cancelled
+                | TaskStatus::Rejected
+                | TaskStatus::Archived
+        ) {
+            self.finished_at = Some(now);
+        }
+
+        self.status = next;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn 状态标识互不重复() {
+        let mut seen = BTreeSet::new();
+        for s in TaskStatus::all() {
+            assert!(seen.insert(s.as_str()), "{} 标识重复", s.as_str());
+        }
+    }
+
+    #[test]
+    fn 每个状态都有明确的后继定义() {
+        for s in TaskStatus::all() {
+            // 允许的后继必须都是已知状态。
+            for next in s.allowed_transitions() {
+                assert!(
+                    TaskStatus::all().contains(next),
+                    "{s:?} 的后继 {next:?} 不是已知状态"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn 终态没有后继() {
+        for s in TaskStatus::all() {
+            if s.is_terminal() {
+                assert!(
+                    s.allowed_transitions().is_empty(),
+                    "{s:?} 是终态却仍有后继 {:?}",
+                    s.allowed_transitions()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn 转移不会改变已结束任务的状态() {
+        let mut task = Task::new("t-1", "chat").unwrap();
+        task.transition_to(TaskStatus::Validating).unwrap();
+        task.transition_to(TaskStatus::Rejected).unwrap();
+        let before = task.clone();
+        assert!(task.transition_to(TaskStatus::Pending).is_err());
+        assert_eq!(task.status, before.status, "非法转移后状态不得改变");
+    }
+
+    #[test]
+    fn 重复启动不会覆盖开始时间() {
+        let mut task = Task::new("t-1", "chat").unwrap();
+        task.transition_to(TaskStatus::Validating).unwrap();
+        task.transition_to(TaskStatus::Pending).unwrap();
+        task.transition_to(TaskStatus::Running).unwrap();
+        let first = task.started_at;
+        task.transition_to(TaskStatus::WaitingTool).unwrap();
+        task.transition_to(TaskStatus::Running).unwrap();
+        assert_eq!(task.started_at, first, "开始时间只应记录首次进入运行");
+    }
+
+    #[test]
+    fn 未知状态字符串被拒绝() {
+        assert!("不存在的状态".parse::<TaskStatus>().is_err());
+        assert!("".parse::<TaskStatus>().is_err());
+    }
+}
