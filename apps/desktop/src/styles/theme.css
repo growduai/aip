@@ -216,3 +216,187 @@ body {
   color: var(--text-secondary);
   font-size: var(--size-caption);
 }
+
+/* ---------- 人格页 ---------- */
+
+.persona-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.persona-tab {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--size-caption);
+  cursor: pointer;
+}
+
+.persona-tab-active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--bg-panel-alt);
+}
+
+.persona-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.persona-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.persona-field-label {
+  font-size: var(--size-card-title);
+}
+
+.persona-field-level {
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.persona-field-level[data-level='L0'] {
+  color: var(--danger);
+}
+
+.persona-field-level[data-level='L1'] {
+  color: var(--warning);
+}
+
+.persona-field-level[data-level='L4'] {
+  color: var(--success);
+}
+
+.persona-input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--size-body);
+  resize: vertical;
+}
+
+.persona-preview-name {
+  margin: 0 0 16px;
+  font-size: var(--size-metric);
+}
+
+.persona-preview-version {
+  margin: 0 0 16px;
+  color: var(--text-secondary);
+}
+
+.persona-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.persona-button {
+  padding: 7px 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--size-caption);
+  cursor: pointer;
+}
+
+.persona-button-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.persona-message {
+  margin: 12px 0 0;
+  font-size: var(--size-caption);
+  color: var(--warning);
+}
+
+.persona-versions {
+  margin-top: 16px;
+}
+
+.persona-version-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.persona-version {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--size-caption);
+}
+
+.persona-version-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-primary);
+}
+
+.persona-version-status {
+  color: var(--accent-alt);
+}
+
+.persona-version-time {
+  color: var(--text-secondary);
+}
+
+.persona-diff {
+  margin-top: 16px;
+}
+
+.persona-diff-title {
+  margin: 0 0 8px;
+  font-size: var(--size-card-title);
+}
+
+.persona-diff ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.persona-diff li {
+  display: flex;
+  gap: 14px;
+  font-size: var(--size-caption);
+}
+
+.persona-diff-field {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--accent);
+}
+
+.persona-diff-left {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+
+.persona-diff-right {
+  color: var(--text-primary);
+}

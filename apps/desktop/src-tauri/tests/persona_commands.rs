@@ -204,6 +204,45 @@ fn 连续保存草稿复用同一个草稿版本() {
     assert_eq!(versions.len(), 1);
 }
 
+/// 壳里实际注册的人格命令。
+///
+/// 契约文件 `apps/desktop/contract/persona.json` 里的命令名必须落在这个集合内，
+/// 且这个集合里的每个命令都要写进契约文件——两边对不齐，前端就会调不到。
+const REGISTERED_COMMANDS: &[&str] = &[
+    "get_persona",
+    "list_persona_versions",
+    "save_persona_draft",
+    "publish_persona",
+    "rollback_persona",
+    "compare_persona_versions",
+];
+
+fn contract_path() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../contract/persona.json")
+}
+
+#[test]
+fn 契约文件里的命令与注册的命令一一对应() {
+    let raw = std::fs::read_to_string(contract_path()).expect("读取人格契约文件失败");
+    let value: serde_json::Value = serde_json::from_str(&raw).expect("解析人格契约文件失败");
+    let commands = value["commands"].as_object().expect("契约里必须有 commands");
+
+    for (key, name) in commands {
+        let name = name.as_str().expect("命令名必须是字符串");
+        assert!(
+            REGISTERED_COMMANDS.contains(&name),
+            "契约里的 {key} 指向未注册的命令 {name}"
+        );
+    }
+
+    for name in REGISTERED_COMMANDS {
+        assert!(
+            commands.values().any(|value| value.as_str() == Some(*name)),
+            "已注册的命令 {name} 没有写进契约文件"
+        );
+    }
+}
+
 #[test]
 fn 人格契约的字段名与权威示例一致() {
     // kernel.md §2.1.1 的契约示例用 snake_case 字段名。
