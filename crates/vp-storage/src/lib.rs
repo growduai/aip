@@ -4,6 +4,7 @@
 //! 运行时通过 `vp-domain` 定义的仓储接口访问数据，不直接依赖本层。
 
 pub mod error;
+pub mod repository;
 pub mod sqlite;
 
 pub use error::StorageError;

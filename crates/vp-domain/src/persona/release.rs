@@ -72,13 +72,22 @@ impl PersonaRelease {
         release_id: impl Into<String>,
         contract: &PersonaContract,
     ) -> Result<Self, ContractError> {
+        Self::new_draft_with_version(release_id, contract, 1)
+    }
+
+    /// 由契约创建一份草稿发布版本，指定引用的资产版本。
+    pub fn new_draft_with_version(
+        release_id: impl Into<String>,
+        contract: &PersonaContract,
+        asset_version: i64,
+    ) -> Result<Self, ContractError> {
         contract.validate()?;
 
         let items = AssetKind::all()
             .into_iter()
             .map(|kind| ReleaseItem {
                 asset_kind: kind,
-                asset_id: format!("{}:{}", contract.person_id, kind.as_str()),
+                asset_id: format!("{}:{}:{asset_version}", contract.person_id, kind.as_str()),
                 asset_version: 1,
                 checksum: asset_checksum(contract, kind),
             })

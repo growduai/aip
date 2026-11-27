@@ -50,7 +50,7 @@ fn 状态可以按字符串往返() {
 
 #[test]
 fn 完整主干路径可以走通() {
-    let mut task = Task::new("task-001", "technical_article").expect("创建任务");
+    let mut task = Task::new("v-people-growdu", "task-001", "technical_article").expect("创建任务");
 
     for next in [
         TaskStatus::Validating,
@@ -68,7 +68,7 @@ fn 完整主干路径可以走通() {
 
 #[test]
 fn 跳过校验直接开跑是被拒绝的() {
-    let mut task = Task::new("task-001", "technical_article").expect("创建任务");
+    let mut task = Task::new("v-people-growdu", "task-001", "technical_article").expect("创建任务");
     let err = task
         .transition_to(TaskStatus::Running)
         .expect_err("Created 不得直接进入 Running");
@@ -78,7 +78,7 @@ fn 跳过校验直接开跑是被拒绝的() {
 
 #[test]
 fn 已完成的任务不能被拉回运行中() {
-    let mut task = Task::new("task-001", "technical_article").expect("创建任务");
+    let mut task = Task::new("v-people-growdu", "task-001", "technical_article").expect("创建任务");
     for next in [
         TaskStatus::Validating,
         TaskStatus::Pending,
@@ -95,7 +95,7 @@ fn 已完成的任务不能被拉回运行中() {
 
 #[test]
 fn 待审核可以退回运行中修订() {
-    let mut task = Task::new("task-001", "technical_article").expect("创建任务");
+    let mut task = Task::new("v-people-growdu", "task-001", "technical_article").expect("创建任务");
     for next in [
         TaskStatus::Validating,
         TaskStatus::Pending,
@@ -111,7 +111,7 @@ fn 待审核可以退回运行中修订() {
 
 #[test]
 fn 失败的任务可以重试() {
-    let mut task = Task::new("task-001", "technical_article").expect("创建任务");
+    let mut task = Task::new("v-people-growdu", "task-001", "technical_article").expect("创建任务");
     for next in [
         TaskStatus::Validating,
         TaskStatus::Pending,
@@ -126,7 +126,7 @@ fn 失败的任务可以重试() {
 
 #[test]
 fn 等待外部工具后可以回到运行中() {
-    let mut task = Task::new("task-001", "technical_article").expect("创建任务");
+    let mut task = Task::new("v-people-growdu", "task-001", "technical_article").expect("创建任务");
     for next in [
         TaskStatus::Validating,
         TaskStatus::Pending,
@@ -141,7 +141,7 @@ fn 等待外部工具后可以回到运行中() {
 
 #[test]
 fn 暂停的任务可以恢复() {
-    let mut task = Task::new("task-001", "technical_article").expect("创建任务");
+    let mut task = Task::new("v-people-growdu", "task-001", "technical_article").expect("创建任务");
     for next in [
         TaskStatus::Validating,
         TaskStatus::Pending,
@@ -155,7 +155,7 @@ fn 暂停的任务可以恢复() {
 
 #[test]
 fn 被驳回与被取消是终态() {
-    let mut task = Task::new("task-001", "technical_article").expect("创建任务");
+    let mut task = Task::new("v-people-growdu", "task-001", "technical_article").expect("创建任务");
     task.transition_to(TaskStatus::Validating).expect("进入校验");
     task.transition_to(TaskStatus::Rejected).expect("校验不通过可驳回");
 

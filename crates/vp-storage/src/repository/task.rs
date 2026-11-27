@@ -1,0 +1,180 @@
+//! 任务仓储的 SQLite 实现。
+//!
+//! 任务与执行上下文一一对应；上下文独立成表，便于按「历史任务用了哪个
+//! 知识快照」检索。
+
+use rusqlite::Connection;
+use vp_domain::ports::{RepositoryError, TaskRepository};
+use vp_domain::task::{
+    MemorySelection, SkillVersionRef, Task, TaskContextSnapshot, TaskStatus, ToolVersionRef,
+};
+
+use super::{format_time, from_json, parse_time, storage_err, to_json};
+
+/// 基于 SQLite 的任务仓储。
+pub struct SqliteTaskRepository<'a> {
+    conn: &'a Connection,
+}
+
+impl<'a> SqliteTaskRepository<'a> {
+    pub fn new(conn: &'a Connection) -> Self {
+        Self { conn }
+    }
+}
+
+impl TaskRepository for SqliteTaskRepository<'_> {
+    fn save_task(&self, task: &Task) -> Result<(), RepositoryError> {
+        self.conn
+            .execute(
+                "INSERT INTO tasks
+                    (task_id, person_id, task_type, status, retry_count,
+                     created_at, started_at, finished_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(task_id) DO UPDATE SET
+                    status      = excluded.status,
+                    retry_count = excluded.retry_count,
+                    started_at  = excluded.started_at,
+                    finished_at = excluded.finished_at",
+                rusqlite::params![
+                    task.task_id,
+                    task.person_id,
+                    task.task_type,
+                    task.status.as_str(),
+                    task.retry_count,
+                    format_time(task.created_at),
+                    task.started_at.map(format_time),
+                    task.finished_at.map(format_time),
+                ],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn load_task(&self, task_id: &str) -> Result<Option<Task>, RepositoryError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT task_id, person_id, task_type, status, retry_count,
+                        created_at, started_at, finished_at
+                 FROM tasks WHERE task_id = ?1",
+            )
+            .map_err(storage_err)?;
+
+        let mut rows = stmt.query([task_id]).map_err(storage_err)?;
+        let Some(row) = rows.next().map_err(storage_err)? else {
+            return Ok(None);
+        };
+
+        let status: String = row.get(3).map_err(storage_err)?;
+        let created_at: String = row.get(5).map_err(storage_err)?;
+        let started_at: Option<String> = row.get(6).map_err(storage_err)?;
+        let finished_at: Option<String> = row.get(7).map_err(storage_err)?;
+
+        Ok(Some(Task {
+            task_id: row.get(0).map_err(storage_err)?,
+            person_id: row.get(1).map_err(storage_err)?,
+            task_type: row.get(2).map_err(storage_err)?,
+            status: parse_status(&status)?,
+            retry_count: row.get(4).map_err(storage_err)?,
+            created_at: parse_time(&created_at)?,
+            started_at: started_at.as_deref().map(parse_time).transpose()?,
+            finished_at: finished_at.as_deref().map(parse_time).transpose()?,
+        }))
+    }
+
+    fn save_context(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError> {
+        // 缺必填项的上下文无法复现，直接拒绝入库。
+        snapshot
+            .validate()
+            .map_err(|e| RepositoryError::InvalidData(e.to_string()))?;
+
+        self.conn
+            .execute(
+                "INSERT INTO task_contexts
+                    (task_id, persona_release_id, knowledge_snapshot_id, memory_selection,
+                     skill_versions, prompt_template_version, provider_id, model_id,
+                     model_version, model_parameters, tool_versions, privacy_policy_version,
+                     content_ir_id, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                 ON CONFLICT(task_id) DO UPDATE SET
+                    persona_release_id      = excluded.persona_release_id,
+                    knowledge_snapshot_id   = excluded.knowledge_snapshot_id,
+                    memory_selection        = excluded.memory_selection,
+                    skill_versions          = excluded.skill_versions,
+                    prompt_template_version = excluded.prompt_template_version,
+                    provider_id             = excluded.provider_id,
+                    model_id                = excluded.model_id,
+                    model_version           = excluded.model_version,
+                    model_parameters        = excluded.model_parameters,
+                    tool_versions           = excluded.tool_versions,
+                    privacy_policy_version  = excluded.privacy_policy_version,
+                    content_ir_id           = excluded.content_ir_id",
+                rusqlite::params![
+                    snapshot.task_id,
+                    snapshot.persona_release_id,
+                    snapshot.knowledge_snapshot_id,
+                    to_json(&snapshot.memory_selection)?,
+                    to_json(&snapshot.skill_versions)?,
+                    snapshot.prompt_template_version,
+                    snapshot.provider_id,
+                    snapshot.model_id,
+                    snapshot.model_version,
+                    to_json(&snapshot.model_parameters)?,
+                    to_json(&snapshot.tool_versions)?,
+                    snapshot.privacy_policy_version,
+                    snapshot.content_ir_id,
+                    format_time(snapshot.created_at),
+                ],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn load_context(&self, task_id: &str) -> Result<Option<TaskContextSnapshot>, RepositoryError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT task_id, persona_release_id, knowledge_snapshot_id, memory_selection,
+                        skill_versions, prompt_template_version, provider_id, model_id,
+                        model_version, model_parameters, tool_versions, privacy_policy_version,
+                        content_ir_id, created_at
+                 FROM task_contexts WHERE task_id = ?1",
+            )
+            .map_err(storage_err)?;
+
+        let mut rows = stmt.query([task_id]).map_err(storage_err)?;
+        let Some(row) = rows.next().map_err(storage_err)? else {
+            return Ok(None);
+        };
+
+        let memory_selection: String = row.get(3).map_err(storage_err)?;
+        let skill_versions: String = row.get(4).map_err(storage_err)?;
+        let model_version: Option<String> = row.get(8).map_err(storage_err)?;
+        let model_parameters: String = row.get(9).map_err(storage_err)?;
+        let tool_versions: String = row.get(10).map_err(storage_err)?;
+        let content_ir_id: Option<String> = row.get(12).map_err(storage_err)?;
+        let created_at: String = row.get(13).map_err(storage_err)?;
+
+        Ok(Some(TaskContextSnapshot {
+            task_id: row.get(0).map_err(storage_err)?,
+            persona_release_id: row.get(1).map_err(storage_err)?,
+            knowledge_snapshot_id: row.get(2).map_err(storage_err)?,
+            memory_selection: from_json::<Vec<MemorySelection>>(&memory_selection)?,
+            skill_versions: from_json::<Vec<SkillVersionRef>>(&skill_versions)?,
+            prompt_template_version: row.get(5).map_err(storage_err)?,
+            provider_id: row.get(6).map_err(storage_err)?,
+            model_id: row.get(7).map_err(storage_err)?,
+            model_version,
+            model_parameters: from_json(&model_parameters)?,
+            tool_versions: from_json::<Vec<ToolVersionRef>>(&tool_versions)?,
+            privacy_policy_version: row.get(11).map_err(storage_err)?,
+            content_ir_id,
+            created_at: parse_time(&created_at)?,
+        }))
+    }
+}
+
+fn parse_status(text: &str) -> Result<TaskStatus, RepositoryError> {
+    text.parse::<TaskStatus>()
+        .map_err(|e| RepositoryError::InvalidData(e.to_string()))
+}

@@ -116,6 +116,8 @@ pub struct TaskTransitionError {
 pub enum TaskError {
     #[error("任务缺少 task_id")]
     EmptyTaskId,
+    #[error("任务缺少 person_id")]
+    EmptyPersonId,
     #[error("任务缺少 task_type")]
     EmptyTaskType,
 }
@@ -131,6 +133,7 @@ impl std::str::FromStr for TaskStatus {
 /// 任务主记录。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Task {
+    pub person_id: String,
     pub task_id: String,
     pub task_type: String,
     pub status: TaskStatus,
@@ -145,11 +148,16 @@ pub struct Task {
 impl Task {
     /// 创建处于 `created` 状态的任务。
     pub fn new(
+        person_id: impl Into<String>,
         task_id: impl Into<String>,
         task_type: impl Into<String>,
     ) -> Result<Self, TaskError> {
+        let person_id = person_id.into();
         let task_id = task_id.into();
         let task_type = task_type.into();
+        if person_id.trim().is_empty() {
+            return Err(TaskError::EmptyPersonId);
+        }
         if task_id.trim().is_empty() {
             return Err(TaskError::EmptyTaskId);
         }
@@ -157,6 +165,7 @@ impl Task {
             return Err(TaskError::EmptyTaskType);
         }
         Ok(Self {
+            person_id,
             task_id,
             task_type,
             status: TaskStatus::Created,
@@ -243,7 +252,7 @@ mod tests {
 
     #[test]
     fn 转移不会改变已结束任务的状态() {
-        let mut task = Task::new("t-1", "chat").unwrap();
+        let mut task = Task::new("p-1", "t-1", "chat").unwrap();
         task.transition_to(TaskStatus::Validating).unwrap();
         task.transition_to(TaskStatus::Rejected).unwrap();
         let before = task.clone();
@@ -253,7 +262,7 @@ mod tests {
 
     #[test]
     fn 重复启动不会覆盖开始时间() {
-        let mut task = Task::new("t-1", "chat").unwrap();
+        let mut task = Task::new("p-1", "t-1", "chat").unwrap();
         task.transition_to(TaskStatus::Validating).unwrap();
         task.transition_to(TaskStatus::Pending).unwrap();
         task.transition_to(TaskStatus::Running).unwrap();
