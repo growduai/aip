@@ -1,0 +1,218 @@
+/*
+ * 深色主题。
+ *
+ * 配色与字号取自 `ui.md` §3.2 与 §3.3，不在此处另立标准。
+ */
+
+:root {
+  --bg-app: #0b1020;
+  --bg-sidebar: #0d1527;
+  --bg-panel: #111a2e;
+  --bg-panel-alt: #16223b;
+  --text-primary: #e8efff;
+  --text-secondary: #91a2c2;
+  --border: #263654;
+  --accent: #438cff;
+  --accent-alt: #9b7bff;
+  --success: #46d6a0;
+  --warning: #f5b75e;
+  --danger: #f06d7a;
+
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+
+  --size-page-title: 24px;
+  --size-region-title: 16px;
+  --size-card-title: 14px;
+  --size-body: 14px;
+  --size-caption: 12px;
+  --size-metric: 25px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--size-body);
+  line-height: 1.6;
+}
+
+/* ---------- 外壳 ---------- */
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 236px 1fr;
+  height: 100%;
+}
+
+.app-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 20px 16px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
+}
+
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.app-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+}
+
+.app-brand-name {
+  font-size: var(--size-card-title);
+  letter-spacing: 0.04em;
+}
+
+.app-nav {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.app-nav-link {
+  display: block;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.app-nav-link:hover {
+  background: var(--bg-panel);
+  color: var(--text-primary);
+}
+
+.app-nav-link-active {
+  background: var(--bg-panel-alt);
+  color: var(--accent);
+}
+
+.app-sidebar-footer {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel);
+}
+
+.app-person-name {
+  font-size: var(--size-card-title);
+}
+
+.app-person-status {
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.app-main {
+  overflow: auto;
+  padding: 28px 32px;
+}
+
+/* ---------- 页面 ---------- */
+
+.app-page {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.page-header {
+  margin-bottom: 24px;
+}
+
+.page-title {
+  margin: 0 0 6px;
+  font-size: var(--size-page-title);
+  font-weight: 600;
+}
+
+.page-description {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--size-body);
+}
+
+.page-layout {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* 各页面的工作区布局，对应 `ui.md` §2.3 的布局表。 */
+.page-layout-home {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.page-layout-chat {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+.page-layout-persona {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+
+.page-layout-knowledge {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+}
+
+.page-layout-memory {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+.page-layout-studio {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.page-layout-evolution {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.page-region {
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-panel);
+}
+
+.page-region-title {
+  margin: 0 0 8px;
+  font-size: var(--size-region-title);
+  font-weight: 600;
+}
+
+.page-placeholder {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
