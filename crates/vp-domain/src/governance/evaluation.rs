@@ -172,6 +172,28 @@ pub enum GateOutcome {
     NotApplicable,
 }
 
+impl GateOutcome {
+    /// 全部结论。
+    pub fn all() -> [GateOutcome; 3] {
+        [
+            GateOutcome::Passed,
+            GateOutcome::Failed,
+            GateOutcome::NotApplicable,
+        ]
+    }
+
+    /// 结论的稳定标识。
+    ///
+    /// 与序列化出来的字符串逐字一致——界面读的就是那个字符串。
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            GateOutcome::Passed => "passed",
+            GateOutcome::Failed => "failed",
+            GateOutcome::NotApplicable => "not_applicable",
+        }
+    }
+}
+
 /// 一个评测集的结论。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SuiteResult {
@@ -369,6 +391,16 @@ mod tests {
             assert_eq!(ReleaseGate::parse(gate.as_str()).unwrap(), gate);
         }
         assert!(ReleaseGate::parse("不存在的门禁").is_err());
+    }
+
+    #[test]
+    fn 门禁结论标识与序列化逐字对应() {
+        for outcome in GateOutcome::all() {
+            assert_eq!(
+                serde_json::to_string(&outcome).unwrap(),
+                format!("\"{}\"", outcome.as_str())
+            );
+        }
     }
 
     #[test]

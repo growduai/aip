@@ -167,7 +167,15 @@ fn 提交评测后能看到门禁结论() {
     let proposal = generate_proposal_from_feedback_of(&state, &event_id, "理由").expect("生成提案");
 
     let 结果 = submit_proposal_evaluation_of(&state, &proposal.proposal_id).expect("提交评测");
-    assert!(结果.门禁.允许发布, "只改语气应该能过门禁");
+    assert!(结果.gate.allows_publish, "只改语气应该能过门禁");
+    assert_eq!(结果.gate.outcome, "passed");
+    assert!(!结果.gate.items.is_empty(), "门禁要逐项给结论");
+    assert!(
+        结果.gate.items.iter().any(|item| item.gate == "identity_check"),
+        "门禁项的名字要和后端对得上：{:?}",
+        结果.gate.items
+    );
+    assert_eq!(结果.drift.tier, "normal");
 
     let 评测 = list_governance_evaluations_of(&state).expect("列出评测");
     assert_eq!(评测.len(), 1);
@@ -190,6 +198,7 @@ fn 审批并发布后有发布记录且新版本生效() {
 
     let 发布 = publish_governance_proposal_of(&state, &proposal.proposal_id).expect("发布提案");
     assert_eq!(发布.record.approved_by.as_deref(), Some("human:owner"));
+    assert_eq!(发布.gate.outcome, "passed");
 
     let 记录 = list_governance_releases_of(&state).expect("列出发布记录");
     assert_eq!(记录.len(), 1);
@@ -256,12 +265,42 @@ fn 漂移检查在只改语气时是正常() {
 
     let 漂移 = check_persona_drift_of(&state).expect("漂移检查");
 
+    assert_eq!(漂移.tier, "normal", "只改语气不该算漂移：{:?}", 漂移.details);
+    assert!(!漂移.blocks_auto_publish, "正常档不该阻断发布");
+}
+
+#[test]
+fn 核心立场只增不减时漂移是关注档() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    // 立场只增不减：约束没被削弱，但核心立场确实变了——
+    // 这是过度迎合的迹象，要提示，不该阻断发布（ui.md §4.7.6）。
+    create_governance_proposal_of(
+        &state,
+        "stance.values",
+        ProposalOperation::Append,
+        "求真务实",
+        "多了一条价值取向",
+        None,
+    )
+    .expect("新建提案");
+
+    let 提案 = list_governance_proposals_of(&state, None).expect("列出提案");
+    let proposal_id = 提案[0].proposal_id.clone();
+
+    submit_proposal_evaluation_of(&state, &proposal_id).expect("提交评测");
+    approve_governance_proposal_of(&state, &proposal_id, "human:owner").expect("审批提案");
+    publish_governance_proposal_of(&state, &proposal_id).expect("发布提案");
+
+    let 漂移 = check_persona_drift_of(&state).expect("漂移检查");
+
     assert_eq!(
-        漂移.档位.as_str(),
-        "normal",
-        "只改语气不该算漂移：{:?}",
-        漂移.明细
+        漂移.tier, "watch",
+        "立场只增不减要看住但不阻断：{:?}",
+        漂移.details
     );
+    assert!(!漂移.blocks_auto_publish, "关注档不阻断发布");
 }
 
 #[test]
@@ -290,9 +329,13 @@ fn 概览给出通过率与漂移档位() {
 
     let 概览 = governance_overview_of(&state).expect("读取概览");
 
-    assert_eq!(概览.评测通过率, Some(1.0), "一次评测通过了，通过率就是 1");
-    assert_eq!(概览.评测趋势.len(), 1);
-    assert_eq!(概览.漂移档位.as_deref(), Some("normal"));
-    assert!(概览.当前版本.is_some(), "已经有生效的人格版本");
-    assert_eq!(概览.待审批提案, 1, "提交评测后提案在等审批");
+    assert_eq!(
+        概览.evaluation_pass_rate,
+        Some(1.0),
+        "一次评测通过了，通过率就是 1"
+    );
+    assert_eq!(概览.evaluation_trend.len(), 1);
+    assert_eq!(概览.drift_tier.as_deref(), Some("normal"));
+    assert!(概览.current_release.is_some(), "已经有生效的人格版本");
+    assert_eq!(概览.pending_approval_proposals, 1, "提交评测后提案在等审批");
 }

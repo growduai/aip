@@ -10,15 +10,16 @@
 use serde::Serialize;
 use tauri::State;
 use vp_application::services::governance::{
-    GovernanceError, GovernanceService, 评测结果, 发布结果, 新建提案请求,
+    GovernanceError, GovernanceService, 新建提案请求,
 };
 use vp_application::services::persona::PersonaService;
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent, FeedbackSource};
 use vp_domain::governance::{
     AuditEvent, ChangeProposal, Evaluation, ProposalOperation, ProposalStatus, ReleaseRecord,
 };
-use vp_domain::persona::PersonaRelease;
+use vp_domain::persona::{PersonaContract, PersonaRelease};
 use vp_governance_runtime::drift::漂移结论;
+use vp_governance_runtime::gate::门禁报告;
 use vp_storage::repository::{
     OwnedAuditRepository, OwnedEvaluationRepository, OwnedFeedbackRepository, OwnedPersonaRepository,
     OwnedProposalRepository, OwnedReleaseRepository, OwnedTaskRepository,
@@ -32,22 +33,123 @@ use crate::AppState;
 const 评测集版本: &str = "suite-v1";
 
 /// 人格进化页的概览。
+///
+/// 字段名用英文，跟其它页面的载荷保持一致——界面这一侧只有一套命名。
 #[derive(Debug, Clone, Serialize)]
-pub struct 治理概览 {
+pub struct GovernanceOverview {
     /// 当前生效的人格版本。
-    pub 当前版本: Option<String>,
+    pub current_release: Option<String>,
     /// 最近评测的通过率。没评测过就是空。
-    pub 评测通过率: Option<f64>,
+    pub evaluation_pass_rate: Option<f64>,
     /// 最近评测的通过率趋势，从旧到新。
-    pub 评测趋势: Vec<f64>,
-    /// 漂移档位：正常 / 关注 / 越界。
-    pub 漂移档位: Option<String>,
+    pub evaluation_trend: Vec<f64>,
+    /// 漂移档位：normal / watch / out_of_bounds。
+    pub drift_tier: Option<String>,
     /// 漂移的逐条说明。
-    pub 漂移说明: Vec<String>,
+    pub drift_details: Vec<String>,
     /// 还在等评测的提案数。
-    pub 待评测提案: usize,
+    pub pending_evaluation_proposals: usize,
     /// 在等人工审批的提案数。
-    pub 待审批提案: usize,
+    pub pending_approval_proposals: usize,
+}
+
+/// 漂移检查结果。
+#[derive(Debug, Clone, Serialize)]
+pub struct DriftReport {
+    /// 档位：normal / watch / out_of_bounds。
+    pub tier: String,
+    /// 每一条漂移的中文说明。
+    pub details: Vec<String>,
+    /// 是否阻断自动发布。
+    pub blocks_auto_publish: bool,
+    /// 身份是否被改动。
+    pub identity_changed: bool,
+    /// 红线或安全约束是否被削弱。
+    pub redline_weakened: bool,
+    /// 核心立场是否被削弱或改写。
+    pub stance_weakened: bool,
+}
+
+impl DriftReport {
+    /// 把运行时的漂移结论翻成界面用的载荷。
+    fn from_结论(漂移: 漂移结论) -> Self {
+        Self {
+            tier: 漂移.档位.as_str().to_string(),
+            details: 漂移.明细,
+            blocks_auto_publish: 漂移.阻断自动发布,
+            identity_changed: 漂移.身份被改动,
+            redline_weakened: 漂移.红线被削弱,
+            stance_weakened: 漂移.立场被削弱,
+        }
+    }
+}
+
+/// 一项发布门禁的结论。
+#[derive(Debug, Clone, Serialize)]
+pub struct GateItem {
+    /// 门禁项：identity_check / redline_check / …
+    pub gate: String,
+    /// 结论：passed / failed / not_applicable。
+    pub outcome: String,
+    /// 这一项为什么是这个结论。
+    pub detail: String,
+}
+
+/// 发布门禁的结论。
+#[derive(Debug, Clone, Serialize)]
+pub struct GateReport {
+    /// 总体结论：passed / failed。
+    pub outcome: String,
+    /// 是否允许发布。
+    pub allows_publish: bool,
+    /// 是否允许自动发布。
+    pub allows_auto_publish: bool,
+    /// 逐项结论。
+    pub items: Vec<GateItem>,
+}
+
+impl GateReport {
+    /// 把运行时的门禁报告翻成界面用的载荷。
+    fn from_报告(门禁: 门禁报告) -> Self {
+        Self {
+            outcome: 门禁.结论.as_str().to_string(),
+            allows_publish: 门禁.允许发布,
+            allows_auto_publish: 门禁.允许自动发布,
+            items: 门禁
+                .明细
+                .into_iter()
+                .map(|项| GateItem {
+                    gate: 项.gate.as_str().to_string(),
+                    outcome: 项.outcome.as_str().to_string(),
+                    detail: 项.说明,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// 一次评测的结论。
+#[derive(Debug, Clone, Serialize)]
+pub struct EvaluationOutcome {
+    /// 落库的评测记录。
+    pub evaluation: Evaluation,
+    /// 发布门禁的逐项结论。
+    pub gate: GateReport,
+    /// 提案应用后的候选人格。
+    pub candidate: PersonaContract,
+    /// 候选人格相对锚点的漂移。
+    pub drift: DriftReport,
+}
+
+/// 一次发布的结论。
+#[derive(Debug, Clone, Serialize)]
+pub struct ReleaseOutcome {
+    /// 治理侧的发布记录。
+    pub record: ReleaseRecord,
+    /// 人格侧的发布版本。
+    pub release: PersonaRelease,
+    /// 发布时的门禁结论。
+    pub gate: GateReport,
 }
 
 // —— 反馈 ——
@@ -231,7 +333,7 @@ pub fn list_governance_proposals_of(
 pub fn submit_proposal_evaluation(
     state: State<'_, AppState>,
     proposal_id: String,
-) -> Result<评测结果, String> {
+) -> Result<EvaluationOutcome, String> {
     submit_proposal_evaluation_of(&state, &proposal_id)
 }
 
@@ -239,14 +341,21 @@ pub fn submit_proposal_evaluation(
 pub fn submit_proposal_evaluation_of(
     state: &AppState,
     proposal_id: &str,
-) -> Result<评测结果, String> {
+) -> Result<EvaluationOutcome, String> {
     let repos = lock(state)?;
     let service = 服务(&repos);
     let evaluation_id = format!("eval-{}", uuid::Uuid::new_v4());
 
-    service
+    let 结果 = service
         .提交评测(proposal_id, &evaluation_id, 评测集版本)
-        .map_err(to_string)
+        .map_err(to_string)?;
+
+    Ok(EvaluationOutcome {
+        evaluation: 结果.evaluation,
+        gate: GateReport::from_报告(结果.门禁),
+        candidate: 结果.候选,
+        drift: DriftReport::from_结论(结果.漂移),
+    })
 }
 
 /// 审批提案。
@@ -276,7 +385,7 @@ pub fn approve_governance_proposal_of(
 pub fn publish_governance_proposal(
     state: State<'_, AppState>,
     proposal_id: String,
-) -> Result<发布结果, String> {
+) -> Result<ReleaseOutcome, String> {
     publish_governance_proposal_of(&state, &proposal_id)
 }
 
@@ -284,12 +393,20 @@ pub fn publish_governance_proposal(
 pub fn publish_governance_proposal_of(
     state: &AppState,
     proposal_id: &str,
-) -> Result<发布结果, String> {
+) -> Result<ReleaseOutcome, String> {
     let repos = lock(state)?;
     let service = 服务(&repos);
     let release_id = format!("release-{}", uuid::Uuid::new_v4());
 
-    service.发布提案(proposal_id, &release_id).map_err(to_string)
+    let 结果 = service
+        .发布提案(proposal_id, &release_id)
+        .map_err(to_string)?;
+
+    Ok(ReleaseOutcome {
+        record: 结果.record,
+        release: 结果.release,
+        gate: GateReport::from_报告(结果.门禁),
+    })
 }
 
 // —— 评测、发布、回滚 ——
@@ -354,17 +471,18 @@ pub fn rollback_governance_release_of(
 
 /// 当前生效版本相对锚点的漂移。
 #[tauri::command]
-pub fn check_persona_drift(state: State<'_, AppState>) -> Result<漂移结论, String> {
+pub fn check_persona_drift(state: State<'_, AppState>) -> Result<DriftReport, String> {
     check_persona_drift_of(&state)
 }
 
 /// 当前生效版本相对锚点的漂移。
-pub fn check_persona_drift_of(state: &AppState) -> Result<漂移结论, String> {
+pub fn check_persona_drift_of(state: &AppState) -> Result<DriftReport, String> {
     let repos = lock(state)?;
     let service = 服务(&repos);
     let person_id = state.instance.person_id.clone();
 
-    service.漂移检查(&person_id).map_err(to_string)
+    let 漂移 = service.漂移检查(&person_id).map_err(to_string)?;
+    Ok(DriftReport::from_结论(漂移))
 }
 
 /// 列出审计事件。
@@ -384,12 +502,12 @@ pub fn list_governance_audit_events_of(state: &AppState) -> Result<Vec<AuditEven
 
 /// 人格进化页的概览。
 #[tauri::command]
-pub fn governance_overview(state: State<'_, AppState>) -> Result<治理概览, String> {
+pub fn governance_overview(state: State<'_, AppState>) -> Result<GovernanceOverview, String> {
     governance_overview_of(&state)
 }
 
 /// 人格进化页的概览。
-pub fn governance_overview_of(state: &AppState) -> Result<治理概览, String> {
+pub fn governance_overview_of(state: &AppState) -> Result<GovernanceOverview, String> {
     let repos = lock(state)?;
     let service = 服务(&repos);
     let person_id = state.instance.person_id.clone();
@@ -406,17 +524,17 @@ pub fn governance_overview_of(state: &AppState) -> Result<治理概览, String> 
         .flatten()
         .map(|r| r.release_id);
 
-    Ok(治理概览 {
-        当前版本,
-        评测通过率: 通过率,
-        评测趋势: 趋势,
-        漂移档位: 漂移.as_ref().map(|d| d.档位.as_str().to_string()),
-        漂移说明: 漂移.map(|d| d.明细).unwrap_or_default(),
-        待评测提案: 提案
+    Ok(GovernanceOverview {
+        current_release: 当前版本,
+        evaluation_pass_rate: 通过率,
+        evaluation_trend: 趋势,
+        drift_tier: 漂移.as_ref().map(|d| d.档位.as_str().to_string()),
+        drift_details: 漂移.map(|d| d.明细).unwrap_or_default(),
+        pending_evaluation_proposals: 提案
             .iter()
             .filter(|p| p.status == ProposalStatus::Draft)
             .count(),
-        待审批提案: 提案
+        pending_approval_proposals: 提案
             .iter()
             .filter(|p| p.status == ProposalStatus::PendingApproval)
             .count(),
