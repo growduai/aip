@@ -16,6 +16,8 @@ use vp_domain::memory::{
 };
 use vp_domain::ports::{MemoryRepository, RepositoryError};
 
+use crate::conflict::{detect_conflicts, MemoryConflict};
+
 /// 记忆运行时错误。
 #[derive(Debug, thiserror::Error)]
 pub enum MemoryError {
@@ -207,6 +209,15 @@ impl<'a> MemoryRuntime<'a> {
         }
         items.truncate(limit);
         Ok(items)
+    }
+
+    /// 找出互相矛盾的记忆候选对。
+    ///
+    /// 依据 `kernel.md` §4.4 的「冲突识别」职责：这里只做确定性召回，
+    /// 判定权归人——系统不自动改写也不自动删除任何记忆。
+    pub fn detect_conflicts(&self, person_id: &str) -> Result<Vec<MemoryConflict>, MemoryError> {
+        let items = self.repo.list_items(person_id, &MemoryFilter::new())?;
+        Ok(detect_conflicts(&items))
     }
 
     /// 读出一条记忆。

@@ -9,6 +9,8 @@
 //! 运行时只依赖 `vp_domain::ports` 里的仓储接口，不接触具体存储实现
 //! （`kernel.md` §8.1 约束 3）。
 
+pub mod conflict;
 pub mod runtime;
 
+pub use conflict::{detect_conflicts, detect_pair, ConflictKind, MemoryConflict};
 pub use runtime::{MemoryError, MemoryProposal, MemoryRuntime, MemoryTriage};
