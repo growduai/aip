@@ -6,6 +6,7 @@
 
 pub mod chat;
 pub mod commands;
+pub mod governance;
 pub mod execution;
 pub mod knowledge;
 pub mod memory;
@@ -20,9 +21,10 @@ use tauri::Manager;
 use vp_provider::MockProvider;
 use vp_storage::bootstrap::{database_path, ensure_instance, InstanceInfo};
 use vp_storage::repository::{
-    OwnedArtifactRepository, OwnedConversationRepository, OwnedKnowledgeRepository,
+    OwnedArtifactRepository, OwnedAuditRepository, OwnedConversationRepository,
+    OwnedEvaluationRepository, OwnedFeedbackRepository, OwnedKnowledgeRepository,
     OwnedKnowledgeSearchRepository, OwnedMemoryRepository, OwnedPersonaRepository,
-    OwnedPersonRepository, OwnedTaskRepository,
+    OwnedPersonRepository, OwnedProposalRepository, OwnedReleaseRepository, OwnedTaskRepository,
 };
 use vp_storage::StorageError;
 
@@ -54,6 +56,16 @@ pub struct AppState {
     pub knowledge_search: Mutex<OwnedKnowledgeSearchRepository>,
     /// 记忆仓储。
     pub memory: Mutex<OwnedMemoryRepository>,
+    /// 反馈仓储。
+    pub feedback: Mutex<OwnedFeedbackRepository>,
+    /// 变更提案仓储。
+    pub proposals: Mutex<OwnedProposalRepository>,
+    /// 评测仓储。
+    pub evaluations: Mutex<OwnedEvaluationRepository>,
+    /// 审计事件仓储。
+    pub audits: Mutex<OwnedAuditRepository>,
+    /// 发布记录仓储。
+    pub releases: Mutex<OwnedReleaseRepository>,
     /// 模型供应方。
     ///
     /// P3 用本地 mock 供应方：它不联网、不花钱、结果可复现，
@@ -82,6 +94,11 @@ impl AppState {
             knowledge: Mutex::new(OwnedKnowledgeRepository::open(&db_path)?),
             knowledge_search: Mutex::new(OwnedKnowledgeSearchRepository::open(&db_path)?),
             memory: Mutex::new(OwnedMemoryRepository::open(&db_path)?),
+            feedback: Mutex::new(OwnedFeedbackRepository::open(&db_path)?),
+            proposals: Mutex::new(OwnedProposalRepository::open(&db_path)?),
+            evaluations: Mutex::new(OwnedEvaluationRepository::open(&db_path)?),
+            audits: Mutex::new(OwnedAuditRepository::open(&db_path)?),
+            releases: Mutex::new(OwnedReleaseRepository::open(&db_path)?),
             provider: MockProvider::new(),
             assets_dir: 产物目录(root),
         })
@@ -106,6 +123,21 @@ pub fn run() {
             persona::publish_persona,
             persona::rollback_persona,
             persona::compare_persona_versions,
+            governance::record_governance_feedback,
+            governance::list_governance_feedbacks,
+            governance::correct_feedback_category,
+            governance::generate_proposal_from_feedback,
+            governance::create_governance_proposal,
+            governance::list_governance_proposals,
+            governance::submit_proposal_evaluation,
+            governance::approve_governance_proposal,
+            governance::publish_governance_proposal,
+            governance::list_governance_evaluations,
+            governance::list_governance_releases,
+            governance::rollback_governance_release,
+            governance::check_persona_drift,
+            governance::list_governance_audit_events,
+            governance::governance_overview,
             knowledge::list_knowledge,
             knowledge::import_knowledge,
             knowledge::import_knowledge_file,

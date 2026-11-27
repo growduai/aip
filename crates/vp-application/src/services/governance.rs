@@ -9,6 +9,8 @@
 
 use std::collections::BTreeMap;
 
+use serde::Serialize;
+
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent, FeedbackEventError, FeedbackSource};
 use vp_domain::governance::{
     AuditError, AuditEvent, ChangeProposal, Evaluation, EvaluationError, EvaluationSuite,
@@ -83,7 +85,7 @@ pub enum GovernanceError {
 }
 
 /// 一次评测的结果。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct 评测结果 {
     /// 落库的评测记录。
     pub evaluation: Evaluation,
@@ -96,7 +98,7 @@ pub struct 评测结果 {
 }
 
 /// 一次发布的结果。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct 发布结果 {
     /// 治理侧的发布记录：发了哪一版、凭什么发的、回到哪一版。
     pub record: ReleaseRecord,
@@ -511,6 +513,13 @@ impl<'a> GovernanceService<'a> {
     /// 列出某个数字人的发布记录。
     pub fn 列出发布(&self, person_id: &str) -> Result<Vec<ReleaseRecord>, GovernanceError> {
         Ok(self.releases.list_releases(person_id)?)
+    }
+
+    /// 当前生效的人格发布版本。
+    ///
+    /// 还没有发布过时是空——人格进化页要能说清「还没有生效版本」。
+    pub fn 当前发布版本(&self, person_id: &str) -> Result<Option<PersonaRelease>, GovernanceError> {
+        Ok(self.persona.active_release(person_id)?)
     }
 
     // —— 漂移 ——

@@ -1,0 +1,553 @@
+//! 治理命令：把前端意图翻译成编排层调用。
+//!
+//! 覆盖 `ui.md` §4.7 人格进化页：反馈 → 提案 → 评测 → 审批 → 发布 → 回滚，
+//! 外加漂移检查与审计留痕。
+//!
+//! 每个命令分两层：带 `#[tauri::command]` 的薄壳只负责取状态，
+//! 真正的逻辑在 `*_of(&AppState)` 里——后者可以被测试直接调用
+//! （Tauri 的 `State` 没有公开构造方式）。
+
+use serde::Serialize;
+use tauri::State;
+use vp_application::services::governance::{
+    GovernanceError, GovernanceService, 评测结果, 发布结果, 新建提案请求,
+};
+use vp_application::services::persona::PersonaService;
+use vp_domain::feedback::{FeedbackCategory, FeedbackEvent, FeedbackSource};
+use vp_domain::governance::{
+    AuditEvent, ChangeProposal, Evaluation, ProposalOperation, ProposalStatus, ReleaseRecord,
+};
+use vp_domain::persona::PersonaRelease;
+use vp_governance_runtime::drift::漂移结论;
+use vp_storage::repository::{
+    OwnedAuditRepository, OwnedEvaluationRepository, OwnedFeedbackRepository, OwnedPersonaRepository,
+    OwnedProposalRepository, OwnedReleaseRepository, OwnedTaskRepository,
+};
+
+use crate::AppState;
+
+/// 评测集版本。
+///
+/// 评测结果要能说清用的是哪一版评测集（`ui.md` §4.7.5）。
+const 评测集版本: &str = "suite-v1";
+
+/// 人格进化页的概览。
+#[derive(Debug, Clone, Serialize)]
+pub struct 治理概览 {
+    /// 当前生效的人格版本。
+    pub 当前版本: Option<String>,
+    /// 最近评测的通过率。没评测过就是空。
+    pub 评测通过率: Option<f64>,
+    /// 最近评测的通过率趋势，从旧到新。
+    pub 评测趋势: Vec<f64>,
+    /// 漂移档位：正常 / 关注 / 越界。
+    pub 漂移档位: Option<String>,
+    /// 漂移的逐条说明。
+    pub 漂移说明: Vec<String>,
+    /// 还在等评测的提案数。
+    pub 待评测提案: usize,
+    /// 在等人工审批的提案数。
+    pub 待审批提案: usize,
+}
+
+// —— 反馈 ——
+
+/// 记录一条反馈。
+#[tauri::command]
+pub fn record_governance_feedback(
+    state: State<'_, AppState>,
+    event_type: String,
+    source: FeedbackSource,
+    text: String,
+    actor: Option<String>,
+) -> Result<FeedbackEvent, String> {
+    record_governance_feedback_of(&state, &event_type, source, &text, actor.as_deref())
+}
+
+/// 记录一条反馈。
+pub fn record_governance_feedback_of(
+    state: &AppState,
+    event_type: &str,
+    source: FeedbackSource,
+    text: &str,
+    actor: Option<&str>,
+) -> Result<FeedbackEvent, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    let person_id = state.instance.person_id.clone();
+    let event_id = format!("feedback-{}", uuid::Uuid::new_v4());
+
+    service
+        .记录反馈(
+            &event_id,
+            &person_id,
+            event_type,
+            source,
+            text,
+            actor,
+        )
+        .map_err(to_string)
+}
+
+/// 列出反馈。给分类就按分类筛。
+#[tauri::command]
+pub fn list_governance_feedbacks(
+    state: State<'_, AppState>,
+    categories: Option<Vec<FeedbackCategory>>,
+) -> Result<Vec<FeedbackEvent>, String> {
+    list_governance_feedbacks_of(&state, categories)
+}
+
+/// 列出反馈。给分类就按分类筛。
+pub fn list_governance_feedbacks_of(
+    state: &AppState,
+    categories: Option<Vec<FeedbackCategory>>,
+) -> Result<Vec<FeedbackEvent>, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    let person_id = state.instance.person_id.clone();
+
+    service
+        .列出反馈(&person_id, categories.as_deref().unwrap_or(&[]))
+        .map_err(to_string)
+}
+
+/// 人工纠正反馈分类。
+#[tauri::command]
+pub fn correct_feedback_category(
+    state: State<'_, AppState>,
+    event_id: String,
+    category: FeedbackCategory,
+    actor: String,
+) -> Result<FeedbackEvent, String> {
+    correct_feedback_category_of(&state, &event_id, category, &actor)
+}
+
+/// 人工纠正反馈分类。
+pub fn correct_feedback_category_of(
+    state: &AppState,
+    event_id: &str,
+    category: FeedbackCategory,
+    actor: &str,
+) -> Result<FeedbackEvent, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+
+    service.纠正分类(event_id, category, actor).map_err(to_string)
+}
+
+// —— 提案 ——
+
+/// 从一条反馈生成变更提案。
+#[tauri::command]
+pub fn generate_proposal_from_feedback(
+    state: State<'_, AppState>,
+    event_id: String,
+    rationale: String,
+) -> Result<ChangeProposal, String> {
+    generate_proposal_from_feedback_of(&state, &event_id, &rationale)
+}
+
+/// 从一条反馈生成变更提案。
+pub fn generate_proposal_from_feedback_of(
+    state: &AppState,
+    event_id: &str,
+    rationale: &str,
+) -> Result<ChangeProposal, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    let proposal_id = format!("proposal-{}", uuid::Uuid::new_v4());
+
+    service
+        .生成提案(event_id, &proposal_id, rationale)
+        .map_err(to_string)
+}
+
+/// 人工新建一条变更提案。
+#[tauri::command]
+pub fn create_governance_proposal(
+    state: State<'_, AppState>,
+    target: String,
+    operation: ProposalOperation,
+    value: String,
+    rationale: String,
+    evidence: Option<String>,
+) -> Result<ChangeProposal, String> {
+    create_governance_proposal_of(&state, &target, operation, &value, &rationale, evidence.as_deref())
+}
+
+/// 人工新建一条变更提案。
+pub fn create_governance_proposal_of(
+    state: &AppState,
+    target: &str,
+    operation: ProposalOperation,
+    value: &str,
+    rationale: &str,
+    evidence: Option<&str>,
+) -> Result<ChangeProposal, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    let person_id = state.instance.person_id.clone();
+    let proposal_id = format!("proposal-{}", uuid::Uuid::new_v4());
+
+    service
+        .新建提案(新建提案请求 {
+            proposal_id,
+            person_id,
+            target: target.to_string(),
+            operation,
+            value: value.to_string(),
+            rationale: rationale.to_string(),
+            evidence: evidence.map(|e| e.to_string()),
+        })
+        .map_err(to_string)
+}
+
+/// 列出变更提案。给状态就按状态筛。
+#[tauri::command]
+pub fn list_governance_proposals(
+    state: State<'_, AppState>,
+    statuses: Option<Vec<ProposalStatus>>,
+) -> Result<Vec<ChangeProposal>, String> {
+    list_governance_proposals_of(&state, statuses)
+}
+
+/// 列出变更提案。给状态就按状态筛。
+pub fn list_governance_proposals_of(
+    state: &AppState,
+    statuses: Option<Vec<ProposalStatus>>,
+) -> Result<Vec<ChangeProposal>, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    let person_id = state.instance.person_id.clone();
+
+    service
+        .列出提案(&person_id, statuses.as_deref().unwrap_or(&[]))
+        .map_err(to_string)
+}
+
+/// 提交评测：构建候选 → 跑评测 → 判门禁。
+#[tauri::command]
+pub fn submit_proposal_evaluation(
+    state: State<'_, AppState>,
+    proposal_id: String,
+) -> Result<评测结果, String> {
+    submit_proposal_evaluation_of(&state, &proposal_id)
+}
+
+/// 提交评测：构建候选 → 跑评测 → 判门禁。
+pub fn submit_proposal_evaluation_of(
+    state: &AppState,
+    proposal_id: &str,
+) -> Result<评测结果, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    let evaluation_id = format!("eval-{}", uuid::Uuid::new_v4());
+
+    service
+        .提交评测(proposal_id, &evaluation_id, 评测集版本)
+        .map_err(to_string)
+}
+
+/// 审批提案。
+#[tauri::command]
+pub fn approve_governance_proposal(
+    state: State<'_, AppState>,
+    proposal_id: String,
+    approver: String,
+) -> Result<ChangeProposal, String> {
+    approve_governance_proposal_of(&state, &proposal_id, &approver)
+}
+
+/// 审批提案。
+pub fn approve_governance_proposal_of(
+    state: &AppState,
+    proposal_id: &str,
+    approver: &str,
+) -> Result<ChangeProposal, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+
+    service.审批提案(proposal_id, approver).map_err(to_string)
+}
+
+/// 发布提案。
+#[tauri::command]
+pub fn publish_governance_proposal(
+    state: State<'_, AppState>,
+    proposal_id: String,
+) -> Result<发布结果, String> {
+    publish_governance_proposal_of(&state, &proposal_id)
+}
+
+/// 发布提案。
+pub fn publish_governance_proposal_of(
+    state: &AppState,
+    proposal_id: &str,
+) -> Result<发布结果, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    let release_id = format!("release-{}", uuid::Uuid::new_v4());
+
+    service.发布提案(proposal_id, &release_id).map_err(to_string)
+}
+
+// —— 评测、发布、回滚 ——
+
+/// 列出评测记录。
+#[tauri::command]
+pub fn list_governance_evaluations(state: State<'_, AppState>) -> Result<Vec<Evaluation>, String> {
+    list_governance_evaluations_of(&state)
+}
+
+/// 列出评测记录。
+pub fn list_governance_evaluations_of(state: &AppState) -> Result<Vec<Evaluation>, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    let person_id = state.instance.person_id.clone();
+
+    service.列出评测(&person_id).map_err(to_string)
+}
+
+/// 列出发布记录。
+#[tauri::command]
+pub fn list_governance_releases(state: State<'_, AppState>) -> Result<Vec<ReleaseRecord>, String> {
+    list_governance_releases_of(&state)
+}
+
+/// 列出发布记录。
+pub fn list_governance_releases_of(state: &AppState) -> Result<Vec<ReleaseRecord>, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    let person_id = state.instance.person_id.clone();
+
+    service.列出发布(&person_id).map_err(to_string)
+}
+
+/// 回滚到历史版本。
+#[tauri::command]
+pub fn rollback_governance_release(
+    state: State<'_, AppState>,
+    target_release_id: String,
+    approved_by: String,
+    evaluation_id: String,
+) -> Result<PersonaRelease, String> {
+    rollback_governance_release_of(&state, &target_release_id, &approved_by, &evaluation_id)
+}
+
+/// 回滚到历史版本。
+pub fn rollback_governance_release_of(
+    state: &AppState,
+    target_release_id: &str,
+    approved_by: &str,
+    evaluation_id: &str,
+) -> Result<PersonaRelease, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+
+    service
+        .回滚发布(target_release_id, approved_by, evaluation_id)
+        .map_err(to_string)
+}
+
+// —— 漂移与审计 ——
+
+/// 当前生效版本相对锚点的漂移。
+#[tauri::command]
+pub fn check_persona_drift(state: State<'_, AppState>) -> Result<漂移结论, String> {
+    check_persona_drift_of(&state)
+}
+
+/// 当前生效版本相对锚点的漂移。
+pub fn check_persona_drift_of(state: &AppState) -> Result<漂移结论, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    let person_id = state.instance.person_id.clone();
+
+    service.漂移检查(&person_id).map_err(to_string)
+}
+
+/// 列出审计事件。
+#[tauri::command]
+pub fn list_governance_audit_events(state: State<'_, AppState>) -> Result<Vec<AuditEvent>, String> {
+    list_governance_audit_events_of(&state)
+}
+
+/// 列出审计事件。
+pub fn list_governance_audit_events_of(state: &AppState) -> Result<Vec<AuditEvent>, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    let person_id = state.instance.person_id.clone();
+
+    service.列出审计(&person_id).map_err(to_string)
+}
+
+/// 人格进化页的概览。
+#[tauri::command]
+pub fn governance_overview(state: State<'_, AppState>) -> Result<治理概览, String> {
+    governance_overview_of(&state)
+}
+
+/// 人格进化页的概览。
+pub fn governance_overview_of(state: &AppState) -> Result<治理概览, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    let person_id = state.instance.person_id.clone();
+
+    let 评测 = service.列出评测(&person_id).map_err(to_string)?;
+    let 提案 = service.列出提案(&person_id, &[]).map_err(to_string)?;
+
+    let (通过率, 趋势) = 通过率与趋势(&评测);
+
+    let 漂移 = service.漂移检查(&person_id).ok();
+    let 当前版本 = service
+        .当前发布版本(&person_id)
+        .ok()
+        .flatten()
+        .map(|r| r.release_id);
+
+    Ok(治理概览 {
+        当前版本,
+        评测通过率: 通过率,
+        评测趋势: 趋势,
+        漂移档位: 漂移.as_ref().map(|d| d.档位.as_str().to_string()),
+        漂移说明: 漂移.map(|d| d.明细).unwrap_or_default(),
+        待评测提案: 提案
+            .iter()
+            .filter(|p| p.status == ProposalStatus::Draft)
+            .count(),
+        待审批提案: 提案
+            .iter()
+            .filter(|p| p.status == ProposalStatus::PendingApproval)
+            .count(),
+    })
+}
+
+// —— 内部 ——
+
+/// 评测通过率与趋势。
+///
+/// 评测记录按时间倒序，趋势要按从旧到新排——页面上画的是时间线，
+/// 顺序反了就成了「越改越差」。
+fn 通过率与趋势(评测: &[Evaluation]) -> (Option<f64>, Vec<f64>) {
+    let 趋势: Vec<f64> = 评测
+        .iter()
+        .rev()
+        .map(|e| if e.passed { 1.0 } else { 0.0 })
+        .collect();
+
+    let 通过率 = if 趋势.is_empty() {
+        None
+    } else {
+        Some(趋势.iter().sum::<f64>() / 趋势.len() as f64)
+    };
+
+    (通过率, 趋势)
+}
+
+/// 装配治理服务。
+fn 服务<'a>(repos: &'a Repos<'_>) -> GovernanceService<'a> {
+    GovernanceService::new(
+        &*repos.feedback,
+        &*repos.proposals,
+        &*repos.evaluations,
+        &*repos.audits,
+        &*repos.releases,
+        PersonaService::new(&*repos.persona, &*repos.tasks),
+    )
+}
+
+/// 锁住治理与人格所需的仓储。
+///
+/// SQLite 连接是 `Send` 但不是 `Sync`，只能串行访问；命令本身很轻，
+/// 持锁时间可以忽略。
+struct Repos<'a> {
+    persona: std::sync::MutexGuard<'a, OwnedPersonaRepository>,
+    tasks: std::sync::MutexGuard<'a, OwnedTaskRepository>,
+    feedback: std::sync::MutexGuard<'a, OwnedFeedbackRepository>,
+    proposals: std::sync::MutexGuard<'a, OwnedProposalRepository>,
+    evaluations: std::sync::MutexGuard<'a, OwnedEvaluationRepository>,
+    audits: std::sync::MutexGuard<'a, OwnedAuditRepository>,
+    releases: std::sync::MutexGuard<'a, OwnedReleaseRepository>,
+}
+
+fn lock(state: &AppState) -> Result<Repos<'_>, String> {
+    let persona = state
+        .persona
+        .lock()
+        .map_err(|_| "人格仓储不可用".to_string())?;
+    let tasks = state.tasks.lock().map_err(|_| "任务仓储不可用".to_string())?;
+    let feedback = state
+        .feedback
+        .lock()
+        .map_err(|_| "反馈仓储不可用".to_string())?;
+    let proposals = state
+        .proposals
+        .lock()
+        .map_err(|_| "提案仓储不可用".to_string())?;
+    let evaluations = state
+        .evaluations
+        .lock()
+        .map_err(|_| "评测仓储不可用".to_string())?;
+    let audits = state
+        .audits
+        .lock()
+        .map_err(|_| "审计仓储不可用".to_string())?;
+    let releases = state
+        .releases
+        .lock()
+        .map_err(|_| "发布仓储不可用".to_string())?;
+
+    Ok(Repos {
+        persona,
+        tasks,
+        feedback,
+        proposals,
+        evaluations,
+        audits,
+        releases,
+    })
+}
+
+/// 把治理错误翻成界面能显示的话。
+fn to_string(error: GovernanceError) -> String {
+    error.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn 评测(evaluation_id: &str, passed: bool) -> Evaluation {
+        let mut e = Evaluation::new(evaluation_id, "v-people-growdu", "suite-v1").expect("建评测");
+        e.set_outcome(Some(if passed { 1.0 } else { 0.0 }), passed);
+        e
+    }
+
+    #[test]
+    fn 没有评测时通过率是空() {
+        let (通过率, 趋势) = 通过率与趋势(&[]);
+
+        assert_eq!(通过率, None);
+        assert!(趋势.is_empty());
+    }
+
+    #[test]
+    fn 通过率是过了的比例() {
+        let 评测记录 = vec![评测("eval-1", true), 评测("eval-2", false)];
+
+        let (通过率, _) = 通过率与趋势(&评测记录);
+
+        assert_eq!(通过率, Some(0.5));
+    }
+
+    #[test]
+    fn 趋势按从旧到新排() {
+        // 仓储按时间倒序返回：最新的在前。
+        let 评测记录 = vec![评测("eval-2", false), 评测("eval-1", true)];
+
+        let (_, 趋势) = 通过率与趋势(&评测记录);
+
+        assert_eq!(趋势, vec![1.0, 0.0], "趋势要从旧排到新");
+    }
+}

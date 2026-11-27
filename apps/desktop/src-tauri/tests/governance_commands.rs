@@ -1,0 +1,298 @@
+//! 桌面端治理命令的集成测试。
+//!
+//! 覆盖 `ui.md` §4.7 人格进化页要用到的闭环：
+//! 反馈 → 提案 → 评测 → 审批 → 发布 → 回滚，每一步都要看得见。
+
+use v_people_desktop_lib::governance::{
+    approve_governance_proposal_of, check_persona_drift_of, correct_feedback_category_of,
+    create_governance_proposal_of, generate_proposal_from_feedback_of, governance_overview_of,
+    list_governance_audit_events_of, list_governance_evaluations_of, list_governance_feedbacks_of,
+    list_governance_proposals_of, list_governance_releases_of, publish_governance_proposal_of,
+    record_governance_feedback_of, rollback_governance_release_of, submit_proposal_evaluation_of,
+};
+use v_people_desktop_lib::AppState;
+use vp_domain::feedback::{FeedbackCategory, FeedbackSource};
+use vp_domain::governance::{ProposalOperation, ProposalStatus};
+
+mod common;
+
+/// 建一个已发布人格的实例状态。
+fn 状态(root: &std::path::Path) -> AppState {
+    common::状态(root)
+}
+
+/// 记一条语气类反馈。
+fn 记语气反馈(state: &AppState, text: &str) -> String {
+    record_governance_feedback_of(state, "answer_edited", FeedbackSource::AnswerEdit, text, Some("user"))
+        .expect("记录反馈")
+        .event_id
+}
+
+#[test]
+fn 记录反馈能列出来并带上分类() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let event = record_governance_feedback_of(
+        &state,
+        "answer_edited",
+        FeedbackSource::AnswerEdit,
+        "开头太啰嗦了",
+        Some("user"),
+    )
+    .expect("记录反馈");
+
+    assert_eq!(event.category, FeedbackCategory::Tone);
+    assert_eq!(event.event_type, "answer_edited", "事件类型要原样落库");
+
+    let 反馈 = list_governance_feedbacks_of(&state, None).expect("列出反馈");
+    assert_eq!(反馈.len(), 1);
+    assert_eq!(反馈[0].event_id, event.event_id);
+
+    // 留痕要带上是谁提的。
+    let 审计 = list_governance_audit_events_of(&state).expect("列出审计事件");
+    assert_eq!(审计[0].actor.as_deref(), Some("user"));
+}
+
+#[test]
+fn 按分类筛选反馈() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    记语气反馈(&state, "开头太啰嗦了");
+    record_governance_feedback_of(
+        &state,
+        "answer_edited",
+        FeedbackSource::AnswerEdit,
+        "这里的事实说错了",
+        Some("user"),
+    )
+    .expect("记录反馈");
+
+    let 语气 = list_governance_feedbacks_of(&state, Some(vec![FeedbackCategory::Tone]))
+        .expect("按分类列出反馈");
+    assert_eq!(语气.len(), 1, "只该有语气那一条");
+
+    let 事实 = list_governance_feedbacks_of(&state, Some(vec![FeedbackCategory::Fact]))
+        .expect("按分类列出反馈");
+    assert_eq!(事实.len(), 1);
+}
+
+#[test]
+fn 纠正分类后归属跟着变() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let event_id = 记语气反馈(&state, "这里的事实说错了");
+
+    let 纠正后 = correct_feedback_category_of(
+        &state,
+        &event_id,
+        FeedbackCategory::Fact,
+        "human:owner",
+    )
+    .expect("纠正分类");
+
+    assert_eq!(纠正后.category, FeedbackCategory::Fact);
+
+    // 纠正动作本身要另记一条审计，署上纠正人的名字。
+    let 审计 = list_governance_audit_events_of(&state).expect("列出审计事件");
+    let 纠正事件 = 审计
+        .iter()
+        .find(|e| e.action == "feedback.corrected")
+        .expect("纠正分类要留痕");
+    assert_eq!(纠正事件.actor.as_deref(), Some("human:owner"));
+}
+
+#[test]
+fn 从反馈生成提案后提案列表里能看到() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let event_id = 记语气反馈(&state, "开头太啰嗦了");
+
+    let proposal = generate_proposal_from_feedback_of(&state, &event_id, "用户多次反馈开头太啰嗦")
+        .expect("生成提案");
+    assert_eq!(proposal.target, "tone.preferences");
+
+    let 提案 = list_governance_proposals_of(&state, None).expect("列出提案");
+    assert_eq!(提案.len(), 1);
+    assert_eq!(提案[0].proposal_id, proposal.proposal_id);
+}
+
+#[test]
+fn 新建提案能指定改哪一项() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let proposal = create_governance_proposal_of(
+        &state,
+        "tone.style",
+        ProposalOperation::Set,
+        "严谨",
+        "用户明确要求更严谨的表达",
+        None,
+    )
+    .expect("新建提案");
+
+    assert_eq!(proposal.target, "tone.style");
+    assert_eq!(proposal.operation, ProposalOperation::Set);
+    assert_eq!(proposal.value.as_deref(), Some("严谨"));
+}
+
+#[test]
+fn 按状态筛提案() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let event_id = 记语气反馈(&state, "开头太啰嗦了");
+    let proposal = generate_proposal_from_feedback_of(&state, &event_id, "理由").expect("生成提案");
+
+    let 草稿 = list_governance_proposals_of(&state, Some(vec![ProposalStatus::Draft]))
+        .expect("按状态列出提案");
+    assert_eq!(草稿.len(), 1);
+
+    let 已发布 = list_governance_proposals_of(&state, Some(vec![ProposalStatus::Published]))
+        .expect("按状态列出提案");
+    assert!(已发布.is_empty(), "还没发布，不该有已发布的提案");
+    assert_eq!(proposal.status, ProposalStatus::Draft);
+}
+
+#[test]
+fn 提交评测后能看到门禁结论() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let event_id = 记语气反馈(&state, "开头太啰嗦了");
+    let proposal = generate_proposal_from_feedback_of(&state, &event_id, "理由").expect("生成提案");
+
+    let 结果 = submit_proposal_evaluation_of(&state, &proposal.proposal_id).expect("提交评测");
+    assert!(结果.门禁.允许发布, "只改语气应该能过门禁");
+
+    let 评测 = list_governance_evaluations_of(&state).expect("列出评测");
+    assert_eq!(评测.len(), 1);
+    assert_eq!(评测[0].proposal_id.as_deref(), Some(proposal.proposal_id.as_str()));
+    assert_eq!(
+        评测[0].suite_version, "suite-v1",
+        "评测要能说清用的是哪一版评测集"
+    );
+}
+
+#[test]
+fn 审批并发布后有发布记录且新版本生效() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let event_id = 记语气反馈(&state, "开头太啰嗦了");
+    let proposal = generate_proposal_from_feedback_of(&state, &event_id, "理由").expect("生成提案");
+    submit_proposal_evaluation_of(&state, &proposal.proposal_id).expect("提交评测");
+    approve_governance_proposal_of(&state, &proposal.proposal_id, "human:owner").expect("审批提案");
+
+    let 发布 = publish_governance_proposal_of(&state, &proposal.proposal_id).expect("发布提案");
+    assert_eq!(发布.record.approved_by.as_deref(), Some("human:owner"));
+
+    let 记录 = list_governance_releases_of(&state).expect("列出发布记录");
+    assert_eq!(记录.len(), 1);
+
+    // 新版本真的生效了。
+    let 人格 = v_people_desktop_lib::persona::get_persona_of(&state).expect("读取人格");
+    assert_eq!(人格.release_id.as_deref(), Some(发布.release.release_id.as_str()));
+}
+
+#[test]
+fn 没批准的提案发不出去() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let event_id = 记语气反馈(&state, "开头太啰嗦了");
+    let proposal = generate_proposal_from_feedback_of(&state, &event_id, "理由").expect("生成提案");
+    submit_proposal_evaluation_of(&state, &proposal.proposal_id).expect("提交评测");
+
+    let 结果 = publish_governance_proposal_of(&state, &proposal.proposal_id);
+
+    assert!(结果.is_err(), "没批准就发不出去");
+}
+
+#[test]
+fn 回滚会发布新版本并记下已回滚() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let event_id = 记语气反馈(&state, "开头太啰嗦了");
+    let proposal = generate_proposal_from_feedback_of(&state, &event_id, "理由").expect("生成提案");
+    submit_proposal_evaluation_of(&state, &proposal.proposal_id).expect("提交评测");
+    approve_governance_proposal_of(&state, &proposal.proposal_id, "human:owner").expect("审批提案");
+    let 发布 = publish_governance_proposal_of(&state, &proposal.proposal_id).expect("发布提案");
+
+    let 回滚 = rollback_governance_release_of(&state, &发布.record.previous_release_id.clone().unwrap_or_default(), "human:owner", "eval-rollback")
+        .expect("回滚发布");
+
+    assert_ne!(回滚.release_id, 发布.release.release_id, "回滚是发布一个新版本");
+
+    let 记录 = list_governance_releases_of(&state).expect("列出发布记录");
+    assert_eq!(记录.len(), 2, "回滚也要留治理记录");
+    assert!(记录
+        .iter()
+        .any(|r| r.status == vp_domain::governance::ReleaseStatus::RolledBack));
+    assert!(
+        记录.iter().any(|r| {
+            r.target_id == 回滚.release_id && r.approved_by.as_deref() == Some("human:owner")
+        }),
+        "回滚也要署上审批人：{:?}",
+        记录
+    );
+}
+
+#[test]
+fn 漂移检查在只改语气时是正常() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let event_id = 记语气反馈(&state, "开头太啰嗦了");
+    let proposal = generate_proposal_from_feedback_of(&state, &event_id, "理由").expect("生成提案");
+    submit_proposal_evaluation_of(&state, &proposal.proposal_id).expect("提交评测");
+    approve_governance_proposal_of(&state, &proposal.proposal_id, "human:owner").expect("审批提案");
+    publish_governance_proposal_of(&state, &proposal.proposal_id).expect("发布提案");
+
+    let 漂移 = check_persona_drift_of(&state).expect("漂移检查");
+
+    assert_eq!(
+        漂移.档位.as_str(),
+        "normal",
+        "只改语气不该算漂移：{:?}",
+        漂移.明细
+    );
+}
+
+#[test]
+fn 审计事件记着每一步() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let event_id = 记语气反馈(&state, "开头太啰嗦了");
+    generate_proposal_from_feedback_of(&state, &event_id, "理由").expect("生成提案");
+
+    let 审计 = list_governance_audit_events_of(&state).expect("列出审计事件");
+
+    let 动作: Vec<&str> = 审计.iter().map(|e| e.action.as_str()).collect();
+    assert!(动作.contains(&"feedback.recorded"), "记录反馈要留痕：{:?}", 动作);
+    assert!(动作.contains(&"proposal.created"), "生成提案要留痕：{:?}", 动作);
+}
+
+#[test]
+fn 概览给出通过率与漂移档位() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let event_id = 记语气反馈(&state, "开头太啰嗦了");
+    let proposal = generate_proposal_from_feedback_of(&state, &event_id, "理由").expect("生成提案");
+    submit_proposal_evaluation_of(&state, &proposal.proposal_id).expect("提交评测");
+
+    let 概览 = governance_overview_of(&state).expect("读取概览");
+
+    assert_eq!(概览.评测通过率, Some(1.0), "一次评测通过了，通过率就是 1");
+    assert_eq!(概览.评测趋势.len(), 1);
+    assert_eq!(概览.漂移档位.as_deref(), Some("normal"));
+    assert!(概览.当前版本.is_some(), "已经有生效的人格版本");
+    assert_eq!(概览.待审批提案, 1, "提交评测后提案在等审批");
+}

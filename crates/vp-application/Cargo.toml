@@ -19,6 +19,7 @@ vp-agent-runtime = { workspace = true }
 vp-expression-runtime = { workspace = true }
 vp-provider = { workspace = true }
 thiserror = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 chrono = { workspace = true }
 uuid = { workspace = true }

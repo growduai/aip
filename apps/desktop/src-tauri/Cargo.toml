@@ -25,6 +25,7 @@ vp-persona-runtime = { workspace = true }
 vp-task-runtime = { workspace = true }
 vp-knowledge-runtime = { workspace = true }
 vp-memory-runtime = { workspace = true }
+vp-governance-runtime = { workspace = true }
 vp-storage = { workspace = true }
 uuid = { workspace = true }
 chrono = { workspace = true }
