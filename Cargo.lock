@@ -4100,6 +4100,10 @@ dependencies = [
 name = "vp-knowledge-runtime"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "uuid",
  "vp-common",
  "vp-domain",
 ]
