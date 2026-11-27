@@ -587,3 +587,261 @@ body {
   border-radius: 6px;
   padding: 12px;
 }
+
+/* ============================================================
+   对话页（ui.md §4.2）
+   ============================================================ */
+
+.chat-conversations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.chat-conversation-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.chat-conversation-list button {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--size-caption);
+  cursor: pointer;
+}
+
+.chat-conversation-list button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--bg-panel-alt);
+}
+
+.chat-notice {
+  font-size: var(--size-caption);
+  color: var(--danger);
+}
+
+.chat-messages {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.chat-message {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--bg-panel-alt);
+}
+
+.chat-message-user {
+  background: transparent;
+}
+
+.chat-message-role {
+  margin: 0 0 4px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.chat-message-content {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.chat-message-citations {
+  margin: 6px 0 0;
+  font-size: var(--size-caption);
+  color: var(--accent);
+}
+
+.chat-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-composer textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.chat-context {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+  font-size: var(--size-caption);
+}
+
+.chat-context dt {
+  color: var(--text-secondary);
+}
+
+.chat-context dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+/* ============================================================
+   创作工坊（ui.md §4.6）
+   ============================================================ */
+
+.studio-capabilities {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.studio-capability {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.studio-capability[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.studio-capability:disabled {
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+
+.studio-capability-title {
+  font-size: var(--size-card-title);
+  font-weight: 600;
+}
+
+.studio-capability-hint {
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.studio-create {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.studio-create textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.studio-notice {
+  font-size: var(--size-caption);
+  color: var(--danger);
+}
+
+.studio-output,
+.studio-detail,
+.studio-provenance {
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel-alt);
+}
+
+.studio-output-title,
+.studio-detail-title,
+.studio-provenance-title {
+  margin: 0 0 8px;
+  font-size: var(--size-card-title);
+}
+
+.studio-output-content {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.studio-task-list,
+.studio-artifact-grid,
+.studio-detail-steps,
+.studio-detail-artifacts {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.studio-task,
+.studio-artifact {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.studio-task-title {
+  margin: 0 0 4px;
+  font-size: var(--size-card-title);
+}
+
+.studio-task-meta,
+.studio-task-status,
+.studio-artifact-meta,
+.studio-detail-meta,
+.studio-provenance-meta {
+  margin: 0 0 4px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.studio-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.studio-detail-steps li,
+.studio-detail-artifacts li {
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.studio-artifact-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.studio-artifact button {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}

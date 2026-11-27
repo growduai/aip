@@ -1,0 +1,281 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  createStudioTask,
+  fetchArtifacts,
+  fetchProvenance,
+  runStudioTask,
+  type StudioRun,
+} from '../../services/studio';
+import {
+  cancelTask,
+  deleteTask,
+  fetchTaskDetail,
+  fetchTasks,
+  pauseTask,
+  resumeTask,
+  retryTask,
+  type TaskDetail,
+} from '../../services/task';
+import type { Artifact, Provenance, Task } from '../../services/model';
+import { StudioPage } from './StudioPage';
+
+vi.mock('../../services/studio', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/studio')>();
+  return {
+    ...actual,
+    createStudioTask: vi.fn(),
+    runStudioTask: vi.fn(),
+    fetchArtifacts: vi.fn(),
+    fetchProvenance: vi.fn(),
+  };
+});
+
+vi.mock('../../services/task', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/task')>();
+  return {
+    ...actual,
+    fetchTasks: vi.fn(),
+    fetchTaskDetail: vi.fn(),
+    pauseTask: vi.fn(),
+    resumeTask: vi.fn(),
+    cancelTask: vi.fn(),
+    retryTask: vi.fn(),
+    deleteTask: vi.fn(),
+  };
+});
+
+const createMock = vi.mocked(createStudioTask);
+const runMock = vi.mocked(runStudioTask);
+const artifactsMock = vi.mocked(fetchArtifacts);
+const provenanceMock = vi.mocked(fetchProvenance);
+const tasksMock = vi.mocked(fetchTasks);
+const detailMock = vi.mocked(fetchTaskDetail);
+const pauseMock = vi.mocked(pauseTask);
+const resumeMock = vi.mocked(resumeTask);
+const cancelMock = vi.mocked(cancelTask);
+const retryMock = vi.mocked(retryTask);
+const deleteMock = vi.mocked(deleteTask);
+
+function 任务(overrides: Partial<Task> = {}): Task {
+  return {
+    person_id: 'v-people-growdu',
+    task_id: 't-1',
+    task_type: 'article',
+    status: 'completed',
+    input: '写一篇讲逻辑解码的技术文章',
+    current_step: 2,
+    error: null,
+    retry_count: 0,
+    created_at: '2026-01-01T00:00:00Z',
+    started_at: '2026-01-01T00:00:00Z',
+    finished_at: '2026-01-01T00:00:02Z',
+    ...overrides,
+  };
+}
+
+function 产物(overrides: Partial<Artifact> = {}): Artifact {
+  return {
+    artifact_id: 'art-1',
+    person_id: 'v-people-growdu',
+    task_id: 't-1',
+    modality: 'text',
+    title: '逻辑解码',
+    path: '/tmp/vpeople/data/assets/artifacts/art-1.txt',
+    sha256: 'a'.repeat(64),
+    size_bytes: 128,
+    mime_type: 'text/plain',
+    content_ir_id: null,
+    created_at: '2026-01-01T00:00:02Z',
+    updated_at: '2026-01-01T00:00:02Z',
+    ...overrides,
+  };
+}
+
+function 溯源(): Provenance {
+  return {
+    artifact_id: 'art-1',
+    persona_release_id: 'rel-001',
+    knowledge_snapshot_id: 'ks-001',
+    memory_selection: null,
+    skill_version_id: null,
+    prompt_template_version: 'studio-v1',
+    provider_id: 'local',
+    model_id: 'mock-text',
+    model_version: '1.0.0',
+    model_parameters: null,
+    claim_refs: [],
+    evaluation_id: null,
+    created_at: '2026-01-01T00:00:02Z',
+  };
+}
+
+function 详情(): TaskDetail {
+  return {
+    task: 任务(),
+    steps: [
+      {
+        step_id: 's-0',
+        task_id: 't-1',
+        seq: 0,
+        name: '检索知识',
+        status: 'completed',
+        idempotency_key: null,
+        payload: null,
+        output: null,
+        error: null,
+        started_at: null,
+        finished_at: null,
+      },
+      {
+        step_id: 's-1',
+        task_id: 't-1',
+        seq: 1,
+        name: '生成产出',
+        status: 'completed',
+        idempotency_key: null,
+        payload: null,
+        output: null,
+        error: null,
+        started_at: null,
+        finished_at: null,
+      },
+    ],
+    context: {
+      task_id: 't-1',
+      persona_release_id: 'rel-001',
+      knowledge_snapshot_id: 'ks-001',
+      memory_selection: [],
+      skill_versions: [],
+      prompt_template_version: 'studio-v1',
+      provider_id: 'local',
+      model_id: 'mock-text',
+      model_version: '1.0.0',
+      model_parameters: {},
+      tool_versions: [],
+      privacy_policy_version: 'privacy-v1',
+      content_ir_id: null,
+      created_at: '2026-01-01T00:00:00Z',
+    },
+    artifacts: [产物()],
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  tasksMock.mockResolvedValue([任务()]);
+  artifactsMock.mockResolvedValue([产物()]);
+  createMock.mockResolvedValue(任务());
+  runMock.mockResolvedValue({
+    task: 任务(),
+    artifacts: [产物()],
+    output: '逻辑解码把字节流还原成源程序。',
+  } as StudioRun);
+  detailMock.mockResolvedValue(详情());
+  provenanceMock.mockResolvedValue(溯源());
+  pauseMock.mockResolvedValue(任务({ status: 'paused' }));
+  resumeMock.mockResolvedValue(任务({ status: 'pending' }));
+  cancelMock.mockResolvedValue(任务({ status: 'cancelled' }));
+  retryMock.mockResolvedValue(任务({ status: 'pending', retry_count: 1 }));
+  deleteMock.mockResolvedValue(undefined);
+});
+
+describe('创作工坊页面', () => {
+  it('列出创作任务并显示状态标签', async () => {
+    render(<StudioPage />);
+
+    expect(await screen.findByText('写一篇讲逻辑解码的技术文章')).toBeInTheDocument();
+    expect(screen.getByText('状态：已完成')).toBeInTheDocument();
+  });
+
+  it('未启用的能力卡片不可点', async () => {
+    render(<StudioPage />);
+
+    const 音频 = await screen.findByRole('button', { name: /音频生成/ });
+    expect(音频).toBeDisabled();
+    expect(音频.textContent).toContain('P5 支持');
+  });
+
+  it('填了创作要求后创建并运行任务', async () => {
+    render(<StudioPage />);
+
+    await userEvent.type(await screen.findByLabelText('创作要求'), '写一篇技术文章');
+    await userEvent.click(screen.getByRole('button', { name: '创建并运行' }));
+
+    await waitFor(() => {
+      expect(createMock).toHaveBeenCalledWith('article', '写一篇技术文章');
+    });
+    expect(await screen.findByText('逻辑解码把字节流还原成源程序。')).toBeInTheDocument();
+  });
+
+  it('空白创作要求不发出去', async () => {
+    render(<StudioPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '创建并运行' }));
+
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it('任务详情显示步骤与冻结的模型', async () => {
+    render(<StudioPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '详情' }));
+
+    expect(await screen.findByText('任务详情')).toBeInTheDocument();
+    expect(screen.getByText('模型：local / mock-text')).toBeInTheDocument();
+    expect(screen.getByText('第 1 步 · 检索知识：completed')).toBeInTheDocument();
+  });
+
+  it('任务可以暂停继续取消重试与删除', async () => {
+    render(<StudioPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '暂停' }));
+    await waitFor(() => {
+      expect(pauseMock).toHaveBeenCalledWith('t-1');
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '继续' }));
+    await waitFor(() => {
+      expect(resumeMock).toHaveBeenCalledWith('t-1');
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '取消' }));
+    await waitFor(() => {
+      expect(cancelMock).toHaveBeenCalledWith('t-1');
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '重试' }));
+    await waitFor(() => {
+      expect(retryMock).toHaveBeenCalledWith('t-1');
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '删除' }));
+    await waitFor(() => {
+      expect(deleteMock).toHaveBeenCalledWith('t-1');
+    });
+  });
+
+  it('作品可以查看溯源', async () => {
+    render(<StudioPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+
+    expect(await screen.findByText('产物溯源')).toBeInTheDocument();
+    expect(screen.getByText('供应方：local · 模型：mock-text')).toBeInTheDocument();
+    expect(screen.getByText('人格版本：rel-001')).toBeInTheDocument();
+    expect(screen.getByText('知识快照：ks-001')).toBeInTheDocument();
+    expect(screen.getByText('提示模板：studio-v1')).toBeInTheDocument();
+  });
+
+  it('创作失败时把原因显示出来', async () => {
+    createMock.mockRejectedValue(new Error('创作要求为空'));
+
+    render(<StudioPage />);
+    await userEvent.type(await screen.findByLabelText('创作要求'), '写一篇技术文章');
+    await userEvent.click(screen.getByRole('button', { name: '创建并运行' }));
+
+    expect(await screen.findByText('创作失败：创作要求为空')).toBeInTheDocument();
+  });
+});

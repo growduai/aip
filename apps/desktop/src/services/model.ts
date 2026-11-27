@@ -1,0 +1,149 @@
+/**
+ * 跨服务共享的领域模型。
+ *
+ * 字段名沿用 `vp_domain` 的 snake_case 序列化结果，
+ * 与后端逐字对应——两边不能各写一套。
+ */
+
+/** 任务状态（`ui.md` §3.4 的 12 态）。 */
+export type TaskStatus =
+  | 'created'
+  | 'validating'
+  | 'pending'
+  | 'running'
+  | 'waiting_tool'
+  | 'reviewing'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'rejected'
+  | 'archived';
+
+/** 任务状态标签（`ui.md` §3.4）。 */
+export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
+  created: '待执行',
+  validating: '处理中',
+  pending: '待执行',
+  running: '运行中',
+  waiting_tool: '等待外部工具',
+  reviewing: '待审核',
+  paused: '已暂停',
+  completed: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+  rejected: '已驳回',
+  archived: '已归档',
+};
+
+/** 任务主记录。 */
+export interface Task {
+  person_id: string;
+  task_id: string;
+  task_type: string;
+  status: TaskStatus;
+  input: string | null;
+  current_step: number;
+  error: string | null;
+  retry_count: number;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+/** 步骤状态。 */
+export type StepStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
+
+/** 任务步骤。 */
+export interface TaskStep {
+  step_id: string;
+  task_id: string;
+  seq: number;
+  name: string;
+  status: StepStatus;
+  idempotency_key: string | null;
+  payload: string | null;
+  output: string | null;
+  error: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+/** 实际使用的一条长期记忆及其版本。 */
+export interface MemorySelection {
+  memory_id: string;
+  version: number;
+}
+
+/** 实际使用的技能版本。 */
+export interface SkillVersionRef {
+  skill_id: string;
+  version: string;
+}
+
+/** 实际使用的工具版本。 */
+export interface ToolVersionRef {
+  tool_id: string;
+  version: string;
+}
+
+/** 任务启动时冻结的执行上下文。 */
+export interface TaskContextSnapshot {
+  task_id: string;
+  persona_release_id: string;
+  knowledge_snapshot_id: string;
+  memory_selection: MemorySelection[];
+  skill_versions: SkillVersionRef[];
+  prompt_template_version: string;
+  provider_id: string;
+  model_id: string;
+  model_version: string | null;
+  model_parameters: Record<string, string>;
+  tool_versions: ToolVersionRef[];
+  privacy_policy_version: string;
+  content_ir_id: string | null;
+  created_at: string;
+}
+
+/** 产物模态。 */
+export type Modality = 'text' | 'image' | 'audio' | 'video' | 'document';
+
+/** 产物。 */
+export interface Artifact {
+  artifact_id: string;
+  person_id: string;
+  task_id: string | null;
+  modality: Modality;
+  title: string | null;
+  path: string;
+  sha256: string | null;
+  size_bytes: number | null;
+  mime_type: string | null;
+  content_ir_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** 产物引用的一条知识。 */
+export interface KnowledgeClaimRef {
+  knowledge_id: string;
+  chunk_id: string | null;
+  source_uri: string | null;
+}
+
+/** 产物溯源。 */
+export interface Provenance {
+  artifact_id: string;
+  persona_release_id: string | null;
+  knowledge_snapshot_id: string | null;
+  memory_selection: string | null;
+  skill_version_id: string | null;
+  prompt_template_version: string | null;
+  provider_id: string | null;
+  model_id: string | null;
+  model_version: string | null;
+  model_parameters: string | null;
+  claim_refs: KnowledgeClaimRef[];
+  evaluation_id: string | null;
+  created_at: string;
+}

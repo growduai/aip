@@ -1,0 +1,207 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  createConversation,
+  fetchConversations,
+  fetchMessages,
+  sendMessage,
+  type Conversation,
+  type Message,
+} from '../../services/chat';
+import { fetchTaskDetail, type TaskDetail } from '../../services/task';
+import { ChatPage } from './ChatPage';
+
+vi.mock('../../services/chat', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/chat')>();
+  return {
+    ...actual,
+    fetchConversations: vi.fn(),
+    createConversation: vi.fn(),
+    fetchMessages: vi.fn(),
+    sendMessage: vi.fn(),
+  };
+});
+
+vi.mock('../../services/task', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/task')>();
+  return {
+    ...actual,
+    fetchTaskDetail: vi.fn(),
+  };
+});
+
+const conversationsMock = vi.mocked(fetchConversations);
+const createMock = vi.mocked(createConversation);
+const messagesMock = vi.mocked(fetchMessages);
+const sendMock = vi.mocked(sendMessage);
+const detailMock = vi.mocked(fetchTaskDetail);
+
+function 会话(overrides: Partial<Conversation> = {}): Conversation {
+  return {
+    conversation_id: 'c-1',
+    person_id: 'v-people-growdu',
+    title: '关于逻辑解码',
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:01Z',
+    ...overrides,
+  };
+}
+
+function 消息(overrides: Partial<Message> = {}): Message {
+  return {
+    message_id: 'm-1',
+    conversation_id: 'c-1',
+    role: 'user',
+    content: '逻辑解码怎么用？',
+    citations: [],
+    task_id: null,
+    seq: 0,
+    created_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function 任务详情(): TaskDetail {
+  return {
+    task: {
+      person_id: 'v-people-growdu',
+      task_id: 't-1',
+      task_type: 'chat',
+      status: 'completed',
+      input: '逻辑解码怎么用？',
+      current_step: 2,
+      error: null,
+      retry_count: 0,
+      created_at: '2026-01-01T00:00:00Z',
+      started_at: '2026-01-01T00:00:00Z',
+      finished_at: '2026-01-01T00:00:02Z',
+    },
+    steps: [],
+    context: {
+      task_id: 't-1',
+      persona_release_id: 'rel-001',
+      knowledge_snapshot_id: 'ks-001',
+      memory_selection: [],
+      skill_versions: [],
+      prompt_template_version: 'chat-v1',
+      provider_id: 'local',
+      model_id: 'mock-text',
+      model_version: '1.0.0',
+      model_parameters: {},
+      tool_versions: [],
+      privacy_policy_version: 'privacy-v1',
+      content_ir_id: null,
+      created_at: '2026-01-01T00:00:00Z',
+    },
+    artifacts: [],
+  };
+}
+
+/** 服务端当前存着的消息。发送之后会多出一条数字人回复。 */
+let 消息列表: Message[] = [];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  消息列表 = [消息()];
+  conversationsMock.mockResolvedValue([会话()]);
+  createMock.mockResolvedValue(会话({ conversation_id: 'c-2', title: null }));
+  messagesMock.mockImplementation(async () => 消息列表);
+  sendMock.mockImplementation(async () => {
+    const 回复 = 消息({
+      message_id: 'm-2',
+      role: 'assistant',
+      content: '逻辑解码把字节流还原成源程序。',
+      citations: [{ knowledge_id: 'k-1', chunk_id: 'c-0', source_uri: 'file:///a.md' }],
+      seq: 1,
+    });
+    消息列表 = [消息(), 回复];
+    return {
+      conversation: 会话(),
+      user_message: 消息(),
+      assistant_message: 回复,
+      task: 任务详情().task,
+    };
+  });
+  detailMock.mockResolvedValue(任务详情());
+});
+
+describe('对话页面', () => {
+  it('打开页面时会话出现在侧栏', async () => {
+    render(<ChatPage />);
+
+    expect(await screen.findByText('关于逻辑解码')).toBeInTheDocument();
+  });
+
+  it('没有会话时自动开一段', async () => {
+    conversationsMock.mockResolvedValue([]);
+
+    render(<ChatPage />);
+
+    await waitFor(() => {
+      expect(createMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('显示已有多轮消息', async () => {
+    messagesMock.mockResolvedValue([
+      消息(),
+      消息({ message_id: 'm-2', role: 'assistant', content: '第一轮回答', seq: 1 }),
+      消息({ message_id: 'm-3', role: 'user', content: '再讲讲执行器', seq: 2 }),
+    ]);
+
+    render(<ChatPage />);
+
+    expect(await screen.findByText('第一轮回答')).toBeInTheDocument();
+    expect(await screen.findByText('再讲讲执行器')).toBeInTheDocument();
+  });
+
+  it('发送消息后显示数字人回复与引用来源', async () => {
+    render(<ChatPage />);
+
+    await userEvent.type(await screen.findByLabelText('输入问题'), '逻辑解码怎么用？');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await waitFor(() => {
+      expect(sendMock).toHaveBeenCalledWith('c-1', '逻辑解码怎么用？');
+    });
+    expect(await screen.findByText('逻辑解码把字节流还原成源程序。')).toBeInTheDocument();
+    expect(await screen.findByText('引用：k-1')).toBeInTheDocument();
+  });
+
+  it('空白消息不发出去', async () => {
+    render(<ChatPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '发送' }));
+
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it('上下文面板显示这次执行真正用到的上下文', async () => {
+    render(<ChatPage />);
+
+    await userEvent.type(await screen.findByLabelText('输入问题'), '逻辑解码怎么用？');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    expect(await screen.findByText('rel-001')).toBeInTheDocument();
+    expect(await screen.findByText('local / mock-text / 1.0.0')).toBeInTheDocument();
+    expect(await screen.findByText('chat-v1')).toBeInTheDocument();
+  });
+
+  it('没有发起过时上下文面板显示未发起对话', async () => {
+    render(<ChatPage />);
+
+    expect(await screen.findAllByText('尚未发起对话')).not.toHaveLength(0);
+  });
+
+  it('发送失败时把原因显示出来', async () => {
+    sendMock.mockRejectedValue(new Error('没有生效的人格版本'));
+
+    render(<ChatPage />);
+    await userEvent.type(await screen.findByLabelText('输入问题'), '你好');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    expect(await screen.findByText('发送失败：没有生效的人格版本')).toBeInTheDocument();
+  });
+});
