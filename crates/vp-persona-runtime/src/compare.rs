@@ -25,6 +25,7 @@ pub fn field_value(contract: &PersonaContract, field: ContractField) -> String {
         ContractField::IdentityBackground => {
             contract.identity.background.clone().unwrap_or_default()
         }
+        ContractField::IdentityAudience => 列表(&contract.identity.audience),
         ContractField::IdentityRedlines => 列表(&contract.identity.redlines),
 
         ContractField::ToneLanguage => contract.tone.language.clone(),

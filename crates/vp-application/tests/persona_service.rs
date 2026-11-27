@@ -368,6 +368,38 @@ fn 版本比较能列出变化的字段() {
 }
 
 #[test]
+fn 受众变了版本比较要能看出来() {
+    let (_dir, conn) = 数据库!();
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let service = PersonaService::new(&persona_repo, &task_repo);
+
+    service.save_draft(&契约(), "rel-001").expect("保存第一个草稿");
+    service
+        .publish("rel-001", "human:owner", "eval-001")
+        .expect("发布第一个版本");
+
+    let mut 第二份 = 契约();
+    第二份.identity.audience = vec!["数据库工程师".into(), "架构师".into()];
+    service.save_draft(&第二份, "rel-002").expect("保存第二个草稿");
+    service
+        .publish("rel-002", "human:owner", "eval-002")
+        .expect("发布第二个版本");
+
+    let changes = service
+        .compare_versions("rel-001", "rel-002")
+        .expect("比较版本");
+
+    let fields: Vec<vp_domain::persona::ContractField> =
+        changes.iter().map(|c| c.field).collect();
+    assert!(
+        fields.contains(&vp_domain::persona::ContractField::IdentityAudience),
+        "受众是身份层字段，改了就得能在版本比较里看出来"
+    );
+}
+
+#[test]
 fn 首个发布确立锚点后续发布沿用同一锚点() {
     let (_dir, conn) = 数据库!();
 

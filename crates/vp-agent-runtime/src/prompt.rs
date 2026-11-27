@@ -26,6 +26,9 @@ pub fn system_prompt(context: &PersonaRuntimeContext) -> String {
             身份.push(format!("背景：{}", background.trim()));
         }
     }
+    if !contract.identity.audience.is_empty() {
+        身份.push(format!("受众：{}", contract.identity.audience.join("、")));
+    }
     if !身份.is_empty() {
         段落.push(身份.join("，"));
     }

@@ -46,6 +46,9 @@ impl PersonaRuntimeContext {
         if !self.loads(ContractField::IdentityBackground) {
             identity.background = None;
         }
+        if !self.loads(ContractField::IdentityAudience) {
+            identity.audience.clear();
+        }
         if !self.loads(ContractField::IdentityRedlines) {
             identity.redlines.clear();
         }

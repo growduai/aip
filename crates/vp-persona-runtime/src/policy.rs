@@ -17,6 +17,7 @@ pub const ALWAYS_LOADED: &[ContractField] = &[
     ContractField::IdentityDisplayName,
     ContractField::IdentityPositioning,
     ContractField::IdentityBackground,
+    ContractField::IdentityAudience,
     ContractField::IdentityRedlines,
     ContractField::ToneLanguage,
     ContractField::ToneForbiddenPhrases,

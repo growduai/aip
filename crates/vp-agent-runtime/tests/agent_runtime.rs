@@ -268,6 +268,7 @@ fn 工具能拿到人格提示() {
     let 提示列表 = 收到的提示.lock().unwrap().clone();
     assert!(提示列表[0].contains("Growdu"), "提示里要有人格身份");
     assert!(提示列表[0].contains("技术型数字人"), "提示里要有定位");
+    assert!(提示列表[0].contains("数据库工程师"), "提示里要说出受众");
     assert!(提示列表[0].contains("不编造技术事实"), "提示里要有红线");
 }
 

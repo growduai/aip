@@ -86,6 +86,7 @@ pub enum ContractField {
     IdentityDisplayName,
     IdentityPositioning,
     IdentityBackground,
+    IdentityAudience,
     IdentityRedlines,
     // Tone — L3
     ToneLanguage,
@@ -122,6 +123,9 @@ impl ContractField {
             | ContractField::IdentityBackground
             | ContractField::IdentityRedlines => ChangeLevel::L0Identity,
 
+            // 受众是身份层字段：它回答「对谁说」，与名称、定位同属恒定层。
+            ContractField::IdentityAudience => ChangeLevel::L0Identity,
+
             ContractField::StanceValues
             | ContractField::StancePrinciples
             | ContractField::StanceDecisionRules
@@ -156,6 +160,8 @@ impl ContractField {
             | ContractField::IdentityPositioning
             | ContractField::IdentityBackground
             | ContractField::IdentityRedlines => AssetKind::Identity,
+
+            ContractField::IdentityAudience => AssetKind::Identity,
 
             ContractField::ToneLanguage
             | ContractField::ToneStyle

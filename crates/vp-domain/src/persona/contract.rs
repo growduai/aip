@@ -234,6 +234,7 @@ impl PersonaContract {
             ContractField::IdentityDisplayName,
             ContractField::IdentityPositioning,
             ContractField::IdentityBackground,
+            ContractField::IdentityAudience,
             ContractField::IdentityRedlines,
             ContractField::ToneLanguage,
             ContractField::ToneStyle,

@@ -98,6 +98,7 @@ fn 每个字段的变更等级与裁定表一致() {
                 ContractField::IdentityDisplayName,
                 ContractField::IdentityPositioning,
                 ContractField::IdentityBackground,
+                ContractField::IdentityAudience,
                 ContractField::IdentityRedlines,
             ],
         ),
@@ -163,6 +164,19 @@ fn 每个字段的变更等级与裁定表一致() {
         "裁定表覆盖的字段数与契约实际字段数不符：裁定表 {} 个，契约 {all:?} 共 {} 个",
         covered.len(),
         all.len()
+    );
+}
+
+#[test]
+fn 受众属于身份层() {
+    // ui.md §4.3.3：受众是身份字段，属于 L0 恒定层。
+    assert_eq!(
+        ContractField::IdentityAudience.change_level(),
+        ChangeLevel::L0Identity
+    );
+    assert_eq!(
+        ContractField::IdentityAudience.asset_kind(),
+        AssetKind::Identity
     );
 }
 
