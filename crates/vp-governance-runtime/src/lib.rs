@@ -7,11 +7,13 @@
 pub mod candidate;
 pub mod classify;
 pub mod drift;
+pub mod evaluation;
 pub mod gate;
 pub mod proposal;
 
 pub use classify::{反馈分类器, 判定依据, 分类结果};
 pub use candidate::{构建候选人格, 候选构建错误};
 pub use drift::{检查漂移, 漂移档位, 漂移结论};
+pub use evaluation::{评测, 评测输入};
 pub use gate::{判定门禁, 门禁报告, 门禁项};
 pub use proposal::{从反馈构建提案, 从反馈生成提案, 提案构建错误};
