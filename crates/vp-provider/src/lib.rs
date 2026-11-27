@@ -1,1 +1,15 @@
 //! 能力供应商适配器：LLM / TTS / 图像 / 视频。不定义人格。
+//!
+//! 依据 `kernel.md` §8.1 约束 4：**Provider Adapter 不定义人格**。
+//! 人格与提示模板由调用方拼好，适配器只负责按给定参数生成内容。
+//! 适配器也不参与人格发布与治理，不依赖人格运行时。
+//!
+//! 本层不依赖任何具体供应商的实现细节：调用方只认 `ModelAdapter` 接口。
+
+pub mod adapter;
+pub mod mock;
+
+pub use adapter::{
+    GenerationRequest, GenerationResponse, ModelAdapter, ModelDescriptor, ProviderError, Usage,
+};
+pub use mock::{MockProvider, MOCK_MODEL_ID, MOCK_MODEL_VERSION, MOCK_PROVIDER_ID};

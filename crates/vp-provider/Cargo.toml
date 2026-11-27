@@ -9,3 +9,6 @@ description = "能力供应商适配器：LLM / TTS / 图像 / 视频。不定�
 
 [dependencies]
 vp-common = { workspace = true }
+vp-domain = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
