@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::knowledge::{
     KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSource, SearchHit, SearchQuery,
 };
+use crate::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use crate::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use crate::task::{Task, TaskContextSnapshot};
 
@@ -135,6 +136,37 @@ pub trait KnowledgeRepository {
 
     /// 读取某个条目的全部来源。
     fn list_sources(&self, knowledge_id: &str) -> Result<Vec<KnowledgeSource>, RepositoryError>;
+}
+
+/// 记忆仓储。
+pub trait MemoryRepository {
+    /// 保存记忆条目。同一个 `memory_id` 重复保存是覆盖写入。
+    fn save_item(&self, item: &MemoryItem) -> Result<(), RepositoryError>;
+
+    /// 读取记忆条目。
+    fn load_item(&self, memory_id: &str) -> Result<Option<MemoryItem>, RepositoryError>;
+
+    /// 列出某个数字人的记忆条目，按更新时间倒序。
+    fn list_items(
+        &self,
+        person_id: &str,
+        filter: &MemoryFilter,
+    ) -> Result<Vec<MemoryItem>, RepositoryError>;
+
+    /// 删除记忆条目，事件与来源随之删除。
+    fn delete_item(&self, memory_id: &str) -> Result<(), RepositoryError>;
+
+    /// 追加一条记忆事件。
+    fn append_event(&self, event: &MemoryEvent) -> Result<(), RepositoryError>;
+
+    /// 读取某个记忆条目的全部事件，按发生时间排列。
+    fn list_events(&self, memory_id: &str) -> Result<Vec<MemoryEvent>, RepositoryError>;
+
+    /// 保存记忆来源。
+    fn save_source(&self, source: &MemorySource) -> Result<(), RepositoryError>;
+
+    /// 读取某个记忆条目的全部来源。
+    fn list_sources(&self, memory_id: &str) -> Result<Vec<MemorySource>, RepositoryError>;
 }
 
 /// 知识检索端口。
