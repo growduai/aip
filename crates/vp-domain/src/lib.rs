@@ -5,6 +5,7 @@
 //! 也不直接依赖任何具体模型供应商。
 
 pub mod artifact;
+pub mod conversation;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
