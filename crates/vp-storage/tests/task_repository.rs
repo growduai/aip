@@ -1,0 +1,208 @@
+//! 任务仓储的集成测试。
+//!
+//! 覆盖 P3-C5：任务步骤的存取，以及按状态扫描任务——
+//! 应用异常退出后，恢复流程靠的就是这个扫描
+//! （`kernel.md` §2.6.3）。
+
+use chrono::Utc;
+use vp_domain::ports::{PersonRepository, TaskRepository, VPerson};
+use vp_domain::task::{StepStatus, Task, TaskStatus, TaskStep};
+use vp_storage::repository::{SqlitePersonRepository, SqliteTaskRepository};
+use vp_storage::sqlite::{apply_migrations, open_database};
+
+fn 数据库() -> (tempfile::TempDir, rusqlite::Connection) {
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let conn = open_database(&dir.path().join("vpeople.sqlite")).expect("打开数据库");
+    apply_migrations(&conn).expect("执行迁移");
+
+    // tasks.person_id 有外键，先把数字人建出来。
+    SqlitePersonRepository::new(&conn)
+        .upsert_person(&VPerson {
+            person_id: "v-people-growdu".into(),
+            display_name: "Growdu".into(),
+            positioning: "技术型数字人".into(),
+            instance_id: "inst-001".into(),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        })
+        .expect("保存数字人");
+
+    (dir, conn)
+}
+
+fn 任务(id: &str) -> Task {
+    Task::new("v-people-growdu", id, "chat").expect("任务参数应当合法")
+}
+
+fn 步骤(task_id: &str, seq: i64, name: &str) -> TaskStep {
+    TaskStep::new(task_id, format!("step-{seq}"), seq, name).expect("步骤参数应当合法")
+}
+
+#[test]
+fn 任务可以存取输入与当前步骤() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    let mut task = 任务("t-1");
+    task.set_input("用户问：逻辑解码怎么用");
+    task.set_current_step(2).expect("步骤序号应当合法");
+    task.record_error("模型超时");
+    repo.save_task(&task).expect("保存应当成功");
+
+    let 读回 = repo.load_task("t-1").expect("读取应当成功").expect("任务还在");
+    assert_eq!(读回.input.as_deref(), Some("用户问：逻辑解码怎么用"));
+    assert_eq!(读回.current_step, 2);
+    assert_eq!(读回.error.as_deref(), Some("模型超时"));
+}
+
+#[test]
+fn 任务步骤可以存取并按序号排列() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    let task = 任务("t-1");
+    repo.save_task(&task).expect("保存任务应当成功");
+
+    let mut 第二 = 步骤("t-1", 1, "调用模型");
+    第二.start().expect("步骤应当可以开始");
+    第二.complete("回答内容").expect("步骤应当可以完成");
+    repo.save_step(&第二).expect("保存步骤应当成功");
+
+    let 第一 = 步骤("t-1", 0, "检索知识");
+    repo.save_step(&第一).expect("保存步骤应当成功");
+
+    let 步骤列表 = repo.list_steps("t-1").expect("读取步骤应当成功");
+    assert_eq!(步骤列表.len(), 2);
+    assert_eq!(步骤列表[0].seq, 0);
+    assert_eq!(步骤列表[0].name, "检索知识");
+    assert_eq!(步骤列表[1].status, StepStatus::Completed);
+    assert_eq!(步骤列表[1].output.as_deref(), Some("回答内容"));
+}
+
+#[test]
+fn 重复保存同一个步骤是覆盖写入() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    let task = 任务("t-1");
+    repo.save_task(&task).expect("保存任务应当成功");
+
+    let mut step = 步骤("t-1", 0, "检索知识");
+    step.start().expect("步骤应当可以开始");
+    repo.save_step(&step).expect("保存步骤应当成功");
+
+    let mut step = 步骤("t-1", 0, "检索知识");
+    step.start().expect("步骤应当可以开始");
+    step.complete("命中 3 条").expect("步骤应当可以完成");
+    repo.save_step(&step).expect("覆盖保存应当成功");
+
+    let 步骤列表 = repo.list_steps("t-1").expect("读取步骤应当成功");
+    assert_eq!(步骤列表.len(), 1, "同一个步骤只应有一条");
+    assert_eq!(步骤列表[0].status, StepStatus::Completed);
+}
+
+#[test]
+fn 步骤的幂等键会被保存() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    let task = 任务("t-1");
+    repo.save_task(&task).expect("保存任务应当成功");
+
+    let mut step = 步骤("t-1", 0, "检索知识");
+    step.set_idempotency_key("search:逻辑解码");
+    repo.save_step(&step).expect("保存步骤应当成功");
+
+    let 步骤列表 = repo.list_steps("t-1").expect("读取步骤应当成功");
+    assert_eq!(步骤列表[0].idempotency_key.as_deref(), Some("search:逻辑解码"));
+}
+
+#[test]
+fn 没有步骤的任务列出空列表() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    let task = 任务("t-1");
+    repo.save_task(&task).expect("保存任务应当成功");
+
+    assert!(repo.list_steps("t-1").expect("读取步骤应当成功").is_empty());
+}
+
+#[test]
+fn 按状态扫描任务用于启动恢复() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    let mut 运行中 = 任务("t-running");
+    运行中.transition_to(TaskStatus::Validating).expect("状态应当可流转");
+    运行中.transition_to(TaskStatus::Pending).expect("状态应当可流转");
+    运行中.transition_to(TaskStatus::Running).expect("状态应当可流转");
+    repo.save_task(&运行中).expect("保存任务应当成功");
+
+    let mut 已完成 = 任务("t-done");
+    已完成.transition_to(TaskStatus::Validating).expect("状态应当可流转");
+    已完成.transition_to(TaskStatus::Pending).expect("状态应当可流转");
+    已完成.transition_to(TaskStatus::Running).expect("状态应当可流转");
+    已完成.transition_to(TaskStatus::Completed).expect("状态应当可流转");
+    repo.save_task(&已完成).expect("保存任务应当成功");
+
+    let 未结束 = repo
+        .list_tasks("v-people-growdu", &[TaskStatus::Running])
+        .expect("扫描任务应当成功");
+    assert_eq!(未结束.len(), 1);
+    assert_eq!(未结束[0].task_id, "t-running");
+
+    let 全部 = repo
+        .list_tasks("v-people-growdu", &[])
+        .expect("扫描任务应当成功");
+    assert_eq!(全部.len(), 2, "空状态列表表示全部任务");
+}
+
+#[test]
+fn 扫描只看当前数字人的任务() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    SqlitePersonRepository::new(&conn)
+        .upsert_person(&VPerson {
+            person_id: "v-people-别人".into(),
+            display_name: "别人".into(),
+            positioning: "另一个数字人".into(),
+            instance_id: "inst-001".into(),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        })
+        .expect("保存另一个数字人");
+
+    let mut 别人的 = Task::new("v-people-别人", "t-other", "chat").expect("任务参数应当合法");
+    别人的.transition_to(TaskStatus::Validating).expect("状态应当可流转");
+    别人的.transition_to(TaskStatus::Pending).expect("状态应当可流转");
+    别人的.transition_to(TaskStatus::Running).expect("状态应当可流转");
+    repo.save_task(&别人的).expect("保存任务应当成功");
+
+    let 我的 = 任务("t-mine");
+    repo.save_task(&我的).expect("保存任务应当成功");
+
+    let 全部 = repo
+        .list_tasks("v-people-growdu", &[])
+        .expect("扫描任务应当成功");
+    assert_eq!(全部.len(), 1);
+    assert_eq!(全部[0].task_id, "t-mine");
+}
+
+#[test]
+fn 任务状态与时间戳能存取() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    let mut task = 任务("t-1");
+    task.transition_to(TaskStatus::Validating).expect("状态应当可流转");
+    task.transition_to(TaskStatus::Pending).expect("状态应当可流转");
+    task.transition_to(TaskStatus::Running).expect("状态应当可流转");
+    repo.save_task(&task).expect("保存任务应当成功");
+
+    let 读回 = repo.load_task("t-1").expect("读取应当成功").expect("任务还在");
+    assert_eq!(读回.status, TaskStatus::Running);
+    assert!(读回.started_at.is_some());
+    assert!(读回.created_at <= Utc::now());
+}

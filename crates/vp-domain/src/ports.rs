@@ -12,7 +12,7 @@ use crate::knowledge::{
 };
 use crate::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use crate::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
-use crate::task::{Task, TaskContextSnapshot};
+use crate::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
 /// 数字人主体。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +105,22 @@ pub trait TaskRepository {
 
     /// 读取任务的执行上下文快照。
     fn load_context(&self, task_id: &str) -> Result<Option<TaskContextSnapshot>, RepositoryError>;
+
+    /// 保存任务步骤。同一个 `step_id` 重复保存是覆盖写入。
+    fn save_step(&self, step: &TaskStep) -> Result<(), RepositoryError>;
+
+    /// 读取某个任务的全部步骤，按步骤序号排列。
+    fn list_steps(&self, task_id: &str) -> Result<Vec<TaskStep>, RepositoryError>;
+
+    /// 按状态列出某个数字人的任务。
+    ///
+    /// 状态列表为空表示列出全部任务。启动时扫描未完成任务、
+    /// 界面上按状态筛选任务列表，都走这里。
+    fn list_tasks(
+        &self,
+        person_id: &str,
+        statuses: &[TaskStatus],
+    ) -> Result<Vec<Task>, RepositoryError>;
 }
 
 /// 知识仓储。

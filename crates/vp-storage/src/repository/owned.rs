@@ -18,7 +18,7 @@ use vp_domain::ports::{
     KnowledgeRepository, KnowledgeSearchRepository, MemoryRepository, PersonRepository,
     PersonaRepository, RepositoryError, TaskRepository,
 };
-use vp_domain::task::{Task, TaskContextSnapshot};
+use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
 use crate::error::StorageError;
 use crate::repository::{
@@ -139,6 +139,22 @@ impl TaskRepository for OwnedTaskRepository {
 
     fn load_context(&self, task_id: &str) -> Result<Option<TaskContextSnapshot>, RepositoryError> {
         SqliteTaskRepository::new(&self.conn).load_context(task_id)
+    }
+
+    fn save_step(&self, step: &TaskStep) -> Result<(), RepositoryError> {
+        SqliteTaskRepository::new(&self.conn).save_step(step)
+    }
+
+    fn list_steps(&self, task_id: &str) -> Result<Vec<TaskStep>, RepositoryError> {
+        SqliteTaskRepository::new(&self.conn).list_steps(task_id)
+    }
+
+    fn list_tasks(
+        &self,
+        person_id: &str,
+        statuses: &[TaskStatus],
+    ) -> Result<Vec<Task>, RepositoryError> {
+        SqliteTaskRepository::new(&self.conn).list_tasks(person_id, statuses)
     }
 }
 

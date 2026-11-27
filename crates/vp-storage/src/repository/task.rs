@@ -6,7 +6,8 @@
 use rusqlite::Connection;
 use vp_domain::ports::{RepositoryError, TaskRepository};
 use vp_domain::task::{
-    MemorySelection, SkillVersionRef, Task, TaskContextSnapshot, TaskStatus, ToolVersionRef,
+    MemorySelection, SkillVersionRef, StepStatus, Task, TaskContextSnapshot, TaskStatus, TaskStep,
+    ToolVersionRef,
 };
 
 use super::{format_time, from_json, parse_time, storage_err, to_json};
@@ -181,6 +182,122 @@ impl TaskRepository for SqliteTaskRepository<'_> {
             created_at: parse_time(&created_at)?,
         }))
     }
+
+    fn save_step(&self, step: &TaskStep) -> Result<(), RepositoryError> {
+        self.conn
+            .execute(
+                "INSERT INTO task_steps
+                    (step_id, task_id, seq, name, status, idempotency_key, payload, output,
+                     error, started_at, finished_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 ON CONFLICT(step_id) DO UPDATE SET
+                    status          = excluded.status,
+                    idempotency_key = excluded.idempotency_key,
+                    payload         = excluded.payload,
+                    output          = excluded.output,
+                    error           = excluded.error,
+                    started_at      = excluded.started_at,
+                    finished_at     = excluded.finished_at",
+                rusqlite::params![
+                    step.step_id,
+                    step.task_id,
+                    step.seq,
+                    step.name,
+                    step.status.as_str(),
+                    step.idempotency_key,
+                    step.payload,
+                    step.output,
+                    step.error,
+                    step.started_at.map(format_time),
+                    step.finished_at.map(format_time),
+                ],
+            )
+            .map_err(storage_err)?;
+        Ok(())
+    }
+
+    fn list_steps(&self, task_id: &str) -> Result<Vec<TaskStep>, RepositoryError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT step_id, task_id, seq, name, status, idempotency_key, payload, output,
+                        error, started_at, finished_at
+                 FROM task_steps WHERE task_id = ?1 ORDER BY seq",
+            )
+            .map_err(storage_err)?;
+
+        let mut rows = stmt.query([task_id]).map_err(storage_err)?;
+        let mut 结果 = Vec::new();
+        while let Some(row) = rows.next().map_err(storage_err)? {
+            let status: String = row.get(4).map_err(storage_err)?;
+            let started_at: Option<String> = row.get(9).map_err(storage_err)?;
+            let finished_at: Option<String> = row.get(10).map_err(storage_err)?;
+
+            结果.push(TaskStep {
+                step_id: row.get(0).map_err(storage_err)?,
+                task_id: row.get(1).map_err(storage_err)?,
+                seq: row.get(2).map_err(storage_err)?,
+                name: row.get(3).map_err(storage_err)?,
+                status: parse_step_status(&status)?,
+                idempotency_key: row.get(5).map_err(storage_err)?,
+                payload: row.get(6).map_err(storage_err)?,
+                output: row.get(7).map_err(storage_err)?,
+                error: row.get(8).map_err(storage_err)?,
+                started_at: started_at.as_deref().map(parse_time).transpose()?,
+                finished_at: finished_at.as_deref().map(parse_time).transpose()?,
+            });
+        }
+        Ok(结果)
+    }
+
+    fn list_tasks(
+        &self,
+        person_id: &str,
+        statuses: &[TaskStatus],
+    ) -> Result<Vec<Task>, RepositoryError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT task_id, person_id, task_type, status, input, current_step, error,
+                        retry_count, created_at, started_at, finished_at
+                 FROM tasks WHERE person_id = ?1 ORDER BY created_at",
+            )
+            .map_err(storage_err)?;
+
+        let mut rows = stmt.query([person_id]).map_err(storage_err)?;
+        let mut 结果 = Vec::new();
+        while let Some(row) = rows.next().map_err(storage_err)? {
+            let status: String = row.get(3).map_err(storage_err)?;
+            let status = parse_status(&status)?;
+            if !statuses.is_empty() && !statuses.contains(&status) {
+                continue;
+            }
+
+            let created_at: String = row.get(8).map_err(storage_err)?;
+            let started_at: Option<String> = row.get(9).map_err(storage_err)?;
+            let finished_at: Option<String> = row.get(10).map_err(storage_err)?;
+
+            结果.push(Task {
+                task_id: row.get(0).map_err(storage_err)?,
+                person_id: row.get(1).map_err(storage_err)?,
+                task_type: row.get(2).map_err(storage_err)?,
+                status,
+                input: row.get(4).map_err(storage_err)?,
+                current_step: row.get(5).map_err(storage_err)?,
+                error: row.get(6).map_err(storage_err)?,
+                retry_count: row.get(7).map_err(storage_err)?,
+                created_at: parse_time(&created_at)?,
+                started_at: started_at.as_deref().map(parse_time).transpose()?,
+                finished_at: finished_at.as_deref().map(parse_time).transpose()?,
+            });
+        }
+        Ok(结果)
+    }
+}
+
+fn parse_step_status(text: &str) -> Result<StepStatus, RepositoryError> {
+    text.parse::<StepStatus>()
+        .map_err(|e| RepositoryError::InvalidData(e.to_string()))
 }
 
 fn parse_status(text: &str) -> Result<TaskStatus, RepositoryError> {
