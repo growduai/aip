@@ -733,6 +733,30 @@ def check_upgrade_contract(files: dict[str, str], rep: Report) -> None:
     rep.check("迁移失败" in guide, "手册: 讲了迁移失败怎么办")
 
 
+def check_topbar_contract(files: dict[str, str], rep: Report) -> None:
+    """顶栏入口契约：备份能点，帮助要说清真实原因。
+
+    顶栏的备份命令在 P6 就接上了（M6 的 `create_backup`）。
+    文档里如果还写着「顶栏「备份」入口 | 禁用」，那就是**假话**——
+    守卫要挡住这种过时描述。
+    """
+    print("\n[20] 顶栏入口契约（备份能点，帮助说清真实原因）")
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+
+    rep.check("一键备份" in readme, "README: 讲了顶栏的一键备份")
+    rep.check("一键备份" in guide, "手册: 讲了顶栏的一键备份")
+    rep.check(
+        "顶栏「备份」入口 | 禁用" not in guide,
+        "手册: 不再说顶栏备份入口是禁用的",
+        "命令早就接上了，不能还说它禁用",
+    )
+    rep.check(
+        "用户手册还没打包进应用" in guide,
+        "手册: 写明帮助入口的真实原因",
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -768,6 +792,7 @@ def main() -> int:
         check_p6_contract(files, rep)
         check_m7_contract(root, files, rep)
         check_upgrade_contract(files, rep)
+        check_topbar_contract(files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
