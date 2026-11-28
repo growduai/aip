@@ -12,4 +12,7 @@ pub mod mock;
 pub use adapter::{
     GenerationRequest, GenerationResponse, ModelAdapter, ModelDescriptor, ProviderError, Usage,
 };
-pub use mock::{MockProvider, MOCK_MODEL_ID, MOCK_MODEL_VERSION, MOCK_PROVIDER_ID};
+pub use mock::{
+    MockProvider, MOCK_AUDIO_MODEL_ID, MOCK_IMAGE_MODEL_ID, MOCK_MODEL_ID, MOCK_MODEL_VERSION,
+    MOCK_PROVIDER_ID, MOCK_VIDEO_MODEL_ID,
+};

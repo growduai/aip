@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 
 use vp_domain::artifact::Modality;
 use vp_provider::{
-    GenerationRequest, MockProvider, ModelAdapter, ProviderError, MOCK_MODEL_ID,
-    MOCK_PROVIDER_ID,
+    GenerationRequest, MockProvider, ModelAdapter, ProviderError, MOCK_AUDIO_MODEL_ID,
+    MOCK_IMAGE_MODEL_ID, MOCK_MODEL_ID, MOCK_PROVIDER_ID, MOCK_VIDEO_MODEL_ID,
 };
 
 fn 请求() -> GenerationRequest {
@@ -29,20 +29,42 @@ fn mock供应方有自己的标识与模型() {
     assert_eq!(provider.provider_id(), "local");
 
     let 模型列表 = provider.models();
-    assert_eq!(模型列表.len(), 1);
+    assert_eq!(模型列表.len(), 4);
     assert_eq!(模型列表[0].model_id, MOCK_MODEL_ID);
     assert_eq!(模型列表[0].model_version.as_deref(), Some("1.0.0"));
     assert_eq!(模型列表[0].modalities, vec![Modality::Text]);
+
+    // P5 起四种表达模态各有各的模型：产物要记清楚是哪一个模型出的。
+    let 标识: Vec<&str> = 模型列表.iter().map(|m| m.model_id.as_str()).collect();
+    assert!(标识.contains(&MOCK_AUDIO_MODEL_ID));
+    assert!(标识.contains(&MOCK_IMAGE_MODEL_ID));
+    assert!(标识.contains(&MOCK_VIDEO_MODEL_ID));
 }
 
 #[test]
-fn mock只支持文本模态() {
+fn mock支持四种表达模态() {
     let provider = MockProvider::new();
     assert!(provider.supports(Modality::Text));
-    assert!(!provider.supports(Modality::Image));
-    assert!(!provider.supports(Modality::Audio));
-    assert!(!provider.supports(Modality::Video));
+    assert!(provider.supports(Modality::Audio));
+    assert!(provider.supports(Modality::Image));
+    assert!(provider.supports(Modality::Video));
     assert!(!provider.supports(Modality::Document));
+}
+
+#[test]
+fn 非文本模态只回稿件() {
+    let provider = MockProvider::new();
+
+    let mut request = 请求();
+    request.modality = Modality::Audio;
+    request.model_id = MOCK_AUDIO_MODEL_ID.to_string();
+
+    let 响应 = provider.generate(&request).expect("生成应当成功");
+    assert_eq!(响应.content.trim(), request.user_prompt.trim());
+    assert!(
+        !响应.content.contains("你是 Growdu"),
+        "人格提示不进稿件：真实供应方收的是稿件，不是人格提示"
+    );
 }
 
 #[test]
@@ -87,7 +109,8 @@ fn 不支持的模态明确报错() {
     let provider = MockProvider::new();
 
     let mut request = 请求();
-    request.modality = Modality::Image;
+    // 文档模态不在四种表达模态里：mock 不接。
+    request.modality = Modality::Document;
 
     let 结果 = provider.generate(&request);
     assert!(matches!(结果, Err(ProviderError::UnsupportedModality(_))));
