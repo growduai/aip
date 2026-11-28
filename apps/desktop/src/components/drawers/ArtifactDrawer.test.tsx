@@ -12,8 +12,14 @@ import {
   fetchProvenance,
   readArtifactContent,
 } from '../../services/studio';
+import { submitArtifactFeedback } from '../../services/evolution';
 import type { Artifact, ArtifactContent, Provenance } from '../../services/model';
 import { ArtifactDrawer } from './ArtifactDrawer';
+
+vi.mock('../../services/evolution', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/evolution')>();
+  return { ...actual, submitArtifactFeedback: vi.fn() };
+});
 
 vi.mock('../../services/studio', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/studio')>();
@@ -27,6 +33,7 @@ vi.mock('../../services/studio', async (importOriginal) => {
 });
 
 const artifactsMock = vi.mocked(fetchArtifacts);
+const artifactFeedbackMock = vi.mocked(submitArtifactFeedback);
 const provenanceMock = vi.mocked(fetchProvenance);
 const contentMock = vi.mocked(readArtifactContent);
 const exportMock = vi.mocked(exportArtifact);
@@ -111,6 +118,17 @@ beforeEach(() => {
   contentMock.mockResolvedValue(内容());
   provenanceMock.mockResolvedValue(溯源());
   exportMock.mockResolvedValue('/tmp/vpeople/data/exports/art-1-art-1.txt');
+  artifactFeedbackMock.mockResolvedValue({
+    event_id: 'feedback-1',
+    person_id: 'v-people-growdu',
+    event_type: 'artifact_edited',
+    category: 'technical',
+    source: 'artifact_edit',
+    owner: 'governance',
+    edits: '改写后的正文',
+    actor: null,
+    occurred_at: '2026-01-01T00:00:00Z',
+  });
 });
 
 describe('作品抽屉', () => {
@@ -255,5 +273,47 @@ describe('作品抽屉', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: '作品抽屉' })).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('作品抽屉的编辑', () => {
+  it('编辑作品会产生一条反馈', async () => {
+    render(
+      <ArtifactDrawerProvider>
+        <触发器 />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+    await userEvent.click(await screen.findByRole('button', { name: '编辑作品' }));
+
+    await userEvent.type(screen.getByLabelText('编辑内容'), '这段说错了');
+    await userEvent.click(screen.getByRole('button', { name: '保存并生成反馈' }));
+
+    await waitFor(() => {
+      expect(artifactFeedbackMock).toHaveBeenCalledWith('art-1', '这段说错了');
+    });
+  });
+
+  it('编辑不会改写原作品', async () => {
+    render(
+      <ArtifactDrawerProvider>
+        <触发器 />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+    await userEvent.click(await screen.findByRole('button', { name: '编辑作品' }));
+
+    await userEvent.type(screen.getByLabelText('编辑内容'), '这段说错了');
+    await userEvent.click(screen.getByRole('button', { name: '保存并生成反馈' }));
+
+    expect(
+      await screen.findByText('反馈已生成，原作品没有被改写。'),
+    ).toBeInTheDocument();
   });
 });

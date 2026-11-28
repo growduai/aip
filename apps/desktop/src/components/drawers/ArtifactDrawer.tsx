@@ -7,6 +7,7 @@ import {
   fetchProvenance,
   readArtifactContent,
 } from '../../services/studio';
+import { submitArtifactFeedback } from '../../services/evolution';
 import type {
   Artifact,
   ArtifactContent,
@@ -51,6 +52,9 @@ export function ArtifactDrawer() {
   const [类型筛选, set类型筛选] = useState<Modality | 'all'>('all');
   const [时间筛选, set时间筛选] = useState<'all' | '7d' | '30d'>('all');
   const [notice, setNotice] = useState('');
+  const [编辑中, set编辑中] = useState(false);
+  const [编辑内容, set编辑内容] = useState('');
+  const [反馈已生成, set反馈已生成] = useState(false);
 
   // 打开的时候读一次作品列表：抽屉里的东西是「最近作品」，不是全量档案。
   useEffect(() => {
@@ -117,6 +121,22 @@ export function ArtifactDrawer() {
     },
     [],
   );
+
+  async function 提交反馈(artifactId: string) {
+    if (编辑内容.trim() === '') {
+      setNotice('编辑内容不能为空');
+      return;
+    }
+    setNotice('');
+    try {
+      await submitArtifactFeedback(artifactId, 编辑内容.trim());
+      set反馈已生成(true);
+      set编辑中(false);
+      set编辑内容('');
+    } catch (错误) {
+      setNotice(`提交反馈失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
+  }
 
   if (!open) {
     return null;
@@ -214,7 +234,34 @@ export function ArtifactDrawer() {
               <button type="button" onClick={() => void 导出(当前.artifact_id)}>
                 导出
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  set反馈已生成(false);
+                  set编辑中(!编辑中);
+                }}
+              >
+                编辑作品
+              </button>
             </div>
+
+            {编辑中 ? (
+              <div className="drawer-edit">
+                <label htmlFor="drawer-edit-content">编辑内容</label>
+                <textarea
+                  id="drawer-edit-content"
+                  value={编辑内容}
+                  onChange={(event) => set编辑内容(event.target.value)}
+                />
+                <button type="button" onClick={() => void 提交反馈(当前.artifact_id)}>
+                  保存并生成反馈
+                </button>
+              </div>
+            ) : null}
+
+            {反馈已生成 ? (
+              <p className="drawer-feedback-done">反馈已生成，原作品没有被改写。</p>
+            ) : null}
             {导出路径 !== '' ? <p className="drawer-export">已导出到：{导出路径}</p> : null}
 
             {溯源数据 ? (

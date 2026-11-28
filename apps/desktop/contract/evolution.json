@@ -2,6 +2,7 @@
   "commands": {
     "recordFeedback": "record_governance_feedback",
     "submitAnswerFeedback": "submit_answer_feedback",
+    "submitArtifactFeedback": "submit_artifact_feedback",
     "listFeedbacks": "list_governance_feedbacks",
     "correctCategory": "correct_feedback_category",
     "generateProposal": "generate_proposal_from_feedback",

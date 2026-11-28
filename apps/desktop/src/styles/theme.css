@@ -1590,3 +1590,25 @@ body {
   font-size: var(--size-caption);
   color: var(--text-secondary);
 }
+
+.drawer-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel-alt);
+}
+
+.drawer-edit textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.drawer-feedback-done {
+  margin: 8px 0 0;
+  font-size: var(--size-caption);
+  color: var(--success);
+}

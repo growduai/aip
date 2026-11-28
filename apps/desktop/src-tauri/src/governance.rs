@@ -14,6 +14,7 @@ use vp_application::services::governance::{
 };
 use vp_application::services::persona::PersonaService;
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent, FeedbackSource};
+use vp_domain::ports::ArtifactRepository;
 use vp_domain::governance::{
     AuditEvent, ChangeProposal, Evaluation, ProposalOperation, ProposalStatus, ReleaseRecord,
 };
@@ -22,6 +23,7 @@ use vp_domain::ports::ConversationRepository;
 use vp_governance_runtime::drift::漂移结论;
 use vp_governance_runtime::gate::门禁报告;
 use vp_storage::repository::{
+    OwnedArtifactRepository,
     OwnedAuditRepository, OwnedConversationRepository, OwnedEvaluationRepository,
     OwnedFeedbackRepository, OwnedPersonaRepository, OwnedProposalRepository, OwnedReleaseRepository,
     OwnedTaskRepository,
@@ -257,6 +259,60 @@ pub fn submit_answer_feedback_of(
                 actor: actor.map(|a| a.to_string()),
                 task_id: 回复.task_id.clone(),
                 artifact_id: None,
+                persona_release_id: None,
+            },
+        )
+        .map_err(to_string)
+}
+
+/// 提交对作品的编辑，产生一条反馈事件。
+///
+/// 依据 `ui.md` §5.6：作品抽屉支持「编辑并生成反馈」。
+/// **编辑不改写原作品**：改写后的内容作为反馈证据留着，
+/// 原作品还在（与对话页「修改回答」同一条道理）。
+#[tauri::command]
+pub fn submit_artifact_feedback(
+    state: State<'_, AppState>,
+    artifact_id: String,
+    text: String,
+    actor: Option<String>,
+) -> Result<FeedbackEvent, String> {
+    submit_artifact_feedback_of(&state, artifact_id, text, actor.as_deref())
+}
+
+/// 提交对作品的编辑，产生一条反馈事件。
+pub fn submit_artifact_feedback_of(
+    state: &AppState,
+    artifact_id: String,
+    text: String,
+    actor: Option<&str>,
+) -> Result<FeedbackEvent, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+
+    // 先找到那个作品：反馈要指回它来自哪次任务。
+    let 产物 = repos
+        .artifacts
+        .load_artifact(&artifact_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("找不到这个作品：{artifact_id}"))?;
+
+    if text.trim().is_empty() {
+        return Err("编辑内容不能为空".to_string());
+    }
+
+    let event_id = format!("feedback-{}", uuid::Uuid::new_v4());
+    service
+        .记录反馈(
+            &event_id,
+            &state.instance.person_id,
+            "artifact_edited",
+            FeedbackSource::ArtifactEdit,
+            &text,
+            反馈落款 {
+                actor: actor.map(|a| a.to_string()),
+                task_id: 产物.task_id.clone(),
+                artifact_id: Some(产物.artifact_id.clone()),
                 persona_release_id: None,
             },
         )
@@ -653,6 +709,7 @@ fn 服务<'a>(repos: &'a Repos<'_>) -> GovernanceService<'a> {
 /// 持锁时间可以忽略。
 struct Repos<'a> {
     conversations: std::sync::MutexGuard<'a, OwnedConversationRepository>,
+    artifacts: std::sync::MutexGuard<'a, OwnedArtifactRepository>,
     persona: std::sync::MutexGuard<'a, OwnedPersonaRepository>,
     tasks: std::sync::MutexGuard<'a, OwnedTaskRepository>,
     feedback: std::sync::MutexGuard<'a, OwnedFeedbackRepository>,
@@ -672,6 +729,10 @@ fn lock(state: &AppState) -> Result<Repos<'_>, String> {
         .lock()
         .map_err(|_| "人格仓储不可用".to_string())?;
     let tasks = state.tasks.lock().map_err(|_| "任务仓储不可用".to_string())?;
+    let artifacts = state
+        .artifacts
+        .lock()
+        .map_err(|_| "产物仓储不可用".to_string())?;
     let feedback = state
         .feedback
         .lock()
@@ -695,6 +756,7 @@ fn lock(state: &AppState) -> Result<Repos<'_>, String> {
 
     Ok(Repos {
         conversations,
+        artifacts,
         persona,
         tasks,
         feedback,

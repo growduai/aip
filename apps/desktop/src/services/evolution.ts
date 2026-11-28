@@ -205,6 +205,24 @@ export async function submitAnswerFeedback(
   });
 }
 
+/**
+ * 对一个作品提交编辑，产生一条反馈事件。
+ *
+ * 依据 `ui.md` §5.6：作品抽屉支持「编辑并生成反馈」。
+ * 编辑不改写原作品——改写后的内容作为反馈证据留着。
+ */
+export async function submitArtifactFeedback(
+  artifactId: string,
+  text: string,
+  actor?: string,
+): Promise<FeedbackEvent> {
+  return await invoke<FeedbackEvent>(contract.commands.submitArtifactFeedback, {
+    artifactId,
+    text,
+    actor: actor ?? null,
+  });
+}
+
 /** 列出反馈。不给分类就列全部。 */
 export async function listFeedbacks(
   categories?: FeedbackCategory[],

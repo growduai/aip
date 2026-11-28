@@ -149,6 +149,7 @@ pub fn run() {
             persona::compare_persona_versions,
             governance::record_governance_feedback,
             governance::submit_answer_feedback,
+            governance::submit_artifact_feedback,
             governance::list_governance_feedbacks,
             governance::correct_feedback_category,
             governance::generate_proposal_from_feedback,
