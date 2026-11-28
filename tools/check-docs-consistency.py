@@ -360,6 +360,56 @@ def check_sql_schema(root: Path, files: dict[str, str], rep: Report) -> None:
     )
 
 
+def check_multimodal_contract(files: dict[str, str], rep: Report) -> None:
+    """P5 多模态契约：内容中间层的结构与身份资产的授权必须在文档里写清。
+
+    这两条是 P5 新增的跨文档契约：实现按字段名走，文档也得有同一套说法。
+    守卫用字面量守，不从代码里取——生产代码一改，守卫跟着改就永远是绿的。
+    """
+    print("\n[12] P5 多模态契约（内容中间层与身份资产）")
+    kernel = files.get(KERNEL, "")
+
+    ir_fields = ["ir_id", "title", "summary", "sections", "conclusion", "claims"]
+    missing_ir = [f for f in ir_fields if f not in kernel]
+    rep.check(
+        not missing_ir,
+        f"kernel: Content IR 结构字段齐全（{len(ir_fields)} 项）",
+        f"缺 {missing_ir}",
+    )
+    rep.check(
+        "## 2.10 Content IR 的引入时机" in kernel,
+        "kernel: 有 Content IR 的引入时机一节",
+    )
+    rep.check(
+        "## 2.11 声音与视觉身份资产" in kernel,
+        "kernel: 有声音与视觉身份资产一节",
+    )
+
+    asset_fields = ["asset_id", "version", "checksum", "license"]
+    missing_asset = [f for f in asset_fields if f not in kernel]
+    rep.check(
+        not missing_asset,
+        f"kernel: 身份资产字段齐全（{len(asset_fields)} 项）",
+        f"缺 {missing_asset}",
+    )
+
+    # 授权的三条拦截必须在文档里写明：这是 P5 的硬要求，不是实现细节。
+    for phrase in ["已过期", "可用模态", "禁止范围"]:
+        rep.check(
+            phrase in kernel,
+            f"kernel: 授权拦截写明「{phrase}」",
+        )
+
+    # IR 与身份资产都不新增表：表清单仍是 31 张，SQL 里也不该多出这两张表。
+    for name in (KERNEL, SINGLE):
+        text = files.get(name, "")
+        rep.check(
+            "content_irs" not in text and "expression_assets" not in text,
+            f"{name}: 内容中间层与身份资产不新增表",
+            "文档里出现了新表名",
+        )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -387,6 +437,7 @@ def main() -> int:
     if args.cross:
         check_cross_document(files, rep)
         check_sql_schema(root, files, rep)
+        check_multimodal_contract(files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
