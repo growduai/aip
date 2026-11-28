@@ -25,6 +25,7 @@ use std::sync::Mutex;
 use tauri::Manager;
 use vp_provider::MockProvider;
 use vp_storage::bootstrap::{database_path, ensure_instance, InstanceInfo};
+use vp_storage::instance_lock::InstanceLock;
 use vp_storage::repository::{
     FileIdentityAssetRepository, OwnedArtifactRepository, OwnedAuditRepository,
     OwnedConversationRepository, OwnedEvaluationRepository, OwnedFeedbackRepository,
@@ -43,6 +44,11 @@ const DEFAULT_PERSON_NAME: &str = "v-people";
 #[derive(Debug)]
 pub struct AppState {
     pub instance: InstanceInfo,
+    /// 实例锁：保证同一个数据目录只有一个进程在用。
+    ///
+    /// 持锁期间这个状态是活的；状态被丢弃时锁随之释放
+    /// （`v-people-single-machine-architecture-v1.2.md` §5.2）。
+    pub instance_lock: InstanceLock,
     /// 数字人主体仓储。
     ///
     /// SQLite 连接是 `Send` 但不是 `Sync`，而 Tauri 要求托管状态
@@ -99,6 +105,11 @@ impl AppState {
     /// 组合根只有这一个入口：实例目录、数据库、迁移与首个数字人
     /// 都在这里一次备齐（`kernel.md` §11）。
     pub fn open(root: &Path, display_name: &str) -> Result<Self, StorageError> {
+        // 先占住实例目录。必须赶在任何写操作之前——包括待恢复的
+        // 备份与迁移：两个进程同时动同一个数据目录会互相踩
+        // （`v-people-single-machine-architecture-v1.2.md` §5.2）。
+        let instance_lock = vp_storage::instance_lock::acquire(root)?;
+
         // 待恢复的备份：上次点了恢复但还没重启，现在应用它。
         // 必须赶在打开数据库之前——否则连接会拿着旧文件继续跑。
         vp_storage::backup::apply_pending_restore(root)
@@ -113,6 +124,7 @@ impl AppState {
 
         Ok(Self {
             instance,
+            instance_lock,
             people: Mutex::new(OwnedPersonRepository::open(&db_path)?),
             persona: Mutex::new(OwnedPersonaRepository::open(&db_path)?),
             tasks: Mutex::new(OwnedTaskRepository::open(&db_path)?),
@@ -267,7 +279,8 @@ pub fn run() {
         .setup(|app| {
             // 一个应用实例对应一个独立的数据目录（kernel.md §11）。
             let root = app.path().app_data_dir()?;
-            let state = AppState::open(&root, DEFAULT_PERSON_NAME)?;
+            let state = AppState::open(&root, DEFAULT_PERSON_NAME)
+                .map_err(|错误| format!("v-people 启动失败：{错误}"))?;
             app.manage(state);
             Ok(())
         })
