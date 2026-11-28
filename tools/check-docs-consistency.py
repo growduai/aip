@@ -615,6 +615,32 @@ def check_home_contract(files: dict[str, str], rep: Report) -> None:
     )
 
 
+def check_p6_contract(files: dict[str, str], rep: Report) -> None:
+    """P6 契约：产品化那几件东西要在 kernel 与手册里写全。
+
+    依据 `kernel.md` §13.7 与 `v-people-single-machine-architecture-v1.2.md` §12。
+    """
+    print("\n[17] P6 契约（产品化的交付清单）")
+    kernel = files.get(KERNEL, "")
+    readme = files.get(README, "")
+
+    for phrase in ["安装包签名", "备份恢复", "日志和诊断", "升级机制"]:
+        rep.check(
+            phrase in kernel,
+            f"kernel: P6 交付里有「{phrase}」",
+        )
+
+    # 手册是用户文档：备份与诊断要在里面说得清怎么用。
+    rep.check(
+        "备份与恢复" in readme,
+        "README: 讲了备份与恢复",
+    )
+    rep.check(
+        "诊断" in readme,
+        "README: 讲了诊断",
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -647,6 +673,7 @@ def main() -> int:
         check_capability_wiring_contract(files, rep)
         check_execution_options_contract(files, rep)
         check_home_contract(files, rep)
+        check_p6_contract(files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
