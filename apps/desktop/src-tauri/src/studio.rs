@@ -7,13 +7,15 @@
 //! 真正的逻辑在 `*_of(&AppState)` 里——后者可以被测试直接调用
 //! （Tauri 的 `State` 没有公开构造方式）。
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
 use serde::Serialize;
 use tauri::State;
 use vp_application::services::multimodal::{MultimodalRequest, MultimodalService};
 use vp_application::services::studio::StudioService;
 use vp_domain::artifact::{Artifact, Modality, Provenance};
 use vp_domain::expression_asset::IdentityAsset;
-use vp_domain::ports::IdentityAssetRepository;
+use vp_domain::ports::{ArtifactRepository, IdentityAssetRepository};
 use vp_domain::task::Task;
 
 use crate::execution::{组装环境, 锁执行仓储, 人格运行时};
@@ -163,6 +165,107 @@ pub fn run_studio_task_of(state: &AppState, task_id: String) -> Result<StudioRun
         artifacts: 结局.artifacts,
         output: 结局.output,
     })
+}
+
+/// 产物的内容。
+///
+/// 文本类产物给正文，二进制类产物给 base64——
+/// 界面要能预览正文、播放音频、显示图片（`ui.md` §5.6）。
+#[derive(Debug, Clone, Serialize)]
+pub struct ArtifactContent {
+    /// 产物标识。
+    pub artifact_id: String,
+    /// 产物模态。
+    pub modality: Modality,
+    /// 媒体类型。
+    pub mime_type: String,
+    /// 产物在磁盘上的位置。
+    pub path: String,
+    /// 产物的字节数。
+    pub size_bytes: i64,
+    /// 文本类产物的正文。
+    pub text: Option<String>,
+    /// 二进制类产物的内容（base64）。
+    pub data_base64: Option<String>,
+}
+
+/// 读出产物的内容。
+#[tauri::command]
+pub fn read_artifact_content(
+    state: State<'_, AppState>,
+    artifact_id: String,
+) -> Result<ArtifactContent, String> {
+    read_artifact_content_of(&state, artifact_id)
+}
+
+/// 读出产物的内容。
+pub fn read_artifact_content_of(
+    state: &AppState,
+    artifact_id: String,
+) -> Result<ArtifactContent, String> {
+    let 仓储 = 锁执行仓储(state)?;
+    let artifact = 仓储
+        .artifacts
+        .load_artifact(&artifact_id)
+        .map_err(to_string)?
+        .ok_or_else(|| format!("找不到产物：{artifact_id}"))?;
+
+    let 字节 = std::fs::read(&artifact.path).map_err(|错误| format!("读取产物失败：{错误}"))?;
+    let mime_type = artifact
+        .mime_type
+        .clone()
+        .unwrap_or_else(|| "application/octet-stream".to_string());
+    // 文本类产物给正文，二进制类产物给 base64：
+    // 界面要能显示正文、播音频、看图片（`ui.md` §5.6）。
+    let 是文本 = mime_type.starts_with("text/") || mime_type == "application/json";
+
+    Ok(ArtifactContent {
+        artifact_id: artifact.artifact_id.clone(),
+        modality: artifact.modality,
+        mime_type,
+        path: artifact.path.clone(),
+        size_bytes: artifact.size_bytes.unwrap_or(字节.len() as i64),
+        text: 是文本.then(|| String::from_utf8_lossy(&字节).to_string()),
+        data_base64: (!是文本).then(|| BASE64.encode(&字节)),
+    })
+}
+
+/// 导出一个产物。
+#[tauri::command]
+pub fn export_artifact(state: State<'_, AppState>, artifact_id: String) -> Result<String, String> {
+    export_artifact_of(&state, artifact_id)
+}
+
+/// 导出一个产物。
+///
+/// 导出是**拷贝**：原件还在资产目录里，导出件另存一份。
+/// 产物是数字人的劳动成果，不能因为导出一次就少了一份（`kernel.md` §7.4）。
+pub fn export_artifact_of(state: &AppState, artifact_id: String) -> Result<String, String> {
+    let 仓储 = 锁执行仓储(state)?;
+    let artifact = 仓储
+        .artifacts
+        .load_artifact(&artifact_id)
+        .map_err(to_string)?
+        .ok_or_else(|| format!("找不到产物：{artifact_id}"))?;
+
+    let 源 = std::path::PathBuf::from(&artifact.path);
+    if !源.exists() {
+        return Err(format!("产物文件不在磁盘上：{}", artifact.path));
+    }
+    std::fs::create_dir_all(&state.exports_dir)
+        .map_err(|错误| format!("建导出目录失败：{错误}"))?;
+
+    let 文件名 = 源
+        .file_name()
+        .map(|名| 名.to_string_lossy().to_string())
+        .unwrap_or_else(|| artifact.artifact_id.clone());
+    // 文件名带上产物标识：不同产物可能同名，导出件不能互相覆盖。
+    let 目标 = state
+        .exports_dir
+        .join(format!("{}-{}", artifact.artifact_id, 文件名));
+    std::fs::copy(&源, &目标).map_err(|错误| format!("导出失败：{错误}"))?;
+
+    Ok(目标.to_string_lossy().to_string())
 }
 
 /// 列出当前数字人的产物。

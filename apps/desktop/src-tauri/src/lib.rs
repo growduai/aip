@@ -74,6 +74,8 @@ pub struct AppState {
     pub provider: MockProvider,
     /// 产物落盘目录。
     pub assets_dir: PathBuf,
+    /// 导出目录：作品从这里被拷出去，原件不动。
+    pub exports_dir: PathBuf,
     /// 身份资产仓储。
     ///
     /// 声音与视觉身份资产是文件，落在实例的资产目录里
@@ -108,6 +110,7 @@ impl AppState {
             releases: Mutex::new(OwnedReleaseRepository::open(&db_path)?),
             provider: MockProvider::new(),
             assets_dir: 产物目录(root),
+            exports_dir: root.join("data").join("exports"),
             identity_assets: Mutex::new(FileIdentityAssetRepository::new(资产根目录(root))),
         })
     }
@@ -180,6 +183,8 @@ pub fn run() {
             studio::list_identity_assets,
             studio::list_artifacts,
             studio::get_artifact_provenance,
+            studio::read_artifact_content,
+            studio::export_artifact,
             task::list_tasks,
             task::get_task_detail,
             task::pause_task,

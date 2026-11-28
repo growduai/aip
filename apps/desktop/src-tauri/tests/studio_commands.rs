@@ -9,8 +9,9 @@
 mod common;
 
 use v_people_desktop_lib::studio::{
-    create_studio_task_of, express_multimodal_of, get_artifact_provenance_of,
-    list_artifacts_of, list_identity_assets_of, run_studio_task_of,
+    create_studio_task_of, export_artifact_of, express_multimodal_of,
+    get_artifact_provenance_of, list_artifacts_of, list_identity_assets_of, read_artifact_content_of,
+    run_studio_task_of,
 };
 use vp_domain::artifact::Modality;
 use vp_domain::expression_asset::{
@@ -144,6 +145,8 @@ const REGISTERED_COMMANDS: &[&str] = &[
     "list_identity_assets",
     "list_artifacts",
     "get_artifact_provenance",
+    "read_artifact_content",
+    "export_artifact",
 ];
 
 /// 授权有效期：覆盖到很久以后，让资产在测试期间一直可用。
@@ -254,6 +257,125 @@ fn 身份资产能被列出来() {
     assert_eq!(列表.len(), 2);
     assert!(列表.iter().any(|资产| 资产.asset_id == "voice-001"));
     assert!(列表.iter().any(|资产| 资产.asset_id == "visual-001"));
+}
+
+#[test]
+fn 读文本产物能拿到正文() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into())
+        .expect("创建任务应当成功");
+    let 结局 = run_studio_task_of(&state, task.task_id.clone()).expect("跑任务应当成功");
+
+    let 内容 = read_artifact_content_of(&state, 结局.artifacts[0].artifact_id.clone())
+        .expect("读取产物内容应当成功");
+
+    assert_eq!(内容.mime_type, "text/markdown");
+    assert!(
+        内容.data_base64.is_none(),
+        "文本产物不给二进制，那是图片音频那些的活"
+    );
+    let 正文 = 内容.text.expect("文本产物要有正文");
+    assert!(正文.contains("逻辑解码"), "正文要真的是产物内容：{正文}");
+}
+
+#[test]
+fn 读图像产物给的是base64() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+    装身份资产(&state);
+
+    let 结局 = express_multimodal_of(
+        &state,
+        "讲讲逻辑解码".into(),
+        vec![Modality::Image],
+        vec![],
+    )
+    .expect("多模态表达应当成功");
+
+    let 内容 = read_artifact_content_of(&state, 结局.artifacts[0].artifact_id.clone())
+        .expect("读取产物内容应当成功");
+
+    assert_eq!(内容.mime_type, "image/png");
+    assert!(内容.text.is_none(), "图像产物没有正文可读");
+    let 编码 = 内容.data_base64.expect("图像产物要给二进制");
+    assert!(
+        编码.starts_with("iVBORw0KGgo"),
+        "PNG 的 base64 头要对，实际：{}",
+        &编码[..编码.len().min(20)]
+    );
+}
+
+#[test]
+fn 读视频产物给的是分镜清单正文() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+    装身份资产(&state);
+
+    let 结局 = express_multimodal_of(&state, "讲讲逻辑解码".into(), vec![Modality::Video], vec![])
+        .expect("多模态表达应当成功");
+
+    let 内容 = read_artifact_content_of(&state, 结局.artifacts[0].artifact_id.clone())
+        .expect("读取产物内容应当成功");
+
+    assert_eq!(内容.mime_type, "application/json");
+    assert!(
+        内容.data_base64.is_none(),
+        "分镜清单是 JSON，给正文而不是二进制"
+    );
+    let 正文 = 内容.text.expect("分镜清单要有正文");
+    assert!(正文.contains("shots"), "正文要真的是分镜清单：{正文}");
+}
+
+#[test]
+fn 读不存在的产物会报错() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    // 先造一个真产物：查错标识时要报错，而不是把别的产物端出来。
+    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into())
+        .expect("创建任务应当成功");
+    run_studio_task_of(&state, task.task_id).expect("跑任务应当成功");
+
+    assert!(read_artifact_content_of(&state, "不存在的产物".into()).is_err());
+}
+
+#[test]
+fn 导出产物会复制一份出来且不动原件() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into())
+        .expect("创建任务应当成功");
+    let 结局 = run_studio_task_of(&state, task.task_id.clone()).expect("跑任务应当成功");
+    let 产物 = &结局.artifacts[0];
+
+    let 导出路径 = export_artifact_of(&state, 产物.artifact_id.clone()).expect("导出应当成功");
+
+    let 导出 = std::path::PathBuf::from(&导出路径);
+    assert!(导出.exists(), "导出件要真的在磁盘上：{导出路径}");
+    assert!(
+        导出.starts_with(&state.exports_dir),
+        "导出件要落在导出目录里，实际：{导出路径}"
+    );
+    assert_eq!(
+        std::fs::read(&导出).expect("读导出件"),
+        std::fs::read(&产物.path).expect("读原件"),
+        "导出件和原件内容要一致"
+    );
+    assert!(
+        std::path::Path::new(&产物.path).exists(),
+        "原件不能被导出动作动到"
+    );
+}
+
+#[test]
+fn 导出不存在的产物会报错() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    assert!(export_artifact_of(&state, "不存在的产物".into()).is_err());
 }
 
 fn contract_path() -> std::path::PathBuf {
