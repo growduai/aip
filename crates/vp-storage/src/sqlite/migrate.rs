@@ -58,10 +58,22 @@ pub fn current_schema_version(conn: &Connection) -> Result<i64, StorageError> {
 ///
 /// 重复调用是幂等的：已应用的版本会被跳过。
 pub fn apply_migrations(conn: &Connection) -> Result<Vec<i64>, StorageError> {
+    apply_migration_list(conn, migrations())
+}
+
+/// 按给定的迁移清单执行迁移。
+///
+/// 拆出来是为了能测「迁移失败」这条路径：内置清单里的迁移都是好的，
+/// 测不出失败时到底发生了什么（`v-people-single-machine-architecture-v1.2.md`
+/// §10.3 要求迁移失败时保留原数据库）。
+pub fn apply_migration_list(
+    conn: &Connection,
+    清单: &[Migration],
+) -> Result<Vec<i64>, StorageError> {
     let mut current = current_schema_version(conn)?;
     let mut applied = Vec::new();
 
-    for migration in migrations() {
+    for migration in 清单 {
         if migration.version <= current {
             continue;
         }
@@ -154,5 +166,68 @@ mod tests {
         apply_migrations(&conn).unwrap();
         let 第二次 = apply_migrations(&conn).unwrap();
         assert!(第二次.is_empty(), "已应用的迁移不该再跑一遍");
+    }
+
+    #[test]
+    fn 迁移失败时回滚到上一个版本() {
+        let conn = Connection::open_in_memory().unwrap();
+        let 清单 = [
+            Migration {
+                version: 1,
+                name: "建表",
+                sql: "CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+                      CREATE TABLE t (a INTEGER);",
+            },
+            Migration {
+                version: 2,
+                name: "坏迁移",
+                sql: "这不是 SQL",
+            },
+        ];
+
+        let 结果 = apply_migration_list(&conn, &清单);
+
+        assert!(结果.is_err(), "坏迁移该报错");
+        assert_eq!(
+            current_schema_version(&conn).unwrap(),
+            1,
+            "失败要回滚，库要停在旧版本上"
+        );
+        let 表在: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 't'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(表在, 1, "已经成功的迁移要留下");
+    }
+
+    #[test]
+    fn 失败的迁移不留下半截表() {
+        let conn = Connection::open_in_memory().unwrap();
+        let 清单 = [
+            Migration {
+                version: 1,
+                name: "建表",
+                sql: "CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);",
+            },
+            Migration {
+                version: 2,
+                name: "半截迁移",
+                sql: "CREATE TABLE 好表 (a INTEGER); 这不是 SQL;",
+            },
+        ];
+
+        let _ = apply_migration_list(&conn, &清单);
+
+        let 表在: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = '好表'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(表在, 0, "失败的那次迁移不能留下半截表");
     }
 }

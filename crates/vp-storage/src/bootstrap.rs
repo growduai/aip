@@ -63,7 +63,9 @@ pub fn ensure_instance(root: &Path, display_name: &str) -> Result<InstanceInfo, 
 
     let db_path = database_path(root);
     let conn = open_database(&db_path)?;
-    apply_migrations(&conn)?;
+    // 迁移失败要给恢复路径：数据在事务里回滚了，原库是好的，
+    // 但用户得知道怎么回去（`v-people-single-machine-architecture-v1.2.md` §10.3）。
+    apply_migrations(&conn).map_err(|错误| 加上恢复指引(root, 错误))?;
     let schema_version = current_schema_version(&conn)?;
 
     let (instance_id, person_id) = read_or_create_identity(&conn)?;
@@ -80,6 +82,32 @@ pub fn ensure_instance(root: &Path, display_name: &str) -> Result<InstanceInfo, 
         schema_version,
         person_created,
     })
+}
+
+/// 迁移失败时补上恢复路径。
+///
+/// 只处理迁移错误：别的错误跟恢复路径无关，原样带过去。
+fn 加上恢复指引(root: &Path, 错误: StorageError) -> StorageError {
+    match 错误 {
+        StorageError::Migration { version, source } => {
+            let 指引 = match crate::backup::list_backups(root)
+                .ok()
+                .and_then(|列表| 列表.into_iter().next())
+            {
+                Some(备份) => format!(
+                    "数据已回滚，原库完好；升级前的备份在 {}，可以在设置页「备份恢复」里换回去。",
+                    备份.path
+                ),
+                None => "数据已回滚，原库完好；这次没有自动备份，请另找途径恢复。".to_string(),
+            };
+            StorageError::MigrationFailed {
+                version,
+                source,
+                recovery: 指引,
+            }
+        }
+        其他 => 其他,
+    }
 }
 
 /// 创建实例的目录结构。
@@ -187,4 +215,42 @@ fn write_meta(conn: &rusqlite::Connection, key: &str, value: &str) -> Result<(),
         rusqlite::params![key, value],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 不是迁移的错误原样带过去() {
+        let 错误 = 加上恢复指引(
+            Path::new("/tmp"),
+            StorageError::InvalidData("别的毛病".into()),
+        );
+
+        assert!(
+            matches!(错误, StorageError::InvalidData(_)),
+            "别的错误不该被改写"
+        );
+    }
+
+    #[test]
+    fn 迁移失败时补上恢复路径() {
+        let 临时 = std::env::temp_dir().join(format!("vp-bootstrap-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&临时).expect("建临时目录");
+
+        let 错误 = 加上恢复指引(
+            &临时,
+            StorageError::Migration {
+                version: 3,
+                source: rusqlite::Error::InvalidQuery,
+            },
+        );
+        let 文本 = 错误.to_string();
+
+        assert!(文本.contains("回滚"), "要说清数据是好的：{文本}");
+        assert!(文本.contains("备份"), "要说清恢复路径：{文本}");
+
+        std::fs::remove_dir_all(&临时).ok();
+    }
 }

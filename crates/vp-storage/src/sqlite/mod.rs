@@ -9,7 +9,9 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-pub use migrate::{apply_migrations, current_schema_version, migrations, Migration};
+pub use migrate::{
+    apply_migration_list, apply_migrations, current_schema_version, migrations, Migration,
+};
 
 use crate::error::StorageError;
 
