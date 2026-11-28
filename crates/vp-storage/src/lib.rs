@@ -9,6 +9,7 @@ pub mod diagnostics;
 pub mod error;
 pub mod instance_lock;
 pub mod repository;
+pub mod setup;
 pub mod sqlite;
 
 pub use error::StorageError;
