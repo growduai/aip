@@ -6,5 +6,7 @@
 //! P3 只有文本；P5 起补上语音、图像与视频（`kernel.md` §13.6）。
 
 pub mod text;
+pub mod voice;
 
 pub use text::TextAdapter;
+pub use voice::VoiceAdapter;

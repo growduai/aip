@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use vp_domain::artifact::{Artifact, KnowledgeClaimRef, Modality, Provenance};
 use vp_domain::content_ir::ContentIr;
@@ -67,6 +67,11 @@ pub struct RenderContext<'a> {
     /// 授权检查按它判禁止范围：这次要往哪儿发、发给谁，
     /// 都在范围里写着。
     pub scopes: &'a [String],
+    /// 出活时刻：授权有效期按它判。
+    ///
+    /// 时刻由调用方给，不在适配器里现取——否则「授权过期要拒绝」
+    /// 这条规则没法被测试固定住。
+    pub now: DateTime<Utc>,
 }
 
 /// 一次表达请求。
@@ -272,6 +277,7 @@ impl<'a> ExpressionRuntime<'a> {
         let 上下文 = RenderContext {
             assets: &request.assets,
             scopes: &request.scopes,
+            now: Utc::now(),
         };
         let 字节 = self
             .adapter
