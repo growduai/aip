@@ -8,7 +8,7 @@
 
 use vp_agent_runtime::ExecutionRequest;
 use vp_domain::conversation::{Conversation, Message, MessageRole};
-use vp_domain::ports::{RepositoryError, SkillRepository};
+use vp_domain::ports::{MemoryRepository, RepositoryError, SkillRepository};
 use vp_domain::task::Task;
 
 use crate::services::env::{ExecutionEnv, 对话模板版本, 隐私策略版本};
@@ -31,6 +31,9 @@ pub enum ChatError {
 
     #[error("技能服务错误：{0}")]
     Skill(#[from] crate::services::skill::SkillServiceError),
+
+    #[error("记忆运行时错误：{0}")]
+    Memory(#[from] vp_memory_runtime::MemoryError),
 }
 
 /// 一轮对话的结果。
@@ -45,16 +48,28 @@ pub struct ChatOutcome {
     pub task: Task,
 }
 
+/// 一次最多带进上下文的记忆条数。
+///
+/// 记忆是上下文的一部分，不是全部：带太多会把这次请求撑爆，
+/// 也把不相关的经验一股脑塞给模型。
+const 记忆条数: usize = 5;
+
 /// 对话编排服务。
 pub struct ChatService<'a> {
     env: &'a ExecutionEnv<'a>,
     /// 技能仓储。没挂上的话不挑技能，任务的技能版本就是空的。
     skills: Option<&'a dyn SkillRepository>,
+    /// 记忆仓储。没挂上的话不检索记忆，执行上下文里的记忆选择就是空的。
+    memory: Option<&'a dyn MemoryRepository>,
 }
 
 impl<'a> ChatService<'a> {
     pub fn new(env: &'a ExecutionEnv<'a>) -> Self {
-        Self { env, skills: None }
+        Self {
+            env,
+            skills: None,
+            memory: None,
+        }
     }
 
     /// 挂上技能仓储。
@@ -63,6 +78,16 @@ impl<'a> ChatService<'a> {
     /// 技能的工作流也会成为这次执行的计划。
     pub fn with_skills(mut self, skills: &'a dyn SkillRepository) -> Self {
         self.skills = Some(skills);
+        self
+    }
+
+    /// 挂上记忆仓储。
+    ///
+    /// 挂上之后，这次对话会按用户说的话检索长期记忆，
+    /// 选中的记忆进执行上下文（标识与版本），
+    /// 正文也跟着进提示——数字人才真的「用记忆说话」。
+    pub fn with_memory(mut self, memory: &'a dyn MemoryRepository) -> Self {
+        self.memory = Some(memory);
         self
     }
 
@@ -190,6 +215,16 @@ impl<'a> ChatService<'a> {
             .env
             .freeze_knowledge_snapshot(person_id, &new_id("ks"))?;
 
+        // 检索记忆：按用户这句话找相关长期记忆。
+        // 记忆是给模型看的内容，正文也跟着进上下文。
+        let 记忆 = match self.memory {
+            Some(仓储) => {
+                let 运行时 = vp_memory_runtime::runtime::MemoryRuntime::new(仓储);
+                运行时.retrieve(person_id, user_request, 记忆条数)?
+            }
+            None => Vec::new(),
+        };
+
         // 挑技能：工作流说它服务这个任务类型，就用它。
         // 挑不到就不填——执行上下文里的技能版本该是空的。
         let 技能 = match self.skills {
@@ -209,7 +244,14 @@ impl<'a> ChatService<'a> {
             model_id: capability.model_id,
             model_version: capability.model_version,
             parameters: Default::default(),
-            memory_selection: Vec::new(),
+            memory_selection: 记忆
+                .iter()
+                .map(|条目| vp_domain::task::MemorySelection {
+                    memory_id: 条目.memory_id.clone(),
+                    version: 条目.version as i64,
+                })
+                .collect(),
+            memory_context: 记忆.iter().map(|条目| 条目.content.clone()).collect(),
             skill_versions: 技能
                 .as_ref()
                 .map(|选中| vec![选中.引用.clone()])

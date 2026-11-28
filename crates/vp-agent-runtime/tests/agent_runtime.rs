@@ -91,6 +91,7 @@ fn 请求() -> ExecutionRequest {
         model_version: Some("1.0.0".to_string()),
         parameters: BTreeMap::new(),
         memory_selection: Vec::new(),
+        memory_context: Vec::new(),
         skill_versions: Vec::new(),
         tool_versions: Vec::new(),
         privacy_policy_version: "privacy-001".to_string(),

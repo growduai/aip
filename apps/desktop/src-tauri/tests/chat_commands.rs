@@ -196,3 +196,88 @@ fn 契约文件里的命令与注册的命令一一对应() {
         );
     }
 }
+
+#[test]
+fn 对话会检索到相关长期记忆并记进执行上下文() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    // 先落一条已确认的记忆，内容与这次提问相关。
+    let 候选 = v_people_desktop_lib::memory::propose_memory_of(
+        &state,
+        v_people_desktop_lib::memory::ProposeMemoryRequest {
+            memory_type: vp_domain::memory::MemoryKind::Experience,
+            content: "用户长期研究 PostgreSQL 内核，尤其关注逻辑解码与执行器实现".into(),
+            confidence: Some(0.9),
+            triage: vp_memory_runtime::MemoryTriage::Experience,
+            source_kind: "conversation".into(),
+            source_reference: None,
+        },
+    )
+    .expect("提记忆候选应当成功");
+    v_people_desktop_lib::memory::confirm_memory_of(&state, 候选.memory_id.clone(), None)
+        .expect("确认记忆应当成功");
+
+    let conversation = create_conversation_of(&state, None).expect("开一段对话");
+    let 结局 = send_message_of(
+        &state,
+        conversation.conversation_id.clone(),
+        "PostgreSQL 的逻辑解码怎么实现？".into(),
+    )
+    .expect("发送应当成功");
+
+    let 详情 = v_people_desktop_lib::task::get_task_detail_of(&state, 结局.task.task_id.clone())
+        .expect("读取任务详情");
+    let 上下文 = 详情.context.expect("执行上下文应当已经落库");
+
+    assert_eq!(
+        上下文.memory_selection.len(),
+        1,
+        "相关记忆要进执行上下文"
+    );
+    assert_eq!(上下文.memory_selection[0].memory_id, 候选.memory_id);
+
+    // 记忆正文还得让模型看得见：它跟着进这一步的输入。
+    let 步骤载荷 = 详情.steps[0]
+        .payload
+        .clone()
+        .expect("步骤要有输入");
+    assert!(
+        步骤载荷.contains("逻辑解码与执行器实现"),
+        "记忆正文要进提示：{步骤载荷}"
+    );
+}
+
+#[test]
+fn 提问不相关时不会硬塞记忆() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    let 候选 = v_people_desktop_lib::memory::propose_memory_of(
+        &state,
+        v_people_desktop_lib::memory::ProposeMemoryRequest {
+            memory_type: vp_domain::memory::MemoryKind::Experience,
+            content: "用户长期研究 PostgreSQL 内核".into(),
+            confidence: Some(0.9),
+            triage: vp_memory_runtime::MemoryTriage::Experience,
+            source_kind: "conversation".into(),
+            source_reference: None,
+        },
+    )
+    .expect("提记忆候选应当成功");
+    v_people_desktop_lib::memory::confirm_memory_of(&state, 候选.memory_id.clone(), None)
+        .expect("确认记忆应当成功");
+
+    let conversation = create_conversation_of(&state, None).expect("开一段对话");
+    let 结局 = send_message_of(&state, conversation.conversation_id.clone(), "今天天气怎么样？".into())
+        .expect("发送应当成功");
+
+    let 详情 = v_people_desktop_lib::task::get_task_detail_of(&state, 结局.task.task_id.clone())
+        .expect("读取任务详情");
+    let 上下文 = 详情.context.expect("执行上下文应当已经落库");
+
+    assert!(
+        上下文.memory_selection.is_empty(),
+        "不相关就不该带记忆进上下文"
+    );
+}

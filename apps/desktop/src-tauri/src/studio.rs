@@ -137,7 +137,9 @@ pub fn create_studio_task_of(
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
-    let 服务 = StudioService::new(&环境).with_skills(&*仓储.skills);
+    let 服务 = StudioService::new(&环境)
+        .with_skills(&*仓储.skills)
+        .with_memory(&*仓储.memory);
     let person_id = state.instance.person_id.clone();
 
     服务
@@ -156,7 +158,9 @@ pub fn run_studio_task_of(state: &AppState, task_id: String) -> Result<StudioRun
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
-    let 服务 = StudioService::new(&环境).with_skills(&*仓储.skills);
+    let 服务 = StudioService::new(&环境)
+        .with_skills(&*仓储.skills)
+        .with_memory(&*仓储.memory);
 
     let 结局 = 服务.run(&task_id).map_err(to_string)?;
 
@@ -279,7 +283,9 @@ pub fn list_artifacts_of(state: &AppState) -> Result<Vec<Artifact>, String> {
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
-    let 服务 = StudioService::new(&环境).with_skills(&*仓储.skills);
+    let 服务 = StudioService::new(&环境)
+        .with_skills(&*仓储.skills)
+        .with_memory(&*仓储.memory);
     let person_id = state.instance.person_id.clone();
 
     服务.artifacts(&person_id).map_err(to_string)
@@ -302,7 +308,9 @@ pub fn get_artifact_provenance_of(
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
-    let 服务 = StudioService::new(&环境).with_skills(&*仓储.skills);
+    let 服务 = StudioService::new(&环境)
+        .with_skills(&*仓储.skills)
+        .with_memory(&*仓储.memory);
 
     服务.provenance(&artifact_id).map_err(to_string)
 }

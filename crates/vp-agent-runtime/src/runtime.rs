@@ -77,6 +77,11 @@ pub struct ExecutionRequest {
     pub parameters: BTreeMap<String, String>,
     /// 实际使用的记忆。
     pub memory_selection: Vec<MemorySelection>,
+    /// 进入上下文的记忆正文。
+    ///
+    /// 执行上下文只记记忆的标识与版本（那是冻结的事实），
+    /// 正文另走这一项——它是要给模型看的内容。
+    pub memory_context: Vec<String>,
     /// 实际使用的技能版本。
     pub skill_versions: Vec<SkillVersionRef>,
     /// 实际使用的工具版本。
@@ -231,6 +236,13 @@ impl<'a> AgentRuntime<'a> {
 
         for (序号, plan_step) in plan.steps.iter().enumerate() {
             let 输入 = plan_step.resolve(&request.user_request, &历史.join("\n"), &提示);
+            // 记忆正文跟着进这一步的输入：模型得看得见，
+            // 才谈得上「用记忆说话」。
+            let 输入 = if request.memory_context.is_empty() {
+                输入
+            } else {
+                format!("{输入}\n\n【长期记忆】\n{}", request.memory_context.join("\n"))
+            };
             let mut step = TaskStep::new(
                 request.task_id.clone(),
                 format!("{}-step-{序号}", request.task_id),
