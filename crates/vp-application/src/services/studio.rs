@@ -5,7 +5,7 @@
 
 use vp_agent_runtime::ExecutionRequest;
 use vp_domain::artifact::Artifact;
-use vp_domain::ports::RepositoryError;
+use vp_domain::ports::{RepositoryError, SkillRepository};
 use vp_domain::task::Task;
 
 use crate::services::chat::new_id;
@@ -26,6 +26,9 @@ pub enum StudioError {
 
     #[error("创作要求为空")]
     EmptyInput,
+
+    #[error("技能服务错误：{0}")]
+    Skill(#[from] crate::services::skill::SkillServiceError),
 }
 
 /// 一次创作的结果。
@@ -41,11 +44,22 @@ pub struct StudioOutcome {
 /// 创作编排服务。
 pub struct StudioService<'a> {
     env: &'a ExecutionEnv<'a>,
+    /// 技能仓储。没挂上的话不挑技能，任务的技能版本就是空的。
+    skills: Option<&'a dyn SkillRepository>,
 }
 
 impl<'a> StudioService<'a> {
     pub fn new(env: &'a ExecutionEnv<'a>) -> Self {
-        Self { env }
+        Self { env, skills: None }
+    }
+
+    /// 挂上技能仓储。
+    ///
+    /// 挂上之后，任务会记下实际用的技能版本，
+    /// 技能的工作流也会成为这次执行的计划。
+    pub fn with_skills(mut self, skills: &'a dyn SkillRepository) -> Self {
+        self.skills = Some(skills);
+        self
     }
 
     /// 建一个创作任务。任务先落库，界面上立刻能看到它。
@@ -127,6 +141,15 @@ impl<'a> StudioService<'a> {
             .env
             .freeze_knowledge_snapshot(&task.person_id, &new_id("ks"))?;
 
+        // 挑技能：工作流说它服务这个任务类型，就用它。
+        // 挑不到就不填——执行上下文里的技能版本该是空的。
+        let 技能 = match self.skills {
+            Some(仓储) => {
+                crate::services::skill::SkillService::new(仓储).挑技能(&task.task_type)?
+            }
+            None => None,
+        };
+
         Ok(ExecutionRequest {
             person_id: task.person_id.clone(),
             task_id: task.task_id.clone(),
@@ -140,11 +163,13 @@ impl<'a> StudioService<'a> {
             model_version: capability.model_version,
             parameters: Default::default(),
             memory_selection: Vec::new(),
-            skill_versions: Vec::new(),
+            skill_versions: 技能
+                .as_ref()
+                .map(|选中| vec![选中.引用.clone()])
+                .unwrap_or_default(),
             tool_versions: Vec::new(),
             privacy_policy_version: 隐私策略版本.to_string(),
-            // 技能的工作流优先于默认计划；没挂技能仓储时就是没有覆盖。
-            plan_override: None,
+            plan_override: 技能.and_then(|选中| 选中.计划),
         })
     }
 }
