@@ -6,6 +6,7 @@ pub mod governance;
 pub mod instance;
 pub mod knowledge;
 pub mod memory;
+pub mod multimodal;
 pub mod persona;
 pub mod studio;
 pub mod task;
