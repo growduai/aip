@@ -77,6 +77,18 @@ pub enum ProviderKind {
 }
 
 impl ProviderKind {
+    /// 全部种类。
+    pub fn all() -> Vec<ProviderKind> {
+        vec![
+            ProviderKind::Llm,
+            ProviderKind::Embedding,
+            ProviderKind::Asr,
+            ProviderKind::Tts,
+            ProviderKind::Image,
+            ProviderKind::Video,
+        ]
+    }
+
     /// 稳定标识，用于持久化与跨文档契约。
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -87,6 +99,16 @@ impl ProviderKind {
             ProviderKind::Image => "image",
             ProviderKind::Video => "video",
         }
+    }
+
+    /// 从持久化字符串解析。
+    ///
+    /// 解析不了就是解析不了，不猜——猜错了会让库里躺着一条
+    /// 谁也认不出的配置。
+    pub fn parse(text: &str) -> Option<ProviderKind> {
+        ProviderKind::all()
+            .into_iter()
+            .find(|kind| kind.as_str() == text)
     }
 
     /// 这个种类是不是生成文本的。

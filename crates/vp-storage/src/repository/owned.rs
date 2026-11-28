@@ -23,8 +23,9 @@ use vp_domain::ports::{
     ArtifactRepository, AuditRepository, ConversationRepository, EvaluationRepository,
     FeedbackRepository, KnowledgeRepository, KnowledgeSearchRepository, MemoryRepository,
     PersonRepository, PersonaRepository, ProposalRepository, ReleaseRepository, RepositoryError,
-    SkillRepository, TaskRepository,
+    SettingsRepository, SkillRepository, TaskRepository,
 };
+use vp_domain::settings::{CapabilityConfig, ModelProfile, ProviderConfig};
 use vp_domain::skill::{Skill, SkillVersion};
 use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
@@ -34,7 +35,7 @@ use crate::repository::{
     SqliteEvaluationRepository, SqliteFeedbackRepository, SqliteKnowledgeRepository,
     SqliteKnowledgeSearchRepository, SqliteMemoryRepository, SqlitePersonaRepository,
     SqlitePersonRepository, SqliteProposalRepository, SqliteReleaseRepository,
-    SqliteSkillRepository, SqliteTaskRepository,
+    SqliteSettingsRepository, SqliteSkillRepository, SqliteTaskRepository,
 };
 
 /// 自持连接的数字人仓储。
@@ -260,6 +261,74 @@ impl SkillRepository for OwnedSkillRepository {
 
     fn latest_version(&self, skill_id: &str) -> Result<Option<SkillVersion>, RepositoryError> {
         SqliteSkillRepository::new(&self.conn).latest_version(skill_id)
+    }
+}
+
+/// 自持连接的配置仓储。
+#[derive(Debug)]
+pub struct OwnedSettingsRepository {
+    conn: Connection,
+}
+
+impl OwnedSettingsRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl SettingsRepository for OwnedSettingsRepository {
+    fn save_provider(&self, provider: &ProviderConfig) -> Result<(), RepositoryError> {
+        SqliteSettingsRepository::new(&self.conn).save_provider(provider)
+    }
+
+    fn load_provider(&self, provider_id: &str) -> Result<Option<ProviderConfig>, RepositoryError> {
+        SqliteSettingsRepository::new(&self.conn).load_provider(provider_id)
+    }
+
+    fn list_providers(&self) -> Result<Vec<ProviderConfig>, RepositoryError> {
+        SqliteSettingsRepository::new(&self.conn).list_providers()
+    }
+
+    fn save_model_profile(&self, profile: &ModelProfile) -> Result<(), RepositoryError> {
+        SqliteSettingsRepository::new(&self.conn).save_model_profile(profile)
+    }
+
+    fn load_model_profile(
+        &self,
+        model_profile_id: &str,
+    ) -> Result<Option<ModelProfile>, RepositoryError> {
+        SqliteSettingsRepository::new(&self.conn).load_model_profile(model_profile_id)
+    }
+
+    fn list_model_profiles(
+        &self,
+        provider_id: Option<&str>,
+    ) -> Result<Vec<ModelProfile>, RepositoryError> {
+        SqliteSettingsRepository::new(&self.conn).list_model_profiles(provider_id)
+    }
+
+    fn save_capability_config(
+        &self,
+        config: &CapabilityConfig,
+    ) -> Result<(), RepositoryError> {
+        SqliteSettingsRepository::new(&self.conn).save_capability_config(config)
+    }
+
+    fn load_capability_config(
+        &self,
+        capability_config_id: &str,
+    ) -> Result<Option<CapabilityConfig>, RepositoryError> {
+        SqliteSettingsRepository::new(&self.conn).load_capability_config(capability_config_id)
+    }
+
+    fn list_capability_configs(
+        &self,
+        person_id: Option<&str>,
+    ) -> Result<Vec<CapabilityConfig>, RepositoryError> {
+        SqliteSettingsRepository::new(&self.conn).list_capability_configs(person_id)
     }
 }
 
