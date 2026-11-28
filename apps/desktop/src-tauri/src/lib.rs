@@ -11,6 +11,7 @@ pub mod execution;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
+pub mod settings;
 pub mod studio;
 pub mod task;
 
@@ -25,7 +26,7 @@ use vp_storage::repository::{
     OwnedConversationRepository, OwnedEvaluationRepository, OwnedFeedbackRepository,
     OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository, OwnedMemoryRepository,
     OwnedPersonaRepository, OwnedPersonRepository, OwnedProposalRepository, OwnedReleaseRepository,
-    OwnedTaskRepository,
+    OwnedSettingsRepository, OwnedTaskRepository,
 };
 use vp_storage::StorageError;
 
@@ -76,6 +77,8 @@ pub struct AppState {
     pub assets_dir: PathBuf,
     /// 导出目录：作品从这里被拷出去，原件不动。
     pub exports_dir: PathBuf,
+    /// 配置仓储：模型供应方、模型档案与能力配置。
+    pub settings: Mutex<OwnedSettingsRepository>,
     /// 身份资产仓储。
     ///
     /// 声音与视觉身份资产是文件，落在实例的资产目录里
@@ -111,6 +114,7 @@ impl AppState {
             provider: MockProvider::new(),
             assets_dir: 产物目录(root),
             exports_dir: root.join("data").join("exports"),
+            settings: Mutex::new(OwnedSettingsRepository::open(&db_path)?),
             identity_assets: Mutex::new(FileIdentityAssetRepository::new(资产根目录(root))),
         })
     }
@@ -193,6 +197,14 @@ pub fn run() {
             task::retry_task,
             task::delete_task,
             task::recover_tasks,
+            settings::list_provider_configs,
+            settings::save_provider_config,
+            settings::list_model_profiles,
+            settings::save_model_profile,
+            settings::list_capability_configs,
+            settings::get_capability_config,
+            settings::set_capability_switch,
+            settings::list_instance_paths,
         ])
         .setup(|app| {
             // 一个应用实例对应一个独立的数据目录（kernel.md §11）。
