@@ -27,6 +27,7 @@ UI = "ui.md"
 SINGLE = "v-people-single-machine-architecture-v1.2.md"
 LEGACY = "v-people-architecture-v1.0.md"
 ALIGN = "docs/design-alignment-v1.0.md"
+README = "README.md"
 
 # ---------------------------------------------------------------- 契约常量
 # 这些值是 SSOT。任何一份文档里的同一枚举必须与此完全一致。
@@ -410,6 +411,75 @@ def check_multimodal_contract(files: dict[str, str], rep: Report) -> None:
         )
 
 
+def check_multimodal_ui_contract(files: dict[str, str], rep: Report) -> None:
+    """P5 界面契约：顶栏与作品抽屉的要素必须在 ui.md 里写全。
+
+    这两条是 P5 新增的界面契约：实现按 ui.md 走，文档也得有同一套说法。
+    守卫用字面量守，不从代码里取——生产代码一改，守卫跟着改就永远是绿的。
+    """
+    print("\n[13] P5 界面契约（顶栏与作品抽屉）")
+    ui = files.get(UI, "")
+    readme = files.get(README, "")
+
+    # ui.md §2.3 顶栏七项，缺一项界面上就少一处入口。
+    topbar_items = [
+        "当前页面名称",
+        "页面描述或辅助信息",
+        "当前实例状态",
+        "全局设置入口",
+        "作品抽屉入口",
+        "备份入口",
+        "帮助入口",
+    ]
+    missing_topbar = [item for item in topbar_items if item not in ui]
+    rep.check(
+        not missing_topbar,
+        f"ui.md: 顶栏要素齐全（{len(topbar_items)} 项）",
+        f"缺 {missing_topbar}",
+    )
+
+    # 作品抽屉在 §5.6，不在 §5.5（§5.5 是错误状态）。
+    rep.check(
+        "## 5.6 作品抽屉" in ui,
+        "ui.md: 有作品抽屉一节",
+    )
+    rep.check(
+        "作品抽屉入口**（见 §5.6）" in ui,
+        "ui.md: 顶栏的作品抽屉入口指向 §5.6",
+        "交叉引用指错了地方",
+    )
+
+    # 抽屉的五项能力。
+    drawer_items = [
+        "按类型（文章 / 音频 / 图像 / 视频）和时间筛选",
+        "点击作品进入预览：正文 / 播放 / 导出",
+        "展开「溯源」面板",
+        "关闭抽屉不丢失当前页面状态",
+    ]
+    missing_drawer = [item for item in drawer_items if item not in ui]
+    rep.check(
+        not missing_drawer,
+        f"ui.md: 作品抽屉要素齐全（{len(drawer_items)} 项）",
+        f"缺 {missing_drawer}",
+    )
+
+    # 创作工坊的「我的作品」要指到全局作品抽屉。
+    rep.check(
+        "点击进入全局作品抽屉" in ui,
+        "ui.md: 「我的作品」点击进入全局作品抽屉",
+    )
+
+    # README 得说清 P5 已经做到哪儿。
+    rep.check(
+        "**P5 多模态表达**" in readme,
+        "README: 里程碑列表里有 P5",
+    )
+    rep.check(
+        "## 多模态表达（P5 已实现）" in readme,
+        "README: 有 P5 章节",
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -417,7 +487,7 @@ def main() -> int:
     args = ap.parse_args()
 
     root = Path(args.files).resolve()
-    wanted = [KERNEL, UI, SINGLE, LEGACY, ALIGN]
+    wanted = [KERNEL, UI, SINGLE, LEGACY, ALIGN, README]
     files: dict[str, str] = {}
     missing: list[str] = []
     for name in wanted:
@@ -438,6 +508,7 @@ def main() -> int:
         check_cross_document(files, rep)
         check_sql_schema(root, files, rep)
         check_multimodal_contract(files, rep)
+        check_multimodal_ui_contract(files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
