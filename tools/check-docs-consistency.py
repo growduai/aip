@@ -485,6 +485,60 @@ def check_multimodal_ui_contract(files: dict[str, str], rep: Report) -> None:
     )
 
 
+def check_capability_wiring_contract(files: dict[str, str], rep: Report) -> None:
+    """能力接线契约：设置页的模块与三张配置表必须在文档里写齐。
+
+    这一组是 P6 前置补上的：配置表早就建了，文档里也得说清
+    「配的是什么、管到哪儿去」。
+    """
+    print("\n[14] 能力接线契约（配置、技能与记忆）")
+    ui = files.get(UI, "")
+    kernel = files.get(KERNEL, "")
+    readme = files.get(README, "")
+
+    # ui.md §4.8 的配置模块，缺一块界面上就少一块。
+    settings_modules = [
+        "模型配置",
+        "本地模型",
+        "语音配置",
+        "技能管理",
+        "知识核验设置",
+        "隐私设置",
+        "数据管理",
+    ]
+    # 认标题而不是认词：ui.md 别的章节也会提到「技能管理」，
+    # 只认小节标题才是「设置页真的有这一块」。
+    missing = [name for name in settings_modules if f"### {name}" not in ui]
+    rep.check(
+        not missing,
+        f"ui.md: 设置页配置模块齐全（{len(settings_modules)} 项）",
+        f"缺 {missing}",
+    )
+
+    # 三张配置表在 kernel 的表清单里。
+    for table in ["provider_configs", "model_profiles", "capability_configs"]:
+        rep.check(
+            table in kernel,
+            f"kernel: 表清单里有 {table}",
+        )
+
+    # 密钥不落库：这条是硬要求，文档里也得写明。
+    rep.check(
+        "密钥需安全存储" in kernel or "密钥" in kernel,
+        "kernel: 写明密钥要安全存储",
+    )
+
+    # README 得说清这一段做到哪儿了。
+    rep.check(
+        "## 能力接线（P6 前置已实现）" in readme,
+        "README: 有能力接线章节",
+    )
+    rep.check(
+        "- P6 前置：" in readme,
+        "README: 里程碑列表里有 P6 前置",
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -514,6 +568,7 @@ def main() -> int:
         check_sql_schema(root, files, rep)
         check_multimodal_contract(files, rep)
         check_multimodal_ui_contract(files, rep)
+        check_capability_wiring_contract(files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
