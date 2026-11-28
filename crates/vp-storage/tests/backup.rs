@@ -112,6 +112,18 @@ fn 恢复要先摊到待恢复区再在启动时应用() {
         "恢复要先摊在待恢复区，不能在运行时直接覆盖"
     );
 
+    // 摊到待恢复区时，正在用的库还没动：应用开着数据库时换掉它，
+    // 连接会拿着旧文件继续跑。
+    {
+        let conn = open_database(&root.join("data/vpeople.sqlite")).expect("打开数据库");
+        let 名字: String = conn
+            .query_row("SELECT display_name FROM v_people WHERE person_id = 'p1'", [], |row| {
+                row.get(0)
+            })
+            .expect("查名字");
+        assert_eq!(名字, "改过的名字", "摊到待恢复区不该动正在用的库");
+    }
+
     let 应用了 = apply_pending_restore(&root).expect("应用待恢复的备份应当成功");
     assert_eq!(应用了.as_deref(), Some(备份.backup_id.as_str()));
 
