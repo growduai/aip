@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`9326eb5823b82d2049b325b7a3641dbd7402aaca`
+- 提交：`5ce42b4ce66c418555b2a9349f323097ee623db9`
 - 分支：`main`
-- 运行：46157013474（第 1 次尝试）
-- 时间：2026-11-28T14:55:35Z
+- 运行：46170642645（第 1 次尝试）
+- 时间：2026-11-28T17:30:15Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,46 +13,9 @@
 
 ## docs-guard.log
 ```
-  PASS  kernel.md: 反馈分类 8 项齐全
-  PASS  ui.md: 反馈分类 8 项齐全
-  PASS  kernel.md: 评测集 8 项齐全
-  PASS  ui.md: 评测集 8 项齐全
-  PASS  kernel.md: 知识生命周期 7 项齐全
-  PASS  ui.md: 知识生命周期 7 项齐全
-  PASS  kernel.md: 知识核验状态 4 项齐全
-  PASS  ui.md: 知识核验状态 4 项齐全
-  PASS  kernel.md: 记忆类型 6 项齐全
-  PASS  ui.md: 记忆类型 6 项齐全
-
-[4b] 反馈分类计数与表一致
-  PASS  kernel.md: 反馈分类含会话临时类
-  PASS  ui.md: 反馈分类含会话临时类
-  PASS  kernel.md: 反馈分类计数 = 9
-  PASS  ui.md: 反馈分类计数 = 9
-  PASS  v-people-single-machine-architecture-v1.2.md: 反馈分类计数 = 9
-
-[5] 人格四资产
-  PASS  kernel.md: 四资产齐全
-  PASS  ui.md: 四资产齐全
-  PASS  v-people-single-machine-architecture-v1.2.md: 四资产齐全
-
-[6] 数据表清单
-  PASS  kernel: 分组声明计数与实际一致
-  PASS  kernel: 表总数 = 31
-  PASS  single-machine: 表清单与 kernel 逐名一致
-
-[7] 导航页数
-  PASS  ui: 声明 8 个页面
-  PASS  single-machine: 声明 8 页导航
-
-[7b] 任务状态机声明计数与枚举长度一致
-  PASS  kernel: 状态枚举声明 = 12
-  PASS  kernel.md: 任务状态计数表述均为 12
-  PASS  ui.md: 任务状态计数表述均为 12
-  PASS  v-people-single-machine-architecture-v1.2.md: 任务状态计数表述均为 12
-  PASS  v-people-architecture-v1.0.md: 任务状态计数表述均为 12
   PASS  docs/design-alignment-v1.0.md: 任务状态计数表述均为 12
   PASS  README.md: 任务状态计数表述均为 12
+  PASS  docs/ui-debugging-guide.md: 任务状态计数表述均为 12
 
 [8] 跨文档章节引用
   PASS  kernel.md: 章节引用均命中
@@ -61,6 +24,7 @@
   PASS  v-people-architecture-v1.0.md: 章节引用均命中
   PASS  docs/design-alignment-v1.0.md: 章节引用均命中
   PASS  README.md: 章节引用均命中
+  PASS  docs/ui-debugging-guide.md: 章节引用均命中
 
 [9] 失效引用清理
   PASS  无旧文件名引用
@@ -132,13 +96,49 @@
   PASS  README: 讲了备份与恢复
   PASS  README: 讲了诊断
 
-OK: 126 项检查全部通过
+[18] M7 契约（单实例与首次启动向导）
+  PASS  kernel: P6 交付里有「单实例」
+  PASS  kernel: P6 交付里有「首次启动向导」
+  PASS  V1.2: 交付清单勾上了首次启动向导与单实例初始化
+  PASS  README: 专节里讲了「实例锁」
+  PASS  README: 专节里讲了「首次启动向导」
+  PASS  README: 专节里讲了「instance.lock」
+  PASS  手册: 讲了「instance.lock」
+  PASS  手册: 讲了「首次启动向导」
+  PASS  代码: 锁文件名就是 instance.lock
+
+[19] P6 升级契约（迁移失败要有恢复路径）
+  PASS  kernel: P6 交付里有「升级机制」
+  PASS  kernel: P6 交付里写了迁移失败的「恢复路径」
+  PASS  V1.2: 保留了「迁移失败时保留原数据库并提供恢复路径」
+  PASS  V1.2: 保留了「检查应用与数据库 schema 兼容性」
+  PASS  README: 讲了 schema 兼容性检查
+  PASS  手册: 讲了迁移失败怎么办
+
+[20] 顶栏入口契约（备份能点，帮助说清真实原因）
+  PASS  README: 讲了顶栏的一键备份
+  PASS  手册: 讲了顶栏的一键备份
+  PASS  手册: 不再说顶栏备份入口是禁用的
+  PASS  手册: 写明帮助入口的真实原因
+
+[21] 内置技能契约（新实例开箱就有技能）
+  PASS  V1.2: 交付清单勾上了「Agent Runtime 与至少两个可用 Skill」
+  PASS  README: 讲了内置技能
+  PASS  手册: 讲了内置技能
+  PASS  代码: 桌面壳会种下内置技能
+  PASS  代码: 有内置技能 knowledge-qa
+  PASS  代码: 有内置技能 tech-article
+
+[22] 源码编码（前端与脚本不能有替换字符）
+  PASS  源码: 没有替换字符
+
+OK: 160 项检查全部通过
 ```
 
 ## rust-test.log
 ```
 
-test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
 
 [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/vp-task-runtime/719505b67e900586/out/vp_task_runtime-719505b67e900586)
 
@@ -172,8 +172,8 @@ test 执行中且有幂等键的步骤要重试 ... ok
 test 执行中且没有幂等键的步骤要人工处理 ... ok
 test 扫描只找可恢复的任务 ... ok
 test 扫描只看当前数字人的任务 ... ok
-test 找不到当前步骤时退回最后一步 ... ok
 test 扫描给出每个任务的恢复决策 ... ok
+test 找不到当前步骤时退回最后一步 ... ok
 test 没有步骤时从当前步骤继续 ... ok
 test 跳过的步骤之后从下一步继续 ... ok
 
@@ -275,17 +275,49 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 [36mvite v6.4.6 [32mbuilding for production...[36m[39m
 transforming...
-[32m✓[39m 88 modules transformed.
+[32m✓[39m 91 modules transformed.
 rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
-[2mdist/[22m[2massets/[22m[35mindex-D8xUtcrF.css  [39m[1m[2m 25.01 kB[22m[1m[22m[2m │ gzip:   4.20 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-5EjBn2SS.js   [39m[1m[2m344.70 kB[22m[1m[22m[2m │ gzip: 104.62 kB[22m
-[32m✓ built in 1.53s[39m
+[2mdist/[22m[2massets/[22m[35mindex-CG-psGT0.css  [39m[1m[2m 26.74 kB[22m[1m[22m[2m │ gzip:   4.43 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-DhExLfMp.js   [39m[1m[2m348.41 kB[22m[1m[22m[2m │ gzip: 105.81 kB[22m
+[32m✓ built in 2.13s[39m
 ```
 
 ## vitest.log
 ```
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m路径 memory 渲染对应页面
+[22m[39mAn update to MemoryPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to MemoryPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m路径 studio 渲染对应页面
+[22m[39mAn update to StudioPage inside a test was not wrapped in act(...).
+
 When testing, code that causes React state updates should be wrapped into act(...):
 
 act(() => {
@@ -363,48 +395,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 190[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
-[90mstderr[2m | src/app/App.test.tsx[2m > [22m[2m应用根组件[2m > [22m[2m组合外壳与路由
-[22m[39mAn update to HomePage inside a test was not wrapped in act(...).
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 288[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
-When testing, code that causes React state updates should be wrapped into act(...):
-
-act(() => {
-  /* fire events that update state */
-});
-/* assert on the output */
-
-This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
-An update to AppShell inside a test was not wrapped in act(...).
-
-When testing, code that causes React state updates should be wrapped into act(...):
-
-act(() => {
-  /* fire events that update state */
-});
-/* assert on the output */
-
-This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
-An update to HomePage inside a test was not wrapped in act(...).
-
-When testing, code that causes React state updates should be wrapped into act(...):
-
-act(() => {
-  /* fire events that update state */
-});
-/* assert on the output */
-
-This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
-
- [32m✓[39m src/app/App.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 92[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
-
-[2m Test Files [22m [1m[32m25 passed[39m[22m[90m (25)[39m
-[2m      Tests [22m [1m[32m215 passed[39m[22m[90m (215)[39m
-[2m   Start at [22m 14:54:15
-[2m   Duration [22m 22.73s[2m (transform 840ms, setup 974ms, collect 2.55s, tests 7.23s, environment 6.91s, prepare 2.18s)[22m
+[2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
+[2m      Tests [22m [1m[32m227 passed[39m[22m[90m (227)[39m
+[2m   Start at [22m 17:28:38
+[2m   Duration [22m 35.92s[2m (transform 977ms, setup 1.68s, collect 3.44s, tests 11.52s, environment 11.63s, prepare 3.30s)[22m
 
 ```
 
