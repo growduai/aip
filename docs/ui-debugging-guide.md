@@ -47,10 +47,10 @@
 | Windows SDK | 必须装（Windows，链接 `kernel32.lib` 等） | 见 §2.3.1 |
 | Python | 3（只跑文档守卫时需要） | `python --version` |
 
-> **注意**：`Cargo.toml` 里写的 `rust-version = "1.82"` **已经过期**。
-> 它是 workspace 自己的声明，但依赖树里 `tauri 2.12.7` 要求 rustc 1.90、
-> `uuid 1.29.3` 与 `zip 9.8.2` 要求 rustc 1.89。用 1.82 或 1.88 的工具链
-> 构建会直接失败：
+> **注意**：`Cargo.toml` 里写的 `rust-version` 早先是 `"1.82"`，**已经改成
+> `"1.90"`**，与依赖树的真实要求对齐：依赖里 `tauri 2.12.7` 要求 rustc 1.90、
+> `uuid 1.29.3` 与 `zip 9.8.2` 要求 rustc 1.89。声明 1.82 时用 1.82 或 1.88 的
+> 工具链构建会直接失败：
 >
 > ```text
 > error: rustc 1.88.0 is not supported by the following packages:
