@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
 import { NAVIGATION } from '../../app/navigation';
 import { PAGE_LAYOUTS } from '../../app/pageLayouts';
 import { useArtifactDrawer } from '../../app/providers/ArtifactDrawerProvider';
+import { createBackup } from '../../services/backup';
 import type { InstanceView } from '../../hooks/useInstanceInfo';
 
 /**
@@ -11,15 +13,29 @@ import type { InstanceView } from '../../hooks/useInstanceInfo';
  * 依据 `ui.md` §2.3：当前页面名称、页面描述或辅助信息、
  * 当前实例状态、全局设置入口、作品抽屉入口、备份入口、帮助入口。
  *
- * 备份与帮助后端还没有对应命令，这里做成禁用态并写明原因——
- * 摆一个点了没反应的按钮，不如让人一眼看出它还没接入。
+ * 备份入口做的是**一键备份**：建一份当前实例的备份
+ * （`v-people-single-machine-architecture-v1.2.md` §10.1「提供 UI 一键备份」）。
+ * 更细的恢复操作在设置页。
+ *
+ * 帮助入口仍是禁用态，但理由换成了真的那一条：用户手册是仓库里的
+ * 文档，还没打包进应用——不是「后端无此命令」。
  */
 export function TopBar({ instance }: { instance: InstanceView }) {
   const location = useLocation();
   const { openDrawer } = useArtifactDrawer();
+  const [提示, set提示] = useState('');
 
   const 当前页 = NAVIGATION.find((item) => item.path === location.pathname) ?? NAVIGATION[0];
   const 描述 = PAGE_LAYOUTS.find((item) => item.pageId === 当前页.pageId)?.description ?? '';
+
+  const 建备份 = async () => {
+    try {
+      const 备份 = await createBackup();
+      set提示(`备份已创建：${备份.backup_id}`);
+    } catch (error: unknown) {
+      set提示(`备份失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
 
   return (
     <header className="app-topbar">
@@ -32,16 +48,21 @@ export function TopBar({ instance }: { instance: InstanceView }) {
         <span className="app-topbar-instance" role="status" aria-label="顶栏实例状态">
           {instance.statusLabel}
         </span>
+        {提示 && (
+          <span className="app-topbar-notice" role="status" aria-label="顶栏提示">
+            {提示}
+          </span>
+        )}
         <button type="button" onClick={() => openDrawer()}>
           作品
         </button>
         <NavLink to="/settings" className="app-topbar-link">
           全局设置
         </NavLink>
-        <button type="button" disabled title="备份命令尚未接入">
+        <button type="button" onClick={() => void 建备份()} title="一键备份当前实例">
           备份
         </button>
-        <button type="button" disabled title="帮助入口尚未接入">
+        <button type="button" disabled title="用户手册还没打包进应用">
           帮助
         </button>
       </div>

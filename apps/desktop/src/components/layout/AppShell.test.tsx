@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NAVIGATION } from '../../app/navigation';
 import { fetchInstanceInfo } from '../../services/instance';
+import { createBackup } from '../../services/backup';
 import { fetchSetupStatus } from '../../services/setup';
 import { fetchArtifacts } from '../../services/studio';
 import { AppShell } from './AppShell';
@@ -14,6 +15,14 @@ vi.mock('../../services/instance', async (importOriginal) => {
   return {
     ...actual,
     fetchInstanceInfo: vi.fn(),
+  };
+});
+
+vi.mock('../../services/backup', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/backup')>();
+  return {
+    ...actual,
+    createBackup: vi.fn(),
   };
 });
 
@@ -41,6 +50,7 @@ vi.mock('../../services/studio', async (importOriginal) => {
 const fetchMock = vi.mocked(fetchInstanceInfo);
 const setupMock = vi.mocked(fetchSetupStatus);
 const artifactsMock = vi.mocked(fetchArtifacts);
+const createBackupMock = vi.mocked(createBackup);
 
 describe('应用外壳', () => {
   beforeEach(() => {
@@ -191,8 +201,16 @@ describe('应用外壳', () => {
     expect(设置).toHaveAttribute('href', '/settings');
   });
 
-  it('备份与帮助入口标明尚未接入，不装样子', () => {
+  it('备份入口能一键建备份，帮助入口仍标明真实原因', async () => {
     fetchMock.mockResolvedValue(null);
+    createBackupMock.mockResolvedValue({
+      backup_id: 'backup-2026',
+      created_at: '2026-11-28T00:00:00Z',
+      schema_version: 2,
+      database_bytes: 100,
+      asset_bytes: 0,
+      path: '/tmp/backup',
+    });
 
     render(
       <MemoryRouter>
@@ -202,8 +220,34 @@ describe('应用外壳', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('button', { name: '备份' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: '帮助' })).toBeDisabled();
+    const 备份 = screen.getByRole('button', { name: '备份' });
+    expect(备份).not.toBeDisabled();
+    await userEvent.click(备份);
+
+    expect(createBackupMock).toHaveBeenCalled();
+    expect(await screen.findByText(/备份已创建/)).toBeInTheDocument();
+
+    // 帮助还没打包进应用，理由要写真的那一条。
+    const 帮助 = screen.getByRole('button', { name: '帮助' });
+    expect(帮助).toBeDisabled();
+    expect(帮助).toHaveAttribute('title', '用户手册还没打包进应用');
+  });
+
+  it('备份失败时顶栏要说清原因', async () => {
+    fetchMock.mockResolvedValue(null);
+    createBackupMock.mockRejectedValue(new Error('磁盘满了'));
+
+    render(
+      <MemoryRouter>
+        <AppShell>
+          <p>工作区内容</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '备份' }));
+
+    expect(await screen.findByText(/磁盘满了/)).toBeInTheDocument();
   });
 
   it('顶栏的作品入口能打开作品抽屉', async () => {
