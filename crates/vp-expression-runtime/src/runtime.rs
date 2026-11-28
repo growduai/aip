@@ -58,10 +58,23 @@ pub struct AssetBundle {
     pub visual: Option<IdentityAsset>,
 }
 
+/// 一份附加产物。
+///
+/// 模态不总是只产一个文件：视频要带一张封面帧，
+/// 分镜清单是正片，封面帧是它的门面。
+pub struct 附加产物 {
+    /// 文件名。运行时把它和产物标识拼在一起落盘。
+    pub 文件名: String,
+    /// 文件内容。
+    pub 内容: Vec<u8>,
+}
+
 /// 渲染上下文：适配器渲染产物时能用到的东西。
 pub struct RenderContext<'a> {
     /// 这次用的身份资产。
     pub assets: &'a AssetBundle,
+    /// 产物标识：附加文件的名字要跟它对得上。
+    pub artifact_id: &'a str,
     /// 本次表达的使用范围。
     ///
     /// 授权检查按它判禁止范围：这次要往哪儿发、发给谁，
@@ -184,6 +197,18 @@ pub trait ModalityAdapter {
         ir: Option<&ContentIr>,
         context: &RenderContext<'_>,
     ) -> Result<Vec<u8>, ExpressionError>;
+
+    /// 这一模态额外产出的文件。
+    ///
+    /// 默认没有。视频用它带一张封面帧。
+    fn 附加文件(
+        &self,
+        _draft: &str,
+        _ir: Option<&ContentIr>,
+        _context: &RenderContext<'_>,
+    ) -> Result<Vec<附加产物>, ExpressionError> {
+        Ok(Vec::new())
+    }
 }
 
 /// 表达运行时。
@@ -276,14 +301,21 @@ impl<'a> ExpressionRuntime<'a> {
 
         let 上下文 = RenderContext {
             assets: &request.assets,
+            artifact_id: &request.artifact_id,
             scopes: &request.scopes,
             now: Utc::now(),
         };
         let 字节 = self
             .adapter
             .render(&响应.content, request.ir.as_ref(), &上下文)?;
+        let 附加 = self
+            .adapter
+            .附加文件(&响应.content, request.ir.as_ref(), &上下文)?;
 
         let 路径 = self.落盘(&request, &字节)?;
+        for 文件 in &附加 {
+            self.落盘附加(&request, 文件)?;
+        }
         let 摘要 = 摘要hex(&字节);
         let 大小 = 字节.len() as i64;
 
@@ -337,6 +369,22 @@ impl<'a> ExpressionRuntime<'a> {
         let 路径 = self.assets_dir.join(文件名);
         std::fs::write(&路径, bytes)
             .map_err(|e| ExpressionError::Io(format!("写入产物失败：{e}")))?;
+        Ok(路径)
+    }
+
+    /// 把附加产物写进资产目录，文件名跟产物标识对得上。
+    fn 落盘附加(
+        &self,
+        request: &ExpressionRequest,
+        文件: &附加产物,
+    ) -> Result<PathBuf, ExpressionError> {
+        std::fs::create_dir_all(&self.assets_dir)
+            .map_err(|e| ExpressionError::Io(format!("创建资产目录失败：{e}")))?;
+
+        let 文件名 = format!("{}-{}", request.artifact_id, 文件.文件名);
+        let 路径 = self.assets_dir.join(文件名);
+        std::fs::write(&路径, &文件.内容)
+            .map_err(|e| ExpressionError::Io(format!("写入附加产物失败：{e}")))?;
         Ok(路径)
     }
 

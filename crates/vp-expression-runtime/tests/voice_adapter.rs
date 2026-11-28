@@ -60,6 +60,7 @@ fn 内容中间层() -> ContentIr {
 fn 上下文<'a>(资产: &'a AssetBundle, 范围: &'a [String]) -> RenderContext<'a> {
     RenderContext {
         assets: 资产,
+        artifact_id: "art-001",
         scopes: 范围,
         now: 时刻(0),
     }
