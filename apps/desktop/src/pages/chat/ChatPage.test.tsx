@@ -10,6 +10,9 @@ import {
   type Conversation,
   type Message,
 } from '../../services/chat';
+import { submitAnswerFeedback, type FeedbackEvent } from '../../services/evolution';
+import { importKnowledge, type ImportKnowledgeOutcome } from '../../services/knowledge';
+import { proposeMemory, type MemoryItem } from '../../services/memory';
 import { fetchTaskDetail, type TaskDetail } from '../../services/task';
 import { ChatPage } from './ChatPage';
 
@@ -21,6 +24,30 @@ vi.mock('../../services/chat', async (importOriginal) => {
     createConversation: vi.fn(),
     fetchMessages: vi.fn(),
     sendMessage: vi.fn(),
+  };
+});
+
+vi.mock('../../services/evolution', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/evolution')>();
+  return {
+    ...actual,
+    submitAnswerFeedback: vi.fn(),
+  };
+});
+
+vi.mock('../../services/knowledge', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/knowledge')>();
+  return {
+    ...actual,
+    importKnowledge: vi.fn(),
+  };
+});
+
+vi.mock('../../services/memory', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/memory')>();
+  return {
+    ...actual,
+    proposeMemory: vi.fn(),
   };
 });
 
@@ -36,6 +63,9 @@ const conversationsMock = vi.mocked(fetchConversations);
 const createMock = vi.mocked(createConversation);
 const messagesMock = vi.mocked(fetchMessages);
 const sendMock = vi.mocked(sendMessage);
+const feedbackMock = vi.mocked(submitAnswerFeedback);
+const knowledgeMock = vi.mocked(importKnowledge);
+const memoryMock = vi.mocked(proposeMemory);
 const detailMock = vi.mocked(fetchTaskDetail);
 
 function 会话(overrides: Partial<Conversation> = {}): Conversation {
@@ -125,6 +155,23 @@ beforeEach(() => {
     };
   });
   detailMock.mockResolvedValue(任务详情());
+  feedbackMock.mockResolvedValue({
+    event_id: 'f-1',
+    person_id: 'v-people-growdu',
+    event_type: 'answer_rated',
+    category: 'session_preference',
+    source: 'answer_rating',
+    owner: 'session',
+    edits: '有帮助',
+    actor: 'user',
+    occurred_at: '2026-01-01T00:00:00Z',
+  } as FeedbackEvent);
+  knowledgeMock.mockResolvedValue({
+    item: { knowledge_id: 'k-1' },
+    chunk_count: 1,
+    verification: { decision: 'activate', layers: [], confidence: 0.9 },
+  } as unknown as ImportKnowledgeOutcome);
+  memoryMock.mockResolvedValue({ memory_id: 'mem-1' } as unknown as MemoryItem);
 });
 
 describe('对话页面', () => {
@@ -203,5 +250,152 @@ describe('对话页面', () => {
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     expect(await screen.findByText('发送失败：没有生效的人格版本')).toBeInTheDocument();
+  });
+});
+
+describe('对话页的消息反馈', () => {
+  beforeEach(() => {
+    messagesMock.mockResolvedValue([
+      消息(),
+      消息({
+        message_id: 'm-2',
+        role: 'assistant',
+        content: '逻辑解码把字节流还原成源程序。',
+        seq: 1,
+      }),
+    ]);
+  });
+
+  it('每条数字人回复下面都有六个动作', async () => {
+    render(<ChatPage />);
+
+    expect(await screen.findByText('逻辑解码把字节流还原成源程序。')).toBeInTheDocument();
+    for (const 名称 of [
+      '有帮助',
+      '没有帮助',
+      '修改回答',
+      '加入知识库',
+      '生成记忆',
+      '提交人格改进建议',
+    ]) {
+      expect(screen.getByRole('button', { name: 名称 })).toBeInTheDocument();
+    }
+  });
+
+  it('用户消息下面没有反馈动作', async () => {
+    render(<ChatPage />);
+
+    await screen.findByText('逻辑解码把字节流还原成源程序。');
+    expect(screen.getAllByRole('button', { name: '有帮助' })).toHaveLength(1);
+  });
+
+  it('点有帮助会记一条评价反馈', async () => {
+    render(<ChatPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '有帮助' }));
+
+    await waitFor(() => {
+      expect(feedbackMock).toHaveBeenCalledWith(
+        'c-1',
+        'm-2',
+        'answer_rating',
+        '有帮助',
+        expect.anything(),
+      );
+    });
+  });
+
+  it('点没有帮助会记一条评价反馈', async () => {
+    render(<ChatPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '没有帮助' }));
+
+    await waitFor(() => {
+      expect(feedbackMock).toHaveBeenCalledWith(
+        'c-1',
+        'm-2',
+        'answer_rating',
+        '没有帮助',
+        expect.anything(),
+      );
+    });
+  });
+
+  it('改写回答后提交会带上原回答与改写内容', async () => {
+    render(<ChatPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '修改回答' }));
+    await userEvent.type(await screen.findByLabelText('改写后的回答'), '逻辑解码就是还原源码');
+    await userEvent.click(screen.getByRole('button', { name: '提交修改' }));
+
+    await waitFor(() => {
+      expect(feedbackMock).toHaveBeenCalledWith(
+        'c-1',
+        'm-2',
+        'answer_edit',
+        expect.stringContaining('逻辑解码就是还原源码'),
+        expect.anything(),
+      );
+    });
+    expect(feedbackMock.mock.calls[0][3]).toContain('逻辑解码把字节流还原成源程序。');
+  });
+
+  it('改进建议按自己的来源记下', async () => {
+    render(<ChatPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '提交人格改进建议' }));
+    await userEvent.type(await screen.findByLabelText('改进建议'), '开头太啰嗦了，先给结论');
+    await userEvent.click(screen.getByRole('button', { name: '提交建议' }));
+
+    await waitFor(() => {
+      expect(feedbackMock).toHaveBeenCalledWith(
+        'c-1',
+        'm-2',
+        'user_suggestion',
+        '开头太啰嗦了，先给结论',
+        expect.anything(),
+      );
+    });
+  });
+
+  it('加入知识库会把这条回答存成知识条目', async () => {
+    render(<ChatPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '加入知识库' }));
+
+    await waitFor(() => {
+      expect(knowledgeMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          content: '逻辑解码把字节流还原成源程序。',
+          source_uri: 'chat://c-1/m-2',
+        }),
+      );
+    });
+  });
+
+  it('生成记忆会落成待确认的记忆候选', async () => {
+    render(<ChatPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '生成记忆' }));
+
+    await waitFor(() => {
+      expect(memoryMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'interaction',
+          source_kind: 'chat',
+          source_reference: 'chat://c-1/m-2',
+        }),
+      );
+    });
+  });
+
+  it('反馈提交失败时把原因显示出来', async () => {
+    feedbackMock.mockRejectedValue(new Error('找不到这条回复：m-2'));
+
+    render(<ChatPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '有帮助' }));
+
+    expect(await screen.findByText('反馈提交失败：找不到这条回复：m-2')).toBeInTheDocument();
   });
 });

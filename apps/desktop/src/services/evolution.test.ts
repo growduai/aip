@@ -17,6 +17,7 @@ import {
   publishProposal,
   recordFeedback,
   rollbackRelease,
+  submitAnswerFeedback,
   submitEvaluation,
 } from './evolution';
 
@@ -162,6 +163,34 @@ describe('人格进化服务', () => {
       targetReleaseId: 'rel-001',
       approvedBy: 'human:owner',
       evaluationId: 'eval-002',
+    });
+  });
+
+  it('对回复提交反馈时带着会话与消息', async () => {
+    invokeMock.mockResolvedValue(null);
+
+    await submitAnswerFeedback('c-1', 'm-2', 'answer_rating', '有帮助', 'user');
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.submitAnswerFeedback, {
+      conversationId: 'c-1',
+      messageId: 'm-2',
+      source: 'answer_rating',
+      text: '有帮助',
+      actor: 'user',
+    });
+  });
+
+  it('对回复提交反馈时不填操作人时传空', async () => {
+    invokeMock.mockResolvedValue(null);
+
+    await submitAnswerFeedback('c-1', 'm-2', 'answer_edit', '改写后的回答');
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.submitAnswerFeedback, {
+      conversationId: 'c-1',
+      messageId: 'm-2',
+      source: 'answer_edit',
+      text: '改写后的回答',
+      actor: null,
     });
   });
 

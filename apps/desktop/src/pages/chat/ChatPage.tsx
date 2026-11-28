@@ -9,6 +9,7 @@ import {
   type Message,
 } from '../../services/chat';
 import { fetchTaskDetail, type TaskDetail } from '../../services/task';
+import { MessageFeedback } from './MessageFeedback';
 
 /**
  * 对话页面。
@@ -153,6 +154,9 @@ export function ChatPage() {
                   <p className="chat-message-citations">
                     引用：{message.citations.map((claim) => claim.knowledge_id).join('、')}
                   </p>
+                ) : null}
+                {message.role === 'assistant' && current !== null ? (
+                  <MessageFeedback message={message} conversationId={current} />
                 ) : null}
               </li>
             ))}

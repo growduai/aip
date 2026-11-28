@@ -680,6 +680,57 @@ body {
   resize: vertical;
 }
 
+/* 消息反馈条（ui.md §4.2.3） */
+
+.chat-feedback {
+  margin-top: 8px;
+}
+
+.chat-feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat-feedback-actions button {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--size-caption);
+  cursor: pointer;
+}
+
+.chat-feedback-actions button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chat-feedback-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.chat-feedback-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.chat-feedback-editor textarea {
+  min-height: 60px;
+  resize: vertical;
+}
+
+.chat-feedback-note {
+  margin: 6px 0 0;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
 .chat-context {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

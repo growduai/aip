@@ -188,6 +188,23 @@ export async function recordFeedback(
   });
 }
 
+/** 对一条数字人回复提交反馈。 */
+export async function submitAnswerFeedback(
+  conversationId: string,
+  messageId: string,
+  source: FeedbackSource,
+  text: string,
+  actor?: string,
+): Promise<FeedbackEvent> {
+  return await invoke<FeedbackEvent>(contract.commands.submitAnswerFeedback, {
+    conversationId,
+    messageId,
+    source,
+    text,
+    actor: actor ?? null,
+  });
+}
+
 /** 列出反馈。不给分类就列全部。 */
 export async function listFeedbacks(
   categories?: FeedbackCategory[],
