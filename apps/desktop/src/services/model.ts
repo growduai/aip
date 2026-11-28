@@ -203,3 +203,19 @@ export interface IdentityAsset {
   license: AssetLicense;
   created_at: string;
 }
+
+/**
+ * 产物的内容。
+ *
+ * 文本类产物给正文，二进制类产物给 base64——
+ * 界面要能预览正文、播放音频、显示图片（`ui.md` §5.6）。
+ */
+export interface ArtifactContent {
+  artifact_id: string;
+  modality: Modality;
+  mime_type: string;
+  path: string;
+  size_bytes: number;
+  text: string | null;
+  data_base64: string | null;
+}

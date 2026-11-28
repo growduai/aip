@@ -4,10 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import contract from '../../contract/studio.json';
 import {
   createStudioTask,
+  exportArtifact,
   expressMultimodal,
   fetchArtifacts,
   fetchProvenance,
   listIdentityAssets,
+  readArtifactContent,
   runStudioTask,
 } from './studio';
 
@@ -138,5 +140,36 @@ describe('创作服务', () => {
     invokeMock.mockResolvedValue([资产]);
 
     expect(await listIdentityAssets()).toEqual([资产]);
+  });
+
+  it('读产物内容用驼峰传产物标识', async () => {
+    invokeMock.mockResolvedValue({
+      artifact_id: 'art-1',
+      modality: 'text',
+      mime_type: 'text/markdown',
+      path: '/tmp/vpeople/data/assets/artifacts/art-1.txt',
+      size_bytes: 12,
+      text: '正文',
+      data_base64: null,
+    });
+
+    const 内容 = await readArtifactContent('art-1');
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.readArtifactContent, {
+      artifactId: 'art-1',
+    });
+    expect(内容.text).toBe('正文');
+    expect(内容.data_base64).toBeNull();
+  });
+
+  it('导出产物用驼峰传产物标识并把导出路径带回来', async () => {
+    invokeMock.mockResolvedValue('/tmp/vpeople/data/exports/art-1-art-1.txt');
+
+    const 路径 = await exportArtifact('art-1');
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.exportArtifact, {
+      artifactId: 'art-1',
+    });
+    expect(路径).toBe('/tmp/vpeople/data/exports/art-1-art-1.txt');
   });
 });

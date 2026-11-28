@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import contract from '../../contract/studio.json';
 import type {
   Artifact,
+  ArtifactContent,
   IdentityAsset,
   Modality,
   Provenance,
@@ -78,4 +79,23 @@ export async function fetchProvenance(
   return await invoke<Provenance | null>(contract.commands.getProvenance, {
     artifactId,
   });
+}
+
+/**
+ * 读出一个产物的内容。
+ *
+ * 文本类产物给正文，二进制类产物给 base64——
+ * 界面要能预览正文、播放音频、显示图片（`ui.md` §5.6）。
+ */
+export async function readArtifactContent(
+  artifactId: string,
+): Promise<ArtifactContent> {
+  return await invoke<ArtifactContent>(contract.commands.readArtifactContent, {
+    artifactId,
+  });
+}
+
+/** 导出一个产物，返回导出件在磁盘上的位置。 */
+export async function exportArtifact(artifactId: string): Promise<string> {
+  return await invoke<string>(contract.commands.exportArtifact, { artifactId });
 }
