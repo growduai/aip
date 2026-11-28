@@ -6,7 +6,7 @@
 
 use chrono::Utc;
 use vp_domain::ports::{PersonRepository, TaskRepository, VPerson};
-use vp_domain::task::{StepStatus, Task, TaskStatus, TaskStep};
+use vp_domain::task::{StepStatus, Task, TaskExecutionOptions, TaskStatus, TaskStep};
 use vp_storage::repository::{SqlitePersonRepository, SqliteTaskRepository};
 use vp_storage::sqlite::{apply_migrations, open_database};
 
@@ -257,4 +257,51 @@ fn 任务状态与时间戳能存取() {
     assert_eq!(读回.status, TaskStatus::Running);
     assert!(读回.started_at.is_some());
     assert!(读回.created_at <= Utc::now());
+}
+
+#[test]
+fn 任务可以带着用户选好的执行上下文选项() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    let mut task = 任务("t-options");
+    let 选项 = TaskExecutionOptions {
+        persona_release_id: Some("rel-001".to_string()),
+        knowledge_scope: vec!["技术".to_string()],
+        memory_scope: vec![vp_domain::memory::MemoryKind::Experience],
+        model_profile_id: Some("mp-1".to_string()),
+    };
+    task.execution_options = Some(选项.clone());
+    repo.save_task(&task).expect("保存任务应当成功");
+
+    let 读回 = repo
+        .load_task("t-options")
+        .expect("读取应当成功")
+        .expect("任务应当还在");
+    assert_eq!(
+        读回.execution_options,
+        Some(选项.clone()),
+        "执行上下文选项要原样回来"
+    );
+
+    let 列表 = repo
+        .list_tasks("v-people-growdu", &[])
+        .expect("列出任务应当成功");
+    let 找到 = 列表
+        .iter()
+        .find(|项| 项.task_id == "t-options")
+        .expect("列表里要有这个任务");
+    assert_eq!(找到.execution_options, Some(选项));
+}
+
+#[test]
+fn 没选执行上下文的任务就是没有选项() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    let task = 任务("t-plain");
+    repo.save_task(&task).expect("保存任务应当成功");
+
+    let 读回 = repo.load_task("t-plain").unwrap().unwrap();
+    assert_eq!(读回.execution_options, None);
 }

@@ -6,8 +6,8 @@
 use rusqlite::Connection;
 use vp_domain::ports::{RepositoryError, TaskRepository};
 use vp_domain::task::{
-    MemorySelection, SkillVersionRef, StepStatus, Task, TaskContextSnapshot, TaskStatus, TaskStep,
-    ToolVersionRef,
+    MemorySelection, SkillVersionRef, StepStatus, Task, TaskContextSnapshot, TaskExecutionOptions,
+    TaskStatus, TaskStep, ToolVersionRef,
 };
 
 use super::{format_time, from_json, parse_time, storage_err, to_json};
@@ -29,8 +29,8 @@ impl TaskRepository for SqliteTaskRepository<'_> {
             .execute(
                 "INSERT INTO tasks
                     (task_id, person_id, task_type, status, input, current_step, error,
-                     retry_count, created_at, started_at, finished_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                     retry_count, created_at, started_at, finished_at, execution_options)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
                  ON CONFLICT(task_id) DO UPDATE SET
                     status       = excluded.status,
                     input        = excluded.input,
@@ -38,7 +38,8 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                     error        = excluded.error,
                     retry_count  = excluded.retry_count,
                     started_at   = excluded.started_at,
-                    finished_at  = excluded.finished_at",
+                    finished_at  = excluded.finished_at,
+                    execution_options = excluded.execution_options",
                 rusqlite::params![
                     task.task_id,
                     task.person_id,
@@ -51,6 +52,10 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                     format_time(task.created_at),
                     task.started_at.map(format_time),
                     task.finished_at.map(format_time),
+                    task.execution_options
+                        .as_ref()
+                        .map(to_json)
+                        .transpose()?,
                 ],
             )
             .map_err(storage_err)?;
@@ -62,7 +67,7 @@ impl TaskRepository for SqliteTaskRepository<'_> {
             .conn
             .prepare(
                 "SELECT task_id, person_id, task_type, status, input, current_step, error,
-                        retry_count, created_at, started_at, finished_at
+                        retry_count, created_at, started_at, finished_at, execution_options
                  FROM tasks WHERE task_id = ?1",
             )
             .map_err(storage_err)?;
@@ -76,6 +81,7 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         let created_at: String = row.get(8).map_err(storage_err)?;
         let started_at: Option<String> = row.get(9).map_err(storage_err)?;
         let finished_at: Option<String> = row.get(10).map_err(storage_err)?;
+        let execution_options: Option<String> = row.get(11).map_err(storage_err)?;
 
         Ok(Some(Task {
             task_id: row.get(0).map_err(storage_err)?,
@@ -89,6 +95,10 @@ impl TaskRepository for SqliteTaskRepository<'_> {
             created_at: parse_time(&created_at)?,
             started_at: started_at.as_deref().map(parse_time).transpose()?,
             finished_at: finished_at.as_deref().map(parse_time).transpose()?,
+            execution_options: execution_options
+                .as_deref()
+                .map(from_json::<TaskExecutionOptions>)
+                .transpose()?,
         }))
     }
 
@@ -281,7 +291,7 @@ impl TaskRepository for SqliteTaskRepository<'_> {
             .conn
             .prepare(
                 "SELECT task_id, person_id, task_type, status, input, current_step, error,
-                        retry_count, created_at, started_at, finished_at
+                        retry_count, created_at, started_at, finished_at, execution_options
                  FROM tasks WHERE person_id = ?1 ORDER BY created_at",
             )
             .map_err(storage_err)?;
@@ -298,6 +308,7 @@ impl TaskRepository for SqliteTaskRepository<'_> {
             let created_at: String = row.get(8).map_err(storage_err)?;
             let started_at: Option<String> = row.get(9).map_err(storage_err)?;
             let finished_at: Option<String> = row.get(10).map_err(storage_err)?;
+            let execution_options: Option<String> = row.get(11).map_err(storage_err)?;
 
             结果.push(Task {
                 task_id: row.get(0).map_err(storage_err)?,
@@ -311,6 +322,10 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                 created_at: parse_time(&created_at)?,
                 started_at: started_at.as_deref().map(parse_time).transpose()?,
                 finished_at: finished_at.as_deref().map(parse_time).transpose()?,
+                execution_options: execution_options
+                    .as_deref()
+                    .map(from_json::<TaskExecutionOptions>)
+                    .transpose()?,
             });
         }
         Ok(结果)

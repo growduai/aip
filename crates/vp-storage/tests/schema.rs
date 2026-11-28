@@ -5,7 +5,8 @@
 
 use std::collections::BTreeSet;
 
-use vp_storage::sqlite::{apply_migrations, open_database, user_tables};
+use vp_storage::sqlite::{
+    migrations,apply_migrations, open_database, user_tables};
 
 /// kernel.md §6.1 规定的核心表全集，31 张。
 const EXPECTED_TABLES: &[&str] = &[
@@ -116,7 +117,11 @@ fn 重复执行迁移是幂等的() {
     let first = apply_migrations(&conn).expect("首次迁移");
     let second = apply_migrations(&conn).expect("重复迁移不应出错");
 
-    assert_eq!(first.len(), 1, "首次迁移应应用一个版本");
+    assert_eq!(
+        first.len(),
+        migrations().len(),
+        "首次迁移应把内置的迁移全部应用"
+    );
     assert!(
         second.is_empty(),
         "重复迁移不应再应用任何版本，实际应用了 {second:?}"
@@ -140,7 +145,11 @@ fn schema版本被记录在应用元数据中() {
             |row| row.get(0),
         )
         .expect("app_meta 中应记录 schema 版本");
-    assert_eq!(version, "1", "首个迁移版本为 1");
+    assert_eq!(
+        version,
+        migrations().last().expect("有内置迁移").version.to_string(),
+        "版本要停在最后一个迁移上"
+    );
 }
 
 #[test]

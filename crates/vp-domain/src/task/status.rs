@@ -172,6 +172,12 @@ pub struct Task {
     pub started_at: Option<DateTime<Utc>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<DateTime<Utc>>,
+    /// 用户选好的执行上下文选项。
+    ///
+    /// 依据 `ui.md` §4.6.3：用户必须能看见并调整执行上下文。
+    /// 选项跟着任务走，隔一会儿才跑或者重试时用的还是同一份选择。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_options: Option<crate::task::options::TaskExecutionOptions>,
 }
 
 impl Task {
@@ -205,6 +211,7 @@ impl Task {
             created_at: Utc::now(),
             started_at: None,
             finished_at: None,
+            execution_options: None,
         })
     }
 

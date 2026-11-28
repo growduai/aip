@@ -73,7 +73,14 @@ fn 初始化后的实例能读出信息() {
     assert_eq!(dto.display_name, "v-people");
     assert!(!dto.instance_id.is_empty());
     assert!(dto.person_id.starts_with("v-people-"));
-    assert_eq!(dto.schema_version, 1);
+    assert_eq!(
+        dto.schema_version,
+        vp_storage::sqlite::migrations()
+            .last()
+            .expect("有内置迁移")
+            .version,
+        "schema 版本要停在最后一个迁移上"
+    );
     assert!(dto.person_created, "首次启动应当创建数字人");
 }
 

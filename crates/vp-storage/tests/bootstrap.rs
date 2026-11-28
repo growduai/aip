@@ -51,7 +51,14 @@ fn 首次启动创建数据库() {
         root.join("data/vpeople.sqlite").is_file(),
         "数据库文件应当被创建"
     );
-    assert_eq!(info.schema_version, 1, "首个 schema 版本为 1");
+    assert_eq!(
+        info.schema_version,
+        vp_storage::sqlite::migrations()
+            .last()
+            .expect("有内置迁移")
+            .version,
+        "schema 版本要停在最后一个迁移上"
+    );
 }
 
 #[test]

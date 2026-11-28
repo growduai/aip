@@ -17,11 +17,18 @@ pub struct Migration {
 
 /// 全部迁移，按版本升序。
 pub fn migrations() -> &'static [Migration] {
-    &[Migration {
-        version: 1,
-        name: "initial_schema",
-        sql: include_str!("../../../../migrations/001_initial.sql"),
-    }]
+    &[
+        Migration {
+            version: 1,
+            name: "initial_schema",
+            sql: include_str!("../../../../migrations/001_initial.sql"),
+        },
+        Migration {
+            version: 2,
+            name: "task_execution_options",
+            sql: include_str!("../../../../migrations/002_task_execution_options.sql"),
+        },
+    ]
 }
 
 /// 读取当前 schema 版本。未迁移过的数据库视为 0。
@@ -126,10 +133,26 @@ mod tests {
     }
 
     #[test]
-    fn 空迁移列表不改变任何东西() {
+    fn 内置迁移会被全部应用() {
         let conn = Connection::open_in_memory().unwrap();
         let applied = apply_migrations(&conn).unwrap();
-        assert_eq!(applied.len(), 1, "内置的首个迁移应当被应用");
-        assert_eq!(current_schema_version(&conn).unwrap(), 1);
+        assert_eq!(
+            applied.len(),
+            migrations().len(),
+            "内置的迁移要全部被应用"
+        );
+        assert_eq!(
+            current_schema_version(&conn).unwrap(),
+            migrations().last().unwrap().version,
+            "版本要停在最后一个迁移上"
+        );
+    }
+
+    #[test]
+    fn 重复应用迁移是幂等的() {
+        let conn = Connection::open_in_memory().unwrap();
+        apply_migrations(&conn).unwrap();
+        let 第二次 = apply_migrations(&conn).unwrap();
+        assert!(第二次.is_empty(), "已应用的迁移不该再跑一遍");
     }
 }
