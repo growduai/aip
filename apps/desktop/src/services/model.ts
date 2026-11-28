@@ -219,3 +219,56 @@ export interface ArtifactContent {
   text: string | null;
   data_base64: string | null;
 }
+
+/**
+ * 模型供应方的种类。
+ *
+ * 六类服务：文本大模型、向量嵌入、语音转写、语音合成、
+ * 图像生成、视频生成。
+ */
+export type ProviderKind = 'llm' | 'embedding' | 'asr' | 'tts' | 'image' | 'video';
+
+/**
+ * 一个模型供应方的配置。
+ *
+ * **密钥不落库**：`api_key_ref` 只是系统钥匙串里的那把钥匙的引用，
+ * 明文密钥不会出现在这里。
+ */
+export interface ProviderConfig {
+  provider_id: string;
+  display_name: string;
+  kind: ProviderKind;
+  endpoint: string | null;
+  api_key_ref: string | null;
+  enabled: boolean;
+  config: Record<string, string>;
+  created_at: string;
+  updated_at: string;
+}
+
+/** 一个模型档案：用哪个供应方的哪个模型，按什么参数跑。 */
+export interface ModelProfile {
+  model_profile_id: string;
+  provider_id: string;
+  model_id: string;
+  model_version: string | null;
+  temperature: number | null;
+  context_window: number | null;
+  timeout_ms: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * 一项能力配置。
+ *
+ * 开关统一存成 `"true"` / `"false"`。
+ */
+export interface CapabilityConfig {
+  capability_config_id: string;
+  person_id: string | null;
+  capability: string;
+  config: Record<string, string>;
+  created_at: string;
+  updated_at: string;
+}

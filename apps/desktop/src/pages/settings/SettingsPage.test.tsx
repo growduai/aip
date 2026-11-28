@@ -1,0 +1,235 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  getCapabilityConfig,
+  listCapabilityConfigs,
+  listInstancePaths,
+  listModelProfiles,
+  listProviderConfigs,
+  saveModelProfile,
+  saveProviderConfig,
+  setCapabilitySwitch,
+} from '../../services/settings';
+import type { CapabilityConfig, ModelProfile, ProviderConfig } from '../../services/model';
+import { SettingsPage } from './SettingsPage';
+
+vi.mock('../../services/settings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/settings')>();
+  return {
+    ...actual,
+    listProviderConfigs: vi.fn(),
+    saveProviderConfig: vi.fn(),
+    listModelProfiles: vi.fn(),
+    saveModelProfile: vi.fn(),
+    listCapabilityConfigs: vi.fn(),
+    getCapabilityConfig: vi.fn(),
+    setCapabilitySwitch: vi.fn(),
+    listInstancePaths: vi.fn(),
+  };
+});
+
+const providersMock = vi.mocked(listProviderConfigs);
+const saveProviderMock = vi.mocked(saveProviderConfig);
+const profilesMock = vi.mocked(listModelProfiles);
+const saveProfileMock = vi.mocked(saveModelProfile);
+const capabilityListMock = vi.mocked(listCapabilityConfigs);
+const capabilityMock = vi.mocked(getCapabilityConfig);
+const switchMock = vi.mocked(setCapabilitySwitch);
+const pathsMock = vi.mocked(listInstancePaths);
+
+function 供应方(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
+  return {
+    provider_id: 'openai',
+    display_name: 'OpenAI',
+    kind: 'llm',
+    endpoint: 'https://api.openai.com/v1',
+    api_key_ref: 'keychain:openai',
+    enabled: true,
+    config: {},
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function 档案(overrides: Partial<ModelProfile> = {}): ModelProfile {
+  return {
+    model_profile_id: 'mp-1',
+    provider_id: 'openai',
+    model_id: 'gpt-4o-mini',
+    model_version: null,
+    temperature: 0.7,
+    context_window: 128000,
+    timeout_ms: 30000,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function 能力配置(overrides: Partial<CapabilityConfig> = {}): CapabilityConfig {
+  return {
+    capability_config_id: 'knowledge_verification',
+    person_id: null,
+    capability: 'knowledge_verification',
+    config: {},
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  providersMock.mockResolvedValue([供应方()]);
+  profilesMock.mockResolvedValue([档案()]);
+  capabilityListMock.mockResolvedValue([]);
+  capabilityMock.mockResolvedValue(能力配置());
+  switchMock.mockResolvedValue(能力配置());
+  saveProviderMock.mockResolvedValue(供应方());
+  saveProfileMock.mockResolvedValue(档案());
+  pathsMock.mockResolvedValue({
+    root: '/tmp/vpeople',
+    database: '/tmp/vpeople/data/vpeople.sqlite',
+    assets: '/tmp/vpeople/data/assets',
+    models: '/tmp/vpeople/data/models',
+    logs: '/tmp/vpeople/data/logs',
+    backups: '/tmp/vpeople/data/backups',
+  });
+});
+
+describe('设置页', () => {
+  it('渲染三个配置区域', async () => {
+    render(<SettingsPage />);
+
+    expect(await screen.findByRole('region', { name: '实例配置' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '模型与能力配置' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '隐私配置' })).toBeInTheDocument();
+  });
+
+  it('展示实例的六个目录位置', async () => {
+    render(<SettingsPage />);
+
+    expect(await screen.findByText('/tmp/vpeople/data/vpeople.sqlite')).toBeInTheDocument();
+    expect(screen.getByText('/tmp/vpeople/data/assets')).toBeInTheDocument();
+    expect(screen.getByText('/tmp/vpeople/data/models')).toBeInTheDocument();
+    expect(screen.getByText('/tmp/vpeople/data/logs')).toBeInTheDocument();
+    expect(screen.getByText('/tmp/vpeople/data/backups')).toBeInTheDocument();
+  });
+
+  it('列出模型供应方', async () => {
+    render(<SettingsPage />);
+
+    // 显示名也出现在模型档案的供应方下拉里，所以按列表逐个查。
+    expect((await screen.findAllByText('OpenAI')).length).toBeGreaterThan(0);
+    expect(screen.getByText(/https:\/\/api\.openai\.com\/v1/)).toBeInTheDocument();
+  });
+
+  it('新增供应方时把配置存下去', async () => {
+    render(<SettingsPage />);
+
+    await userEvent.type(await screen.findByLabelText('供应方标识'), 'ollama');
+    await userEvent.type(screen.getByLabelText('供应方显示名'), '本机推理');
+    await userEvent.type(screen.getByLabelText('接口地址'), 'http://127.0.0.1:11434');
+    await userEvent.click(screen.getByRole('button', { name: '保存供应方' }));
+
+    await waitFor(() => {
+      expect(saveProviderMock).toHaveBeenCalled();
+    });
+    const 参数 = saveProviderMock.mock.calls[0][0];
+    expect(参数.provider_id).toBe('ollama');
+    expect(参数.display_name).toBe('本机推理');
+    expect(参数.endpoint).toBe('http://127.0.0.1:11434');
+  });
+
+  it('列出模型档案', async () => {
+    render(<SettingsPage />);
+
+    expect(await screen.findByText(/gpt-4o-mini/)).toBeInTheDocument();
+  });
+
+  it('必开的核验层不可关', async () => {
+    render(<SettingsPage />);
+
+    expect(await screen.findByRole('checkbox', { name: 'L0 确定性核验' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'L1 结构核验' })).toBeDisabled();
+  });
+
+  it('语义核验默认关闭', async () => {
+    render(<SettingsPage />);
+
+    expect(await screen.findByRole('checkbox', { name: 'L2 语义核验' })).not.toBeChecked();
+  });
+
+  it('开启语义核验要先确认，确认后才真的开', async () => {
+    render(<SettingsPage />);
+
+    const 开关 = await screen.findByRole('checkbox', { name: 'L2 语义核验' });
+    await userEvent.click(开关);
+
+    expect(
+      await screen.findByText('即将开启语义核验。'),
+    ).toBeInTheDocument();
+    expect(switchMock).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: '确认开启' }));
+
+    await waitFor(() => {
+      expect(switchMock).toHaveBeenCalledWith(
+        'knowledge_verification',
+        undefined,
+        'l2_semantic',
+        true,
+      );
+    });
+  });
+
+  it('取消确认就不开', async () => {
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'L2 语义核验' }));
+    await userEvent.click(screen.getByRole('button', { name: '取消' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('即将开启语义核验。')).not.toBeInTheDocument();
+    });
+    expect(switchMock).not.toHaveBeenCalled();
+  });
+
+  it('隐私开关能开关', async () => {
+    render(<SettingsPage />);
+
+    const 开关 = await screen.findByRole('checkbox', { name: '允许远程模型调用' });
+    expect(开关).not.toBeChecked();
+
+    await userEvent.click(开关);
+
+    await waitFor(() => {
+      expect(switchMock).toHaveBeenCalledWith(
+        'privacy',
+        undefined,
+        'allow_remote_calls',
+        true,
+      );
+    });
+  });
+
+  it('敏感信息过滤默认开着', async () => {
+    render(<SettingsPage />);
+
+    expect(await screen.findByRole('checkbox', { name: '敏感信息过滤' })).toBeChecked();
+  });
+
+  it('备份恢复与技能管理标明尚未接入', async () => {
+    render(<SettingsPage />);
+
+    expect(
+      await screen.findByText(/创建备份、查看备份记录、恢复备份与迁移实例属 P6/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/技能列表、输入输出契约与权限还没有接到界面上/),
+    ).toBeInTheDocument();
+  });
+});

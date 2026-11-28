@@ -1,5 +1,489 @@
-import { PageScaffold } from '../../components/layout/PageScaffold';
+import { useCallback, useEffect, useState } from 'react';
 
+import {
+  getCapabilityConfig,
+  listInstancePaths,
+  listModelProfiles,
+  listProviderConfigs,
+  saveModelProfile,
+  saveProviderConfig,
+  setCapabilitySwitch,
+  type InstancePaths,
+} from '../../services/settings';
+import type {
+  CapabilityConfig,
+  ModelProfile,
+  ProviderConfig,
+  ProviderKind,
+} from '../../services/model';
+
+/**
+ * 设置页。
+ *
+ * 依据 `ui.md` §4.8：实例与能力配置。
+ * 页面分成三块（`pageLayouts.ts` 里的区域）：
+ * 实例配置、模型与能力配置、隐私配置。
+ *
+ * **L2 语义核验默认关闭**，开它要先确认——默认开启会在用户
+ * 不知情时把本地资料发往远程，并产生不可预期的调用费用
+ * （`kernel.md` §2.7.4）。L0 与 L1 是必开层，界面上直接不给开关。
+ */
+
+/** 能力名：知识核验。 */
+const 能力_知识核验 = 'knowledge_verification';
+
+/** 能力名：隐私。 */
+const 能力_隐私 = 'privacy';
+
+/** 核验分层开关：语义核验（必开层 L0、L1 后端不给关）。 */
+const 开关_L2 = 'l2_semantic';
+
+/** 隐私开关。 */
+const 开关_允许远程调用 = 'allow_remote_calls';
+const 开关_允许发送知识片段 = 'allow_knowledge_chunks';
+const 开关_允许发送记忆上下文 = 'allow_memory_context';
+const 开关_敏感过滤 = 'sensitive_filter';
+
+/** 供应方种类。 */
+const 种类选项: { value: ProviderKind; label: string }[] = [
+  { value: 'llm', label: '文本大模型' },
+  { value: 'embedding', label: '向量嵌入' },
+  { value: 'asr', label: '语音转写' },
+  { value: 'tts', label: '语音合成' },
+  { value: 'image', label: '图像生成' },
+  { value: 'video', label: '视频生成' },
+];
+
+/**
+ * 某个开关的默认值。
+ *
+ * 敏感信息过滤默认开：它是保护性的。
+ * 其余一律默认关——本机优先，用户不点头就不往外发。
+ */
+function 开关默认值(键: string): boolean {
+  return 键 === 开关_敏感过滤;
+}
+
+/** 读一个开关：配了就按配的走，没配看默认值。 */
+function 读开关(配置: CapabilityConfig | null, 键: string): boolean {
+  if (配置 === null) {
+    return 开关默认值(键);
+  }
+  const 值 = 配置.config[键];
+  if (值 === undefined) {
+    return 开关默认值(键);
+  }
+  return 值 === 'true';
+}
+
+/** 设置页。 */
 export function SettingsPage() {
-  return <PageScaffold pageId="settings" />;
+  const [providers, setProviders] = useState<ProviderConfig[]>([]);
+  const [profiles, setProfiles] = useState<ModelProfile[]>([]);
+  const [核验配置, set核验配置] = useState<CapabilityConfig | null>(null);
+  const [隐私配置, set隐私配置] = useState<CapabilityConfig | null>(null);
+  const [paths, setPaths] = useState<InstancePaths | null>(null);
+  const [notice, setNotice] = useState('');
+  const [待确认L2, set待确认L2] = useState(false);
+
+  const [新供应方标识, set新供应方标识] = useState('');
+  const [新供应方显示名, set新供应方显示名] = useState('');
+  const [新供应方种类, set新供应方种类] = useState<ProviderKind>('llm');
+  const [新供应方地址, set新供应方地址] = useState('');
+  const [新供应方密钥引用, set新供应方密钥引用] = useState('');
+
+  const [新模型标识, set新模型标识] = useState('');
+  const [新模型供应方, set新模型供应方] = useState('');
+  const [新模型温度, set新模型温度] = useState('');
+  const [新模型上下文, set新模型上下文] = useState('');
+
+  const 刷新 = useCallback(async () => {
+    setProviders(await listProviderConfigs());
+    setProfiles(await listModelProfiles());
+    setPaths(await listInstancePaths());
+    set核验配置(await getCapabilityConfig(能力_知识核验));
+    set隐私配置(await getCapabilityConfig(能力_隐私));
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        await 刷新();
+      } catch (错误) {
+        setNotice(`读取失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+      }
+    })();
+  }, [刷新]);
+
+  async function 执行(action: () => Promise<unknown>, 成功提示?: string) {
+    setNotice('');
+    try {
+      await action();
+      if (成功提示 !== undefined) {
+        setNotice(成功提示);
+      }
+      await 刷新();
+    } catch (错误) {
+      setNotice(`操作失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
+  }
+
+  async function 保存供应方() {
+    if (新供应方标识.trim() === '' || 新供应方显示名.trim() === '') {
+      setNotice('供应方标识与显示名都要填');
+      return;
+    }
+    const provider: ProviderConfig = {
+      provider_id: 新供应方标识.trim(),
+      display_name: 新供应方显示名.trim(),
+      kind: 新供应方种类,
+      endpoint: 新供应方地址.trim() === '' ? null : 新供应方地址.trim(),
+      // 密钥只存钥匙串的引用：明文密钥不进这里（`kernel.md` §6.1）。
+      api_key_ref: 新供应方密钥引用.trim() === '' ? null : 新供应方密钥引用.trim(),
+      enabled: true,
+      config: {},
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    await 执行(() => saveProviderConfig(provider), '供应方已保存');
+    set新供应方标识('');
+    set新供应方显示名('');
+    set新供应方地址('');
+    set新供应方密钥引用('');
+  }
+
+  async function 保存模型档案() {
+    if (新模型标识.trim() === '' || 新模型供应方 === '') {
+      setNotice('模型标识与供应方都要填');
+      return;
+    }
+    const profile: ModelProfile = {
+      model_profile_id: `mp-${Date.now()}`,
+      provider_id: 新模型供应方,
+      model_id: 新模型标识.trim(),
+      model_version: null,
+      temperature: 新模型温度.trim() === '' ? null : Number(新模型温度),
+      context_window: 新模型上下文.trim() === '' ? null : Number(新模型上下文),
+      timeout_ms: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    await 执行(() => saveModelProfile(profile), '模型档案已保存');
+    set新模型标识('');
+    set新模型温度('');
+    set新模型上下文('');
+  }
+
+  async function 切换隐私开关(键: string, 值: boolean) {
+    await 执行(() => setCapabilitySwitch(能力_隐私, undefined, 键, 值));
+  }
+
+  async function 确认开启L2() {
+    set待确认L2(false);
+    await 执行(() => setCapabilitySwitch(能力_知识核验, undefined, 开关_L2, true), '语义核验已开启');
+  }
+
+  const 本机供应方 = providers.filter((项) => 项.config.local === 'true');
+  const 语音供应方 = providers.filter((项) => 项.kind === 'tts');
+
+  return (
+    <div className="page">
+      <header className="page-header">
+        <h1 className="page-title">实例与能力配置</h1>
+        <p className="page-description">配置实例、模型能力与隐私策略。</p>
+      </header>
+
+      <div className="page-layout page-layout-settings">
+        <section className="page-region" aria-label="实例配置">
+          <h2 className="page-region-title">实例配置</h2>
+
+          <h3 className="settings-subtitle">数据管理</h3>
+          <dl className="settings-paths">
+            <dt>实例目录</dt>
+            <dd>{paths?.root ?? '读取中'}</dd>
+            <dt>数据库</dt>
+            <dd>{paths?.database ?? '读取中'}</dd>
+            <dt>文件资产</dt>
+            <dd>{paths?.assets ?? '读取中'}</dd>
+            <dt>模型文件</dt>
+            <dd>{paths?.models ?? '读取中'}</dd>
+            <dt>日志</dt>
+            <dd>{paths?.logs ?? '读取中'}</dd>
+            <dt>备份</dt>
+            <dd>{paths?.backups ?? '读取中'}</dd>
+          </dl>
+
+          <h3 className="settings-subtitle">备份恢复</h3>
+          <p className="settings-note">尚未接入：创建备份、查看备份记录、恢复备份与迁移实例属 P6。</p>
+        </section>
+
+        <section className="page-region" aria-label="模型与能力配置">
+          <h2 className="page-region-title">模型与能力配置</h2>
+
+          <h3 className="settings-subtitle">模型配置</h3>
+          <ul className="settings-provider-list">
+            {providers.map((provider) => (
+              <li key={provider.provider_id} className="settings-provider">
+                <p className="settings-provider-name">
+                  {provider.display_name}
+                  <span className="settings-provider-kind">
+                    {种类选项.find((项) => 项.value === provider.kind)?.label ?? provider.kind}
+                  </span>
+                </p>
+                <p className="settings-provider-meta">
+                  地址：{provider.endpoint ?? '未填'} · 密钥引用：{provider.api_key_ref ?? '未填'}
+                </p>
+              </li>
+            ))}
+          </ul>
+
+          <div className="settings-form">
+            <label htmlFor="settings-provider-id">供应方标识</label>
+            <input
+              id="settings-provider-id"
+              value={新供应方标识}
+              onChange={(event) => set新供应方标识(event.target.value)}
+            />
+            <label htmlFor="settings-provider-name">供应方显示名</label>
+            <input
+              id="settings-provider-name"
+              value={新供应方显示名}
+              onChange={(event) => set新供应方显示名(event.target.value)}
+            />
+            <label htmlFor="settings-provider-kind">服务种类</label>
+            <select
+              id="settings-provider-kind"
+              value={新供应方种类}
+              onChange={(event) => set新供应方种类(event.target.value as ProviderKind)}
+            >
+              {种类选项.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <label htmlFor="settings-provider-endpoint">接口地址</label>
+            <input
+              id="settings-provider-endpoint"
+              value={新供应方地址}
+              onChange={(event) => set新供应方地址(event.target.value)}
+            />
+            <label htmlFor="settings-provider-key">密钥引用</label>
+            <input
+              id="settings-provider-key"
+              value={新供应方密钥引用}
+              placeholder="钥匙串里的引用，不是密钥本身"
+              onChange={(event) => set新供应方密钥引用(event.target.value)}
+            />
+            <button type="button" onClick={() => void 保存供应方()}>
+              保存供应方
+            </button>
+          </div>
+
+          <h3 className="settings-subtitle">模型档案</h3>
+          <ul className="settings-profile-list">
+            {profiles.map((profile) => (
+              <li key={profile.model_profile_id}>
+                {profile.model_id} · 供应方 {profile.provider_id} · 温度{' '}
+                {profile.temperature ?? '默认'} · 上下文{' '}
+                {profile.context_window ?? '默认'}
+              </li>
+            ))}
+          </ul>
+
+          <div className="settings-form">
+            <label htmlFor="settings-profile-model">模型标识</label>
+            <input
+              id="settings-profile-model"
+              value={新模型标识}
+              onChange={(event) => set新模型标识(event.target.value)}
+            />
+            <label htmlFor="settings-profile-provider">供应方</label>
+            <select
+              id="settings-profile-provider"
+              value={新模型供应方}
+              onChange={(event) => set新模型供应方(event.target.value)}
+            >
+              <option value="">请选择</option>
+              {providers.map((provider) => (
+                <option key={provider.provider_id} value={provider.provider_id}>
+                  {provider.display_name}
+                </option>
+              ))}
+            </select>
+            <label htmlFor="settings-profile-temperature">温度</label>
+            <input
+              id="settings-profile-temperature"
+              value={新模型温度}
+              onChange={(event) => set新模型温度(event.target.value)}
+            />
+            <label htmlFor="settings-profile-context">上下文窗口</label>
+            <input
+              id="settings-profile-context"
+              value={新模型上下文}
+              onChange={(event) => set新模型上下文(event.target.value)}
+            />
+            <button type="button" onClick={() => void 保存模型档案()}>
+              保存模型档案
+            </button>
+          </div>
+
+          <h3 className="settings-subtitle">本地模型</h3>
+          <ul className="settings-profile-list">
+            {本机供应方.map((provider) => (
+              <li key={provider.provider_id}>
+                {provider.display_name} · {provider.endpoint ?? '未填地址'}
+              </li>
+            ))}
+          </ul>
+          <p className="settings-note">
+            模型列表与状态检查尚未接入：要等真实供应方适配器连上才谈得上探活。
+          </p>
+
+          <h3 className="settings-subtitle">语音配置</h3>
+          <ul className="settings-profile-list">
+            {语音供应方.map((provider) => (
+              <li key={provider.provider_id}>
+                {provider.display_name} · {provider.endpoint ?? '未填地址'}
+              </li>
+            ))}
+          </ul>
+          <p className="settings-note">
+            音色、语速与音调在身份资产里管（<code>kernel.md</code> §2.11），不在这儿。
+          </p>
+
+          <h3 className="settings-subtitle">技能管理</h3>
+          <p className="settings-note">尚未接入：技能列表、输入输出契约与权限还没有接到界面上。</p>
+
+          <h3 className="settings-subtitle">知识核验设置</h3>
+          <ul className="settings-switches">
+            <li>
+              <label>
+                <input type="checkbox" checked disabled readOnly />
+                L0 确定性核验
+              </label>
+              <span className="settings-switch-hint">恒开，不可关闭</span>
+            </li>
+            <li>
+              <label>
+                <input type="checkbox" checked disabled readOnly />
+                L1 结构核验
+              </label>
+              <span className="settings-switch-hint">恒开，不可关闭</span>
+            </li>
+            <li>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={读开关(核验配置, 开关_L2)}
+                  onChange={() => set待确认L2(true)}
+                />
+                L2 语义核验
+              </label>
+              <span className="settings-switch-hint">
+                默认关闭；开启前要说清发送范围与费用
+              </span>
+            </li>
+            <li>
+              <span className="settings-switch-hint">
+                L3 人工复核是触发式的：L2 分歧、分层抽样、高敏感条目与人工指定时触发
+              </span>
+            </li>
+          </ul>
+
+          {待确认L2 ? (
+            <div className="settings-confirm" role="alertdialog" aria-label="确认开启语义核验">
+              <p className="settings-confirm-title">即将开启语义核验。</p>
+              <p className="settings-confirm-body">每次核验将发送：</p>
+              <ul className="settings-confirm-list">
+                <li>当前待核验条目</li>
+                <li>该条目对应的原文片段</li>
+              </ul>
+              <p className="settings-confirm-body">不会发送：</p>
+              <ul className="settings-confirm-list">
+                <li>整个知识库</li>
+                <li>其他条目</li>
+                <li>历史对话与记忆</li>
+              </ul>
+              <p className="settings-confirm-body">
+                若使用远程模型，将产生按次调用费用。
+              </p>
+              <div className="settings-confirm-actions">
+                <button type="button" onClick={() => set待确认L2(false)}>
+                  取消
+                </button>
+                <button type="button" onClick={() => void 确认开启L2()}>
+                  确认开启
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {notice !== '' ? <p className="settings-notice">{notice}</p> : null}
+        </section>
+
+        <section className="page-region" aria-label="隐私配置">
+          <h2 className="page-region-title">隐私配置</h2>
+
+          <ul className="settings-switches">
+            <li>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={读开关(隐私配置, 开关_允许远程调用)}
+                  onChange={(event) => void 切换隐私开关(开关_允许远程调用, event.target.checked)}
+                />
+                允许远程模型调用
+              </label>
+              <span className="settings-switch-hint">
+                关着就不往外发；本机优先（<code>kernel.md</code> §11.2）
+              </span>
+            </li>
+            <li>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={读开关(隐私配置, 开关_允许发送知识片段)}
+                  onChange={(event) =>
+                    void 切换隐私开关(开关_允许发送知识片段, event.target.checked)
+                  }
+                />
+                允许发送知识片段
+              </label>
+              <span className="settings-switch-hint">关着就只发标题与摘要，不发原文片段</span>
+            </li>
+            <li>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={读开关(隐私配置, 开关_允许发送记忆上下文)}
+                  onChange={(event) =>
+                    void 切换隐私开关(开关_允许发送记忆上下文, event.target.checked)
+                  }
+                />
+                允许发送记忆上下文
+              </label>
+              <span className="settings-switch-hint">关着就不把长期记忆带进上下文</span>
+            </li>
+            <li>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={读开关(隐私配置, 开关_敏感过滤)}
+                  onChange={(event) => void 切换隐私开关(开关_敏感过滤, event.target.checked)}
+                />
+                敏感信息过滤
+              </label>
+              <span className="settings-switch-hint">默认开着；关掉之前想清楚</span>
+            </li>
+          </ul>
+
+          <h3 className="settings-subtitle">API Key 管理</h3>
+          <p className="settings-note">
+            密钥不进数据库，只存系统钥匙串里的引用；这一层尚未接入钥匙串。
+          </p>
+        </section>
+      </div>
+    </div>
+  );
 }
