@@ -123,6 +123,11 @@ impl AppState {
         let instance = ensure_instance(root, display_name)?;
         let db_path = database_path(root);
 
+        // 首次启动种下内置技能：新实例开箱就有能跑的技能链路
+        // （V1.2 §13 清单第 10 项「至少两个可用 Skill」）。
+        let skills = OwnedSkillRepository::open(&db_path)?;
+        skill::种下内置技能(&skills).map_err(StorageError::InvalidData)?;
+
         Ok(Self {
             instance,
             instance_lock,
@@ -142,7 +147,7 @@ impl AppState {
             provider: MockProvider::new(),
             assets_dir: 产物目录(root),
             exports_dir: root.join("data").join("exports"),
-            skills: Mutex::new(OwnedSkillRepository::open(&db_path)?),
+            skills: Mutex::new(skills),
             settings: Mutex::new(OwnedSettingsRepository::open(&db_path)?),
             identity_assets: Mutex::new(FileIdentityAssetRepository::new(资产根目录(root))),
         })

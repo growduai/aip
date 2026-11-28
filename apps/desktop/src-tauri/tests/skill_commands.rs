@@ -23,8 +23,55 @@ fn 技能能列出来() {
     save_skill_of(&state, 技能("skill-chat", "日常对话")).expect("保存技能应当成功");
 
     let 列表 = list_skills_of(&state, false).expect("列技能应当成功");
-    assert_eq!(列表.len(), 2);
+    let 我建的: Vec<_> = 列表
+        .iter()
+        .filter(|项| 项.skill_id.starts_with("skill-"))
+        .collect();
+    assert_eq!(我建的.len(), 2);
     assert!(列表.iter().any(|项| 项.skill_id == "skill-article"));
+}
+
+#[test]
+fn 全新实例自带至少两个内置技能() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    let 列表 = list_skills_of(&state, false).expect("列技能应当成功");
+
+    // 全新实例不能一个技能都没有：技能链路是 P3 的一部分，
+    // 没有技能就没人能看见它怎么跑（V1.2 §13 清单第 10 项）。
+    for 标识 in ["knowledge-qa", "tech-article"] {
+        let 找到 = 列表.iter().find(|项| 项.skill_id == 标识);
+        assert!(找到.is_some(), "新实例应当自带内置技能 {标识}");
+        let 找到 = 找到.expect("刚断言过");
+        assert!(!找到.versions.is_empty(), "内置技能要有版本");
+        assert!(
+            !找到.task_types.is_empty(),
+            "内置技能要写明服务哪些任务类型"
+        );
+    }
+}
+
+#[test]
+fn 用户改过的内置技能不会被下次启动覆盖() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+
+    let 第一次 = common::状态(root.path());
+    let mut 改过的 = 技能("knowledge-qa", "我自己改的名字");
+    改过的.description = "我自己改的说明".into();
+    save_skill_of(&第一次, 改过的).expect("保存技能应当成功");
+    drop(第一次);
+
+    // 模拟重启：内置技能不该把用户的改动盖回去。
+    let 第二次 = common::状态(root.path());
+    let 列表 = list_skills_of(&第二次, false).expect("列技能应当成功");
+    let 找到 = 列表
+        .iter()
+        .find(|项| 项.skill_id == "knowledge-qa")
+        .expect("内置技能还在");
+
+    assert_eq!(找到.display_name, "我自己改的名字", "用户的改动不能被覆盖");
+    assert_eq!(找到.description, "我自己改的说明", "用户的改动不能被覆盖");
 }
 
 #[test]
@@ -36,12 +83,23 @@ fn 技能能启停() {
 
     let 停用 = toggle_skill_of(&state, "skill-article", false).expect("停用应当成功");
     assert!(!停用.enabled);
-    assert_eq!(list_skills_of(&state, true).unwrap().len(), 0);
-    assert_eq!(list_skills_of(&state, false).unwrap().len(), 1);
+    // 只数自己建的技能：内置技能是开箱就有的，不归这条用例管。
+    assert_eq!(我建的技能(&state, true).len(), 0);
+    assert_eq!(我建的技能(&state, false).len(), 1);
 
     let 启用 = toggle_skill_of(&state, "skill-article", true).expect("启用应当成功");
     assert!(启用.enabled);
-    assert_eq!(list_skills_of(&state, true).unwrap().len(), 1);
+    assert_eq!(我建的技能(&state, true).len(), 1);
+}
+
+/// 只列自己建的技能（标识以 `skill-` 开头），不算内置的。
+fn 我建的技能(state: &v_people_desktop_lib::AppState, enabled_only: bool) -> Vec<String> {
+    list_skills_of(state, enabled_only)
+        .expect("列技能应当成功")
+        .into_iter()
+        .filter(|项| 项.skill_id.starts_with("skill-"))
+        .map(|项| 项.skill_id)
+        .collect()
 }
 
 #[test]
