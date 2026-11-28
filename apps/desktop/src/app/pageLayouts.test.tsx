@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
 import { NAVIGATION } from './navigation';
@@ -43,9 +44,11 @@ describe('页面布局', () => {
       const PageComponent = PAGE_COMPONENTS[layout.pageId];
 
       render(
-        <ArtifactDrawerProvider>
-          <PageComponent />
-        </ArtifactDrawerProvider>,
+        <MemoryRouter>
+          <ArtifactDrawerProvider>
+            <PageComponent />
+          </ArtifactDrawerProvider>
+        </MemoryRouter>,
       );
       for (const region of layout.regions) {
         expect(

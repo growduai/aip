@@ -1612,3 +1612,131 @@ body {
   font-size: var(--size-caption);
   color: var(--success);
 }
+
+/* ============================================================
+   首页工作台（ui.md §4.1）
+   ============================================================ */
+
+.home-identity {
+  margin-bottom: 12px;
+}
+
+.home-identity-name {
+  margin: 0 0 2px;
+  font-size: var(--size-page-title);
+  font-weight: 600;
+}
+
+.home-identity-positioning {
+  margin: 0 0 2px;
+  color: var(--text-secondary);
+}
+
+.home-identity-state {
+  margin: 0;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.home-metrics {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.home-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel-alt);
+}
+
+.home-metric-value {
+  font-size: var(--size-metric);
+  font-weight: 600;
+}
+
+.home-metric-label {
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.home-subtitle {
+  margin: 0 0 8px;
+  font-size: var(--size-body);
+}
+
+.home-activities {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.home-activity {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel-alt);
+  font-size: var(--size-body);
+}
+
+.home-activity-kind {
+  min-width: 64px;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
+.home-activity-title {
+  flex: 1;
+}
+
+.home-activity-time {
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
+.home-empty,
+.home-notice {
+  margin: 8px 0 0;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.home-notice {
+  color: var(--danger);
+}
+
+.home-shortcuts {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-shortcuts a {
+  display: block;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.home-shortcuts a:hover {
+  border-color: var(--accent);
+}
