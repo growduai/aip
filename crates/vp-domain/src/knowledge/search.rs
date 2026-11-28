@@ -22,6 +22,8 @@ pub struct SearchQuery {
     pub lifecycle: Option<KnowledgeLifecycle>,
     /// 核验状态过滤。
     pub verification_status: Option<VerificationStatus>,
+    /// 知识分类范围：只取这些分类的条目。空表示不限制。
+    pub knowledge_types: Vec<String>,
     /// 最多返回多少条。
     pub limit: usize,
 }
@@ -34,8 +36,17 @@ impl SearchQuery {
             text: text.into(),
             lifecycle: None,
             verification_status: None,
+            knowledge_types: Vec::new(),
             limit: DEFAULT_SEARCH_LIMIT,
         }
+    }
+
+    /// 限定只检索这些知识分类。
+    ///
+    /// 没给范围就是什么都不限——用户没选，系统不该替他划边界。
+    pub fn with_knowledge_types(mut self, types: Vec<String>) -> Self {
+        self.knowledge_types = types;
+        self
     }
 
     /// 对话检索的默认口径：只取生效且核验通过的条目。
@@ -90,6 +101,8 @@ pub struct SearchHit {
     ///
     /// 走子串兜底时没有相关度，记 0。
     pub score: f64,
+    /// 这条命中来自哪一类知识。
+    pub knowledge_type: String,
 }
 
 #[cfg(test)]

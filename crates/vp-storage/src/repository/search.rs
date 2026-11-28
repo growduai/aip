@@ -169,7 +169,7 @@ impl SqliteKnowledgeSearchRepository<'_> {
         let mut sql = format!(
             "SELECT c.chunk_id, c.knowledge_id, i.title, c.content, c.seq,
                     i.source_uri, i.source_locator, i.source_sha256,
-                    -bm25({FTS_TABLE}, 0.0, 0.0, 1.0, 1.0) AS score
+                    -bm25({FTS_TABLE}, 0.0, 0.0, 1.0, 1.0) AS score, i.type
              FROM {FTS_TABLE} f
              JOIN knowledge_chunks c ON c.chunk_id = f.chunk_id
              JOIN knowledge_items i ON i.knowledge_id = c.knowledge_id
@@ -192,6 +192,20 @@ impl SqliteKnowledgeSearchRepository<'_> {
         if let Some(status) = query.verification_status {
             sql.push_str(" AND i.verification_status = ?");
             params.push(Value::Text(status.as_str().to_string()));
+        }
+
+        // 知识分类范围：用户选了就只取这些分类，没选就什么都不限。
+        if !query.knowledge_types.is_empty() {
+            let 占位 = query
+                .knowledge_types
+                .iter()
+                .map(|_| "?".to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            sql.push_str(&format!(" AND i.type IN ({占位})"));
+            for 分类 in &query.knowledge_types {
+                params.push(Value::Text(分类.clone()));
+            }
         }
         sql.push_str(" ORDER BY score DESC LIMIT ?");
         params.push(Value::Integer(query.limit as i64));
@@ -220,7 +234,7 @@ impl SqliteKnowledgeSearchRepository<'_> {
         let mut sql = String::from(
             "SELECT c.chunk_id, c.knowledge_id, i.title, c.content, c.seq,
                     i.source_uri, i.source_locator, i.source_sha256,
-                    0.0 AS score
+                    0.0 AS score, i.type
              FROM knowledge_chunks c
              JOIN knowledge_items i ON i.knowledge_id = c.knowledge_id
              WHERE i.person_id = ?1",
@@ -241,6 +255,20 @@ impl SqliteKnowledgeSearchRepository<'_> {
         if let Some(status) = query.verification_status {
             sql.push_str(" AND i.verification_status = ?");
             params.push(Value::Text(status.as_str().to_string()));
+        }
+
+        // 知识分类范围：用户选了就只取这些分类，没选就什么都不限。
+        if !query.knowledge_types.is_empty() {
+            let 占位 = query
+                .knowledge_types
+                .iter()
+                .map(|_| "?".to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            sql.push_str(&format!(" AND i.type IN ({占位})"));
+            for 分类 in &query.knowledge_types {
+                params.push(Value::Text(分类.clone()));
+            }
         }
         sql.push_str(" ORDER BY i.updated_at DESC, c.seq LIMIT ?");
         params.push(Value::Integer(query.limit as i64));
@@ -298,6 +326,7 @@ fn hit_from_row(row: &rusqlite::Row<'_>) -> Result<SearchHit, RepositoryError> {
     let source_locator: Option<String> = row.get(6).map_err(storage_err)?;
     let source_sha256: Option<String> = row.get(7).map_err(storage_err)?;
     let score: f64 = row.get(8).map_err(storage_err)?;
+    let knowledge_type: String = row.get(9).map_err(storage_err)?;
 
     Ok(SearchHit {
         chunk_id,
@@ -310,6 +339,7 @@ fn hit_from_row(row: &rusqlite::Row<'_>) -> Result<SearchHit, RepositoryError> {
         source_locator,
         source_sha256,
         score,
+        knowledge_type,
     })
 }
 

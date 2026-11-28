@@ -228,6 +228,7 @@ impl KnowledgeSearchRepository for 假检索仓储 {
                     source_locator: item.source_locator.clone(),
                     source_sha256: item.source_sha256.clone(),
                     score: 1.0,
+                    knowledge_type: item.knowledge_type.clone(),
                 });
             }
         }

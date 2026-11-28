@@ -75,6 +75,45 @@ fn 准备数据(conn: &rusqlite::Connection) {
     .expect("写入切片");
 }
 
+
+/// 建一条指定分类的生效条目（带切片）。
+fn 建条目(conn: &rusqlite::Connection, 标识: &str, 分类: &str, 标题: &str) {
+    // knowledge_items.person_id 有外键，先把数字人建出来。
+    SqlitePersonRepository::new(conn)
+        .upsert_person(&数字人())
+        .expect("写入数字人");
+
+    let mut item = KnowledgeItem::new(
+        "v-people-growdu",
+        标识,
+        标题,
+        分类,
+        format!("{标题}：逻辑解码怎么实现，这是条目的正文。"),
+        "file:///notes/scope.md",
+    )
+    .expect("条目参数应当合法");
+    item.lifecycle = KnowledgeLifecycle::Active;
+    item.verification_status = VerificationStatus::Passed;
+
+    let repo = SqliteKnowledgeRepository::new(conn);
+    repo.save_item(&item).expect("写入条目");
+    repo.save_chunks(&[KnowledgeChunk::new(
+        format!("c-{标识}"),
+        标识,
+        0,
+        format!("{标题}：逻辑解码怎么实现，这是条目的正文。"),
+        Some(0),
+        Some(20),
+    )
+    .unwrap()])
+    .expect("写入切片");
+}
+
+/// 给这个数字人的全部条目建索引。
+fn 建索引(conn: &rusqlite::Connection) {
+    检索(conn).rebuild_index("v-people-growdu").expect("建索引应当成功");
+}
+
 fn 检索(conn: &rusqlite::Connection) -> SqliteKnowledgeSearchRepository<'_> {
     SqliteKnowledgeSearchRepository::new(conn)
 }
@@ -290,4 +329,45 @@ fn 别的数字人检索不到别人的条目() {
         .search(&SearchQuery::for_retrieval("v-people-other", "所有权"))
         .expect("检索");
     assert!(hits.is_empty(), "检索必须按数字人隔离");
+}
+
+#[test]
+fn 限定知识分类时只返回该分类的命中() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteKnowledgeSearchRepository::new(&conn);
+
+    建条目(&conn, "kn-tech", "技术", "逻辑解码怎么实现");
+    建条目(&conn, "kn-life", "生活", "逻辑解码怎么实现");
+    建索引(&conn);
+
+    let 全部 = repo
+        .search(&SearchQuery::new("v-people-growdu", "逻辑解码"))
+        .expect("检索应当成功");
+    assert_eq!(全部.len(), 2, "没限分类时两类都能命中");
+
+    let 只技术 = repo
+        .search(
+            &SearchQuery::new("v-people-growdu", "逻辑解码")
+                .with_knowledge_types(vec!["技术".to_string()]),
+        )
+        .expect("检索应当成功");
+    assert_eq!(只技术.len(), 1, "限定分类后只该命中那一类");
+    assert_eq!(只技术[0].knowledge_type, "技术");
+}
+
+#[test]
+fn 限定的分类没有命中时返回空结果() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteKnowledgeSearchRepository::new(&conn);
+
+    建条目(&conn, "kn-tech", "技术", "逻辑解码怎么实现");
+    建索引(&conn);
+
+    let 结果 = repo
+        .search(
+            &SearchQuery::new("v-people-growdu", "逻辑解码")
+                .with_knowledge_types(vec!["时事".to_string()]),
+        )
+        .expect("检索应当成功");
+    assert!(结果.is_empty());
 }
