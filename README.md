@@ -205,7 +205,8 @@ tools/                    文档一致性校验脚本
 - **授权有牙齿**：适配器在授权未生效、已过期、该模态未获准或命中禁止范围时
   一律拒绝出活。授权不过就不出活，不是出完再打标签。
 - **身份资产不新增表**：资产是文件（清单在 `data/assets/expression/manifest.json`），
-  数据表仍是 31 张。IR 同理，落在 `data/assets/content-ir/`。
+  数据表仍是 31 张。IR 同理，是文件不是表，落在
+  `data/assets/artifacts/content-ir/`，产物靠 `content_ir_id` 指回它。
 - **产物能预览、能导出**：文本给正文，图像与音频给 base64，
   导出是拷贝一份到 `data/exports/`，原件不动。
 - 创作工坊有两条产出路径，说清楚：只勾文本模态走创作任务流
