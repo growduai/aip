@@ -1,10 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NAVIGATION } from '../../app/navigation';
 import { fetchInstanceInfo } from '../../services/instance';
+import { fetchSetupStatus } from '../../services/setup';
 import { fetchArtifacts } from '../../services/studio';
 import { AppShell } from './AppShell';
 
@@ -13,6 +14,16 @@ vi.mock('../../services/instance', async (importOriginal) => {
   return {
     ...actual,
     fetchInstanceInfo: vi.fn(),
+  };
+});
+
+vi.mock('../../services/setup', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/setup')>();
+  return {
+    ...actual,
+    fetchSetupStatus: vi.fn(),
+    completeSetup: vi.fn(),
+    renamePerson: vi.fn(),
   };
 });
 
@@ -28,9 +39,21 @@ vi.mock('../../services/studio', async (importOriginal) => {
 });
 
 const fetchMock = vi.mocked(fetchInstanceInfo);
+const setupMock = vi.mocked(fetchSetupStatus);
 const artifactsMock = vi.mocked(fetchArtifacts);
 
 describe('应用外壳', () => {
+  beforeEach(() => {
+    // 默认实例已经走过向导，外壳里不该出现向导。
+    setupMock.mockResolvedValue({
+      setup_completed: true,
+      display_name: 'v-people',
+      person_id: 'v-people-1',
+      root: '/tmp/vpeople',
+      schema_version: 2,
+    });
+  });
+
   it('渲染八个一级导航项', async () => {
     fetchMock.mockResolvedValue(null);
 
@@ -220,5 +243,44 @@ describe('应用外壳', () => {
       expect(screen.queryByRole('dialog', { name: '作品抽屉' })).not.toBeInTheDocument();
     });
     expect(screen.getByText('工作区内容')).toBeInTheDocument();
+  });
+
+  it('空白实例时首次启动向导出现在外壳里', async () => {
+    fetchMock.mockResolvedValue(null);
+    setupMock.mockResolvedValue({
+      setup_completed: false,
+      display_name: 'v-people',
+      person_id: 'v-people-1',
+      root: '/tmp/vpeople',
+      schema_version: 2,
+    });
+
+    render(
+      <MemoryRouter>
+        <AppShell>
+          <p>工作区内容</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('/tmp/vpeople')).toBeInTheDocument();
+  });
+
+  it('走过向导的实例不弹向导', async () => {
+    fetchMock.mockResolvedValue(null);
+
+    render(
+      <MemoryRouter>
+        <AppShell>
+          <p>工作区内容</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(setupMock).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

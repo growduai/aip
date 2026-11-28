@@ -12,8 +12,9 @@ use vp_storage::setup::{self, SetupStatus};
 use crate::AppState;
 
 /// 向导状态。
+///
+/// 字段名沿用后端的 snake_case 序列化结果，与前端 TypeScript 接口同名。
 #[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct SetupStatusDto {
     /// 是否已经不需要走向导了。
     pub setup_completed: bool,

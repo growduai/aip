@@ -1818,3 +1818,113 @@ body {
 .settings-log-time {
   color: var(--text-secondary);
 }
+
+/* ---------- 首次启动向导 ---------- */
+
+.setup-wizard {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(6, 10, 22, 0.78);
+  z-index: 40;
+}
+
+.setup-wizard-panel {
+  width: min(560px, 100%);
+  padding: 28px 32px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-panel);
+}
+
+.setup-wizard-progress {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
+.setup-wizard-title {
+  margin: 0 0 12px;
+  font-size: var(--size-page-title);
+}
+
+.setup-wizard-lead {
+  margin: 0 0 12px;
+  color: var(--text-primary);
+}
+
+.setup-wizard-list {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--text-secondary);
+}
+
+.setup-wizard-list li {
+  margin-bottom: 6px;
+}
+
+.setup-wizard-list code {
+  color: var(--accent);
+}
+
+.setup-wizard-field {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
+.setup-wizard-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--size-body);
+}
+
+.setup-wizard-hint {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
+.setup-wizard-notice {
+  margin: 12px 0 0;
+  color: var(--danger);
+  font-size: var(--size-caption);
+}
+
+.setup-wizard-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.setup-wizard-button {
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--size-body);
+  cursor: pointer;
+}
+
+.setup-wizard-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.setup-wizard-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #06122b;
+}

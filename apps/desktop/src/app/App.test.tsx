@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 import { fetchInstanceInfo } from '../services/instance';
+import { fetchSetupStatus } from '../services/setup';
 import { App } from './App';
 
 vi.mock('../services/instance', async (importOriginal) => {
@@ -13,9 +14,26 @@ vi.mock('../services/instance', async (importOriginal) => {
   };
 });
 
+vi.mock('../services/setup', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/setup')>();
+  return {
+    ...actual,
+    fetchSetupStatus: vi.fn(),
+    completeSetup: vi.fn(),
+    renamePerson: vi.fn(),
+  };
+});
+
 describe('应用根组件', () => {
   it('组合外壳与路由', () => {
     vi.mocked(fetchInstanceInfo).mockResolvedValue(null);
+    vi.mocked(fetchSetupStatus).mockResolvedValue({
+      setup_completed: true,
+      display_name: 'v-people',
+      person_id: 'v-people-1',
+      root: '/tmp/vpeople',
+      schema_version: 2,
+    });
 
     render(
       <MemoryRouter initialEntries={['/']}>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { fetchInstanceInfo, type InstanceInfo } from '../services/instance';
 
@@ -11,6 +11,8 @@ export interface InstanceView {
   displayName: string;
   statusLabel: string;
   info: InstanceInfo | null;
+  /** 重新读一次实例信息（改名之后要刷新）。 */
+  reload: () => void;
 }
 
 /**
@@ -19,12 +21,13 @@ export interface InstanceView {
  * 四种状态如实映射：加载中、已就绪、未连接桌面端、实例异常。
  */
 export function useInstanceInfo(): InstanceView {
-  const [view, setView] = useState<InstanceView>({
+  const [view, setView] = useState<Omit<InstanceView, 'reload'>>({
     state: 'loading',
     displayName: '加载中',
     statusLabel: '正在读取实例信息',
     info: null,
   });
+  const [序号, set序号] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -65,7 +68,11 @@ export function useInstanceInfo(): InstanceView {
     return () => {
       active = false;
     };
+  }, [序号]);
+
+  const reload = useCallback(() => {
+    set序号((当前) => 当前 + 1);
   }, []);
 
-  return view;
+  return { ...view, reload };
 }

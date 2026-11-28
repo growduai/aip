@@ -4,6 +4,7 @@ import { NavLink } from 'react-router-dom';
 import { NAVIGATION } from '../../app/navigation';
 import { ArtifactDrawerProvider } from '../../app/providers/ArtifactDrawerProvider';
 import { ArtifactDrawer } from '../drawers/ArtifactDrawer';
+import { SetupWizard } from '../setup/SetupWizard';
 import { useInstanceInfo } from '../../hooks/useInstanceInfo';
 import { TopBar } from './TopBar';
 
@@ -62,6 +63,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <ArtifactDrawer />
       </div>
+
+      {/* 首次启动向导：只在真正空白的实例上出现（`docs/design-alignment-v1.0.md` G-08）。 */}
+      <SetupWizard onDone={instance.reload} />
     </ArtifactDrawerProvider>
   );
 }

@@ -5,10 +5,10 @@
     "renamePerson": "rename_person"
   },
   "fields": [
-    "displayName",
-    "personId",
+    "display_name",
+    "person_id",
     "root",
-    "schemaVersion",
-    "setupCompleted"
+    "schema_version",
+    "setup_completed"
   ]
 }
