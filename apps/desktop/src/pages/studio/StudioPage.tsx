@@ -10,6 +10,9 @@ import {
   type MultimodalRun,
   type StudioRun,
 } from '../../services/studio';
+import { fetchPersonaVersions, type PersonaVersion } from '../../services/persona';
+import { fetchKnowledgeItems } from '../../services/knowledge';
+import { listModelProfiles } from '../../services/settings';
 import {
   cancelTask,
   deleteTask,
@@ -26,8 +29,11 @@ import {
   TASK_STATUS_LABELS,
   type Artifact,
   type IdentityAsset,
+  type MemoryKind,
+  type ModelProfile,
   type Modality,
   type Task,
+  type TaskExecutionOptions,
 } from '../../services/model';
 
 /**
@@ -54,6 +60,16 @@ const MODALITY_OPTIONS: { value: Modality; label: string }[] = [
   { value: 'image', label: '图像' },
   { value: 'audio', label: '音频' },
   { value: 'video', label: '视频' },
+];
+
+/** 记忆类型选项：六类，与领域层一一对应。 */
+const 记忆类型选项: { value: MemoryKind; label: string }[] = [
+  { value: 'preference', label: '偏好' },
+  { value: 'experience', label: '经验' },
+  { value: 'project', label: '项目背景' },
+  { value: 'context', label: '长期上下文' },
+  { value: 'interaction', label: '交互经验' },
+  { value: 'reflection', label: '自省记录' },
 ];
 
 /** 模态标签。 */
@@ -104,11 +120,25 @@ export function StudioPage() {
   const [plans, setPlans] = useState<RecoveryPlan[]>([]);
   const [modalityFilter, setModalityFilter] = useState<Modality | 'all'>('all');
   const [timeFilter, setTimeFilter] = useState<TimeFilter>('all');
+  // 执行上下文（`ui.md` §4.6.3）：用户能看见并调整的那几项。
+  const [versions, setVersions] = useState<PersonaVersion[]>([]);
+  const [knowledgeTypes, setKnowledgeTypes] = useState<string[]>([]);
+  const [profiles, setProfiles] = useState<ModelProfile[]>([]);
+  const [personaVersion, setPersonaVersion] = useState('');
+  const [knowledgeScope, setKnowledgeScope] = useState<string[]>([]);
+  const [memoryScope, setMemoryScope] = useState<MemoryKind[]>([]);
+  const [modelProfile, setModelProfile] = useState('');
 
   const 刷新 = useCallback(async () => {
     setTasks(await fetchTasks());
     setArtifacts(await fetchArtifacts());
     setPlans(await fetchRecoveryPlans());
+
+    // 执行上下文的可选项：人格版本、知识分类、模型档案。
+    setVersions(await fetchPersonaVersions());
+    const 条目 = await fetchKnowledgeItems();
+    setKnowledgeTypes([...new Set(条目.map((项) => 项.type))].sort());
+    setProfiles(await listModelProfiles());
   }, []);
 
   useEffect(() => {
@@ -157,8 +187,15 @@ export function StudioPage() {
     setRunning(true);
     setNotice('');
     try {
+      const 选项: TaskExecutionOptions = {
+        persona_release_id: personaVersion === '' ? null : personaVersion,
+        knowledge_scope: knowledgeScope,
+        memory_scope: memoryScope,
+        model_profile_id: modelProfile === '' ? null : modelProfile,
+      };
+
       if (仅文本) {
-        const task = await createStudioTask(capability, 要求);
+        const task = await createStudioTask(capability, 要求, 选项);
         const 结局 = await runStudioTask(task.task_id);
         setRun(结局);
         setMultimodal(null);
@@ -241,6 +278,84 @@ export function StudioPage() {
               </label>
             ))}
           </fieldset>
+
+          <div className="studio-execution-context">
+            <h3 className="settings-subtitle">执行上下文</h3>
+            <p className="studio-note">
+              这一次的执行上下文由你定：人格版本、知识范围、记忆范围与模型档案。
+            </p>
+
+            <label htmlFor="studio-persona-version">人格版本</label>
+            <select
+              id="studio-persona-version"
+              value={personaVersion}
+              onChange={(event) => setPersonaVersion(event.target.value)}
+            >
+              <option value="">当前生效版本</option>
+              {versions.map((版本) => (
+                <option key={版本.release_id} value={版本.release_id}>
+                  {版本.release_id}
+                </option>
+              ))}
+            </select>
+
+            <fieldset className="studio-context-scope">
+              <legend>知识范围</legend>
+              {knowledgeTypes.length === 0 ? (
+                <p className="studio-note">还没有知识条目，先去知识页导入。</p>
+              ) : null}
+              {knowledgeTypes.map((分类) => (
+                <label key={分类}>
+                  <input
+                    type="checkbox"
+                    checked={knowledgeScope.includes(分类)}
+                    onChange={() =>
+                      setKnowledgeScope((当前) =>
+                        当前.includes(分类)
+                          ? 当前.filter((项) => 项 !== 分类)
+                          : [...当前, 分类],
+                      )
+                    }
+                  />
+                  知识范围：{分类}
+                </label>
+              ))}
+            </fieldset>
+
+            <fieldset className="studio-context-scope">
+              <legend>记忆范围</legend>
+              {记忆类型选项.map((类型) => (
+                <label key={类型.value}>
+                  <input
+                    type="checkbox"
+                    checked={memoryScope.includes(类型.value)}
+                    onChange={() =>
+                      setMemoryScope((当前) =>
+                        当前.includes(类型.value)
+                          ? 当前.filter((项) => 项 !== 类型.value)
+                          : [...当前, 类型.value],
+                      )
+                    }
+                  />
+                  记忆范围：{类型.label}
+                </label>
+              ))}
+            </fieldset>
+
+            <label htmlFor="studio-model-profile">模型档案</label>
+            <select
+              id="studio-model-profile"
+              value={modelProfile}
+              onChange={(event) => setModelProfile(event.target.value)}
+            >
+              <option value="">供应方默认模型</option>
+              {profiles.map((档案) => (
+                <option key={档案.model_profile_id} value={档案.model_profile_id}>
+                  {档案.model_id}
+                </option>
+              ))}
+            </select>
+          </div>
 
           <div className="studio-create">
             <label htmlFor="studio-input">创作要求</label>

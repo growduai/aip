@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ArtifactDrawerProvider } from '../../app/providers/ArtifactDrawerProvider';
 import { ArtifactDrawer } from '../../components/drawers/ArtifactDrawer';
+import { fetchPersonaVersions } from '../../services/persona';
+import { fetchKnowledgeItems } from '../../services/knowledge';
+import { listModelProfiles } from '../../services/settings';
 import {
   createStudioTask,
   expressMultimodal,
@@ -28,6 +31,21 @@ import {
 } from '../../services/task';
 import type { Artifact, IdentityAsset, Provenance, Task } from '../../services/model';
 import { StudioPage } from './StudioPage';
+
+vi.mock('../../services/persona', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/persona')>();
+  return { ...actual, fetchPersonaVersions: vi.fn() };
+});
+
+vi.mock('../../services/knowledge', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/knowledge')>();
+  return { ...actual, fetchKnowledgeItems: vi.fn() };
+});
+
+vi.mock('../../services/settings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/settings')>();
+  return { ...actual, listModelProfiles: vi.fn() };
+});
 
 vi.mock('../../services/studio', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/studio')>();
@@ -65,6 +83,9 @@ const artifactsMock = vi.mocked(fetchArtifacts);
 const provenanceMock = vi.mocked(fetchProvenance);
 const multimodalMock = vi.mocked(expressMultimodal);
 const assetsMock = vi.mocked(listIdentityAssets);
+const versionsMock = vi.mocked(fetchPersonaVersions);
+const knowledgeMock = vi.mocked(fetchKnowledgeItems);
+const profilesMock = vi.mocked(listModelProfiles);
 const contentMock = vi.mocked(readArtifactContent);
 const tasksMock = vi.mocked(fetchTasks);
 const plansMock = vi.mocked(fetchRecoveryPlans);
@@ -223,6 +244,46 @@ beforeEach(() => {
     artifacts: [产物({ modality: 'audio', content_ir_id: 'ir-1' })],
   } as MultimodalRun);
   assetsMock.mockResolvedValue([身份资产()]);
+  versionsMock.mockResolvedValue([
+    {
+      release_id: 'rel-001',
+      person_id: 'v-people-growdu',
+      status: 'released',
+      previous_release_id: null,
+      anchor_snapshot: null,
+      evaluation_id: null,
+      approved_by: 'human:owner',
+      created_at: '2026-01-01T00:00:00Z',
+      published_at: '2026-01-01T00:00:00Z',
+    },
+  ]);
+  knowledgeMock.mockResolvedValue([
+    {
+      knowledge_id: 'kn-1',
+      person_id: 'v-people-growdu',
+      title: '所有权',
+      type: '技术',
+      content: '正文',
+      source_uri: 'file:///notes/rust.md',
+      source_locator: null,
+      source_sha256: null,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+      valid_from: null,
+      valid_until: null,
+      verification_status: 'passed',
+      verification_layers: null,
+      verifier: null,
+      verified_at: null,
+      confidence: null,
+      lifecycle: 'active',
+      version: 1,
+      sensitivity: 'normal',
+      supersedes: null,
+      conflicts_with: null,
+    },
+  ]);
+  profilesMock.mockResolvedValue([]);
   contentMock.mockResolvedValue({
     artifact_id: 'art-1',
     modality: 'text',
@@ -425,7 +486,12 @@ describe('创作工坊页面', () => {
     await userEvent.click(screen.getByRole('button', { name: '创建并运行' }));
 
     await waitFor(() => {
-      expect(createMock).toHaveBeenCalledWith('article', '写一篇技术文章');
+      expect(createMock).toHaveBeenCalledWith('article', '写一篇技术文章', {
+        persona_release_id: null,
+        knowledge_scope: [],
+        memory_scope: [],
+        model_profile_id: null,
+      });
     });
     expect(await screen.findByText('逻辑解码把字节流还原成源程序。')).toBeInTheDocument();
   });
@@ -593,6 +659,72 @@ describe('创作工坊页面', () => {
 
     await waitFor(() => {
       expect(resumeMock).toHaveBeenCalledWith('t-2');
+    });
+  });
+});
+
+describe('创作工坊的执行上下文', () => {
+  it('给出人格版本、知识范围、记忆范围与模型档案的选择', async () => {
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    expect(await screen.findByLabelText('人格版本')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: '知识范围：技术' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: '记忆范围：经验' })).toBeInTheDocument();
+    expect(screen.getByLabelText('模型档案')).toBeInTheDocument();
+  });
+
+  it('选好的选项会跟着建任务一起发出去', async () => {
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    await userEvent.selectOptions(await screen.findByLabelText('人格版本'), 'rel-001');
+    await userEvent.click(screen.getByRole('checkbox', { name: '知识范围：技术' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: '记忆范围：经验' }));
+
+    await userEvent.type(screen.getByLabelText('创作要求'), '写一篇技术文章');
+    await userEvent.click(screen.getByRole('button', { name: '创建并运行' }));
+
+    await waitFor(() => {
+      expect(createMock).toHaveBeenCalled();
+    });
+    const 参数 = createMock.mock.calls[0];
+    expect(参数[2]).toEqual({
+      persona_release_id: 'rel-001',
+      knowledge_scope: ['技术'],
+      memory_scope: ['experience'],
+      model_profile_id: null,
+    });
+  });
+
+  it('不选就是没选，不给系统替用户做决定', async () => {
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    await userEvent.type(await screen.findByLabelText('创作要求'), '写一篇技术文章');
+    await userEvent.click(screen.getByRole('button', { name: '创建并运行' }));
+
+    await waitFor(() => {
+      expect(createMock).toHaveBeenCalled();
+    });
+    const 参数 = createMock.mock.calls[0];
+    expect(参数[2]).toEqual({
+      persona_release_id: null,
+      knowledge_scope: [],
+      memory_scope: [],
+      model_profile_id: null,
     });
   });
 });

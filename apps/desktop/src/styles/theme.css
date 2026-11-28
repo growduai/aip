@@ -1546,3 +1546,47 @@ body {
   font-size: var(--size-caption);
   color: var(--text-secondary);
 }
+
+/* ---------- 创作工坊的执行上下文 ---------- */
+
+.studio-execution-context {
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel-alt);
+}
+
+.studio-execution-context label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--size-caption);
+}
+
+.studio-execution-context select {
+  margin-bottom: 8px;
+}
+
+.studio-context-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+}
+
+.studio-context-scope legend {
+  padding: 0 4px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.studio-note {
+  margin: 0 0 8px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
