@@ -4,8 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import contract from '../../contract/studio.json';
 import {
   createStudioTask,
+  expressMultimodal,
   fetchArtifacts,
   fetchProvenance,
+  listIdentityAssets,
   runStudioTask,
 } from './studio';
 
@@ -55,5 +57,86 @@ describe('创作服务', () => {
     expect(invokeMock).toHaveBeenCalledWith(contract.commands.getProvenance, {
       artifactId: 'art-1',
     });
+  });
+
+  it('一次多模态表达把要求、模态与范围一起传过去', async () => {
+    invokeMock.mockResolvedValue({
+      content_ir_id: 'ir-1',
+      content_ir_path: '/tmp/vpeople/data/assets/content-ir/ir-1.json',
+      artifacts: [],
+    });
+
+    await expressMultimodal('写一篇讲逻辑解码的文章', ['text', 'image'], ['internal']);
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.expressMultimodal, {
+      input: '写一篇讲逻辑解码的文章',
+      modalities: ['text', 'image'],
+      scopes: ['internal'],
+    });
+  });
+
+  it('一次多模态表达把共享的内容中间层与产物带回来', async () => {
+    invokeMock.mockResolvedValue({
+      content_ir_id: 'ir-1',
+      content_ir_path: '/tmp/vpeople/data/assets/content-ir/ir-1.json',
+      artifacts: [
+        {
+          artifact_id: 'art-text',
+          person_id: 'v-people-growdu',
+          task_id: null,
+          modality: 'text',
+          title: '逻辑解码',
+          path: '/tmp/vpeople/data/assets/artifacts/art-text.txt',
+          sha256: 'a'.repeat(64),
+          size_bytes: 128,
+          mime_type: 'text/plain',
+          content_ir_id: 'ir-1',
+          created_at: '2026-01-01T00:00:02Z',
+          updated_at: '2026-01-01T00:00:02Z',
+        },
+      ],
+    });
+
+    const 结局 = await expressMultimodal('写一篇讲逻辑解码的文章', ['text'], []);
+
+    expect(结局.content_ir_id).toBe('ir-1');
+    expect(结局.artifacts).toHaveLength(1);
+    expect(结局.artifacts[0].modality).toBe('text');
+    expect(结局.artifacts[0].content_ir_id).toBe('ir-1');
+  });
+
+  it('列身份资产用契约里的命令名', async () => {
+    invokeMock.mockResolvedValue([]);
+
+    await listIdentityAssets();
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.listIdentityAssets);
+  });
+
+  it('身份资产原样带回授权信息', async () => {
+    const 资产 = {
+      asset_id: 'voice-1',
+      kind: 'voice',
+      version: 2,
+      checksum: 'b'.repeat(64),
+      params: {
+        kind: 'voice',
+        base_frequency: 132.5,
+        speech_rate: 4.8,
+        timbre: '沉稳',
+      },
+      license: {
+        owner: 'growdu',
+        proof_ref: 'contract-2026-01',
+        valid_from: '2026-01-01T00:00:00Z',
+        valid_until: '2027-01-01T00:00:00Z',
+        allowed_modalities: ['audio', 'video'],
+        forbidden_scopes: ['external'],
+      },
+      created_at: '2026-01-01T00:00:00Z',
+    };
+    invokeMock.mockResolvedValue([资产]);
+
+    expect(await listIdentityAssets()).toEqual([资产]);
   });
 });

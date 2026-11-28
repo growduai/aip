@@ -147,3 +147,59 @@ export interface Provenance {
   evaluation_id: string | null;
   created_at: string;
 }
+
+/**
+ * 身份资产类型。
+ *
+ * 说的是「同一套数字人在不同模态里怎么说话、怎么好看」——
+ * 音色、语速、主色、构图（`kernel.md` §2.11）。
+ */
+export type IdentityAssetKind = 'voice' | 'visual';
+
+/** 声音参数。 */
+export interface VoiceParams {
+  base_frequency: number;
+  speech_rate: number;
+  timbre: string;
+}
+
+/** 视觉参数。 */
+export interface VisualParams {
+  primary_color: string;
+  palette: string[];
+  composition: string;
+}
+
+/**
+ * 身份资产的参数。
+ *
+ * 后端用的是内部标签枚举：`kind` 字段决定是声音参数还是视觉参数。
+ */
+export type AssetParams =
+  | ({ kind: 'voice' } & VoiceParams)
+  | ({ kind: 'visual' } & VisualParams);
+
+/**
+ * 身份资产的授权。
+ *
+ * 授权不是摆设：过期、超出可用模态、命中禁止范围都不许出活。
+ */
+export interface AssetLicense {
+  owner: string;
+  proof_ref: string;
+  valid_from: string | null;
+  valid_until: string | null;
+  allowed_modalities: Modality[];
+  forbidden_scopes: string[];
+}
+
+/** 一个身份资产。 */
+export interface IdentityAsset {
+  asset_id: string;
+  kind: IdentityAssetKind;
+  version: number;
+  checksum: string;
+  params: AssetParams;
+  license: AssetLicense;
+  created_at: string;
+}
