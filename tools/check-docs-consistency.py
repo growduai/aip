@@ -35,6 +35,11 @@ TASK_STATES = [
     "created", "validating", "pending", "running", "waiting_tool", "reviewing",
     "paused", "completed", "failed", "cancelled", "rejected", "archived",
 ]
+# 文档里的类数用中文数字写（「九类」），守卫要认得。
+汉字数字 = {
+    "一": "1", "二": "2", "三": "3", "四": "4", "五": "5",
+    "六": "6", "七": "7", "八": "8", "九": "9", "十": "10",
+}
 FEEDBACK_CATEGORIES = [
     "fact", "technical", "retrieval", "tone", "stance", "taste",
     "structural", "compliance",
@@ -179,6 +184,32 @@ def check_cross_document(files: dict[str, str], rep: Report) -> None:
                 f"{name}: {label} {len(items)} 项齐全",
                 f"缺 {missing}",
             )
+
+    print("\n[4b] 反馈分类计数与表一致")
+    # 反馈分类的表里有几行，正文就该说几类：正文写「八类」而表列九行，
+    # 实现按表做，文档与实现就对不上了。这里用字面量守，不从代码里取。
+    期望 = str(len(FEEDBACK_CATEGORIES) + 1)
+    for name in (KERNEL, UI):
+        text = files.get(name, "")
+        rep.check(
+            "session_preference" in text,
+            f"{name}: 反馈分类含会话临时类",
+            "缺 session_preference",
+        )
+    for name in (KERNEL, UI, SINGLE):
+        text = files.get(name, "")
+        异数 = []
+        for line in text.splitlines():
+            if "反馈" not in line and "分类" not in line:
+                continue
+            for n in re.findall(r"([0-9一二三四五六七八九十]+)类", line):
+                if 汉字数字.get(n, n) != 期望:
+                    异数.append(f"{n}类：{line.strip()[:40]}")
+        rep.check(
+            not 异数,
+            f"{name}: 反馈分类计数 = {期望}",
+            "; ".join(异数),
+        )
 
     print("\n[5] 人格四资产")
     for name in (KERNEL, UI, SINGLE):
