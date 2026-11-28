@@ -3,12 +3,14 @@
 //! 覆盖 `ui.md` §4.7 人格进化页要用到的闭环：
 //! 反馈 → 提案 → 评测 → 审批 → 发布 → 回滚，每一步都要看得见。
 
+use v_people_desktop_lib::chat::{create_conversation_of, send_message_of};
 use v_people_desktop_lib::governance::{
     approve_governance_proposal_of, check_persona_drift_of, correct_feedback_category_of,
     create_governance_proposal_of, generate_proposal_from_feedback_of, governance_overview_of,
     list_governance_audit_events_of, list_governance_evaluations_of, list_governance_feedbacks_of,
     list_governance_proposals_of, list_governance_releases_of, publish_governance_proposal_of,
-    record_governance_feedback_of, rollback_governance_release_of, submit_proposal_evaluation_of,
+    record_governance_feedback_of, rollback_governance_release_of, submit_answer_feedback_of,
+    submit_proposal_evaluation_of,
 };
 use v_people_desktop_lib::AppState;
 use vp_domain::feedback::{FeedbackCategory, FeedbackSource};
@@ -138,6 +140,68 @@ fn 新建提案能指定改哪一项() {
     assert_eq!(proposal.target, "tone.style");
     assert_eq!(proposal.operation, ProposalOperation::Set);
     assert_eq!(proposal.value.as_deref(), Some("严谨"));
+}
+
+#[test]
+fn 对回复的反馈会指回那条回复() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    // 先聊一轮，拿到数字人的回复。
+    let 会话 = create_conversation_of(&state, None).expect("开会话");
+    let 回合 = send_message_of(
+        &state,
+        会话.conversation_id.clone(),
+        "讲讲数据库内核".to_string(),
+    )
+        .expect("发消息");
+
+    let 反馈 = submit_answer_feedback_of(
+        &state,
+        &会话.conversation_id,
+        &回合.assistant_message.message_id,
+        FeedbackSource::AnswerEdit,
+        "开头太啰嗦了",
+        Some("user"),
+    )
+    .expect("提交反馈");
+
+    assert_eq!(反馈.source, FeedbackSource::AnswerEdit);
+    assert_eq!(反馈.event_type, "answer_edit");
+    assert_eq!(反馈.edits.as_deref(), Some("开头太啰嗦了"));
+    assert_eq!(反馈.actor.as_deref(), Some("user"));
+    assert_eq!(
+        反馈.task_id, 回合.assistant_message.task_id,
+        "反馈要指回产生这条回复的那次任务"
+    );
+    assert!(
+        反馈.task_id.is_some(),
+        "回复本身得记着它是哪次任务产出的"
+    );
+
+    // 反馈落库后，进化页能看到它。
+    let 反馈列表 = list_governance_feedbacks_of(&state, None).expect("列出反馈");
+    assert_eq!(反馈列表.len(), 1);
+    assert_eq!(反馈列表[0].event_id, 反馈.event_id);
+}
+
+#[test]
+fn 找不到的回复不能提反馈() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let 会话 = create_conversation_of(&state, None).expect("开会话");
+
+    let 结果 = submit_answer_feedback_of(
+        &state,
+        &会话.conversation_id,
+        "m-不存在的",
+        FeedbackSource::AnswerRating,
+        "有帮助",
+        Some("user"),
+    );
+
+    assert!(结果.is_err(), "回复不存在就不该收下反馈");
 }
 
 #[test]

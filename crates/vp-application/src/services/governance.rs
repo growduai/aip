@@ -108,6 +108,22 @@ pub struct 发布结果 {
     pub 门禁: 门禁报告,
 }
 
+/// 反馈的落款与关联。
+///
+/// 反馈要指回它来自哪次任务、哪个产物、哪一版人格——
+/// 不然它就只是一句话，没有出处（`kernel.md` §2.4.2）。
+#[derive(Debug, Clone, Default)]
+pub struct 反馈落款 {
+    /// 谁提的这条反馈。
+    pub actor: Option<String>,
+    /// 反馈来自哪次任务。
+    pub task_id: Option<String>,
+    /// 反馈来自哪个产物。
+    pub artifact_id: Option<String>,
+    /// 反馈发生时数字人用的是哪一版人格。
+    pub persona_release_id: Option<String>,
+}
+
 /// 人工新建提案的入参。
 #[derive(Debug, Clone)]
 pub struct 新建提案请求 {
@@ -171,14 +187,17 @@ impl<'a> GovernanceService<'a> {
         event_type: &str,
         source: FeedbackSource,
         文本: &str,
-        actor: Option<&str>,
+        落款: 反馈落款,
     ) -> Result<FeedbackEvent, GovernanceError> {
         let 分类 = self.classifier.分类(文本);
 
         let mut event =
             FeedbackEvent::new(event_id, person_id, event_type, source, 分类.category)?;
         event.edits = Some(文本.to_string());
-        event.actor = actor.map(|a| a.to_string());
+        event.actor = 落款.actor.clone();
+        event.task_id = 落款.task_id.clone();
+        event.artifact_id = 落款.artifact_id.clone();
+        event.persona_release_id = 落款.persona_release_id.clone();
 
         self.feedback.save_event(&event)?;
         self.留痕(
@@ -186,7 +205,7 @@ impl<'a> GovernanceService<'a> {
             "feedback.recorded",
             event_id,
             Some(&format!("分类 {:?}：{文本}", 分类.category)),
-            actor,
+            落款.actor.as_deref(),
         )?;
         Ok(event)
     }

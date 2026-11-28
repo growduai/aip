@@ -133,6 +133,7 @@ impl<'a> ChatService<'a> {
 
         let 结局 = runtime.execute_existing(task, request)?;
 
+        // 消息要指回产生它的那次任务：对这条回复提的反馈得能追到出处。
         let assistant_message = Message::new(
             new_id("m"),
             conversation_id,
@@ -141,6 +142,7 @@ impl<'a> ChatService<'a> {
             下一个序号 + 1,
         )
         .map_err(|_| ChatError::EmptyContent)?
+        .with_task_id(&task_id)
         .with_citations(结局.claim_refs.clone());
         self.env
             .conversations

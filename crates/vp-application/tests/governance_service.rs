@@ -5,7 +5,7 @@
 
 use chrono::Utc;
 use vp_application::services::governance::{
-    GovernanceError, GovernanceService, 新建提案请求,
+    GovernanceError, GovernanceService, 反馈落款, 新建提案请求,
 };
 use vp_application::services::persona::PersonaService;
 use vp_domain::feedback::{FeedbackCategory, FeedbackOwner, FeedbackSource};
@@ -137,7 +137,10 @@ fn 记录反馈会分类并留痕() {
             "answer_edited",
             FeedbackSource::AnswerEdit,
             "开头太啰嗦了，先给结论再解释机制",
-            Some("user"),
+            反馈落款 {
+                actor: Some("user".into()),
+                ..Default::default()
+            },
         )
         .expect("记录反馈");
 
@@ -163,7 +166,10 @@ fn 人工纠正分类后归属跟着变并留痕() {
             "answer_edited",
             FeedbackSource::AnswerEdit,
             "这里的事实说错了",
-            Some("user"),
+            反馈落款 {
+                actor: Some("user".into()),
+                ..Default::default()
+            },
         )
         .expect("记录反馈");
 
@@ -192,7 +198,10 @@ fn 从反馈生成提案并指向证据() {
             "answer_edited",
             FeedbackSource::AnswerEdit,
             "开头太啰嗦了",
-            Some("user"),
+            反馈落款 {
+                actor: Some("user".into()),
+                ..Default::default()
+            },
         )
         .expect("记录反馈");
 
@@ -218,7 +227,10 @@ fn 事实类反馈走不到人格提案() {
             "answer_edited",
             FeedbackSource::AnswerEdit,
             "这里的事实说错了",
-            Some("user"),
+            反馈落款 {
+                actor: Some("user".into()),
+                ..Default::default()
+            },
         )
         .expect("记录反馈");
 
@@ -239,7 +251,10 @@ fn 提交评测会构建候选并给出门禁结论() {
             "answer_edited",
             FeedbackSource::AnswerEdit,
             "开头太啰嗦了",
-            Some("user"),
+            反馈落款 {
+                actor: Some("user".into()),
+                ..Default::default()
+            },
         )
         .expect("记录反馈");
     服务
@@ -282,7 +297,10 @@ fn 审批通过后可以发布并留下凭据() {
             "answer_edited",
             FeedbackSource::AnswerEdit,
             "开头太啰嗦了",
-            Some("user"),
+            反馈落款 {
+                actor: Some("user".into()),
+                ..Default::default()
+            },
         )
         .expect("记录反馈");
     服务
@@ -319,7 +337,10 @@ fn 没批准的提案发不出去() {
             "answer_edited",
             FeedbackSource::AnswerEdit,
             "开头太啰嗦了",
-            Some("user"),
+            反馈落款 {
+                actor: Some("user".into()),
+                ..Default::default()
+            },
         )
         .expect("记录反馈");
     服务
@@ -348,7 +369,10 @@ fn 立场层变更必须人工批准() {
             "answer_edited",
             FeedbackSource::AnswerEdit,
             "这个原则不对",
-            Some("user"),
+            反馈落款 {
+                actor: Some("user".into()),
+                ..Default::default()
+            },
         )
         .expect("记录反馈");
     assert_eq!(event.category, FeedbackCategory::Stance);
@@ -385,7 +409,10 @@ fn 发布后新版本生效且漂移正常() {
             "answer_edited",
             FeedbackSource::AnswerEdit,
             "开头太啰嗦了",
-            Some("user"),
+            反馈落款 {
+                actor: Some("user".into()),
+                ..Default::default()
+            },
         )
         .expect("记录反馈");
     服务
@@ -419,7 +446,10 @@ fn 回滚会记下已回滚() {
             "answer_edited",
             FeedbackSource::AnswerEdit,
             "开头太啰嗦了",
-            Some("user"),
+            反馈落款 {
+                actor: Some("user".into()),
+                ..Default::default()
+            },
         )
         .expect("记录反馈");
     服务
@@ -456,7 +486,10 @@ fn 审计事件按时间排列() {
             "answer_edited",
             FeedbackSource::AnswerEdit,
             "开头太啰嗦了",
-            Some("user"),
+            反馈落款 {
+                actor: Some("user".into()),
+                ..Default::default()
+            },
         )
         .expect("记录反馈");
     服务

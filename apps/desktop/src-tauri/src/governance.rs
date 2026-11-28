@@ -10,7 +10,7 @@
 use serde::Serialize;
 use tauri::State;
 use vp_application::services::governance::{
-    GovernanceError, GovernanceService, 新建提案请求,
+    GovernanceError, GovernanceService, 反馈落款, 新建提案请求,
 };
 use vp_application::services::persona::PersonaService;
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent, FeedbackSource};
@@ -18,11 +18,13 @@ use vp_domain::governance::{
     AuditEvent, ChangeProposal, Evaluation, ProposalOperation, ProposalStatus, ReleaseRecord,
 };
 use vp_domain::persona::{PersonaContract, PersonaRelease};
+use vp_domain::ports::ConversationRepository;
 use vp_governance_runtime::drift::漂移结论;
 use vp_governance_runtime::gate::门禁报告;
 use vp_storage::repository::{
-    OwnedAuditRepository, OwnedEvaluationRepository, OwnedFeedbackRepository, OwnedPersonaRepository,
-    OwnedProposalRepository, OwnedReleaseRepository, OwnedTaskRepository,
+    OwnedAuditRepository, OwnedConversationRepository, OwnedEvaluationRepository,
+    OwnedFeedbackRepository, OwnedPersonaRepository, OwnedProposalRepository, OwnedReleaseRepository,
+    OwnedTaskRepository,
 };
 
 use crate::AppState;
@@ -186,7 +188,77 @@ pub fn record_governance_feedback_of(
             event_type,
             source,
             text,
-            actor,
+            反馈落款 {
+                actor: actor.map(|a| a.to_string()),
+                ..Default::default()
+            },
+        )
+        .map_err(to_string)
+}
+
+/// 对一条数字人回复提交反馈。
+///
+/// `ui.md` §4.2.3：每条数字人回复支持有帮助、没有帮助、修改回答、
+/// 加入知识库、生成记忆与提交人格改进建议。这里管的是会产生反馈事件的那几个——
+/// 有帮助 / 没有帮助 / 修改回答 / 提交人格改进建议。
+///
+/// 反馈要指回它来自哪条回复、哪次任务：不然它就只是一句话，没有出处
+/// （`kernel.md` §2.4.2）。
+#[tauri::command]
+pub fn submit_answer_feedback(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    message_id: String,
+    source: FeedbackSource,
+    text: String,
+    actor: Option<String>,
+) -> Result<FeedbackEvent, String> {
+    submit_answer_feedback_of(
+        &state,
+        &conversation_id,
+        &message_id,
+        source,
+        &text,
+        actor.as_deref(),
+    )
+}
+
+/// 对一条数字人回复提交反馈。
+pub fn submit_answer_feedback_of(
+    state: &AppState,
+    conversation_id: &str,
+    message_id: &str,
+    source: FeedbackSource,
+    text: &str,
+    actor: Option<&str>,
+) -> Result<FeedbackEvent, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+
+    // 先找到那条回复：反馈要指回它来自哪次任务。
+    let 消息列表 = repos
+        .conversations
+        .list_messages(conversation_id)
+        .map_err(|e| e.to_string())?;
+    let 回复 = 消息列表
+        .into_iter()
+        .find(|m| m.message_id == message_id)
+        .ok_or_else(|| format!("找不到这条回复：{message_id}"))?;
+
+    let event_id = format!("feedback-{}", uuid::Uuid::new_v4());
+    service
+        .记录反馈(
+            &event_id,
+            &state.instance.person_id,
+            source.as_str(),
+            source,
+            text,
+            反馈落款 {
+                actor: actor.map(|a| a.to_string()),
+                task_id: 回复.task_id.clone(),
+                artifact_id: None,
+                persona_release_id: None,
+            },
         )
         .map_err(to_string)
 }
@@ -580,6 +652,7 @@ fn 服务<'a>(repos: &'a Repos<'_>) -> GovernanceService<'a> {
 /// SQLite 连接是 `Send` 但不是 `Sync`，只能串行访问；命令本身很轻，
 /// 持锁时间可以忽略。
 struct Repos<'a> {
+    conversations: std::sync::MutexGuard<'a, OwnedConversationRepository>,
     persona: std::sync::MutexGuard<'a, OwnedPersonaRepository>,
     tasks: std::sync::MutexGuard<'a, OwnedTaskRepository>,
     feedback: std::sync::MutexGuard<'a, OwnedFeedbackRepository>,
@@ -590,6 +663,10 @@ struct Repos<'a> {
 }
 
 fn lock(state: &AppState) -> Result<Repos<'_>, String> {
+    let conversations = state
+        .conversations
+        .lock()
+        .map_err(|_| "会话仓储不可用".to_string())?;
     let persona = state
         .persona
         .lock()
@@ -617,6 +694,7 @@ fn lock(state: &AppState) -> Result<Repos<'_>, String> {
         .map_err(|_| "发布仓储不可用".to_string())?;
 
     Ok(Repos {
+        conversations,
         persona,
         tasks,
         feedback,

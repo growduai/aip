@@ -199,6 +199,15 @@ impl Message {
         self.citations = citations;
         self
     }
+
+    /// 记下产生这条消息的任务。
+    ///
+    /// 消息要指回它的任务：对这条回复提的反馈，
+    /// 得能追到是哪一次执行产出的（`kernel.md` §2.4.2）。
+    pub fn with_task_id(mut self, task_id: impl Into<String>) -> Self {
+        self.task_id = Some(task_id.into());
+        self
+    }
 }
 
 #[cfg(test)]
