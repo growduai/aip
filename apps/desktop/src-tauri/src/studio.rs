@@ -9,8 +9,11 @@
 
 use serde::Serialize;
 use tauri::State;
+use vp_application::services::multimodal::{MultimodalRequest, MultimodalService};
 use vp_application::services::studio::StudioService;
-use vp_domain::artifact::{Artifact, Provenance};
+use vp_domain::artifact::{Artifact, Modality, Provenance};
+use vp_domain::expression_asset::IdentityAsset;
+use vp_domain::ports::IdentityAssetRepository;
 use vp_domain::task::Task;
 
 use crate::execution::{组装环境, 锁执行仓储, 人格运行时};
@@ -25,6 +28,90 @@ pub struct StudioRun {
     pub artifacts: Vec<Artifact>,
     /// 最终内容。
     pub output: String,
+}
+
+/// 一次多模态表达的结果。
+#[derive(Debug, Clone, Serialize)]
+pub struct MultimodalRun {
+    /// 共享的内容中间层标识。
+    ///
+    /// 每个产物都记着它：这几个产物说的是同一件事。
+    pub content_ir_id: String,
+    /// 内容中间层在磁盘上的位置。
+    pub content_ir_path: String,
+    /// 这一轮产出的产物。
+    pub artifacts: Vec<Artifact>,
+}
+
+/// 一次多模态表达。
+///
+/// 一次调用产出多个模态，它们共享同一份内容中间层
+/// （`kernel.md` §13.6）。
+#[tauri::command]
+pub fn express_multimodal(
+    state: State<'_, AppState>,
+    input: String,
+    modalities: Vec<Modality>,
+    scopes: Vec<String>,
+) -> Result<MultimodalRun, String> {
+    express_multimodal_of(&state, input, modalities, scopes)
+}
+
+/// 一次多模态表达。
+pub fn express_multimodal_of(
+    state: &AppState,
+    input: String,
+    modalities: Vec<Modality>,
+    scopes: Vec<String>,
+) -> Result<MultimodalRun, String> {
+    let 仓储 = 锁执行仓储(state)?;
+    let 人格 = 人格运行时(&仓储);
+    let 环境 = 组装环境(&仓储, &人格, state);
+    let 身份资产 = state
+        .identity_assets
+        .lock()
+        .map_err(|_| "身份资产仓储不可用".to_string())?;
+    let 服务 = MultimodalService::new(&环境, &*身份资产);
+    let person_id = state.instance.person_id.clone();
+
+    let 结局 = 服务
+        .express(MultimodalRequest {
+            person_id,
+            task_id: None,
+            input,
+            modalities,
+            scopes,
+        })
+        .map_err(to_string)?;
+
+    Ok(MultimodalRun {
+        content_ir_id: 结局.ir.ir_id.clone(),
+        content_ir_path: 环境
+            .assets_dir
+            .join("content-ir")
+            .join(format!("{}.json", 结局.ir.ir_id))
+            .to_string_lossy()
+            .to_string(),
+        artifacts: 结局.artifacts,
+    })
+}
+
+/// 列出身份资产。
+///
+/// 声音与视觉资产带着授权信息：界面上要让人看得见
+/// 「这个声音是谁的、还能用到什么时候」（`kernel.md` §2.11）。
+#[tauri::command]
+pub fn list_identity_assets(state: State<'_, AppState>) -> Result<Vec<IdentityAsset>, String> {
+    list_identity_assets_of(&state)
+}
+
+/// 列出身份资产。
+pub fn list_identity_assets_of(state: &AppState) -> Result<Vec<IdentityAsset>, String> {
+    let 身份资产 = state
+        .identity_assets
+        .lock()
+        .map_err(|_| "身份资产仓储不可用".to_string())?;
+    身份资产.list_assets(None).map_err(to_string)
 }
 
 /// 创建一个创作任务。

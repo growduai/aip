@@ -9,9 +9,16 @@
 mod common;
 
 use v_people_desktop_lib::studio::{
-    create_studio_task_of, get_artifact_provenance_of, list_artifacts_of, run_studio_task_of,
+    create_studio_task_of, express_multimodal_of, get_artifact_provenance_of,
+    list_artifacts_of, list_identity_assets_of, run_studio_task_of,
 };
+use vp_domain::artifact::Modality;
+use vp_domain::expression_asset::{
+    AssetLicense, AssetParams, IdentityAsset, IdentityAssetKind, VisualParams, VoiceParams,
+};
+use vp_domain::ports::IdentityAssetRepository;
 use vp_domain::task::TaskStatus;
+use chrono::{Duration, Utc};
 
 #[test]
 fn 创建创作任务后任务立刻落库并出现在列表里() {
@@ -133,9 +140,121 @@ fn 读不存在的产物溯源不会报错但也没有内容() {
 const REGISTERED_COMMANDS: &[&str] = &[
     "create_studio_task",
     "run_studio_task",
+    "express_multimodal",
+    "list_identity_assets",
     "list_artifacts",
     "get_artifact_provenance",
 ];
+
+/// 授权有效期：覆盖到很久以后，让资产在测试期间一直可用。
+fn 授权() -> AssetLicense {
+    AssetLicense {
+        owner: "growdu".into(),
+        proof_ref: "合同/身份资产授权-2026.pdf".into(),
+        valid_from: Some(Utc::now() - Duration::days(1)),
+        valid_until: Some(Utc::now() + Duration::days(365)),
+        allowed_modalities: vec![
+            Modality::Text,
+            Modality::Audio,
+            Modality::Image,
+            Modality::Video,
+        ],
+        forbidden_scopes: vec!["external".into()],
+    }
+}
+
+fn 装身份资产(state: &v_people_desktop_lib::AppState) {
+    let 仓储 = state.identity_assets.lock().expect("身份资产仓储可用");
+    仓储
+        .save_asset(
+            &IdentityAsset::new(
+                "voice-001",
+                IdentityAssetKind::Voice,
+                AssetParams::Voice(VoiceParams {
+                    base_frequency: 180.0,
+                    speech_rate: 5.0,
+                    timbre: "沉稳".into(),
+                }),
+                授权(),
+            )
+            .expect("构造声音资产"),
+        )
+        .expect("保存声音资产");
+    仓储
+        .save_asset(
+            &IdentityAsset::new(
+                "visual-001",
+                IdentityAssetKind::Visual,
+                AssetParams::Visual(VisualParams {
+                    primary_color: "#2F6F4F".into(),
+                    palette: vec!["#2F6F4F".into()],
+                    composition: "居中构图".into(),
+                }),
+                授权(),
+            )
+            .expect("构造视觉资产"),
+        )
+        .expect("保存视觉资产");
+}
+
+#[test]
+fn 一次多模态表达产出多个模态并共享同一份内容中间层() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+    装身份资产(&state);
+
+    let 结局 = express_multimodal_of(
+        &state,
+        "讲讲逻辑解码".into(),
+        vec![Modality::Text, Modality::Audio, Modality::Image],
+        vec![],
+    )
+    .expect("多模态表达应当成功");
+
+    assert_eq!(结局.artifacts.len(), 3, "三个模态各出一个产物");
+    for 产物 in &结局.artifacts {
+        assert_eq!(
+            产物.content_ir_id.as_deref(),
+            Some(结局.content_ir_id.as_str()),
+            "每个产物都要指回同一份内容中间层"
+        );
+        assert!(std::path::Path::new(&产物.path).exists(), "产物要真的落盘");
+    }
+    assert!(
+        std::path::Path::new(&结局.content_ir_path).exists(),
+        "内容中间层要真的落盘"
+    );
+}
+
+#[test]
+fn 没有身份资产时语音模态不出活() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    let 结果 = express_multimodal_of(
+        &state,
+        "讲讲逻辑解码".into(),
+        vec![Modality::Audio],
+        vec![],
+    );
+
+    assert!(结果.is_err(), "没有声音资产就不该出声");
+}
+
+#[test]
+fn 身份资产能被列出来() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    assert!(list_identity_assets_of(&state).expect("列出身份资产").is_empty());
+
+    装身份资产(&state);
+
+    let 列表 = list_identity_assets_of(&state).expect("列出身份资产");
+    assert_eq!(列表.len(), 2);
+    assert!(列表.iter().any(|资产| 资产.asset_id == "voice-001"));
+    assert!(列表.iter().any(|资产| 资产.asset_id == "visual-001"));
+}
 
 fn contract_path() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../contract/studio.json")

@@ -25,6 +25,7 @@ struct 资产清单 {
 }
 
 /// 身份资产的文件仓储。
+#[derive(Debug, Clone)]
 pub struct FileIdentityAssetRepository {
     manifest_path: PathBuf,
 }

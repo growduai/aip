@@ -21,10 +21,11 @@ use tauri::Manager;
 use vp_provider::MockProvider;
 use vp_storage::bootstrap::{database_path, ensure_instance, InstanceInfo};
 use vp_storage::repository::{
-    OwnedArtifactRepository, OwnedAuditRepository, OwnedConversationRepository,
-    OwnedEvaluationRepository, OwnedFeedbackRepository, OwnedKnowledgeRepository,
-    OwnedKnowledgeSearchRepository, OwnedMemoryRepository, OwnedPersonaRepository,
-    OwnedPersonRepository, OwnedProposalRepository, OwnedReleaseRepository, OwnedTaskRepository,
+    FileIdentityAssetRepository, OwnedArtifactRepository, OwnedAuditRepository,
+    OwnedConversationRepository, OwnedEvaluationRepository, OwnedFeedbackRepository,
+    OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository, OwnedMemoryRepository,
+    OwnedPersonaRepository, OwnedPersonRepository, OwnedProposalRepository, OwnedReleaseRepository,
+    OwnedTaskRepository,
 };
 use vp_storage::StorageError;
 
@@ -73,6 +74,12 @@ pub struct AppState {
     pub provider: MockProvider,
     /// 产物落盘目录。
     pub assets_dir: PathBuf,
+    /// 身份资产仓储。
+    ///
+    /// 声音与视觉身份资产是文件，落在实例的资产目录里
+    /// （`kernel.md` §2.11）。它是无状态的，但读写要走同一把锁：
+    /// 清单是整份覆盖写的。
+    pub identity_assets: Mutex<FileIdentityAssetRepository>,
 }
 
 impl AppState {
@@ -101,6 +108,7 @@ impl AppState {
             releases: Mutex::new(OwnedReleaseRepository::open(&db_path)?),
             provider: MockProvider::new(),
             assets_dir: 产物目录(root),
+            identity_assets: Mutex::new(FileIdentityAssetRepository::new(资产根目录(root))),
         })
     }
 }
@@ -109,7 +117,12 @@ impl AppState {
 ///
 /// 目录结构由实例初始化创建（`vp_storage::bootstrap`），这里只取路径。
 fn 产物目录(root: &Path) -> PathBuf {
-    root.join("data").join("assets").join("artifacts")
+    资产根目录(root).join("artifacts")
+}
+
+/// 资产根目录：产物、内容中间层与身份资产都在这儿。
+fn 资产根目录(root: &Path) -> PathBuf {
+    root.join("data").join("assets")
 }
 
 /// 启动桌面端。
@@ -163,6 +176,8 @@ pub fn run() {
             chat::send_message,
             studio::create_studio_task,
             studio::run_studio_task,
+            studio::express_multimodal,
+            studio::list_identity_assets,
             studio::list_artifacts,
             studio::get_artifact_provenance,
             task::list_tasks,

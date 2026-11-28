@@ -2,6 +2,8 @@
   "commands": {
     "createTask": "create_studio_task",
     "runTask": "run_studio_task",
+    "expressMultimodal": "express_multimodal",
+    "listIdentityAssets": "list_identity_assets",
     "listArtifacts": "list_artifacts",
     "getProvenance": "get_artifact_provenance"
   },
