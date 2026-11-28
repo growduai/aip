@@ -463,10 +463,15 @@ def check_multimodal_ui_contract(files: dict[str, str], rep: Report) -> None:
         f"缺 {missing_drawer}",
     )
 
-    # 创作工坊的「我的作品」要指到全局作品抽屉。
+    # 创作工坊的「我的作品」要指到全局作品抽屉，且指向 §5.6 而不是 §5.5。
     rep.check(
-        "点击进入全局作品抽屉" in ui,
+        "点击进入全局作品抽屉（见 §5.6）" in ui,
         "ui.md: 「我的作品」点击进入全局作品抽屉",
+    )
+    rep.check(
+        "§5.5" not in ui,
+        "ui.md: 没有指向 §5.5 的引用",
+        "§5.5 是错误状态，作品抽屉在 §5.6",
     )
 
     # README 得说清 P5 已经做到哪儿。
