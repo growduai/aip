@@ -17,6 +17,12 @@ import {
   restoreBackup,
   type BackupInfo,
 } from '../../services/backup';
+import {
+  getDiagnostics,
+  listLogs,
+  type DiagnosticReport,
+  type LogEntry,
+} from '../../services/diagnostics';
 import type {
   CapabilityConfig,
   ModelProfile,
@@ -88,6 +94,8 @@ export function SettingsPage() {
   const [providers, setProviders] = useState<ProviderConfig[]>([]);
   const [profiles, setProfiles] = useState<ModelProfile[]>([]);
   const [backups, setBackups] = useState<BackupInfo[]>([]);
+  const [report, setReport] = useState<DiagnosticReport | null>(null);
+  const [logs, setLogs] = useState<LogEntry[]>([]);
   const [核验配置, set核验配置] = useState<CapabilityConfig | null>(null);
   const [隐私配置, set隐私配置] = useState<CapabilityConfig | null>(null);
   const [paths, setPaths] = useState<InstancePaths | null>(null);
@@ -114,6 +122,8 @@ export function SettingsPage() {
     set隐私配置(await getCapabilityConfig(能力_隐私));
     setSkills(await listSkills(false));
     setBackups(await listBackups());
+    setReport(await getDiagnostics());
+    setLogs(await listLogs(50));
   }, []);
 
   useEffect(() => {
@@ -218,6 +228,47 @@ export function SettingsPage() {
       <div className="page-layout page-layout-settings">
         <section className="page-region" aria-label="实例配置">
           <h2 className="page-region-title">实例配置</h2>
+
+          <h3 className="settings-subtitle">诊断</h3>
+          <ul className="settings-diagnostic-list">
+            <li>
+              <span>应用版本</span>
+              <span>{report?.app_version ?? '—'}</span>
+            </li>
+            <li>
+              <span>schema 版本</span>
+              <span>
+                {report === null
+                  ? '—'
+                  : `${report.schema_version} / ${report.latest_schema_version}`}
+              </span>
+            </li>
+            <li>
+              <span>业务表</span>
+              <span>{report?.table_count ?? '—'} 张</span>
+            </li>
+            <li>
+              <span>资产文件</span>
+              <span>
+                {report === null ? '—' : `${report.asset_files} 个 · ${report.asset_bytes} 字节`}
+              </span>
+            </li>
+            <li>
+              <span>模型供应方</span>
+              <span>{report?.provider_id ?? '—'}</span>
+            </li>
+          </ul>
+          <h4 className="settings-subtitle">最近日志</h4>
+          <ul className="settings-log-list">
+            {logs.map((条目, 序) => (
+              <li key={`${条目.at}-${序}`}>
+                <span className="settings-log-level">{条目.level}</span>
+                <span className="settings-log-message">{条目.message}</span>
+                <span className="settings-log-time">{条目.at}</span>
+              </li>
+            ))}
+          </ul>
+          {logs.length === 0 ? <p className="settings-note">还没有日志。</p> : null}
 
           <h3 className="settings-subtitle">数据管理</h3>
           <dl className="settings-paths">

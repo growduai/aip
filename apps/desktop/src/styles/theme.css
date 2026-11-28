@@ -1767,3 +1767,54 @@ body {
   font-size: var(--size-caption);
   color: var(--text-secondary);
 }
+
+.settings-diagnostic-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 4px 12px;
+  font-size: var(--size-caption);
+}
+
+.settings-diagnostic-list span:first-child {
+  color: var(--text-secondary);
+}
+
+.settings-log-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+}
+
+.settings-log-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--size-caption);
+}
+
+.settings-log-list li:last-child {
+  border-bottom: none;
+}
+
+.settings-log-level {
+  min-width: 44px;
+  color: var(--accent);
+}
+
+.settings-log-message {
+  flex: 1;
+}
+
+.settings-log-time {
+  color: var(--text-secondary);
+}

@@ -9,6 +9,7 @@ import {
   restoreBackup,
   type BackupInfo,
 } from '../../services/backup';
+import { getDiagnostics, listLogs } from '../../services/diagnostics';
 import {
   getCapabilityConfig,
   listCapabilityConfigs,
@@ -21,6 +22,11 @@ import {
 } from '../../services/settings';
 import type { CapabilityConfig, ModelProfile, ProviderConfig } from '../../services/model';
 import { SettingsPage } from './SettingsPage';
+
+vi.mock('../../services/diagnostics', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/diagnostics')>();
+  return { ...actual, getDiagnostics: vi.fn(), listLogs: vi.fn() };
+});
 
 vi.mock('../../services/backup', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/backup')>();
@@ -62,6 +68,8 @@ const pathsMock = vi.mocked(listInstancePaths);
 const skillsMock = vi.mocked(listSkills);
 const toggleSkillMock = vi.mocked(toggleSkill);
 const createBackupMock = vi.mocked(createBackup);
+const getDiagnosticsMock = vi.mocked(getDiagnostics);
+const listLogsMock = vi.mocked(listLogs);
 const listBackupsMock = vi.mocked(listBackups);
 const restoreBackupMock = vi.mocked(restoreBackup);
 
@@ -112,6 +120,19 @@ beforeEach(() => {
   providersMock.mockResolvedValue([供应方()]);
   profilesMock.mockResolvedValue([档案()]);
   listBackupsMock.mockResolvedValue([]);
+  getDiagnosticsMock.mockResolvedValue({
+    app_version: '0.1.0',
+    root: '/tmp/vpeople',
+    database: '/tmp/vpeople/data/vpeople.sqlite',
+    schema_version: 2,
+    latest_schema_version: 2,
+    table_count: 31,
+    asset_files: 3,
+    asset_bytes: 2048,
+    backup_count: 0,
+    provider_id: 'local',
+  });
+  listLogsMock.mockResolvedValue([]);
   createBackupMock.mockResolvedValue({
     backup_id: 'backup-1',
     created_at: '2026-01-01T00:00:00Z',
