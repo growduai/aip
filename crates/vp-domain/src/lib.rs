@@ -13,6 +13,7 @@ pub mod governance;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
+pub mod settings;
 pub mod skill;
 pub mod ports;
 pub mod task;

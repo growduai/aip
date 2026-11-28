@@ -20,6 +20,7 @@ use crate::knowledge::{
 };
 use crate::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use crate::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
+use crate::settings::{CapabilityConfig, ModelProfile, ProviderConfig};
 use crate::skill::{Skill, SkillVersion};
 use crate::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
@@ -226,6 +227,56 @@ pub trait SkillRepository {
 
     /// 读取某个技能最新的可用版本。停用的版本不算可用。
     fn latest_version(&self, skill_id: &str) -> Result<Option<SkillVersion>, RepositoryError>;
+}
+
+/// 配置仓储：模型供应方、模型档案与能力配置。
+///
+/// 这三样都是「用户配出来的东西」，共用同一个实例的数据库，
+/// 读写放一个接口里，设置页一次读齐。
+///
+/// 密钥不落库：供应方配置只存系统钥匙串的引用（`api_key_ref`）。
+pub trait SettingsRepository {
+    /// 保存模型供应方配置。同一个 `provider_id` 重复保存是覆盖写入。
+    fn save_provider(&self, provider: &ProviderConfig) -> Result<(), RepositoryError>;
+
+    /// 读取模型供应方配置。
+    fn load_provider(&self, provider_id: &str) -> Result<Option<ProviderConfig>, RepositoryError>;
+
+    /// 列出全部模型供应方配置。
+    fn list_providers(&self) -> Result<Vec<ProviderConfig>, RepositoryError>;
+
+    /// 保存模型档案。同一个 `model_profile_id` 重复保存是覆盖写入。
+    fn save_model_profile(&self, profile: &ModelProfile) -> Result<(), RepositoryError>;
+
+    /// 读取模型档案。
+    fn load_model_profile(
+        &self,
+        model_profile_id: &str,
+    ) -> Result<Option<ModelProfile>, RepositoryError>;
+
+    /// 列出模型档案。`provider_id` 为 `Some` 时只列出该供应方的档案。
+    fn list_model_profiles(
+        &self,
+        provider_id: Option<&str>,
+    ) -> Result<Vec<ModelProfile>, RepositoryError>;
+
+    /// 保存能力配置。同一个 `capability_config_id` 重复保存是覆盖写入。
+    fn save_capability_config(
+        &self,
+        config: &CapabilityConfig,
+    ) -> Result<(), RepositoryError>;
+
+    /// 读取能力配置。
+    fn load_capability_config(
+        &self,
+        capability_config_id: &str,
+    ) -> Result<Option<CapabilityConfig>, RepositoryError>;
+
+    /// 列出能力配置。`person_id` 为 `Some` 时只列出该数字人的配置。
+    fn list_capability_configs(
+        &self,
+        person_id: Option<&str>,
+    ) -> Result<Vec<CapabilityConfig>, RepositoryError>;
 }
 
 /// 会话与消息仓储。
