@@ -1,8 +1,17 @@
-//! 文本模态适配器与产物落盘。
+//! 表达运行时：模态适配、产物落盘、溯源记录。
 //!
-//! P3 只交付文本模态（`kernel.md` §13.4）；图片、音视频在 P5 由各自的
-//! 适配器补齐。这里的实现把一条完整链路走通：
-//! 执行上下文 → 供应方生成 → 落盘 → 记产物与溯源 → 身份一致性检查。
+//! 依据 `kernel.md` §4.5：表达运行时负责选择模态适配器、把执行上下文投影为
+//! 具体模态的输入、调用 Provider 生成内容、产物落盘到本地资产目录、
+//! 记录 Artifact 与 Provenance，并在产物生成后做身份一致性检查。
+//!
+//! **表达运行时不定义人格**，只消费调用方给的（已冻结的）执行上下文。
+//! 它只依赖 `vp_domain::ports` 里的仓储接口，不依赖具体存储实现
+//! （`kernel.md` §8.1 约束 3）。
+//!
+//! P5 起多模态表达多了一层：**内容中间层**（Content IR）。
+//! 所有模态吃的是同一份 IR，只是投出的说法不同——
+//! 这样「文章、口播、视频说的是同一件事」才是结构上的保证，
+//! 而不是靠人记得别写岔（`kernel.md` §2.10）。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,6 +19,8 @@ use std::path::{Path, PathBuf};
 use chrono::Utc;
 use sha2::{Digest, Sha256};
 use vp_domain::artifact::{Artifact, KnowledgeClaimRef, Modality, Provenance};
+use vp_domain::content_ir::ContentIr;
+use vp_domain::expression_asset::IdentityAsset;
 use vp_domain::ports::{ArtifactRepository, RepositoryError};
 use vp_provider::{GenerationRequest, ModelAdapter, ProviderError};
 
@@ -27,6 +38,35 @@ pub enum ExpressionError {
 
     #[error("身份一致性检查不通过：{0}")]
     Identity(String),
+
+    #[error("这一模态需要内容中间层：{0}")]
+    MissingIr(String),
+
+    #[error("身份资产未获授权：{0}")]
+    License(String),
+}
+
+/// 这次表达用的身份资产。
+///
+/// 声音与视觉身份资产是可版本化的载体（`kernel.md` §13.6）：
+/// 同一套数字人在不同模态里怎么说话、怎么好看，由它们决定。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AssetBundle {
+    /// 声音资产：音色与语速。
+    pub voice: Option<IdentityAsset>,
+    /// 视觉资产：主色、配色与构图。
+    pub visual: Option<IdentityAsset>,
+}
+
+/// 渲染上下文：适配器渲染产物时能用到的东西。
+pub struct RenderContext<'a> {
+    /// 这次用的身份资产。
+    pub assets: &'a AssetBundle,
+    /// 本次表达的使用范围。
+    ///
+    /// 授权检查按它判禁止范围：这次要往哪儿发、发给谁，
+    /// 都在范围里写着。
+    pub scopes: &'a [String],
 }
 
 /// 一次表达请求。
@@ -34,7 +74,7 @@ pub enum ExpressionError {
 /// 这里的字段就是被冻结的执行上下文（`kernel.md` §2.3.3）：
 /// 人格版本、知识快照、技能版本、提示模板版本、模型标识都要带上，
 /// 它们会原样进溯源。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ExpressionRequest {
     /// 产物属于谁。
     pub person_id: String,
@@ -65,12 +105,21 @@ pub struct ExpressionRequest {
     pub system_prompt: String,
     /// 用户输入。
     pub user_prompt: String,
-    /// 附加上下文：检索到的知识片段、历史消息。
+    /// 附加上下文：检索到的知识片段、历史消息等。
     pub context: Vec<String>,
     /// 模型参数。
     pub parameters: BTreeMap<String, String>,
     /// 产物引用的知识条目。
     pub claim_refs: Vec<KnowledgeClaimRef>,
+    /// 共享的内容中间层。
+    ///
+    /// 多模态表达必须带它：所有模态从同一份 IR 出发，
+    /// 产物再通过 `content_ir_id` 指回它。单体模态的旧路径可以不带。
+    pub ir: Option<ContentIr>,
+    /// 这次用的身份资产。
+    pub assets: AssetBundle,
+    /// 本次表达的使用范围，授权检查按它判禁止范围。
+    pub scopes: Vec<String>,
 }
 
 impl ExpressionRequest {
@@ -90,9 +139,9 @@ impl ExpressionRequest {
 }
 
 /// 一次表达的结局。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ExpressionOutcome {
-    /// 生成的内容。
+    /// 生成的稿件：这一模态的正文或脚本。
     pub content: String,
     /// 落盘后的产物。
     pub artifact: Artifact,
@@ -100,9 +149,9 @@ pub struct ExpressionOutcome {
     pub provenance: Provenance,
 }
 
-/// 模态适配器：把表达请求投影成某个模态的调用。
+/// 模态适配器：把共享的内容中间层投影成某个模态的产物。
 ///
-/// P3 只有文本一个模态；P5 引入图片、音视频时在这里加实现，
+/// P3 只有文本一个模态；P5 起文本、语音、图像、视频各有一个实现，
 /// 表达运行时的主流程不用改。
 pub trait ModalityAdapter {
     /// 这个适配器处理的模态。
@@ -113,24 +162,23 @@ pub trait ModalityAdapter {
 
     /// 模态对应的 MIME 类型。
     fn mime_type(&self) -> &'static str;
-}
 
-/// 文本模态适配器。
-#[derive(Debug, Clone, Copy)]
-pub struct TextAdapter;
+    /// 把共享的内容中间层投影成这一模态的稿件要求。
+    ///
+    /// 没有内容中间层时投影为空串：调用方自己已经带了要求，
+    /// 旧路径（对话回复）不受影响。
+    fn project(&self, ir: Option<&ContentIr>) -> String;
 
-impl ModalityAdapter for TextAdapter {
-    fn modality(&self) -> Modality {
-        Modality::Text
-    }
-
-    fn extension(&self) -> &'static str {
-        "md"
-    }
-
-    fn mime_type(&self) -> &'static str {
-        "text/markdown"
-    }
+    /// 把这一模态的稿件渲染成产物字节。
+    ///
+    /// 文本模态渲染成正文，语音渲染成 WAV，图像渲染成 PNG，
+    /// 视频渲染成分镜清单——产物一律是真文件，不是占位文本。
+    fn render(
+        &self,
+        draft: &str,
+        ir: Option<&ContentIr>,
+        context: &RenderContext<'_>,
+    ) -> Result<Vec<u8>, ExpressionError>;
 }
 
 /// 表达运行时。
@@ -154,7 +202,7 @@ impl<'a> ExpressionRuntime<'a> {
             provider,
             artifacts,
             assets_dir: assets_dir.into(),
-            adapter: Box::new(TextAdapter),
+            adapter: Box::new(crate::adapters::TextAdapter),
         }
     }
 
@@ -169,18 +217,51 @@ impl<'a> ExpressionRuntime<'a> {
         &self.assets_dir
     }
 
-    /// 表达一次：生成 → 落盘 → 记产物与溯源。
+    /// 内容中间层在资产目录里的路径。
+    pub fn content_ir_path(&self, ir_id: &str) -> PathBuf {
+        self.assets_dir
+            .join("content-ir")
+            .join(format!("{ir_id}.json"))
+    }
+
+    /// 把内容中间层落盘。
+    ///
+    /// 产物通过 `content_ir_id` 指回它：这样「这几个产物说的是同一件事」
+    /// 这件事在库里查得到，在磁盘上也摸得着。
+    pub fn save_content_ir(&self, ir: &ContentIr) -> Result<PathBuf, ExpressionError> {
+        let 路径 = self.content_ir_path(&ir.ir_id);
+        if let Some(目录) = 路径.parent() {
+            std::fs::create_dir_all(目录)
+                .map_err(|e| ExpressionError::Io(format!("创建内容中间层目录失败：{e}")))?;
+        }
+        let 文本 = serde_json::to_string_pretty(ir)
+            .map_err(|e| ExpressionError::Identity(format!("内容中间层序列化失败：{e}")))?;
+        std::fs::write(&路径, 文本.as_bytes())
+            .map_err(|e| ExpressionError::Io(format!("写入内容中间层失败：{e}")))?;
+        Ok(路径)
+    }
+
+    /// 表达一次：生成 → 渲染 → 落盘 → 记产物与溯源。
     pub fn express(
         &self,
         request: ExpressionRequest,
     ) -> Result<ExpressionOutcome, ExpressionError> {
         request.validate()?;
 
+        let 投影 = self.adapter.project(request.ir.as_ref());
+        let 用户提示 = if 投影.trim().is_empty() {
+            request.user_prompt.clone()
+        } else if request.user_prompt.trim().is_empty() {
+            投影
+        } else {
+            format!("{投影}\n\n{}", request.user_prompt)
+        };
+
         let 生成请求 = GenerationRequest {
             provider_id: self.provider.provider_id().to_string(),
             model_id: request.model_id.clone(),
             system_prompt: request.system_prompt.clone(),
-            user_prompt: request.user_prompt.clone(),
+            user_prompt: 用户提示,
             context: request.context.clone(),
             modality: self.adapter.modality(),
             parameters: request.parameters.clone(),
@@ -188,9 +269,17 @@ impl<'a> ExpressionRuntime<'a> {
 
         let 响应 = self.provider.generate(&生成请求)?;
 
-        let 路径 = self.落盘(&request, &响应.content)?;
-        let 摘要 = 摘要hex(响应.content.as_bytes());
-        let 大小 = 响应.content.len() as i64;
+        let 上下文 = RenderContext {
+            assets: &request.assets,
+            scopes: &request.scopes,
+        };
+        let 字节 = self
+            .adapter
+            .render(&响应.content, request.ir.as_ref(), &上下文)?;
+
+        let 路径 = self.落盘(&request, &字节)?;
+        let 摘要 = 摘要hex(&字节);
+        let 大小 = 字节.len() as i64;
 
         let mut artifact = Artifact::new(
             request.person_id.clone(),
@@ -203,6 +292,7 @@ impl<'a> ExpressionRuntime<'a> {
         artifact.task_id = request.task_id.clone();
         artifact.record_digest(&摘要, 大小);
         artifact.mime_type = Some(self.adapter.mime_type().to_string());
+        artifact.content_ir_id = request.ir.as_ref().map(|ir| ir.ir_id.clone());
 
         let provenance = Provenance {
             artifact_id: request.artifact_id.clone(),
@@ -233,13 +323,13 @@ impl<'a> ExpressionRuntime<'a> {
     }
 
     /// 把内容写进资产目录。
-    fn 落盘(&self, request: &ExpressionRequest, content: &str) -> Result<PathBuf, ExpressionError> {
+    fn 落盘(&self, request: &ExpressionRequest, bytes: &[u8]) -> Result<PathBuf, ExpressionError> {
         std::fs::create_dir_all(&self.assets_dir)
             .map_err(|e| ExpressionError::Io(format!("创建资产目录失败：{e}")))?;
 
         let 文件名 = format!("{}.{}", request.artifact_id, self.adapter.extension());
         let 路径 = self.assets_dir.join(文件名);
-        std::fs::write(&路径, content.as_bytes())
+        std::fs::write(&路径, bytes)
             .map_err(|e| ExpressionError::Io(format!("写入产物失败：{e}")))?;
         Ok(路径)
     }

@@ -10,7 +10,7 @@ use vp_agent_runtime::{Tool, ToolContext, ToolError, ToolOutput};
 use vp_domain::artifact::KnowledgeClaimRef;
 use vp_domain::knowledge::SearchQuery;
 use vp_domain::ports::{ArtifactRepository, KnowledgeSearchRepository};
-use vp_expression_runtime::{ExpressionRequest, ExpressionRuntime};
+use vp_expression_runtime::{AssetBundle, ExpressionRequest, ExpressionRuntime};
 use vp_provider::ModelAdapter;
 
 /// 知识检索工具。
@@ -122,6 +122,10 @@ impl Tool<'_> for 生成工具<'_> {
             context: context.history.to_vec(),
             parameters: context.request.parameters.clone(),
             claim_refs: context.claim_refs.to_vec(),
+            // 对话回复是单体模态：没有共享的内容中间层。
+            ir: None,
+            assets: AssetBundle::default(),
+            scopes: Vec::new(),
         };
 
         let 结局 = ExpressionRuntime::new(self.provider, self.artifacts, &self.assets_dir)

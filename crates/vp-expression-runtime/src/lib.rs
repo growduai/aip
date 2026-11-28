@@ -8,8 +8,12 @@
 //! 它只依赖 `vp_domain::ports` 里的仓储接口，不依赖具体存储实现
 //! （`kernel.md` §8.1 约束 3）。
 
-pub mod text;
+pub mod adapters;
+pub mod png;
+pub mod runtime;
+pub mod wav;
 
-pub use text::{
-    ExpressionError, ExpressionOutcome, ExpressionRequest, ExpressionRuntime, ModalityAdapter,
+pub use runtime::{
+    AssetBundle, ExpressionError, ExpressionOutcome, ExpressionRequest, ExpressionRuntime,
+    ModalityAdapter, RenderContext,
 };

@@ -10,8 +10,25 @@ use std::collections::BTreeMap;
 
 use common::假产物仓储;
 use vp_domain::artifact::{KnowledgeClaimRef, Modality};
+use vp_domain::content_ir::{ContentIr, IrSection};
 use vp_provider::{MockProvider, MOCK_MODEL_ID};
-use vp_expression_runtime::{ExpressionRequest, ExpressionRuntime};
+use vp_expression_runtime::{AssetBundle, ExpressionRequest, ExpressionRuntime};
+
+/// 一份内容中间层：所有模态从它出发。
+fn 内容中间层() -> ContentIr {
+    ContentIr::new(
+        "ir-001",
+        "逻辑解码怎么工作",
+        "先说结论：它把字节流还原成源程序。",
+        vec![IrSection::new(
+            "反汇编",
+            "从机器码读回指令。",
+            vec!["操作码".to_string(), "寄存器".to_string()],
+        )],
+        "下一篇讲执行器。",
+    )
+    .expect("构造内容中间层")
+}
 
 fn 请求() -> ExpressionRequest {
     ExpressionRequest {
@@ -31,6 +48,9 @@ fn 请求() -> ExpressionRequest {
         context: vec!["知识片段：逻辑解码把字节流还原成源程序。".to_string()],
         parameters: BTreeMap::new(),
         claim_refs: Vec::new(),
+        ir: None,
+        assets: AssetBundle::default(),
+        scopes: Vec::new(),
     }
 }
 
@@ -266,4 +286,69 @@ fn 同一产物标识会覆盖写入() {
 
     assert_eq!(artifacts.产物("art-001").expect("产物已经入库").artifact_id, "art-001");
     assert_eq!(artifacts.列表长度(), 1);
+}
+
+#[test]
+fn 没有内容中间层时产物不记它() {
+    let provider = MockProvider::new();
+    let artifacts = 假产物仓储::new();
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let runtime = 运行时(&provider, &artifacts, dir.path());
+
+    let 结局 = runtime.express(请求()).expect("表达应当成功");
+
+    assert!(
+        结局.artifact.content_ir_id.is_none(),
+        "单体模态的旧路径没有内容中间层"
+    );
+}
+
+#[test]
+fn 带内容中间层时产物记着它() {
+    let provider = MockProvider::new();
+    let artifacts = 假产物仓储::new();
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let runtime = 运行时(&provider, &artifacts, dir.path());
+
+    let mut request = 请求();
+    request.ir = Some(内容中间层());
+
+    let 结局 = runtime.express(request).expect("表达应当成功");
+
+    assert_eq!(结局.artifact.content_ir_id.as_deref(), Some("ir-001"));
+}
+
+#[test]
+fn 内容中间层会投进这一模态的稿件要求() {
+    let provider = MockProvider::new();
+    let artifacts = 假产物仓储::new();
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let runtime = 运行时(&provider, &artifacts, dir.path());
+
+    let mut request = 请求();
+    request.ir = Some(内容中间层());
+
+    let 结局 = runtime.express(request).expect("表达应当成功");
+
+    assert!(
+        结局.content.contains("逻辑解码怎么工作"),
+        "内容中间层要进稿件要求，模型才看得见共享的语义"
+    );
+    assert!(结局.content.contains("操作码"));
+}
+
+#[test]
+fn 内容中间层能落盘到资产目录() {
+    let provider = MockProvider::new();
+    let artifacts = 假产物仓储::new();
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let runtime = 运行时(&provider, &artifacts, dir.path());
+
+    let 路径 = runtime.save_content_ir(&内容中间层()).expect("落盘");
+
+    assert!(路径.exists(), "内容中间层要真的落盘");
+    assert!(路径.starts_with(dir.path().join("assets")));
+    let 文本 = std::fs::read_to_string(&路径).expect("读回落盘文件");
+    assert!(文本.contains("ir-001"));
+    assert!(文本.contains("逻辑解码怎么工作"));
 }
