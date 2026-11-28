@@ -583,6 +583,38 @@ def check_execution_options_contract(files: dict[str, str], rep: Report) -> None
     )
 
 
+def check_home_contract(files: dict[str, str], rep: Report) -> None:
+    """首页契约：工作台要展示的五样必须在 ui.md 里写全。
+
+    依据 `ui.md` §4.1：首页展示数字人身份、运行状态、关键数据、
+    最近活动与常用功能入口。
+    """
+    print("\n[16] 首页契约（工作台要展示什么）")
+    ui = files.get(UI, "")
+    readme = files.get(README, "")
+
+    for phrase in [
+        "展示数字人身份",
+        "展示数字人运行状态",
+        "展示关键数据",
+        "展示最近活动",
+        "提供常用功能入口",
+    ]:
+        rep.check(
+            phrase in ui,
+            f"ui.md: 首页要求里有「{phrase}」",
+        )
+
+    rep.check(
+        "# 4.1 首页 Home" in ui,
+        "ui.md: 有首页一节",
+    )
+    rep.check(
+        "首页工作台" in readme,
+        "README: 写了首页工作台",
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -614,6 +646,7 @@ def main() -> int:
         check_multimodal_ui_contract(files, rep)
         check_capability_wiring_contract(files, rep)
         check_execution_options_contract(files, rep)
+        check_home_contract(files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
