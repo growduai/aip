@@ -240,6 +240,48 @@ impl<'a> MemoryRuntime<'a> {
         Ok(items)
     }
 
+    /// 按文本检索记忆。
+    ///
+    /// 召回是**确定性**的：查询与记忆正文的二元组重合度。
+    /// 本机的模型供应方是本地 mock 供应方，拿它判「这条记忆相不相关」
+    /// 只会得到像模像样的假分数——同一套道理，评测那边也一样
+    /// （`kernel.md` §13.5）。
+    ///
+    /// 只取已经人工确认的记忆：待确认的候选不是长期记忆。
+    pub fn retrieve(
+        &self,
+        person_id: &str,
+        text: &str,
+        limit: usize,
+    ) -> Result<Vec<MemoryItem>, MemoryError> {
+        let 查询词 = 二元组(text);
+        if 查询词.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let filter = MemoryFilter::new().with_status(MemoryStatus::Confirmed);
+        let mut 命中: Vec<(usize, MemoryItem)> = Vec::new();
+
+        for item in self.repo.list_items(person_id, &filter)? {
+            let 正文词 = 二元组(&item.content);
+            if 正文词.is_empty() {
+                continue;
+            }
+            let 重合 = 查询词.iter().filter(|词| 正文词.contains(*词)).count();
+            if 重合 == 0 {
+                continue;
+            }
+            命中.push((重合, item));
+        }
+
+        // 重合多的排前面；一样多时新的排前面。
+        命中.sort_by(|左, 右| {
+            右.0.cmp(&左.0).then_with(|| 右.1.updated_at.cmp(&左.1.updated_at))
+        });
+        命中.truncate(limit);
+        Ok(命中.into_iter().map(|(_, item)| item).collect())
+    }
+
     /// 找出互相矛盾的记忆候选对。
     ///
     /// 依据 `kernel.md` §4.4 的「冲突识别」职责：这里只做确定性召回，
@@ -274,4 +316,17 @@ impl<'a> MemoryRuntime<'a> {
         })?;
         Ok(())
     }
+}
+
+/// 文本的二元组集合。
+///
+/// 中文没有空格，按词切分不可靠；相邻两字的重合度
+/// 既能对上中文，也能对上英文，是不依赖分词器的确定性做法。
+fn 二元组(文本: &str) -> std::collections::BTreeSet<String> {
+    let 字符: Vec<char> = 文本.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut 结果 = std::collections::BTreeSet::new();
+    for 窗口 in 字符.windows(2) {
+        结果.insert(窗口.iter().collect());
+    }
+    结果
 }
