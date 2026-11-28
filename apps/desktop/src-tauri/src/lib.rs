@@ -15,6 +15,7 @@ pub mod knowledge;
 pub mod memory;
 pub mod persona;
 pub mod settings;
+pub mod setup;
 pub mod skill;
 pub mod studio;
 pub mod task;
@@ -270,6 +271,9 @@ pub fn run() {
             settings::get_capability_config,
             settings::set_capability_switch,
             settings::list_instance_paths,
+            setup::get_setup_status,
+            setup::complete_setup,
+            setup::rename_person,
             skill::list_skills,
             skill::save_skill,
             skill::save_skill_version,

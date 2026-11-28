@@ -1,0 +1,14 @@
+{
+  "commands": {
+    "getSetupStatus": "get_setup_status",
+    "completeSetup": "complete_setup",
+    "renamePerson": "rename_person"
+  },
+  "fields": [
+    "displayName",
+    "personId",
+    "root",
+    "schemaVersion",
+    "setupCompleted"
+  ]
+}
