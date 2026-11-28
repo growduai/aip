@@ -1,15 +1,15 @@
 # CI 流水线结果
 
-- 提交：`9670d2c7dc1570da6041545fad5eb3d18d470ead`
+- 提交：`24e110c2e18de5b24a4489ac008f4a04d375da2a`
 - 分支：`main`
-- 运行：46151772540（第 1 次尝试）
-- 时间：2026-11-28T13:57:11Z
+- 运行：46152554816（第 1 次尝试）
+- 时间：2026-11-28T14:04:11Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
-| Rust 测试 | success | success |
-| 前端类型检查与测试 | failure | success |
-| 文档一致性守卫 | success | success |
+| Rust 测试 | success | cargo test = success |
+| 前端类型检查与测试 | success | typecheck = success / vitest = success / build = success |
+| 文档一致性守卫 | success | guard = success |
 
 ## docs-guard.log
 ```
@@ -138,7 +138,7 @@ OK: 120 项检查全部通过
 ## rust-test.log
 ```
 
-test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 
 [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/vp-task-runtime/719505b67e900586/out/vp_task_runtime-719505b67e900586)
 
@@ -149,8 +149,8 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 [1m[92m     Running[0m tests/task_lifecycle.rs (target/debug/build/vp-task-runtime/f0a05f929be4be5a/out/task_lifecycle-f0a05f929be4be5a)
 
 running 9 tests
-test 保存步骤要求步骤属于该任务 ... ok
 test 保存步骤会推进当前步骤并落库 ... ok
+test 保存步骤要求步骤属于该任务 ... ok
 test 创建任务会落库 ... ok
 test 取消任务会记下取消状态 ... ok
 test 推进状态会落库 ... ok
@@ -173,8 +173,8 @@ test 执行中且没有幂等键的步骤要人工处理 ... ok
 test 扫描只找可恢复的任务 ... ok
 test 扫描只看当前数字人的任务 ... ok
 test 扫描给出每个任务的恢复决策 ... ok
-test 没有步骤时从当前步骤继续 ... ok
 test 找不到当前步骤时退回最后一步 ... ok
+test 没有步骤时从当前步骤继续 ... ok
 test 跳过的步骤之后从下一步继续 ... ok
 
 test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -259,6 +259,31 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ```
 
+## typecheck.log
+```
+
+> v-people-desktop@0.1.0 typecheck
+> tsc --noEmit
+
+```
+
+## vite-build.log
+```
+
+> v-people-desktop@0.1.0 build
+> tsc --noEmit && vite build
+
+[36mvite v6.4.6 [32mbuilding for production...[36m[39m
+transforming...
+[32m✓[39m 84 modules transformed.
+rendering chunks...
+computing gzip size...
+[2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
+[2mdist/[22m[2massets/[22m[35mindex-CzYSoT10.css  [39m[1m[2m 23.91 kB[22m[1m[22m[2m │ gzip:   4.06 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-BEy51Y4z.js   [39m[1m[2m341.94 kB[22m[1m[22m[2m │ gzip: 103.87 kB[22m
+[32m✓ built in 1.38s[39m
+```
+
 ## vitest.log
 ```
 [22m[39mAn update to StudioPage inside a test was not wrapped in act(...).
@@ -340,7 +365,7 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 167[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 174[2mms[22m[39m
 [90mstderr[2m | src/app/App.test.tsx[2m > [22m[2m应用根组件[2m > [22m[2m组合外壳与路由
 [22m[39mAn update to HomePage inside a test was not wrapped in act(...).
 
@@ -373,13 +398,13 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/App.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 79[2mms[22m[39m
+ [32m✓[39m src/app/App.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 89[2mms[22m[39m
  [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m23 passed[39m[22m[90m (23)[39m
 [2m      Tests [22m [1m[32m208 passed[39m[22m[90m (208)[39m
-[2m   Start at [22m 13:52:39
-[2m   Duration [22m 19.37s[2m (transform 558ms, setup 804ms, collect 2.00s, tests 5.81s, environment 6.38s, prepare 1.60s)[22m
+[2m   Start at [22m 14:02:17
+[2m   Duration [22m 18.82s[2m (transform 532ms, setup 714ms, collect 1.98s, tests 6.36s, environment 5.80s, prepare 1.65s)[22m
 
 ```
 
