@@ -8,6 +8,7 @@ import type {
   Modality,
   Provenance,
   Task,
+  TaskExecutionOptions,
 } from './model';
 
 /**
@@ -36,12 +37,19 @@ export interface MultimodalRun {
   artifacts: Artifact[];
 }
 
-/** 创建一个创作任务。 */
+/**
+ * 创建一个创作任务。
+ *
+ * `options` 是用户选好的执行上下文（`ui.md` §4.6.3）：
+ * 人格版本、知识范围、记忆范围、模型档案。
+ * 选项跟着任务走，隔一会儿才跑或者重试时用的还是同一份选择。
+ */
 export async function createStudioTask(
   taskType: string,
   input: string,
+  options?: TaskExecutionOptions,
 ): Promise<Task> {
-  return await invoke<Task>(contract.commands.createTask, { taskType, input });
+  return await invoke<Task>(contract.commands.createTask, { taskType, input, options });
 }
 
 /** 跑一个创作任务。 */

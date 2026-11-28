@@ -252,6 +252,7 @@ impl<'a> MemoryRuntime<'a> {
         &self,
         person_id: &str,
         text: &str,
+        types: &[MemoryKind],
         limit: usize,
     ) -> Result<Vec<MemoryItem>, MemoryError> {
         let 查询词 = 二元组(text);
@@ -263,6 +264,10 @@ impl<'a> MemoryRuntime<'a> {
         let mut 命中: Vec<(usize, MemoryItem)> = Vec::new();
 
         for item in self.repo.list_items(person_id, &filter)? {
+            // 类型范围：用户选了就只带这些类型，没选就都带。
+            if !types.is_empty() && !types.contains(&item.memory_type) {
+                continue;
+            }
             let 正文词 = 二元组(&item.content);
             if 正文词.is_empty() {
                 continue;

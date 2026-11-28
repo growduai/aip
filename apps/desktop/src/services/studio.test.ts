@@ -35,6 +35,24 @@ describe('创作服务', () => {
     });
   });
 
+  it('建任务时把执行上下文选项一起传过去', async () => {
+    invokeMock.mockResolvedValue({});
+    const options = {
+      persona_release_id: 'rel-001',
+      knowledge_scope: ['技术'],
+      memory_scope: ['experience' as const],
+      model_profile_id: null,
+    };
+
+    await createStudioTask('article', '写一篇技术文章', options);
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.createTask, {
+      taskType: 'article',
+      input: '写一篇技术文章',
+      options,
+    });
+  });
+
   it('跑任务用驼峰传任务标识', async () => {
     invokeMock.mockResolvedValue({});
 

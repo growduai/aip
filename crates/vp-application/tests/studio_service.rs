@@ -75,7 +75,7 @@ fn 创作任务能建出来并跑完() {
     let service = StudioService::new(&env);
 
     let task = service
-        .create_task("v-people-growdu", "studio", "写一篇 PostgreSQL 逻辑解码的技术文章")
+        .create_task("v-people-growdu", "studio", "写一篇 PostgreSQL 逻辑解码的技术文章", None)
         .expect("建任务应当成功");
     assert_eq!(task.status, vp_domain::task::TaskStatus::Created);
 
@@ -110,7 +110,7 @@ fn 创作完会有产物落盘并带上溯源() {
     let service = StudioService::new(&env);
 
     let task = service
-        .create_task("v-people-growdu", "studio", "写一篇 PostgreSQL 逻辑解码的技术文章")
+        .create_task("v-people-growdu", "studio", "写一篇 PostgreSQL 逻辑解码的技术文章", None)
         .expect("建任务应当成功");
     let 结局 = service.run(&task.task_id).expect("跑任务应当成功");
 
@@ -160,7 +160,7 @@ fn 我的作品能列出产物() {
     let service = StudioService::new(&env);
 
     let task = service
-        .create_task("v-people-growdu", "studio", "写一篇文章")
+        .create_task("v-people-growdu", "studio", "写一篇文章", None)
         .expect("建任务应当成功");
     service.run(&task.task_id).expect("跑任务应当成功");
 
@@ -214,7 +214,7 @@ fn 知识快照会记下当时的条目() {
     let service = StudioService::new(&env);
 
     let task = service
-        .create_task("v-people-growdu", "studio", "写一篇文章")
+        .create_task("v-people-growdu", "studio", "写一篇文章", None)
         .expect("建任务应当成功");
     service.run(&task.task_id).expect("跑任务应当成功");
 
@@ -258,7 +258,7 @@ fn 空的创作要求会被拒绝() {
     };
     let service = StudioService::new(&env);
 
-    let 结果 = service.create_task("v-people-growdu", "studio", "   ");
+    let 结果 = service.create_task("v-people-growdu", "studio", "   ", None);
     assert!(结果.is_err(), "空要求不该建任务");
 }
 

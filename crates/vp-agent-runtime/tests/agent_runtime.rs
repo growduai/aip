@@ -92,6 +92,7 @@ fn 请求() -> ExecutionRequest {
         parameters: BTreeMap::new(),
         memory_selection: Vec::new(),
         memory_context: Vec::new(),
+        knowledge_scope: Vec::new(),
         skill_versions: Vec::new(),
         tool_versions: Vec::new(),
         privacy_policy_version: "privacy-001".to_string(),

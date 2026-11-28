@@ -16,7 +16,7 @@ use vp_application::services::studio::StudioService;
 use vp_domain::artifact::{Artifact, Modality, Provenance};
 use vp_domain::expression_asset::IdentityAsset;
 use vp_domain::ports::{ArtifactRepository, IdentityAssetRepository};
-use vp_domain::task::Task;
+use vp_domain::task::{Task, TaskExecutionOptions};
 
 use crate::execution::{组装环境, 锁执行仓储, 人格运行时};
 use crate::AppState;
@@ -119,13 +119,18 @@ pub fn list_identity_assets_of(state: &AppState) -> Result<Vec<IdentityAsset>, S
 /// 创建一个创作任务。
 ///
 /// 任务先落库，界面上立刻能看到它；跑起来是另一次调用。
+///
+/// `options` 是用户选好的执行上下文（`ui.md` §4.6.3）：
+/// 人格版本、知识范围、记忆范围、模型档案。
+/// 选项跟着任务走，隔一会儿才跑或者重试时用的还是同一份选择。
 #[tauri::command]
 pub fn create_studio_task(
     state: State<'_, AppState>,
     task_type: String,
     input: String,
+    options: Option<TaskExecutionOptions>,
 ) -> Result<Task, String> {
-    create_studio_task_of(&state, task_type, input)
+    create_studio_task_of(&state, task_type, input, options)
 }
 
 /// 创建一个创作任务。
@@ -133,17 +138,19 @@ pub fn create_studio_task_of(
     state: &AppState,
     task_type: String,
     input: String,
+    options: Option<TaskExecutionOptions>,
 ) -> Result<Task, String> {
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
     let 服务 = StudioService::new(&环境)
         .with_skills(&*仓储.skills)
-        .with_memory(&*仓储.memory);
+        .with_memory(&*仓储.memory)
+        .with_settings(&*仓储.settings);
     let person_id = state.instance.person_id.clone();
 
     服务
-        .create_task(&person_id, &task_type, &input)
+        .create_task(&person_id, &task_type, &input, options)
         .map_err(to_string)
 }
 
@@ -160,7 +167,8 @@ pub fn run_studio_task_of(state: &AppState, task_id: String) -> Result<StudioRun
     let 环境 = 组装环境(&仓储, &人格, state);
     let 服务 = StudioService::new(&环境)
         .with_skills(&*仓储.skills)
-        .with_memory(&*仓储.memory);
+        .with_memory(&*仓储.memory)
+        .with_settings(&*仓储.settings);
 
     let 结局 = 服务.run(&task_id).map_err(to_string)?;
 
@@ -285,7 +293,8 @@ pub fn list_artifacts_of(state: &AppState) -> Result<Vec<Artifact>, String> {
     let 环境 = 组装环境(&仓储, &人格, state);
     let 服务 = StudioService::new(&环境)
         .with_skills(&*仓储.skills)
-        .with_memory(&*仓储.memory);
+        .with_memory(&*仓储.memory)
+        .with_settings(&*仓储.settings);
     let person_id = state.instance.person_id.clone();
 
     服务.artifacts(&person_id).map_err(to_string)
@@ -310,7 +319,8 @@ pub fn get_artifact_provenance_of(
     let 环境 = 组装环境(&仓储, &人格, state);
     let 服务 = StudioService::new(&环境)
         .with_skills(&*仓储.skills)
-        .with_memory(&*仓储.memory);
+        .with_memory(&*仓储.memory)
+        .with_settings(&*仓储.settings);
 
     服务.provenance(&artifact_id).map_err(to_string)
 }

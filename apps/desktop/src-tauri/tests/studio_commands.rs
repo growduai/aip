@@ -26,7 +26,7 @@ fn 创建创作任务后任务立刻落库并出现在列表里() {
     let root = tempfile::tempdir().expect("创建临时目录");
     let state = common::状态(root.path());
 
-    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into())
+    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into(), None)
         .expect("创建任务应当成功");
 
     assert_eq!(task.task_type, "article");
@@ -47,7 +47,7 @@ fn 空的创作要求会被拒绝() {
     let root = tempfile::tempdir().expect("创建临时目录");
     let state = common::状态(root.path());
 
-    assert!(create_studio_task_of(&state, "article".into(), "   ".into()).is_err());
+    assert!(create_studio_task_of(&state, "article".into(), "   ".into(), None).is_err());
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn 跑创作任务会走完多步骤并把产物落盘() {
     let root = tempfile::tempdir().expect("创建临时目录");
     let state = common::状态(root.path());
 
-    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into())
+    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into(), None)
         .expect("创建任务应当成功");
     let 结局 = run_studio_task_of(&state, task.task_id.clone()).expect("跑任务应当成功");
 
@@ -81,7 +81,7 @@ fn 产物溯源能追到模型人格知识与模板版本() {
     let root = tempfile::tempdir().expect("创建临时目录");
     let state = common::状态(root.path());
 
-    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into())
+    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into(), None)
         .expect("创建任务应当成功");
     let 结局 = run_studio_task_of(&state, task.task_id.clone()).expect("跑任务应当成功");
 
@@ -111,7 +111,7 @@ fn 我的作品列出全部产物() {
 
     assert!(list_artifacts_of(&state).expect("列出产物").is_empty());
 
-    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into())
+    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into(), None)
         .expect("创建任务应当成功");
     run_studio_task_of(&state, task.task_id).expect("跑任务应当成功");
 
@@ -264,7 +264,7 @@ fn 读文本产物能拿到正文() {
     let root = tempfile::tempdir().expect("创建临时目录");
     let state = common::状态(root.path());
 
-    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into())
+    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into(), None)
         .expect("创建任务应当成功");
     let 结局 = run_studio_task_of(&state, task.task_id.clone()).expect("跑任务应当成功");
 
@@ -334,7 +334,7 @@ fn 读不存在的产物会报错() {
     let state = common::状态(root.path());
 
     // 先造一个真产物：查错标识时要报错，而不是把别的产物端出来。
-    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into())
+    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into(), None)
         .expect("创建任务应当成功");
     run_studio_task_of(&state, task.task_id).expect("跑任务应当成功");
 
@@ -346,7 +346,7 @@ fn 导出产物会复制一份出来且不动原件() {
     let root = tempfile::tempdir().expect("创建临时目录");
     let state = common::状态(root.path());
 
-    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into())
+    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into(), None)
         .expect("创建任务应当成功");
     let 结局 = run_studio_task_of(&state, task.task_id.clone()).expect("跑任务应当成功");
     let 产物 = &结局.artifacts[0];

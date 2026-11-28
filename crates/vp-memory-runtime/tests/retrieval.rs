@@ -92,7 +92,12 @@ impl vp_domain::ports::MemoryRepository for 假记忆仓储 {
 
 /// 一条已确认的记忆。
 fn 记忆(id: &str, 内容: &str) -> MemoryItem {
-    let mut item = MemoryItem::new("v-people-growdu", id, MemoryKind::Experience, 内容)
+    指定类型的记忆(id, MemoryKind::Experience, 内容)
+}
+
+/// 一条指定类型的已确认记忆。
+fn 指定类型的记忆(id: &str, 类型: MemoryKind, 内容: &str) -> MemoryItem {
+    let mut item = MemoryItem::new("v-people-growdu", id, 类型, 内容)
         .expect("记忆参数应当合法");
     item.confirm("测试审核人").expect("确认应当成功");
     item
@@ -118,7 +123,7 @@ fn 检索能按文本挑出相关记忆() {
     ]);
 
     let 命中 = 运行时
-        .retrieve("v-people-growdu", "讲讲 PostgreSQL 的逻辑解码", 5)
+        .retrieve("v-people-growdu", "讲讲 PostgreSQL 的逻辑解码", &[], 5)
         .expect("检索应当成功");
 
     assert_eq!(命中.len(), 1, "只该挑出相关的那条");
@@ -130,7 +135,7 @@ fn 检索只取已确认的记忆() {
     let 运行时 = 运行时(vec![候选("mem-candidate", "这条还没确认，说的也是逻辑解码")]);
 
     let 命中 = 运行时
-        .retrieve("v-people-growdu", "逻辑解码", 5)
+        .retrieve("v-people-growdu", "逻辑解码", &[], 5)
         .expect("检索应当成功");
 
     assert!(命中.is_empty(), "待确认的候选不是长期记忆");
@@ -141,7 +146,7 @@ fn 检索不相关的挑不出来() {
     let 运行时 = 运行时(vec![记忆("mem-1", "用户喜欢简洁的技术文章")]);
 
     let 命中 = 运行时
-        .retrieve("v-people-growdu", "今天天气怎么样", 5)
+        .retrieve("v-people-growdu", "今天天气怎么样", &[], 5)
         .expect("检索应当成功");
 
     assert!(命中.is_empty(), "没有重合就等于没命中");
@@ -156,7 +161,7 @@ fn 检索按条数截断() {
     ]);
 
     let 命中 = 运行时
-        .retrieve("v-people-growdu", "PostgreSQL", 2)
+        .retrieve("v-people-growdu", "PostgreSQL", &[], 2)
         .expect("检索应当成功");
 
     assert_eq!(命中.len(), 2);
@@ -170,7 +175,7 @@ fn 检索结果按相关度排序() {
     ]);
 
     let 命中 = 运行时
-        .retrieve("v-people-growdu", "PostgreSQL 逻辑解码", 5)
+        .retrieve("v-people-growdu", "PostgreSQL 逻辑解码", &[], 5)
         .expect("检索应当成功");
 
     assert_eq!(命中.len(), 2);
@@ -185,8 +190,28 @@ fn 空查询不召回任何东西() {
     let 运行时 = 运行时(vec![记忆("mem-1", "用户研究 PostgreSQL 内核")]);
 
     let 命中 = 运行时
-        .retrieve("v-people-growdu", "   ", 5)
+        .retrieve("v-people-growdu", "   ", &[], 5)
         .expect("检索应当成功");
 
     assert!(命中.is_empty());
+}
+
+#[test]
+fn 检索只带范围内的记忆类型() {
+    let 运行时 = 运行时(vec![
+        指定类型的记忆("mem-exp", MemoryKind::Experience, "用户研究 PostgreSQL 内核，关注逻辑解码"),
+        指定类型的记忆("mem-pref", MemoryKind::Preference, "用户偏好：逻辑解码的文章要简洁"),
+    ]);
+
+    let 命中 = 运行时
+        .retrieve(
+            "v-people-growdu",
+            "逻辑解码",
+            &[MemoryKind::Experience],
+            5,
+        )
+        .expect("检索应当成功");
+
+    assert_eq!(命中.len(), 1, "只该带范围内的类型");
+    assert_eq!(命中[0].memory_id, "mem-exp");
 }

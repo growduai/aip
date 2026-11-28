@@ -41,7 +41,9 @@ impl Tool<'_> for 知识检索工具<'_> {
         input: &str,
         context: &ToolContext<'_>,
     ) -> Result<ToolOutput, ToolError> {
-        let query = SearchQuery::for_retrieval(&context.request.person_id, input);
+        // 知识范围：用户选了就只检索这些分类，没选就什么都不限。
+        let query = SearchQuery::for_retrieval(&context.request.person_id, input)
+            .with_knowledge_types(context.request.knowledge_scope.clone());
         let hits = self
             .search
             .search(&query)

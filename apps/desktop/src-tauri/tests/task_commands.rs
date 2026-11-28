@@ -99,6 +99,7 @@ fn 任务详情包含步骤与执行上下文() {
         &state,
         "article".into(),
         "写一篇讲逻辑解码的技术文章".into(),
+        None,
     )
     .expect("创建任务应当成功");
     v_people_desktop_lib::studio::run_studio_task_of(&state, task.task_id.clone())
@@ -184,6 +185,7 @@ fn 删除任务记录后任务没了但产物还在() {
         &state,
         "article".into(),
         "写一篇讲逻辑解码的技术文章".into(),
+        None,
     )
     .expect("创建任务应当成功");
     v_people_desktop_lib::studio::run_studio_task_of(&state, task.task_id.clone())

@@ -77,6 +77,10 @@ pub struct ExecutionRequest {
     pub parameters: BTreeMap<String, String>,
     /// 实际使用的记忆。
     pub memory_selection: Vec<MemorySelection>,
+    /// 知识范围：只检索这些分类的知识条目。空表示不限制。
+    ///
+    /// 依据 `ui.md` §4.6.3：用户能选知识范围。
+    pub knowledge_scope: Vec<String>,
     /// 进入上下文的记忆正文。
     ///
     /// 执行上下文只记记忆的标识与版本（那是冻结的事实），

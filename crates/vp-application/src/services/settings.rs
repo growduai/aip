@@ -70,6 +70,11 @@ impl<'a> SettingsService<'a> {
         Ok(self.settings.list_model_profiles(provider_id)?)
     }
 
+    /// 按标识读一个模型档案。
+    pub fn 模型档案(&self, model_profile_id: &str) -> Result<Option<ModelProfile>, SettingsServiceError> {
+        Ok(self.settings.load_model_profile(model_profile_id)?)
+    }
+
     /// 保存模型档案。
     pub fn 保存模型档案(
         &self,

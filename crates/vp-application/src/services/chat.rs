@@ -220,7 +220,7 @@ impl<'a> ChatService<'a> {
         let 记忆 = match self.memory {
             Some(仓储) => {
                 let 运行时 = vp_memory_runtime::runtime::MemoryRuntime::new(仓储);
-                运行时.retrieve(person_id, user_request, 记忆条数)?
+                运行时.retrieve(person_id, user_request, &[], 记忆条数)?
             }
             None => Vec::new(),
         };
@@ -252,6 +252,8 @@ impl<'a> ChatService<'a> {
                 })
                 .collect(),
             memory_context: 记忆.iter().map(|条目| 条目.content.clone()).collect(),
+            // 对话页没有「选执行上下文」这回事（`ui.md` §4.2），范围就是不限。
+            knowledge_scope: Vec::new(),
             skill_versions: 技能
                 .as_ref()
                 .map(|选中| vec![选中.引用.clone()])

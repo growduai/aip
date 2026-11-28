@@ -5,11 +5,12 @@
 
 use vp_agent_runtime::ExecutionRequest;
 use vp_domain::artifact::Artifact;
-use vp_domain::ports::{MemoryRepository, RepositoryError, SkillRepository};
-use vp_domain::task::Task;
+use vp_domain::ports::{MemoryRepository, RepositoryError, SettingsRepository, SkillRepository};
+use vp_domain::task::{Task, TaskExecutionOptions};
 
 use crate::services::chat::new_id;
 use crate::services::env::{ExecutionEnv, 创作模板版本, 隐私策略版本};
+use crate::services::settings::SettingsService;
 use crate::services::tools::{生成工具, 知识检索工具};
 
 /// 创作编排错误。
@@ -32,6 +33,22 @@ pub enum StudioError {
 
     #[error("记忆运行时错误：{0}")]
     Memory(#[from] vp_memory_runtime::MemoryError),
+
+    #[error("执行上下文选项不合法：{0}")]
+    InvalidOptions(String),
+
+    #[error("找不到模型档案：{0}")]
+    UnknownModelProfile(String),
+
+    #[error("模型档案 {profile} 属于 {provider} 供应方，本机现在跑的是 {running}")]
+    ModelProfileProviderMismatch {
+        /// 档案标识。
+        profile: String,
+        /// 档案所属的供应方。
+        provider: String,
+        /// 本机实际在跑的供应方。
+        running: String,
+    },
 }
 
 /// 一次创作的结果。
@@ -54,6 +71,8 @@ pub struct StudioService<'a> {
     skills: Option<&'a dyn SkillRepository>,
     /// 记忆仓储。没挂上的话不检索记忆，执行上下文里的记忆选择就是空的。
     memory: Option<&'a dyn MemoryRepository>,
+    /// 配置仓储。挂上之后，用户选的模型档案才认。
+    settings: Option<&'a dyn SettingsRepository>,
 }
 
 impl<'a> StudioService<'a> {
@@ -62,6 +81,7 @@ impl<'a> StudioService<'a> {
             env,
             skills: None,
             memory: None,
+            settings: None,
         }
     }
 
@@ -83,20 +103,37 @@ impl<'a> StudioService<'a> {
         self
     }
 
+    /// 挂上配置仓储。
+    ///
+    /// 挂上之后，用户选定的模型档案才会被认。
+    pub fn with_settings(mut self, settings: &'a dyn SettingsRepository) -> Self {
+        self.settings = Some(settings);
+        self
+    }
+
     /// 建一个创作任务。任务先落库，界面上立刻能看到它。
+    ///
+    /// `options` 是用户选好的执行上下文（`ui.md` §4.6.3）：
+    /// 人格版本、知识范围、记忆范围、模型档案。
+    /// 选项跟着任务走，隔一会儿才跑或者重试时用的还是同一份选择。
     pub fn create_task(
         &self,
         person_id: &str,
         task_type: &str,
         input: &str,
+        options: Option<TaskExecutionOptions>,
     ) -> Result<Task, StudioError> {
         if input.trim().is_empty() {
             return Err(StudioError::EmptyInput);
+        }
+        if let Some(选项) = &options {
+            选项.校验().map_err(|错误| StudioError::InvalidOptions(错误.to_string()))?;
         }
 
         let mut task = Task::new(person_id, new_id("t"), task_type)
             .map_err(|_| StudioError::EmptyInput)?;
         task.set_input(input);
+        task.execution_options = options;
         self.env.tasks.save_task(&task)?;
         Ok(task)
     }
@@ -162,11 +199,18 @@ impl<'a> StudioService<'a> {
             .env
             .freeze_knowledge_snapshot(&task.person_id, &new_id("ks"))?;
 
-        // 检索记忆：按创作要求找相关的长期记忆。
+        // 用户选好的执行上下文（`ui.md` §4.6.3）：跟着任务走，重试时还是同一份。
+        let 选项 = task.execution_options.clone();
+
+        // 检索记忆：按创作要求找相关的长期记忆，范围由用户选的记忆类型定。
         let 记忆 = match self.memory {
             Some(仓储) => {
                 let 运行时 = vp_memory_runtime::runtime::MemoryRuntime::new(仓储);
-                运行时.retrieve(&task.person_id, input, 记忆条数)?
+                let 类型 = 选项
+                    .as_ref()
+                    .map(|选项| 选项.memory_scope.clone())
+                    .unwrap_or_default();
+                运行时.retrieve(&task.person_id, input, &类型, 记忆条数)?
             }
             None => Vec::new(),
         };
@@ -180,18 +224,55 @@ impl<'a> StudioService<'a> {
             None => None,
         };
 
+        // 模型档案：只认跟实际供应方同一家。
+        // 挑了别家的档案却让本机的 mock 供应方来生成，
+        // 溯源里的「用了哪个模型」就成了假话。
+        let mut model_id = capability.model_id.clone();
+        let mut model_version = capability.model_version.clone();
+        let mut parameters = std::collections::BTreeMap::new();
+        if let Some(档案标识) = 选项.as_ref().and_then(|选项| 选项.model_profile_id.clone()) {
+            let 档案 = match self.settings {
+                Some(仓储) => SettingsService::new(仓储)
+                    .模型档案(&档案标识)
+                    .map_err(|_| StudioError::UnknownModelProfile(档案标识.clone()))?
+                    .ok_or_else(|| StudioError::UnknownModelProfile(档案标识.clone()))?,
+                None => return Err(StudioError::UnknownModelProfile(档案标识.clone())),
+            };
+
+            if 档案.provider_id != capability.provider_id {
+                return Err(StudioError::ModelProfileProviderMismatch {
+                    profile: 档案标识,
+                    provider: 档案.provider_id,
+                    running: capability.provider_id.clone(),
+                });
+            }
+            model_id = 档案.model_id.clone();
+            model_version = 档案.model_version.clone();
+            if let Some(温度) = 档案.temperature {
+                parameters.insert("temperature".to_string(), 温度.to_string());
+            }
+            if let Some(窗口) = 档案.context_window {
+                parameters.insert("context_window".to_string(), 窗口.to_string());
+            }
+            if let Some(超时) = 档案.timeout_ms {
+                parameters.insert("timeout_ms".to_string(), 超时.to_string());
+            }
+        }
+
         Ok(ExecutionRequest {
             person_id: task.person_id.clone(),
             task_id: task.task_id.clone(),
             task_type: task.task_type.clone(),
             user_request: input.to_string(),
-            persona_release_id: None,
+            persona_release_id: 选项
+                .as_ref()
+                .and_then(|选项| 选项.persona_release_id.clone()),
             knowledge_snapshot_id,
             prompt_template_version: 创作模板版本.to_string(),
             provider_id: capability.provider_id,
-            model_id: capability.model_id,
-            model_version: capability.model_version,
-            parameters: Default::default(),
+            model_id,
+            model_version,
+            parameters,
             memory_selection: 记忆
                 .iter()
                 .map(|条目| vp_domain::task::MemorySelection {
@@ -200,6 +281,10 @@ impl<'a> StudioService<'a> {
                 })
                 .collect(),
             memory_context: 记忆.iter().map(|条目| 条目.content.clone()).collect(),
+            knowledge_scope: 选项
+                .as_ref()
+                .map(|选项| 选项.knowledge_scope.clone())
+                .unwrap_or_default(),
             skill_versions: 技能
                 .as_ref()
                 .map(|选中| vec![选中.引用.clone()])

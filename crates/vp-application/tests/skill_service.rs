@@ -257,7 +257,7 @@ fn 跑任务时技能版本会绑进执行上下文() {
     let 服务 = StudioService::new(&env).with_skills(&skill_repo);
 
     let task = 服务
-        .create_task("v-people-growdu", "article", "写一篇讲逻辑解码的文章")
+        .create_task("v-people-growdu", "article", "写一篇讲逻辑解码的文章", None)
         .expect("建任务应当成功");
     服务.run(&task.task_id).expect("跑任务应当成功");
 

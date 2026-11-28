@@ -108,6 +108,15 @@ export interface TaskContextSnapshot {
 /** 产物模态。 */
 export type Modality = 'text' | 'image' | 'audio' | 'video' | 'document';
 
+/** 记忆类型，六类之一。 */
+export type MemoryKind =
+  | 'preference'
+  | 'experience'
+  | 'project'
+  | 'context'
+  | 'interaction'
+  | 'reflection';
+
 /** 产物。 */
 export interface Artifact {
   artifact_id: string;
@@ -299,4 +308,17 @@ export interface SkillVersion {
   workflow: string | null;
   enabled: boolean;
   created_at: string;
+}
+
+/**
+ * 任务的执行上下文选项。
+ *
+ * 用户能看见并调整的那几项（`ui.md` §4.6.3）：
+ * 人格版本、知识范围、记忆范围、模型档案。
+ */
+export interface TaskExecutionOptions {
+  persona_release_id: string | null;
+  knowledge_scope: string[];
+  memory_scope: MemoryKind[];
+  model_profile_id: string | null;
 }
