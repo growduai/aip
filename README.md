@@ -30,6 +30,7 @@
 | `ui.md` | 界面 SSOT：一级导航、页面布局、视觉规范 |
 | `v-people-single-machine-architecture-v1.2.md` | 产品约束：单机部署、数据目录、隐私 |
 | `docs/design-alignment-v1.0.md` | 跨文档裁定记录（裁定 C-01~C-20、待拍板 D-1~D-5） |
+| `docs/ui-debugging-guide.md` | 开发手册：环境准备、界面启动与调试流程（不是 SSOT） |
 | `v-people-architecture-v1.0.md` | 历史参考，已降级为非 SSOT |
 
 改实现前先读对应 SSOT；改完跑一致性校验。
@@ -300,6 +301,11 @@ npm run build         # tsc --noEmit && vite build
 npm run desktop:dev
 npm run desktop:build
 ```
+
+第一次在这个仓库上跑界面，先读
+[`docs/ui-debugging-guide.md`](docs/ui-debugging-guide.md)：它讲清了两条启动路径
+（`npm run dev` 与 `npm run desktop:dev`）的区别、环境准备（含 Rust 版本与
+MSVC 工具链）、前后端各自的调试手段，以及常见故障的排查办法。
 
 ## 本机数据目录
 
