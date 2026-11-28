@@ -1,0 +1,202 @@
+//! 首页服务：把工作台要展示的东西汇总到一处。
+//!
+//! 依据 `ui.md` §4.1：首页展示数字人身份、运行状态、关键数据、
+//! 最近活动与常用功能入口。
+//!
+//! 这一层只做汇总与排序，不改任何东西——工作台是**读**视图，
+//! 看见的数必须是库里真有的数。
+
+use chrono::{DateTime, Utc};
+use vp_domain::ports::{
+    ArtifactRepository, ConversationRepository, EvaluationRepository, KnowledgeRepository,
+    PersonRepository, ReleaseRepository, RepositoryError,
+};
+
+/// 最近活动里的一条。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HomeActivity {
+    /// 活动类别。
+    pub kind: ActivityKind,
+    /// 这一条是什么。
+    pub title: String,
+    /// 什么时候发生的。
+    pub happened_at: DateTime<Utc>,
+}
+
+/// 活动类别。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActivityKind {
+    /// 人格更新。
+    Persona,
+    /// 知识导入。
+    Knowledge,
+    /// 对话记录。
+    Conversation,
+    /// 创作产物。
+    Artifact,
+}
+
+impl ActivityKind {
+    /// 稳定标识，供前端与持久化使用。
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ActivityKind::Persona => "persona",
+            ActivityKind::Knowledge => "knowledge",
+            ActivityKind::Conversation => "conversation",
+            ActivityKind::Artifact => "artifact",
+        }
+    }
+}
+
+/// 首页概览。
+#[derive(Debug, Clone, PartialEq)]
+pub struct HomeOverview {
+    /// 数字人标识。
+    pub person_id: String,
+    /// 显示名。
+    pub display_name: String,
+    /// 定位。
+    pub positioning: String,
+    /// 对话次数。
+    pub conversation_count: usize,
+    /// 知识条目数。
+    pub knowledge_count: usize,
+    /// 创作产物数。
+    pub artifact_count: usize,
+    /// 成长评分：最近一次评测的分数。没评测过就没有。
+    pub growth_score: Option<f64>,
+    /// 最近活动，按时间倒序。
+    pub activities: Vec<HomeActivity>,
+}
+
+/// 首页服务。
+pub struct HomeService<'a> {
+    people: &'a dyn PersonRepository,
+    conversations: &'a dyn ConversationRepository,
+    knowledge: &'a dyn KnowledgeRepository,
+    artifacts: &'a dyn ArtifactRepository,
+    releases: &'a dyn ReleaseRepository,
+    evaluations: &'a dyn EvaluationRepository,
+}
+
+impl<'a> HomeService<'a> {
+    /// 装配首页服务。
+    pub fn new(
+        people: &'a dyn PersonRepository,
+        conversations: &'a dyn ConversationRepository,
+        knowledge: &'a dyn KnowledgeRepository,
+        artifacts: &'a dyn ArtifactRepository,
+        releases: &'a dyn ReleaseRepository,
+        evaluations: &'a dyn EvaluationRepository,
+    ) -> Self {
+        Self {
+            people,
+            conversations,
+            knowledge,
+            artifacts,
+            releases,
+            evaluations,
+        }
+    }
+
+    /// 汇总某个数字人的首页概览。
+    pub fn overview(&self, person_id: &str) -> Result<HomeOverview, RepositoryError> {
+        let person = self.people.get_person(person_id)?;
+
+        let 会话列表 = self.conversations.list_conversations(person_id)?;
+        let 知识列表 = self
+            .knowledge
+            .list_items(person_id, &vp_domain::knowledge::KnowledgeFilter::new())?;
+        let 产物列表 = self.artifacts.list_artifacts(person_id, None)?;
+        let 发布列表 = self.releases.list_releases(person_id)?;
+        let 评测列表 = self.evaluations.list_evaluations(person_id)?;
+
+        let mut 活动: Vec<HomeActivity> = Vec::new();
+        for 会话 in &会话列表 {
+            活动.push(HomeActivity {
+                kind: ActivityKind::Conversation,
+                title: 会话
+                    .title
+                    .clone()
+                    .unwrap_or_else(|| 会话.conversation_id.clone()),
+                happened_at: 会话.updated_at,
+            });
+        }
+        for 知识 in &知识列表 {
+            活动.push(HomeActivity {
+                kind: ActivityKind::Knowledge,
+                title: 知识.title.clone(),
+                happened_at: 知识.updated_at,
+            });
+        }
+        for 产物 in &产物列表 {
+            活动.push(HomeActivity {
+                kind: ActivityKind::Artifact,
+                title: 产物
+                    .title
+                    .clone()
+                    .unwrap_or_else(|| 产物.artifact_id.clone()),
+                happened_at: 产物.created_at,
+            });
+        }
+        for 发布 in &发布列表 {
+            活动.push(HomeActivity {
+                kind: 发布类别(发布.kind),
+                title: format!("{}已发布", 发布类别名(发布.kind)),
+                happened_at: 发布.created_at,
+            });
+        }
+
+        // 最近的在前面；一样新时按类别排，让同一批的顺序稳定。
+        活动.sort_by(|左, 右| {
+            右.happened_at
+                .cmp(&左.happened_at)
+                .then_with(|| 左.kind.as_str().cmp(右.kind.as_str()))
+        });
+        活动.truncate(最近活动条数);
+
+        // 成长评分取最近一次有分数的评测：没评测过就老实没有。
+        let mut 有分数的评测: Vec<&vp_domain::governance::Evaluation> =
+            评测列表.iter().filter(|评测| 评测.score.is_some()).collect();
+        有分数的评测.sort_by(|左, 右| 右.created_at.cmp(&左.created_at));
+        let 成长评分 = 有分数的评测.first().and_then(|评测| 评测.score);
+
+        Ok(HomeOverview {
+            person_id: person_id.to_string(),
+            display_name: person
+                .as_ref()
+                .map(|人| 人.display_name.clone())
+                .unwrap_or_default(),
+            positioning: person
+                .as_ref()
+                .map(|人| 人.positioning.clone())
+                .unwrap_or_default(),
+            conversation_count: 会话列表.len(),
+            knowledge_count: 知识列表.len(),
+            artifact_count: 产物列表.len(),
+            growth_score: 成长评分,
+            activities: 活动,
+        })
+    }
+}
+
+/// 最近活动最多带多少条。
+const 最近活动条数: usize = 8;
+
+/// 发布记录算哪一类活动。
+fn 发布类别(种类: vp_domain::governance::ReleaseKind) -> ActivityKind {
+    match 种类 {
+        vp_domain::governance::ReleaseKind::Persona => ActivityKind::Persona,
+        vp_domain::governance::ReleaseKind::Knowledge => ActivityKind::Knowledge,
+        vp_domain::governance::ReleaseKind::Skill => ActivityKind::Artifact,
+    }
+}
+
+/// 发布种类的中文名。
+fn 发布类别名(种类: vp_domain::governance::ReleaseKind) -> &'static str {
+    match 种类 {
+        vp_domain::governance::ReleaseKind::Persona => "人格",
+        vp_domain::governance::ReleaseKind::Knowledge => "知识",
+        vp_domain::governance::ReleaseKind::Skill => "技能",
+    }
+}
