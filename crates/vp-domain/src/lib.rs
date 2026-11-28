@@ -7,6 +7,7 @@
 pub mod artifact;
 pub mod content_ir;
 pub mod conversation;
+pub mod expression_asset;
 pub mod feedback;
 pub mod governance;
 pub mod knowledge;
