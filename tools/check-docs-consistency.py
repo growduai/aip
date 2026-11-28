@@ -539,6 +539,50 @@ def check_capability_wiring_contract(files: dict[str, str], rep: Report) -> None
     )
 
 
+def check_execution_options_contract(files: dict[str, str], rep: Report) -> None:
+    """执行上下文契约：用户能调的四项与它们的口径必须在文档里写齐。
+
+    依据 `ui.md` §4.6.3：用户必须能看见并调整执行上下文。
+    """
+    print("\n[15] 执行上下文契约（用户可调的执行上下文）")
+    kernel = files.get(KERNEL, "")
+    ui = files.get(UI, "")
+    readme = files.get(README, "")
+
+    # 四个选项名要在 kernel 里写全。
+    for name in [
+        "persona_release_id",
+        "knowledge_scope",
+        "memory_scope",
+        "model_profile_id",
+    ]:
+        rep.check(
+            name in kernel,
+            f"kernel: 执行上下文里有 {name}",
+        )
+
+    # 三条口径。
+    for phrase in ["没选范围就是什么都不限", "选项跟着任务走", "模型档案必须属于实际在跑的那个供应方"]:
+        rep.check(
+            phrase in kernel,
+            f"kernel: 执行上下文写明「{phrase}」",
+        )
+
+    # 界面侧的要求。
+    rep.check(
+        "用户必须能看见并调整执行上下文" in ui,
+        "ui.md: 要求用户能看见并调整执行上下文",
+    )
+    rep.check(
+        "## 7.4 执行上下文的可选部分" in kernel,
+        "kernel: 有执行上下文的可选部分一节",
+    )
+    rep.check(
+        "执行上下文" in readme,
+        "README: 写了执行上下文这件事",
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -569,6 +613,7 @@ def main() -> int:
         check_multimodal_contract(files, rep)
         check_multimodal_ui_contract(files, rep)
         check_capability_wiring_contract(files, rep)
+        check_execution_options_contract(files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
