@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -791,6 +792,36 @@ def check_builtin_skills_contract(root: Path, files: dict[str, str], rep: Report
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/skill.rs")
 
 
+def check_source_encoding(root: Path, rep: Report) -> None:
+    """源码里不能有替换字符。
+
+    文档守卫只查 .md；前端与脚本里的中文写坏了它看不见——
+    而界面上那句「每一步都只讲一件事」写坏了，就是用户看见的乱码。
+
+    Rust 侧有意的乱码样本（知识运行时拿它测乱码识别）不在此列：
+    那些是测试数据，不是坏字符。
+    """
+    print("\n[22] 源码编码（前端与脚本不能有替换字符）")
+    后缀 = (".ts", ".tsx", ".py", ".json", ".css")
+    跳过目录 = {"node_modules", "target", "dist", ".git", "__pycache__"}
+
+    坏: list[str] = []
+    for 目录, 子目录, 文件 in os.walk(root):
+        子目录[:] = [名字 for 名字 in 子目录 if 名字 not in 跳过目录]
+        for 名 in 文件:
+            路径 = Path(目录) / 名
+            if 路径.suffix not in 后缀:
+                continue
+            try:
+                文本 = 路径.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            if "\ufffd" in 文本:
+                坏.append(str(路径.relative_to(root)))
+
+    rep.check(not 坏, "源码: 没有替换字符", f"{坏[:5]}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -828,6 +859,7 @@ def main() -> int:
         check_upgrade_contract(files, rep)
         check_topbar_contract(files, rep)
         check_builtin_skills_contract(root, files, rep)
+        check_source_encoding(root, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
