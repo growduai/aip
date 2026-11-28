@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
-      outcome: ${{ steps.test.outcome }}
+      test: ${{ steps.test.outcome }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -82,7 +82,9 @@ jobs:
       run:
         working-directory: apps/desktop
     outputs:
-      outcome: ${{ steps.test.outcome }}
+      typecheck: ${{ steps.typecheck.outcome }}
+      test: ${{ steps.test.outcome }}
+      build: ${{ steps.build.outcome }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -99,7 +101,9 @@ jobs:
 
       - name: 类型检查
         id: typecheck
-        run: npm run typecheck
+        run: |
+          set -o pipefail
+          npm run typecheck 2>&1 | tee typecheck.log
 
       - name: 单元测试
         id: test
@@ -111,14 +115,18 @@ jobs:
         id: build
         run: |
           set -o pipefail
-          npm run build 2>&1 | vite-build.log
+          npm run build 2>&1 | tee vite-build.log
 
       - name: 上传测试日志
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: frontend-test-log
-          path: apps/desktop/vitest.log
+          path: |
+            apps/desktop/typecheck.log
+            apps/desktop/vitest.log
+            apps/desktop/vite-build.log
+          if-no-files-found: warn
           retention-days: 7
 
   docs:
@@ -126,7 +134,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      outcome: ${{ steps.guard.outcome }}
+      guard: ${{ steps.guard.outcome }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -188,11 +196,13 @@ jobs:
       - name: 生成结果报告
         env:
           RUST_RESULT: ${{ needs.rust.result }}
-          RUST_OUTCOME: ${{ needs.rust.outputs.outcome }}
+          RUST_TEST: ${{ needs.rust.outputs.test }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
-          FRONTEND_OUTCOME: ${{ needs.frontend.outputs.outcome }}
+          FRONTEND_TYPECHECK: ${{ needs.frontend.outputs.typecheck }}
+          FRONTEND_TEST: ${{ needs.frontend.outputs.test }}
+          FRONTEND_BUILD: ${{ needs.frontend.outputs.build }}
           DOCS_RESULT: ${{ needs.docs.result }}
-          DOCS_OUTCOME: ${{ needs.docs.outputs.outcome }}
+          DOCS_GUARD: ${{ needs.docs.outputs.guard }}
         run: |
           {
             echo "# CI 流水线结果"
@@ -204,9 +214,9 @@ jobs:
             echo
             echo "| 任务 | 结论 | 关键步骤 |"
             echo "|---|---|---|"
-            echo "| Rust 测试 | ${RUST_RESULT} | ${RUST_OUTCOME:-n/a} |"
-            echo "| 前端类型检查与测试 | ${FRONTEND_RESULT} | ${FRONTEND_OUTCOME:-n/a} |"
-            echo "| 文档一致性守卫 | ${DOCS_RESULT} | ${DOCS_OUTCOME:-n/a} |"
+            echo "| Rust 测试 | ${RUST_RESULT} | cargo test = ${RUST_TEST:-n/a} |"
+            echo "| 前端类型检查与测试 | ${FRONTEND_RESULT} | typecheck = ${FRONTEND_TYPECHECK:-n/a} / vitest = ${FRONTEND_TEST:-n/a} / build = ${FRONTEND_BUILD:-n/a} |"
+            echo "| 文档一致性守卫 | ${DOCS_RESULT} | guard = ${DOCS_GUARD:-n/a} |"
             echo
           } > ci-status.md
           for f in logs/*.log; do
