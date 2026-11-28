@@ -757,6 +757,40 @@ def check_topbar_contract(files: dict[str, str], rep: Report) -> None:
     )
 
 
+def check_builtin_skills_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """内置技能契约：新实例开箱就有能跑的技能。
+
+    依据 `v-people-single-machine-architecture-v1.2.md` §13 清单第 10 项
+    「Agent Runtime 与至少两个可用 Skill」。
+
+    清单项、光文档与代码要对得上：文档说有内置技能，代码里就得真种。
+    """
+    print("\n[21] 内置技能契约（新实例开箱就有技能）")
+    single = files.get(SINGLE, "")
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+
+    rep.check(
+        "- [x] Agent Runtime 与至少两个可用 Skill" in single,
+        "V1.2: 交付清单勾上了「Agent Runtime 与至少两个可用 Skill」",
+    )
+    rep.check("内置技能" in readme, "README: 讲了内置技能")
+    rep.check("内置技能" in guide, "手册: 讲了内置技能")
+
+    代码路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "skill.rs"
+    if 代码路径.exists():
+        代码 = 代码路径.read_text(encoding="utf-8")
+        rep.check("种下内置技能" in 代码, "代码: 桌面壳会种下内置技能")
+        for 标识 in ["knowledge-qa", "tech-article"]:
+            rep.check(
+                f'"{标识}"' in 代码,
+                f"代码: 有内置技能 {标识}",
+                "清单说「至少两个」，代码里至少要有这两个",
+            )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/skill.rs")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -793,6 +827,7 @@ def main() -> int:
         check_m7_contract(root, files, rep)
         check_upgrade_contract(files, rep)
         check_topbar_contract(files, rep)
+        check_builtin_skills_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

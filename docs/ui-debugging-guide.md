@@ -963,7 +963,11 @@ C:\Users\growd\AppData\Roaming\cn.growduai.vpeople\
 tables: 31
 schema_version: 1
 v_people: [('v-people-ffe3f942', 'v-people')]
+skills: [('knowledge-qa', '知识问答'), ('tech-article', '技术文章写作'), ('video-script', '视频脚本')]
 ```
+
+新实例会自带三个内置技能（知识问答、技术文章写作、视频脚本），
+让技能链路开箱就能跑。改过的内置技能不会被下次启动覆盖回去。
 
 **31 张表**、schema 版本 1、首个数字人 `v-people-ffe3f942`
 ——与 `migrations/001_initial.sql` 和 `kernel.md` §6.1 的表清单一致。
