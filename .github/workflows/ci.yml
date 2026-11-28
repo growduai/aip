@@ -1,0 +1,232 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+
+jobs:
+  rust:
+    name: Rust 测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      outcome: ${{ steps.test.outcome }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Tauri 2 的 Linux 系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - name: 安装 Rust 工具链
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: 缓存 Rust 构建产物
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+
+      # tauri 的 generate_context! 在 release 构建下会嵌入前端产物。
+      # 这里放一个占位目录，保证全新检出时也能编译通过（CI 只跑 debug 测试）。
+      - name: 准备前端资源占位目录
+        run: |
+          mkdir -p apps/desktop/dist
+          printf '<!doctype html><title>placeholder</title>' > apps/desktop/dist/index.html
+
+      - name: cargo test
+        id: test
+        run: |
+          set -o pipefail
+          cargo test --workspace 2>&1 | tee rust-test.log
+
+      - name: 上传测试日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-test-log
+          path: rust-test.log
+          retention-days: 7
+
+  frontend:
+    name: 前端类型检查与测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+    outputs:
+      outcome: ${{ steps.test.outcome }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 类型检查
+        id: typecheck
+        run: npm run typecheck
+
+      - name: 单元测试
+        id: test
+        run: |
+          set -o pipefail
+          npm run test 2>&1 | tee vitest.log
+
+      - name: 生产构建
+        id: build
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | vite-build.log
+
+      - name: 上传测试日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-test-log
+          path: apps/desktop/vitest.log
+          retention-days: 7
+
+  docs:
+    name: 文档一致性守卫
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      outcome: ${{ steps.guard.outcome }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 校验文档自洽性与跨文档契约
+        id: guard
+        run: |
+          set -o pipefail
+          python tools/check-docs-consistency.py --cross 2>&1 | tee docs-guard.log
+
+      - name: 上传测试日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docs-test-log
+          path: docs-guard.log
+          retention-days: 7
+
+  # 把本次运行的三道测试结论与日志尾部写回仓库的 ci/status 分支。
+  # 这样不看 GitHub 网页也能读到流水线结果，也方便事后复盘。
+  report:
+    name: 流水线结果汇总
+    needs: [rust, frontend, docs]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 下载各任务的测试日志
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          path: logs
+          pattern: "*-test-log"
+          merge-multiple: true
+
+      - name: 切到 ci/status 分支
+        run: |
+          git fetch origin +refs/heads/ci/status:refs/remotes/origin/ci/status || true
+          if git show-ref --verify --quiet refs/remotes/origin/ci/status; then
+            git checkout -B ci/status refs/remotes/origin/ci/status
+          else
+            git checkout -B ci/status
+          fi
+
+      - name: 生成结果报告
+        env:
+          RUST_RESULT: ${{ needs.rust.result }}
+          RUST_OUTCOME: ${{ needs.rust.outputs.outcome }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          FRONTEND_OUTCOME: ${{ needs.frontend.outputs.outcome }}
+          DOCS_RESULT: ${{ needs.docs.result }}
+          DOCS_OUTCOME: ${{ needs.docs.outputs.outcome }}
+        run: |
+          {
+            echo "# CI 流水线结果"
+            echo
+            echo "- 提交：\`${GITHUB_SHA}\`"
+            echo "- 分支：\`${GITHUB_REF_NAME}\`"
+            echo "- 运行：${GITHUB_RUN_ID}（第 ${GITHUB_RUN_ATTEMPT} 次尝试）"
+            echo "- 时间：$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo
+            echo "| 任务 | 结论 | 关键步骤 |"
+            echo "|---|---|---|"
+            echo "| Rust 测试 | ${RUST_RESULT} | ${RUST_OUTCOME:-n/a} |"
+            echo "| 前端类型检查与测试 | ${FRONTEND_RESULT} | ${FRONTEND_OUTCOME:-n/a} |"
+            echo "| 文档一致性守卫 | ${DOCS_RESULT} | ${DOCS_OUTCOME:-n/a} |"
+            echo
+          } > ci-status.md
+          for f in logs/*.log; do
+            [ -e "$f" ] || continue
+            echo "## $(basename "$f")" >> ci-status.md
+            echo '```' >> ci-status.md
+            tail -n 120 "$f" >> ci-status.md
+            echo '```' >> ci-status.md
+            echo >> ci-status.md
+          done
+
+      - name: 推送到 ci/status 分支
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ci-status.md
+          if git diff --cached --quiet; then
+            echo "报告内容无变化，跳过提交"
+          else
+            git commit -m "ci: 记录 ${GITHUB_SHA} 的流水线结果"
+            git push origin ci/status
+          fi

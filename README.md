@@ -309,6 +309,25 @@ npm run desktop:build
 （`npm run dev` 与 `npm run desktop:dev`）的区别、环境准备（含 Rust 版本与
 MSVC 工具链）、前后端各自的调试手段，以及常见故障的排查办法。
 
+## 持续集成
+
+`.github/workflows/ci.yml` 在每次 push 到 `main` 与每个 PR 上跑三道检查：
+
+| 任务 | 内容 |
+|---|---|
+| Rust 测试 | `cargo test --workspace`（含 Tauri 桌面壳） |
+| 前端类型检查与测试 | `npm run typecheck` + `npm run test` + `npm run build` |
+| 文档一致性守卫 | `python tools/check-docs-consistency.py --cross` |
+
+Rust 任务跑在 Linux runner 上，必须先装 Tauri 2 的系统依赖
+（`libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev` 等），
+否则桌面壳 crate 编译不过。
+
+每次运行的结论与日志尾部会写到 `ci/status` 分支的 `ci-status.md`，
+不打开 GitHub 网页也能看到三道检查各自的结果。
+
+`cargo clippy --workspace --all-targets` 目前仍是本地静态检查，没有进 CI。
+
 ## 本机数据目录
 
 一个应用实例对应一个独立的数据目录，首次启动自动创建 31 张表与首个数字人：
