@@ -598,6 +598,7 @@ Rust 侧有测试断言「**契约文件里列的命令 == 已注册的命令**�
 <实例根>/
   data/
     vpeople.sqlite        实例数据库（31 张表）
+    instance.lock         实例锁：保证这个目录只被一个进程打开
     assets/
       imports/            导入的原始文件
       knowledge/          知识条目的落盘资产
@@ -676,6 +677,13 @@ Remove-Item -Recurse -Force "$env:APPDATA\cn.growduai.vpeople"
 
 > 这是破坏性操作，且会丢掉所有人格、知识、记忆与产物。
 > 确认不需要了再执行。
+
+删目录同时也删掉了 `data/instance.lock` 与向导的完成标记，
+所以下次启动是「全新实例」：会重新走一遍首次启动向导。
+
+只想让**向导再出现一次**是做不到的：向导的判据是「实例里有没有内容」，
+不是「有没有走过向导」。用过一次的实例永远不会再被弹一次「欢迎使用」——
+想重来只能整个删目录。
 
 ---
 
@@ -767,6 +775,18 @@ Rust 版本太旧，见 §2.2。真实下限是 **1.90**。
 并写明原因（`「备份命令尚未接入」`）。备份**恢复**功能在设置页已经接上了
 （§7.3），顶栏入口还 P6。
 
+### 启动时报「实例目录已被另一个 v-people 实例占用」
+
+**这是设计，不是 bug。** 一个数据目录同一时间只允许一个实例打开
+（`v-people-single-machine-architecture-v1.2.md` §5.2）。第二个实例拿不到
+`data/instance.lock` 上的文件锁，就会带着目录路径退出。
+
+先确认是不是上一个实例没退干净（任务管理器里还有 `v-people` 进程就把它
+结束掉）。真要同时开两个实例，得给它们**不同的数据目录**。
+
+锁是操作系统级的：进程退出或崩溃时内核自动释放，不会留下要人工清理的
+死锁。锁文件本身留在磁盘上很正常，它只是个 0 字节的文件。
+
 ### 想看界面但不想等 Rust 编译
 
 用 `npm run dev`（§4），但只能看布局不能看数据。
@@ -785,6 +805,7 @@ Rust 版本太旧，见 §2.2。真实下限是 **1.90**。
 | 顶栏「作品」抽屉 | **已实现**，可预览、溯源、导出 | — |
 | 首页两块卡片 | **已实现**，数字人状态、关键数据、最近活动、快捷入口 | — |
 | 设置页「诊断」 | **已实现**，版本、schema、表数、资产数、备份数与日志（§7.4） | — |
+| 首次启动向导 | **已实现**，只在真正空白的实例上出现（§7.5） | — |
 
 P6 的完整交付清单（安装包签名、备份恢复、升级机制、日志与诊断、实例锁、
 用户文档）见 `kernel.md` §13.7 与
@@ -904,6 +925,7 @@ $ cargo build --workspace
 C:\Users\growd\AppData\Roaming\cn.growduai.vpeople\
   data\
     vpeople.sqlite      360 KB
+    instance.lock       0 字节（实例锁，文件内容为空）
     assets\{artifacts,audio,images,imports,knowledge,video,visuals,voices}\
     backups\ logs\ models\ temp\
   config\
@@ -919,6 +941,18 @@ v_people: [('v-people-ffe3f942', 'v-people')]
 
 **31 张表**、schema 版本 1、首个数字人 `v-people-ffe3f942`
 ——与 `migrations/001_initial.sql` 和 `kernel.md` §6.1 的表清单一致。
+
+**首次启动会走一遍向导**（三步：这是什么 → 起名 → 完成）。向导走完后，
+数据库的 `app_meta` 里会多一条 `setup_completed`：
+
+```text
+app_meta: [('instance_id', '...'), ('person_id', 'v-people-...'),
+           ('display_name', 'v-people'), ('setup_completed', '1')]
+```
+
+> **向导只出现在真正空白的实例上。** 判据是「实例里有没有内容」，不是
+> 「有没有走过向导」：已经有对话、知识、记忆或产物的实例不会再被弹一次
+> 「欢迎使用」（§7.5）。
 
 > **schema_version 会跟着迁移走，别写死。** 它由
 > `crates/vp-storage/src/sqlite/migrate.rs` 的迁移列表决定，每个迁移文件

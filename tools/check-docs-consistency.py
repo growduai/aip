@@ -28,6 +28,7 @@ SINGLE = "v-people-single-machine-architecture-v1.2.md"
 LEGACY = "v-people-architecture-v1.0.md"
 ALIGN = "docs/design-alignment-v1.0.md"
 README = "README.md"
+GUIDE = "docs/ui-debugging-guide.md"
 
 # ---------------------------------------------------------------- 契约常量
 # 这些值是 SSOT。任何一份文档里的同一枚举必须与此完全一致。
@@ -641,6 +642,61 @@ def check_p6_contract(files: dict[str, str], rep: Report) -> None:
     )
 
 
+def check_m7_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """M7 契约：单实例与首次启动向导要在 SSOT 与用户文档里写全。
+
+    依据 `kernel.md` §13.7 的 P6 交付、`v-people-single-machine-architecture-v1.2.md`
+    §5.2（实例锁）与 §13（交付清单），以及 `docs/design-alignment-v1.0.md` G-08。
+
+    这一组检查还要把**文档与代码**钉在一起：文档里写的锁文件名，
+    必须就是代码里真的那个——不然用户按手册去删文件会删错。
+    """
+    print("\n[18] M7 契约（单实例与首次启动向导）")
+    kernel = files.get(KERNEL, "")
+    single = files.get(SINGLE, "")
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+
+    # **按章节判定，不按全文包含判定。**
+    # 全文包含会被别处的同名词骗过去：kernel 里到处写着「单机单实例」，
+    # 只在 §13.7 里删掉「单实例」三个字，全文检查照样是绿的——那是假绿。
+    p6_body = section_body(kernel, "## 13.7 P6：产品化", "\n## ")
+    for phrase in ["单实例", "首次启动向导"]:
+        rep.check(
+            phrase in p6_body,
+            f"kernel: P6 交付里有「{phrase}」",
+            "要写在 §13.7 里，别靠别处的同名词过关",
+        )
+
+    rep.check(
+        "- [x] 首次启动向导和单实例初始化" in single,
+        "V1.2: 交付清单勾上了首次启动向导与单实例初始化",
+    )
+
+    readme_body = section_body(readme, "## 单实例与首次启动向导", "\n## ")
+    for phrase in ["实例锁", "首次启动向导", "instance.lock"]:
+        rep.check(
+            phrase in readme_body,
+            f"README: 专节里讲了「{phrase}」",
+            "要写在「单实例与首次启动向导」一节里",
+        )
+
+    for phrase in ["instance.lock", "首次启动向导"]:
+        rep.check(phrase in guide, f"手册: 讲了「{phrase}」")
+
+    # 文档里写的锁文件名要和代码里的一致。
+    代码路径 = root / "crates" / "vp-storage" / "src" / "instance_lock.rs"
+    if 代码路径.exists():
+        代码 = 代码路径.read_text(encoding="utf-8")
+        rep.check(
+            '"instance.lock"' in 代码,
+            "代码: 锁文件名就是 instance.lock",
+            "文档里写的文件名要跟代码一致",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/instance_lock.rs")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -648,7 +704,7 @@ def main() -> int:
     args = ap.parse_args()
 
     root = Path(args.files).resolve()
-    wanted = [KERNEL, UI, SINGLE, LEGACY, ALIGN, README]
+    wanted = [KERNEL, UI, SINGLE, LEGACY, ALIGN, README, GUIDE]
     files: dict[str, str] = {}
     missing: list[str] = []
     for name in wanted:
@@ -674,6 +730,7 @@ def main() -> int:
         check_execution_options_contract(files, rep)
         check_home_contract(files, rep)
         check_p6_contract(files, rep)
+        check_m7_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

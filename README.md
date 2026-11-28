@@ -338,9 +338,24 @@ Rust 任务跑在 Linux runner 上，必须先装 Tauri 2 的系统依赖
 ```
 ~/Library/Application Support/cn.growduai.vpeople/
   data/vpeople.sqlite     实例数据库
+  data/instance.lock      实例锁（单实例，见下）
   data/assets/…           导入、知识、语音、图像、音视频与作品
   config/                 实例配置
 ```
 
 知识导入的原始文件落在 `data/assets/knowledge/`，文件名保留原名，
 便于在界面上辨认来源；创作与对话产出的产物落在 `data/assets/artifacts/`。
+
+## 单实例与首次启动向导
+
+**一个数据目录只能被一个实例打开。** 启动时应用会在
+`data/instance.lock` 上加**实例锁**（操作系统级的文件锁）；拿不到就直接
+退出，并说清是哪个目录被占用。锁由内核在进程退出时释放，应用崩溃也不会
+留下要人工清理的死锁（`v-people-single-machine-architecture-v1.2.md` §5.2）。
+
+**首次启动会弹出首次启动向导**（三步）：这是什么 → 给数字人起名 → 完成。
+走完的名字立刻出现在侧边栏与顶栏。
+
+向导**只出现在真正空白的实例上**：已经有对话、知识、记忆或产物的实例，
+不会再被弹一次「欢迎使用」——那不是引导，是骚扰。想从头再来只能整个
+删掉实例目录（见调试手册 §7.5）。
