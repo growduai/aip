@@ -4,6 +4,7 @@
 //! `kernel.md` §8.1 的依赖约束不禁止组合根同时依赖编排层与存储层——
 //! 它禁止的是**编排层或运行时**依赖具体存储实现。
 
+pub mod backup;
 pub mod chat;
 pub mod commands;
 pub mod governance;
@@ -97,6 +98,11 @@ impl AppState {
     /// 组合根只有这一个入口：实例目录、数据库、迁移与首个数字人
     /// 都在这里一次备齐（`kernel.md` §11）。
     pub fn open(root: &Path, display_name: &str) -> Result<Self, StorageError> {
+        // 待恢复的备份：上次点了恢复但还没重启，现在应用它。
+        // 必须赶在打开数据库之前——否则连接会拿着旧文件继续跑。
+        vp_storage::backup::apply_pending_restore(root)
+            .map_err(|错误| StorageError::InvalidData(错误.to_string()))?;
+
         let instance = ensure_instance(root, display_name)?;
         let db_path = database_path(root);
 
@@ -204,6 +210,9 @@ pub fn run() {
             task::delete_task,
             task::recover_tasks,
             home::get_home_overview,
+            backup::create_backup,
+            backup::list_backups,
+            backup::restore_backup,
             settings::list_provider_configs,
             settings::save_provider_config,
             settings::list_model_profiles,

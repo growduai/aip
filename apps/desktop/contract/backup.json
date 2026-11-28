@@ -1,0 +1,7 @@
+{
+  "commands": {
+    "createBackup": "create_backup",
+    "listBackups": "list_backups",
+    "restoreBackup": "restore_backup"
+  }
+}
