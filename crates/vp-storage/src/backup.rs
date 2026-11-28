@@ -26,6 +26,18 @@ pub enum BackupError {
     #[error("找不到备份：{0}")]
     NotFound(String),
 
+    /// 备份来自更新版本的 schema，当前应用读不了。
+    ///
+    /// 恢复进去当前应用也读不懂那份库，只能先升级应用
+    /// （`v-people-single-machine-architecture-v1.2.md` §10.2 第 2 步）。
+    #[error("这个备份来自更新版本（schema v{backup_version}），当前应用只认到 v{app_version}；先升级应用再恢复")]
+    IncompatibleSchema {
+        /// 备份里的 schema 版本。
+        backup_version: i64,
+        /// 当前应用支持的最新 schema 版本。
+        app_version: i64,
+    },
+
     /// 备份清单坏了。
     #[error("备份清单不合法：{0}")]
     InvalidManifest(String),
@@ -152,6 +164,16 @@ pub fn stage_restore(root: &Path, backup_id: &str) -> Result<(), BackupError> {
         return Err(BackupError::NotFound(backup_id.to_string()));
     }
 
+    // schema 兼容性检查（`v-people-single-machine-architecture-v1.2.md` §10.2 第 2 步）：
+    // 备份来自更新版本时，恢复进去当前应用也读不懂那份库。
+    // 旧版本没事——恢复完启动时会自动把迁移补上。
+    let 应用版本 = crate::sqlite::migrations()
+        .last()
+        .map(|迁移| 迁移.version)
+        .unwrap_or(0);
+    let 备份版本 = 读备份版本(&备份目录)?;
+    检查兼容性(备份版本, 应用版本)?;
+
     let 待恢复 = 待恢复区(root);
     if 待恢复.exists() {
         std::fs::remove_dir_all(&待恢复)?;
@@ -221,8 +243,29 @@ pub fn apply_pending_restore(root: &Path) -> Result<Option<String>, BackupError>
     Ok(Some(备份标识))
 }
 
-/// 备份标识：按时刻生成，同一秒内也不重复。
+/// 读备份清单里的 schema 版本。
+fn 读备份版本(备份目录: &Path) -> Result<i64, BackupError> {
+    let 原文 = std::fs::read_to_string(备份目录.join(清单文件名))?;
+    let 信息: BackupInfo = serde_json::from_str(&原文)
+        .map_err(|错误| BackupError::InvalidManifest(错误.to_string()))?;
+    Ok(信息.schema_version)
+}
+
+/// 检查备份与当前应用的 schema 是否兼容。
 ///
+/// 备份版本比应用新就恢复不了：那份库当前应用读不懂。
+/// 等于或更旧都没问题——恢复完启动时会自动把迁移补上。
+fn 检查兼容性(备份版本: i64, 应用版本: i64) -> Result<(), BackupError> {
+    if 备份版本 > 应用版本 {
+        return Err(BackupError::IncompatibleSchema {
+            backup_version: 备份版本,
+            app_version: 应用版本,
+        });
+    }
+    Ok(())
+}
+
+/// 备份标识：按时刻生成，同一秒内也不重复。///
 /// 带上亚秒位：同一秒里连建两份备份是常事，标识撞了
 /// 后一份会把前一份盖掉。
 fn 备份标识() -> String {
@@ -260,4 +303,37 @@ fn 拷贝目录(源: &Path, 目标: &Path) -> Result<u64, BackupError> {
 /// 文件大小。
 fn 文件大小(路径: &Path) -> Result<u64, BackupError> {
     Ok(std::fs::metadata(路径)?.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 比应用新的备份不兼容() {
+        let 结果 = 检查兼容性(3, 2);
+
+        match 结果 {
+            Err(BackupError::IncompatibleSchema {
+                backup_version,
+                app_version,
+            }) => {
+                assert_eq!(backup_version, 3);
+                assert_eq!(app_version, 2);
+            }
+            其他 => panic!("应当报版本不兼容，实际是：{其他:?}"),
+        }
+    }
+
+    #[test]
+    fn 同版本与旧版本都兼容() {
+        assert!(检查兼容性(2, 2).is_ok(), "同版本当然兼容");
+        assert!(检查兼容性(1, 2).is_ok(), "旧版本恢复后会自己迁移");
+    }
+
+    #[test]
+    fn 兼容性检查不碰磁盘() {
+        // 纯判断：给定版本号就能判，不该依赖任何文件。
+        assert!(检查兼容性(1, 2).is_ok());
+    }
 }

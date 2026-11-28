@@ -163,3 +163,66 @@ fn 恢复不存在的备份会报错() {
 
     assert!(matches!(结果, Err(BackupError::NotFound(_))));
 }
+
+/// 造一份指定 schema 版本的备份。
+///
+/// 用来模拟「这份备份来自更新版本的应用」。
+fn 造一份备份(root: &std::path::Path, 备份标识: &str, schema版本: i64) -> String {
+    let 目录 = root.join("data/backups").join(备份标识);
+    std::fs::create_dir_all(&目录).expect("建备份目录");
+    std::fs::copy(
+        root.join("data/vpeople.sqlite"),
+        目录.join("vpeople.sqlite"),
+    )
+    .expect("拷贝数据库");
+    let 清单 = serde_json::json!({
+        "backup_id": 备份标识,
+        "created_at": "2026-11-28T00:00:00Z",
+        "schema_version": schema版本,
+        "database_bytes": 1,
+        "asset_bytes": 0,
+        "path": 目录.to_string_lossy(),
+    });
+    std::fs::write(
+        目录.join("manifest.json"),
+        serde_json::to_vec_pretty(&清单).expect("序列化清单"),
+    )
+    .expect("写清单");
+    备份标识.to_string()
+}
+
+#[test]
+fn 恢复来自更新版本的备份会被挡住() {
+    let (_dir, root) = 实例();
+    let 备份 = 造一份备份(&root, "backup-future", 999);
+
+    let 结果 = stage_restore(&root, &备份);
+
+    match 结果 {
+        Err(BackupError::IncompatibleSchema {
+            backup_version,
+            app_version,
+        }) => {
+            assert_eq!(backup_version, 999, "要报出备份的版本");
+            assert!(app_version < 999, "要报出当前应用认到的版本");
+        }
+        其他 => panic!("应当报版本不兼容，实际是：{其他:?}"),
+    }
+    assert!(
+        !root.join("data/restore-pending").exists(),
+        "版本不兼容就不该摊到待恢复区"
+    );
+}
+
+#[test]
+fn 恢复旧版本的备份是允许的() {
+    let (_dir, root) = 实例();
+    let 备份 = 造一份备份(&root, "backup-old", 1);
+
+    let 结果 = stage_restore(&root, &备份);
+
+    assert!(
+        结果.is_ok(),
+        "旧版本的备份恢复后会自动迁移，不该拦住：{结果:?}"
+    );
+}

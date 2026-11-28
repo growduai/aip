@@ -83,3 +83,33 @@ fn 备份里带着真实数据() {
         .expect("备份里要能查到刚写的数字人");
     assert_eq!(名字, "Growdu", "备份里要有真实数据");
 }
+
+#[test]
+fn 恢复新版本的备份会被挡住并说清原因() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    // 造一份「来自更新版本」的备份：清单里的 schema 版本比应用新。
+    let 目录 = root.path().join("data/backups/backup-future");
+    std::fs::create_dir_all(&目录).expect("建备份目录");
+    std::fs::copy(
+        root.path().join("data/vpeople.sqlite"),
+        目录.join("vpeople.sqlite"),
+    )
+    .expect("拷数据库");
+    std::fs::write(
+        目录.join("manifest.json"),
+        r#"{"backup_id":"backup-future","created_at":"2026-11-28T00:00:00Z",
+             "schema_version":999,"database_bytes":1,"asset_bytes":0,"path":"/tmp/x"}"#,
+    )
+    .expect("写清单");
+
+    let 结果 = restore_backup_of(&state, "backup-future");
+
+    assert!(结果.is_err(), "新版本的备份不能恢复");
+    let 错误 = 结果.unwrap_err();
+    assert!(
+        错误.contains("更新版本"),
+        "要说清是版本问题：{错误}"
+    );
+}
