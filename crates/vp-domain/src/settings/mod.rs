@@ -52,6 +52,44 @@ pub enum SettingsError {
     SecretInConfig(String),
 }
 
+/// 能力名：知识核验分层。
+pub const CAPABILITY_KNOWLEDGE_VERIFICATION: &str = "knowledge_verification";
+
+/// 能力名：隐私。
+pub const CAPABILITY_PRIVACY: &str = "privacy";
+
+/// 核验分层开关：L0 确定性。恒开，不可关闭。
+pub const SWITCH_L0_DETERMINISTIC: &str = "l0_deterministic";
+
+/// 核验分层开关：L1 结构。恒开，不可关闭。
+pub const SWITCH_L1_STRUCTURAL: &str = "l1_structural";
+
+/// 核验分层开关：L2 语义。默认关闭，要开必须显式开。
+pub const SWITCH_L2_SEMANTIC: &str = "l2_semantic";
+
+/// 核验分层开关：L3 人工。触发式，不用单独开。
+pub const SWITCH_L3_MANUAL: &str = "l3_manual";
+
+/// 隐私开关：是否允许远程模型调用。
+pub const SWITCH_ALLOW_REMOTE_CALLS: &str = "allow_remote_calls";
+
+/// 隐私开关：是否允许发送知识片段。
+pub const SWITCH_ALLOW_KNOWLEDGE_CHUNKS: &str = "allow_knowledge_chunks";
+
+/// 隐私开关：是否允许发送记忆上下文。
+pub const SWITCH_ALLOW_MEMORY_CONTEXT: &str = "allow_memory_context";
+
+/// 隐私开关：敏感信息过滤。
+pub const SWITCH_SENSITIVE_FILTER: &str = "sensitive_filter";
+
+/// 这个开关键是不是恒开的核验分层。
+///
+/// L0 与 L1 是必开层：关掉它们等于把「可溯源」和「结构完整」
+/// 这两道关口撤了（`kernel.md` §2.7.4）。
+pub fn 是恒开分层(键: &str) -> bool {
+    matches!(键, SWITCH_L0_DETERMINISTIC | SWITCH_L1_STRUCTURAL)
+}
+
 /// 模型供应方的种类。
 ///
 /// `v-people-single-machine-architecture-v1.2.md` 附录列了六类服务：
