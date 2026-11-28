@@ -548,11 +548,14 @@ vpeople-backup.zip
 
 **交付：** Expression Runtime 全模态适配、Text / TTS / Image / Video Adapter、Content IR、声音与视觉身份资产。
 
+内容中间层的结构见 `kernel.md` §2.10，声音与视觉身份资产的字段与授权规则见 `kernel.md` §2.11。两者都是文件，都不新增表。
+
 验收：
 
 - 多模态产物关联同一人格版本、知识快照和 Content IR。
 - 可追溯模型、模板和声音/视觉资产版本。
 - 生成文件保存在本地资产目录。
+- 身份资产授权过期、超范围或未获准该模态时，一律不出活。
 
 ### P6：产品化
 
