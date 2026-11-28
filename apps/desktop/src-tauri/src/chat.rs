@@ -42,7 +42,7 @@ pub fn list_conversations_of(state: &AppState) -> Result<Vec<Conversation>, Stri
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
-    let 服务 = ChatService::new(&环境);
+    let 服务 = ChatService::new(&环境).with_skills(&*仓储.skills);
     let person_id = state.instance.person_id.clone();
 
     服务.conversations(&person_id).map_err(to_string)
@@ -65,7 +65,7 @@ pub fn create_conversation_of(
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
-    let 服务 = ChatService::new(&环境);
+    let 服务 = ChatService::new(&环境).with_skills(&*仓储.skills);
     let person_id = state.instance.person_id.clone();
 
     服务
@@ -90,7 +90,7 @@ pub fn list_messages_of(
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
-    let 服务 = ChatService::new(&环境);
+    let 服务 = ChatService::new(&环境).with_skills(&*仓储.skills);
 
     服务.messages(&conversation_id).map_err(to_string)
 }
@@ -117,7 +117,7 @@ pub fn send_message_of(
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
-    let 服务 = ChatService::new(&环境);
+    let 服务 = ChatService::new(&环境).with_skills(&*仓储.skills);
 
     let 结局 = 服务
         .send_message(&conversation_id, &content)

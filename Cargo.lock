@@ -4335,6 +4335,7 @@ dependencies = [
  "tauri-build",
  "tempfile",
  "uuid",
+ "vp-agent-runtime",
  "vp-application",
  "vp-domain",
  "vp-governance-runtime",

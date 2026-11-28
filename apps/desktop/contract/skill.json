@@ -1,0 +1,9 @@
+{
+  "commands": {
+    "listSkills": "list_skills",
+    "saveSkill": "save_skill",
+    "saveSkillVersion": "save_skill_version",
+    "toggleSkill": "toggle_skill",
+    "listSkillVersions": "list_skill_versions"
+  }
+}

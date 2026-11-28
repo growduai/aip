@@ -12,7 +12,7 @@ use vp_application::services::env::ExecutionEnv;
 use vp_persona_runtime::runtime::PersonaRuntime;
 use vp_storage::repository::{
     OwnedArtifactRepository, OwnedConversationRepository, OwnedKnowledgeRepository,
-    OwnedKnowledgeSearchRepository, OwnedPersonaRepository, OwnedTaskRepository,
+    OwnedKnowledgeSearchRepository, OwnedPersonaRepository, OwnedSkillRepository, OwnedTaskRepository,
 };
 
 use crate::AppState;
@@ -28,6 +28,8 @@ pub(crate) struct 执行仓储<'a> {
     pub conversations: MutexGuard<'a, OwnedConversationRepository>,
     pub knowledge: MutexGuard<'a, OwnedKnowledgeRepository>,
     pub knowledge_search: MutexGuard<'a, OwnedKnowledgeSearchRepository>,
+    /// 技能仓储：挑技能要用。
+    pub skills: MutexGuard<'a, OwnedSkillRepository>,
 }
 
 /// 锁住执行要用的全部仓储。
@@ -47,6 +49,7 @@ pub(crate) fn 锁执行仓储(state: &AppState) -> Result<执行仓储<'_>, Stri
         .knowledge_search
         .lock()
         .map_err(|_| "知识检索仓储不可用".to_string())?;
+    let skills = state.skills.lock().map_err(|_| "技能仓储不可用".to_string())?;
 
     Ok(执行仓储 {
         persona,
@@ -55,6 +58,7 @@ pub(crate) fn 锁执行仓储(state: &AppState) -> Result<执行仓储<'_>, Stri
         conversations,
         knowledge,
         knowledge_search,
+        skills,
     })
 }
 

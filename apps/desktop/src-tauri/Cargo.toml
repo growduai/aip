@@ -23,6 +23,7 @@ vp-domain = { workspace = true }
 vp-provider = { workspace = true }
 vp-persona-runtime = { workspace = true }
 vp-task-runtime = { workspace = true }
+vp-agent-runtime = { workspace = true }
 vp-knowledge-runtime = { workspace = true }
 vp-memory-runtime = { workspace = true }
 vp-governance-runtime = { workspace = true }
