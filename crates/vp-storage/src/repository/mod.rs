@@ -6,6 +6,7 @@ pub mod artifact;
 pub mod conversation;
 pub mod feedback;
 pub mod governance;
+pub mod identity_asset;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
@@ -22,6 +23,7 @@ pub use feedback::SqliteFeedbackRepository;
 pub use governance::{
     SqliteAuditRepository, SqliteEvaluationRepository, SqliteReleaseRepository,
 };
+pub use identity_asset::FileIdentityAssetRepository;
 pub use knowledge::SqliteKnowledgeRepository;
 pub use memory::SqliteMemoryRepository;
 pub use owned::{
