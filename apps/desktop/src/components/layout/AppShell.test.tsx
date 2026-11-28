@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAVIGATION } from '../../app/navigation';
 import { fetchInstanceInfo } from '../../services/instance';
 import { createBackup } from '../../services/backup';
-import { fetchSetupStatus } from '../../services/setup';
+import { completeSetup, fetchSetupStatus, renamePerson } from '../../services/setup';
 import { fetchArtifacts } from '../../services/studio';
 import { AppShell } from './AppShell';
 
@@ -51,6 +51,8 @@ const fetchMock = vi.mocked(fetchInstanceInfo);
 const setupMock = vi.mocked(fetchSetupStatus);
 const artifactsMock = vi.mocked(fetchArtifacts);
 const createBackupMock = vi.mocked(createBackup);
+const completeMock = vi.mocked(completeSetup);
+const renameMock = vi.mocked(renamePerson);
 
 describe('应用外壳', () => {
   beforeEach(() => {
@@ -326,5 +328,63 @@ describe('应用外壳', () => {
       expect(setupMock).toHaveBeenCalled();
     });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('向导改完名字，侧边栏跟着变', async () => {
+    // 实例信息先读到旧名，改完名再读到新名。
+    fetchMock
+      .mockResolvedValueOnce({
+        instanceId: 'instance-1',
+        personId: 'v-people-abcd1234',
+        displayName: 'v-people',
+        schemaVersion: 2,
+        root: '/tmp/vpeople',
+        personCreated: true,
+      })
+      .mockResolvedValue({
+        instanceId: 'instance-1',
+        personId: 'v-people-abcd1234',
+        displayName: 'Growdu',
+        schemaVersion: 2,
+        root: '/tmp/vpeople',
+        personCreated: true,
+      });
+    setupMock.mockResolvedValue({
+      setup_completed: false,
+      display_name: 'v-people',
+      person_id: 'v-people-1',
+      root: '/tmp/vpeople',
+      schema_version: 2,
+    });
+    renameMock.mockResolvedValue({
+      setup_completed: true,
+      display_name: 'Growdu',
+      person_id: 'v-people-1',
+      root: '/tmp/vpeople',
+      schema_version: 2,
+    });
+    completeMock.mockResolvedValue(undefined);
+
+    render(
+      <MemoryRouter>
+        <AppShell>
+          <p>工作区内容</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: '下一步' }));
+
+    const 输入框 = screen.getByLabelText('数字人名称');
+    await userEvent.clear(输入框);
+    await userEvent.type(输入框, 'Growdu');
+
+    await userEvent.click(screen.getByRole('button', { name: '下一步' }));
+    await userEvent.click(screen.getByRole('button', { name: '开始使用' }));
+
+    // 名字改完，侧边栏要跟着刷新，不能还显示旧名。
+    await waitFor(() => {
+      expect(screen.getByRole('status', { name: '实例状态' })).toHaveTextContent('Growdu');
+    });
   });
 });
