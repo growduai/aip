@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { listSkills, toggleSkill, type SkillView } from '../../services/skill';
 import {
   getCapabilityConfig,
   listCapabilityConfigs,
@@ -14,6 +15,15 @@ import {
 } from '../../services/settings';
 import type { CapabilityConfig, ModelProfile, ProviderConfig } from '../../services/model';
 import { SettingsPage } from './SettingsPage';
+
+vi.mock('../../services/skill', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/skill')>();
+  return {
+    ...actual,
+    listSkills: vi.fn(),
+    toggleSkill: vi.fn(),
+  };
+});
 
 vi.mock('../../services/settings', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/settings')>();
@@ -38,6 +48,8 @@ const capabilityListMock = vi.mocked(listCapabilityConfigs);
 const capabilityMock = vi.mocked(getCapabilityConfig);
 const switchMock = vi.mocked(setCapabilitySwitch);
 const pathsMock = vi.mocked(listInstancePaths);
+const skillsMock = vi.mocked(listSkills);
+const toggleSkillMock = vi.mocked(toggleSkill);
 
 function 供应方(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
   return {
@@ -90,6 +102,18 @@ beforeEach(() => {
   switchMock.mockResolvedValue(能力配置());
   saveProviderMock.mockResolvedValue(供应方());
   saveProfileMock.mockResolvedValue(档案());
+  skillsMock.mockResolvedValue([]);
+  toggleSkillMock.mockResolvedValue({
+    skill_id: 'skill-article',
+    display_name: '文章创作',
+    description: '写一篇技术文章',
+    input_schema: null,
+    output_schema: null,
+    permissions: null,
+    enabled: false,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  });
   pathsMock.mockResolvedValue({
     root: '/tmp/vpeople',
     database: '/tmp/vpeople/data/vpeople.sqlite',
@@ -222,14 +246,55 @@ describe('设置页', () => {
     expect(await screen.findByRole('checkbox', { name: '敏感信息过滤' })).toBeChecked();
   });
 
-  it('备份恢复与技能管理标明尚未接入', async () => {
+  it('备份恢复标明尚未接入', async () => {
     render(<SettingsPage />);
 
     expect(
       await screen.findByText(/创建备份、查看备份记录、恢复备份与迁移实例属 P6/),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/技能列表、输入输出契约与权限还没有接到界面上/),
-    ).toBeInTheDocument();
+  });
+
+  it('技能管理列出技能与它服务的任务类型', async () => {
+    const 技能: SkillView = {
+      skill_id: 'skill-article',
+      display_name: '文章创作',
+      description: '写一篇技术文章',
+      input_schema: null,
+      output_schema: null,
+      permissions: 'fs:read',
+      enabled: true,
+      versions: ['1.1.0', '1.0.0'],
+      task_types: ['article'],
+    };
+    skillsMock.mockResolvedValue([技能]);
+
+    render(<SettingsPage />);
+
+    expect(await screen.findByText('文章创作')).toBeInTheDocument();
+    expect(screen.getByText('写一篇技术文章')).toBeInTheDocument();
+    expect(screen.getByText(/服务任务类型：article/)).toBeInTheDocument();
+    expect(screen.getByText(/版本：1.1.0、1.0.0/)).toBeInTheDocument();
+  });
+
+  it('技能能停用', async () => {
+    const 技能: SkillView = {
+      skill_id: 'skill-article',
+      display_name: '文章创作',
+      description: '写一篇技术文章',
+      input_schema: null,
+      output_schema: null,
+      permissions: null,
+      enabled: true,
+      versions: ['1.0.0'],
+      task_types: ['article'],
+    };
+    skillsMock.mockResolvedValue([技能]);
+
+    render(<SettingsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: '停用' }));
+
+    await waitFor(() => {
+      expect(toggleSkillMock).toHaveBeenCalledWith('skill-article', false);
+    });
   });
 });

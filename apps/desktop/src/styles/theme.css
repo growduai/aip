@@ -1507,3 +1507,42 @@ body {
   gap: 8px;
   margin-top: 10px;
 }
+
+.settings-skill-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-skill {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel-alt);
+}
+
+.settings-skill-name {
+  margin: 0 0 2px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.settings-skill-off {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+  font-weight: 400;
+}
+
+.settings-skill-meta {
+  margin: 0 0 2px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}

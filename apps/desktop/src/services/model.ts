@@ -272,3 +272,31 @@ export interface CapabilityConfig {
   created_at: string;
   updated_at: string;
 }
+
+/**
+ * 一个技能。
+ *
+ * 技能描述「这个能力是什么」，版本描述「某次执行具体用了哪一版」
+ * （`kernel.md` §13.4）。
+ */
+export interface Skill {
+  skill_id: string;
+  display_name: string;
+  description: string;
+  input_schema: string | null;
+  output_schema: string | null;
+  permissions: string | null;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** 一个技能版本。 */
+export interface SkillVersion {
+  skill_version_id: string;
+  skill_id: string;
+  version: string;
+  workflow: string | null;
+  enabled: boolean;
+  created_at: string;
+}

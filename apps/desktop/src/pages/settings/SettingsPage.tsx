@@ -10,6 +10,7 @@ import {
   setCapabilitySwitch,
   type InstancePaths,
 } from '../../services/settings';
+import { listSkills, toggleSkill, type SkillView } from '../../services/skill';
 import type {
   CapabilityConfig,
   ModelProfile,
@@ -83,6 +84,7 @@ export function SettingsPage() {
   const [核验配置, set核验配置] = useState<CapabilityConfig | null>(null);
   const [隐私配置, set隐私配置] = useState<CapabilityConfig | null>(null);
   const [paths, setPaths] = useState<InstancePaths | null>(null);
+  const [skills, setSkills] = useState<SkillView[]>([]);
   const [notice, setNotice] = useState('');
   const [待确认L2, set待确认L2] = useState(false);
 
@@ -103,6 +105,7 @@ export function SettingsPage() {
     setPaths(await listInstancePaths());
     set核验配置(await getCapabilityConfig(能力_知识核验));
     set隐私配置(await getCapabilityConfig(能力_隐私));
+    setSkills(await listSkills(false));
   }, []);
 
   useEffect(() => {
@@ -353,7 +356,37 @@ export function SettingsPage() {
           </p>
 
           <h3 className="settings-subtitle">技能管理</h3>
-          <p className="settings-note">尚未接入：技能列表、输入输出契约与权限还没有接到界面上。</p>
+          <ul className="settings-skill-list">
+            {skills.map((skill) => (
+              <li key={skill.skill_id} className="settings-skill">
+                <p className="settings-skill-name">
+                  {skill.display_name}
+                  {skill.enabled ? null : <span className="settings-skill-off">已停用</span>}
+                </p>
+                <p className="settings-skill-meta">{skill.description}</p>
+                <p className="settings-skill-meta">
+                  服务任务类型：{skill.task_types.length > 0 ? skill.task_types.join('、') : '未声明'}
+                </p>
+                <p className="settings-skill-meta">
+                  版本：{skill.versions.length > 0 ? skill.versions.join('、') : '无'}
+                  {skill.permissions === null ? '' : ` · 权限：${skill.permissions}`}
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void 执行(() => toggleSkill(skill.skill_id, !skill.enabled))
+                  }
+                >
+                  {skill.enabled ? '停用' : '启用'}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {skills.length === 0 ? (
+            <p className="settings-note">
+              还没有注册技能：技能要先落库并写好工作流，才谈得上被挑中。
+            </p>
+          ) : null}
 
           <h3 className="settings-subtitle">知识核验设置</h3>
           <ul className="settings-switches">
