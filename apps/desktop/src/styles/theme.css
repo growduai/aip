@@ -931,6 +931,99 @@ body {
   color: var(--warning);
 }
 
+.studio-modalities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel-alt);
+}
+
+.studio-modalities legend {
+  padding: 0 4px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.studio-modalities label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--size-body);
+}
+
+.studio-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.studio-filters label {
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.studio-multimodal-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: var(--size-body);
+}
+
+.studio-output-meta {
+  margin: 0 0 4px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.studio-assets {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.studio-assets-title {
+  margin: 0 0 8px;
+  font-size: var(--size-card-title);
+}
+
+.studio-assets-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.studio-asset-name {
+  margin: 0 0 2px;
+  font-size: var(--size-body);
+}
+
+.studio-asset-meta {
+  margin: 0;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.studio-artifact-cover {
+  display: block;
+  margin-bottom: 6px;
+  padding: 18px 8px;
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+  text-align: center;
+}
+
+.studio-artifact-title {
+  display: block;
+  font-size: var(--size-body);
+}
+
 /* ---------- 人格进化页 ---------- */
 
 .evolution-notice {

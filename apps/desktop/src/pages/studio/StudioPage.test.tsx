@@ -4,9 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createStudioTask,
+  expressMultimodal,
   fetchArtifacts,
   fetchProvenance,
+  listIdentityAssets,
   runStudioTask,
+  type MultimodalRun,
   type StudioRun,
 } from '../../services/studio';
 import {
@@ -20,7 +23,7 @@ import {
   retryTask,
   type TaskDetail,
 } from '../../services/task';
-import type { Artifact, Provenance, Task } from '../../services/model';
+import type { Artifact, IdentityAsset, Provenance, Task } from '../../services/model';
 import { StudioPage } from './StudioPage';
 
 vi.mock('../../services/studio', async (importOriginal) => {
@@ -31,6 +34,8 @@ vi.mock('../../services/studio', async (importOriginal) => {
     runStudioTask: vi.fn(),
     fetchArtifacts: vi.fn(),
     fetchProvenance: vi.fn(),
+    expressMultimodal: vi.fn(),
+    listIdentityAssets: vi.fn(),
   };
 });
 
@@ -53,6 +58,8 @@ const createMock = vi.mocked(createStudioTask);
 const runMock = vi.mocked(runStudioTask);
 const artifactsMock = vi.mocked(fetchArtifacts);
 const provenanceMock = vi.mocked(fetchProvenance);
+const multimodalMock = vi.mocked(expressMultimodal);
+const assetsMock = vi.mocked(listIdentityAssets);
 const tasksMock = vi.mocked(fetchTasks);
 const plansMock = vi.mocked(fetchRecoveryPlans);
 const detailMock = vi.mocked(fetchTaskDetail);
@@ -112,6 +119,31 @@ function 溯源(): Provenance {
     claim_refs: [],
     evaluation_id: null,
     created_at: '2026-01-01T00:00:02Z',
+  };
+}
+
+function 身份资产(overrides: Partial<IdentityAsset> = {}): IdentityAsset {
+  return {
+    asset_id: 'voice-1',
+    kind: 'voice',
+    version: 1,
+    checksum: 'c'.repeat(64),
+    params: {
+      kind: 'voice',
+      base_frequency: 120,
+      speech_rate: 4.5,
+      timbre: '沉稳',
+    },
+    license: {
+      owner: 'growdu',
+      proof_ref: 'contract-2026',
+      valid_from: null,
+      valid_until: '2027-01-01T00:00:00Z',
+      allowed_modalities: ['audio', 'video'],
+      forbidden_scopes: ['external'],
+    },
+    created_at: '2026-01-01T00:00:00Z',
+    ...overrides,
   };
 }
 
@@ -179,6 +211,12 @@ beforeEach(() => {
   } as StudioRun);
   detailMock.mockResolvedValue(详情());
   provenanceMock.mockResolvedValue(溯源());
+  multimodalMock.mockResolvedValue({
+    content_ir_id: 'ir-1',
+    content_ir_path: '/tmp/vpeople/data/assets/content-ir/ir-1.json',
+    artifacts: [产物({ modality: 'audio', content_ir_id: 'ir-1' })],
+  } as MultimodalRun);
+  assetsMock.mockResolvedValue([身份资产()]);
   pauseMock.mockResolvedValue(任务({ status: 'paused' }));
   resumeMock.mockResolvedValue(任务({ status: 'pending' }));
   cancelMock.mockResolvedValue(任务({ status: 'cancelled' }));
@@ -194,12 +232,120 @@ describe('创作工坊页面', () => {
     expect(screen.getByText('状态：已完成')).toBeInTheDocument();
   });
 
-  it('未启用的能力卡片不可点', async () => {
+  it('能力卡片全部解禁，不再标着待支持', async () => {
     render(<StudioPage />);
 
     const 音频 = await screen.findByRole('button', { name: /音频生成/ });
-    expect(音频).toBeDisabled();
-    expect(音频.textContent).toContain('P5 支持');
+    expect(音频).toBeEnabled();
+    expect(音频.textContent).not.toContain('P5 支持');
+
+    for (const 名称 of ['文章创作', '视频脚本', '图像创作']) {
+      expect(screen.getByRole('button', { name: new RegExp(名称) })).toBeEnabled();
+    }
+  });
+
+  it('选中音频生成后默认带上音频模态', async () => {
+    render(<StudioPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /音频生成/ }));
+
+    expect(screen.getByRole('checkbox', { name: '音频' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '文本' })).toBeChecked();
+  });
+
+  it('一次生成多种模态时把要求、模态与范围传过去', async () => {
+    render(<StudioPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /音频生成/ }));
+    await userEvent.type(await screen.findByLabelText('创作要求'), '写一篇讲逻辑解码的文章');
+    await userEvent.type(screen.getByLabelText('使用范围'), 'internal, external');
+    await userEvent.click(screen.getByRole('button', { name: '一次生成多种模态' }));
+
+    await waitFor(() => {
+      expect(multimodalMock).toHaveBeenCalledWith(
+        '写一篇讲逻辑解码的文章',
+        ['text', 'audio'],
+        ['internal', 'external'],
+      );
+    });
+  });
+
+  it('可以自己勾掉默认模态，按剩下的出活', async () => {
+    render(<StudioPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /音频生成/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: '文本' }));
+    await userEvent.type(await screen.findByLabelText('创作要求'), '写一篇讲逻辑解码的文章');
+    await userEvent.click(screen.getByRole('button', { name: '一次生成多种模态' }));
+
+    await waitFor(() => {
+      expect(multimodalMock).toHaveBeenCalledWith(
+        '写一篇讲逻辑解码的文章',
+        ['audio'],
+        [],
+      );
+    });
+  });
+
+  it('多模态产出显示共享的内容中间层', async () => {
+    render(<StudioPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /图像创作/ }));
+    await userEvent.type(await screen.findByLabelText('创作要求'), '画一张封面');
+    await userEvent.click(screen.getByRole('button', { name: '一次生成多种模态' }));
+
+    expect(await screen.findByText('内容中间层：ir-1')).toBeInTheDocument();
+    expect(screen.getByText('audio · 逻辑解码')).toBeInTheDocument();
+  });
+
+  it('模态表达失败时把原因显示出来', async () => {
+    multimodalMock.mockRejectedValue(new Error('身份资产授权已过期'));
+
+    render(<StudioPage />);
+    await userEvent.click(await screen.findByRole('button', { name: /图像创作/ }));
+    await userEvent.type(await screen.findByLabelText('创作要求'), '画一张封面');
+    await userEvent.click(screen.getByRole('button', { name: '一次生成多种模态' }));
+
+    expect(await screen.findByText('创作失败：身份资产授权已过期')).toBeInTheDocument();
+  });
+
+  it('身份资产显示归属与授权期限', async () => {
+    render(<StudioPage />);
+
+    expect(await screen.findByText('voice-1')).toBeInTheDocument();
+    expect(
+      screen.getByText('归属：growdu · 授权截止：2027-01-01T00:00:00Z'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('可用模态：audio、video')).toBeInTheDocument();
+  });
+
+  it('我的作品可以按模态筛选', async () => {
+    artifactsMock.mockResolvedValue([
+      产物(),
+      产物({ artifact_id: 'art-2', modality: 'image', title: '封面图' }),
+    ]);
+
+    render(<StudioPage />);
+    await screen.findByText('逻辑解码');
+
+    await userEvent.selectOptions(screen.getByLabelText('模态筛选'), 'image');
+
+    expect(screen.getByText('封面图')).toBeInTheDocument();
+    expect(screen.queryByText('逻辑解码')).not.toBeInTheDocument();
+  });
+
+  it('我的作品可以按时间筛选', async () => {
+    const 四十天前 = new Date(Date.now() - 40 * 24 * 3600 * 1000).toISOString();
+    artifactsMock.mockResolvedValue([
+      产物({ artifact_id: 'art-old', title: '旧作品', created_at: 四十天前 }),
+    ]);
+
+    render(<StudioPage />);
+    await screen.findByText('旧作品');
+
+    await userEvent.selectOptions(screen.getByLabelText('时间筛选'), '30d');
+
+    expect(screen.queryByText('旧作品')).not.toBeInTheDocument();
   });
 
   it('填了创作要求后创建并运行任务', async () => {

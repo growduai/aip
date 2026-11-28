@@ -2,9 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 
 import {
   createStudioTask,
+  expressMultimodal,
   fetchArtifacts,
   fetchProvenance,
+  listIdentityAssets,
   runStudioTask,
+  type MultimodalRun,
   type StudioRun,
 } from '../../services/studio';
 import {
@@ -19,24 +22,58 @@ import {
   type RecoveryPlan,
   type TaskDetail,
 } from '../../services/task';
-import { TASK_STATUS_LABELS, type Artifact, type Provenance, type Task } from '../../services/model';
+import {
+  TASK_STATUS_LABELS,
+  type Artifact,
+  type IdentityAsset,
+  type Modality,
+  type Provenance,
+  type Task,
+} from '../../services/model';
 
 /**
  * 能力卡片。
  *
- * 本地 mock 供应方只支持文本表达：图片、音频与视频属 P5，
- * 卡片上直接标出来，别让人点了才发现做不了。
+ * 每张卡片是一种创作形式，绑定了这次默认要产出的模态。
+ * P5 之后四种都真的能出活，不再标「待支持」。
  */
 const CAPABILITIES: {
   id: string;
   label: string;
   hint: string;
-  enabled: boolean;
+  modalities: Modality[];
 }[] = [
-  { id: 'article', label: '文章创作', hint: '技术文章 · 教程 · 报告', enabled: true },
-  { id: 'script', label: '视频脚本', hint: '分镜 · 口播稿', enabled: false },
-  { id: 'audio', label: '音频生成', hint: '播客 · 数字人声音', enabled: false },
-  { id: 'image', label: '图像创作', hint: '封面 · 插图', enabled: false },
+  { id: 'article', label: '文章创作', hint: '技术文章 · 教程 · 报告', modalities: ['text'] },
+  { id: 'script', label: '视频脚本', hint: '分镜 · 口播稿', modalities: ['text', 'video'] },
+  { id: 'audio', label: '音频生成', hint: '播客 · 数字人声音', modalities: ['text', 'audio'] },
+  { id: 'image', label: '图像创作', hint: '封面 · 插图', modalities: ['text', 'image'] },
+];
+
+/** 可以勾选的表达模态。 */
+const MODALITY_OPTIONS: { value: Modality; label: string }[] = [
+  { value: 'text', label: '文本' },
+  { value: 'image', label: '图像' },
+  { value: 'audio', label: '音频' },
+  { value: 'video', label: '视频' },
+];
+
+/** 模态标签。 */
+const MODALITY_LABELS: Record<Modality, string> = {
+  text: '文本',
+  image: '图像',
+  audio: '音频',
+  video: '视频',
+  document: '文档',
+};
+
+/** 作品时间筛选。 */
+type TimeFilter = 'all' | '7d' | '30d';
+
+/** 作品时间筛选的可选项。 */
+const TIME_OPTIONS: { value: TimeFilter; label: string }[] = [
+  { value: 'all', label: '全部时间' },
+  { value: '7d', label: '最近 7 天' },
+  { value: '30d', label: '最近 30 天' },
 ];
 
 /**
@@ -44,18 +81,30 @@ const CAPABILITIES: {
  *
  * 布局依据 `ui.md` §4.6：上方能力卡片，中间创作任务，底部我的作品。
  * 任务管理按 §4.6.4：查看详情、暂停、继续、取消、重试、删除任务记录。
+ *
+ * 产出有两条路：
+ *
+ * - 只勾了文本模态 → 走创作任务流（可暂停、重试、恢复）。
+ * - 勾了文本以外的模态 → 走多模态表达，一次产出多种模态，
+ *   它们共享同一份内容中间层（`kernel.md` §13.6）。
  */
 export function StudioPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [assets, setAssets] = useState<IdentityAsset[]>([]);
   const [capability, setCapability] = useState('article');
+  const [modalities, setModalities] = useState<Modality[]>(['text']);
+  const [scopes, setScopes] = useState('');
   const [input, setInput] = useState('');
   const [running, setRunning] = useState(false);
   const [notice, setNotice] = useState('');
   const [run, setRun] = useState<StudioRun | null>(null);
+  const [multimodal, setMultimodal] = useState<MultimodalRun | null>(null);
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [provenance, setProvenance] = useState<Provenance | null>(null);
   const [plans, setPlans] = useState<RecoveryPlan[]>([]);
+  const [modalityFilter, setModalityFilter] = useState<Modality | 'all'>('all');
+  const [timeFilter, setTimeFilter] = useState<TimeFilter>('all');
 
   const 刷新 = useCallback(async () => {
     setTasks(await fetchTasks());
@@ -73,6 +122,34 @@ export function StudioPage() {
     })();
   }, [刷新]);
 
+  // 身份资产单独读：它是授权说明，读不到不该把整页拖垮。
+  useEffect(() => {
+    void (async () => {
+      try {
+        setAssets(await listIdentityAssets());
+      } catch {
+        setAssets([]);
+      }
+    })();
+  }, []);
+
+  /** 切换创作形式时，模态跟着回到这张卡的默认组合。 */
+  function 选能力(id: string) {
+    const card = CAPABILITIES.find((entry) => entry.id === id);
+    setCapability(id);
+    setModalities(card ? [...card.modalities] : ['text']);
+  }
+
+  /** 勾选或取消一个模态。 */
+  function 切换模态(模态: Modality) {
+    setModalities((当前) =>
+      当前.includes(模态) ? 当前.filter((项) => 项 !== 模态) : [...当前, 模态],
+    );
+  }
+
+  /** 只勾了文本模态就走创作任务流。 */
+  const 仅文本 = modalities.length === 1 && modalities[0] === 'text';
+
   async function 创建并运行() {
     const 要求 = input.trim();
     if (要求 === '' || running) {
@@ -81,12 +158,19 @@ export function StudioPage() {
     setRunning(true);
     setNotice('');
     try {
-      const task = await createStudioTask(capability, 要求);
-      const 结局 = await runStudioTask(task.task_id);
-      setRun(结局);
+      if (仅文本) {
+        const task = await createStudioTask(capability, 要求);
+        const 结局 = await runStudioTask(task.task_id);
+        setRun(结局);
+        setMultimodal(null);
+        setDetail(await fetchTaskDetail(结局.task.task_id));
+      } else {
+        const 结局 = await expressMultimodal(要求, modalities, 解析范围(scopes));
+        setMultimodal(结局);
+        setRun(null);
+      }
       setInput('');
       await 刷新();
-      setDetail(await fetchTaskDetail(结局.task.task_id));
     } catch (错误) {
       setNotice(`创作失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
     } finally {
@@ -122,6 +206,12 @@ export function StudioPage() {
     }
   }
 
+  const 作品 = artifacts.filter(
+    (artifact) =>
+      (modalityFilter === 'all' || artifact.modality === modalityFilter) &&
+      在时间范围内(artifact.created_at, timeFilter),
+  );
+
   return (
     <div className="page">
       <header className="page-header">
@@ -139,17 +229,28 @@ export function StudioPage() {
                   type="button"
                   className="studio-capability"
                   aria-pressed={capability === entry.id}
-                  disabled={!entry.enabled}
-                  onClick={() => setCapability(entry.id)}
+                  onClick={() => 选能力(entry.id)}
                 >
                   <span className="studio-capability-title">{entry.label}</span>
-                  <span className="studio-capability-hint">
-                    {entry.enabled ? entry.hint : `${entry.hint}（P5 支持）`}
-                  </span>
+                  <span className="studio-capability-hint">{entry.hint}</span>
                 </button>
               </li>
             ))}
           </ul>
+
+          <fieldset className="studio-modalities">
+            <legend>表达模态</legend>
+            {MODALITY_OPTIONS.map((option) => (
+              <label key={option.value}>
+                <input
+                  type="checkbox"
+                  checked={modalities.includes(option.value)}
+                  onChange={() => 切换模态(option.value)}
+                />
+                {option.label}
+              </label>
+            ))}
+          </fieldset>
 
           <div className="studio-create">
             <label htmlFor="studio-input">创作要求</label>
@@ -158,8 +259,15 @@ export function StudioPage() {
               value={input}
               onChange={(event) => setInput(event.target.value)}
             />
+            <label htmlFor="studio-scopes">使用范围</label>
+            <input
+              id="studio-scopes"
+              value={scopes}
+              placeholder="逗号分隔，如 internal"
+              onChange={(event) => setScopes(event.target.value)}
+            />
             <button type="button" disabled={running} onClick={() => void 创建并运行()}>
-              {running ? '创作中' : '创建并运行'}
+              {running ? '创作中' : 仅文本 ? '创建并运行' : '一次生成多种模态'}
             </button>
           </div>
 
@@ -171,6 +279,38 @@ export function StudioPage() {
               <p className="studio-output-content">{run.output}</p>
             </div>
           ) : null}
+
+          {multimodal ? (
+            <div className="studio-output">
+              <h3 className="studio-output-title">多模态产出</h3>
+              <p className="studio-output-meta">内容中间层：{multimodal.content_ir_id}</p>
+              <ul className="studio-multimodal-list">
+                {multimodal.artifacts.map((artifact) => (
+                  <li key={artifact.artifact_id}>
+                    {artifact.modality} · {artifact.title ?? artifact.artifact_id}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <div className="studio-assets">
+            <h3 className="studio-assets-title">身份资产</h3>
+            <ul className="studio-assets-list">
+              {assets.map((asset) => (
+                <li key={`${asset.asset_id}-${asset.version}`}>
+                  <p className="studio-asset-name">{asset.asset_id}</p>
+                  <p className="studio-asset-meta">
+                    归属：{asset.license.owner} · 授权截止：
+                    {asset.license.valid_until ?? '长期有效'}
+                  </p>
+                  <p className="studio-asset-meta">
+                    可用模态：{asset.license.allowed_modalities.join('、')}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
         </section>
 
         <section className="page-region" aria-label="任务列表">
@@ -277,11 +417,46 @@ export function StudioPage() {
 
         <section className="page-region" aria-label="我的作品">
           <h2 className="page-region-title">我的作品</h2>
+
+          <div className="studio-filters">
+            <label htmlFor="studio-filter-modality">模态筛选</label>
+            <select
+              id="studio-filter-modality"
+              value={modalityFilter}
+              onChange={(event) => setModalityFilter(event.target.value as Modality | 'all')}
+            >
+              <option value="all">全部模态</option>
+              {MODALITY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+
+            <label htmlFor="studio-filter-time">时间筛选</label>
+            <select
+              id="studio-filter-time"
+              value={timeFilter}
+              onChange={(event) => setTimeFilter(event.target.value as TimeFilter)}
+            >
+              {TIME_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <ul className="studio-artifact-grid">
-            {artifacts.map((artifact) => (
+            {作品.map((artifact) => (
               <li key={artifact.artifact_id} className="studio-artifact">
                 <button type="button" onClick={() => void 查看溯源(artifact.artifact_id)}>
-                  {artifact.title ?? artifact.artifact_id}
+                  <span className="studio-artifact-cover" aria-hidden="true">
+                    {MODALITY_LABELS[artifact.modality] ?? artifact.modality}
+                  </span>
+                  <span className="studio-artifact-title">
+                    {artifact.title ?? artifact.artifact_id}
+                  </span>
                 </button>
                 <p className="studio-artifact-meta">
                   {artifact.modality} · {artifact.created_at}
@@ -332,4 +507,34 @@ function 恢复说明(plan: RecoveryPlan): string {
     return `第 ${action.step_seq + 1} 步需要人工处理：${action.reason}`;
   }
   return '任务已经结束，不需要恢复';
+}
+
+/**
+ * 解析使用范围：逗号分隔，英文逗号与中文逗号都认。
+ *
+ * 范围要传给授权检查——禁止范围就是拿它前缀匹配的。
+ */
+function 解析范围(原文: string): string[] {
+  return 原文
+    .split(/[,，]/)
+    .map((项) => 项.trim())
+    .filter((项) => 项 !== '');
+}
+
+/**
+ * 这个产物在不在选中的时间范围内。
+ *
+ * 时间读不出来时保留它：读不出不等于不在范围内，
+ * 悄悄藏起来更让人以为作品丢了。
+ */
+function 在时间范围内(创建时刻: string, 筛选: TimeFilter): boolean {
+  if (筛选 === 'all') {
+    return true;
+  }
+  const 时刻 = Date.parse(创建时刻);
+  if (Number.isNaN(时刻)) {
+    return true;
+  }
+  const 天数 = 筛选 === '7d' ? 7 : 30;
+  return Date.now() - 时刻 <= 天数 * 24 * 3600 * 1000;
 }
