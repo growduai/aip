@@ -11,6 +11,12 @@ import {
   type InstancePaths,
 } from '../../services/settings';
 import { listSkills, toggleSkill, type SkillView } from '../../services/skill';
+import {
+  createBackup,
+  listBackups,
+  restoreBackup,
+  type BackupInfo,
+} from '../../services/backup';
 import type {
   CapabilityConfig,
   ModelProfile,
@@ -81,6 +87,7 @@ function 读开关(配置: CapabilityConfig | null, 键: string): boolean {
 export function SettingsPage() {
   const [providers, setProviders] = useState<ProviderConfig[]>([]);
   const [profiles, setProfiles] = useState<ModelProfile[]>([]);
+  const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [核验配置, set核验配置] = useState<CapabilityConfig | null>(null);
   const [隐私配置, set隐私配置] = useState<CapabilityConfig | null>(null);
   const [paths, setPaths] = useState<InstancePaths | null>(null);
@@ -106,6 +113,7 @@ export function SettingsPage() {
     set核验配置(await getCapabilityConfig(能力_知识核验));
     set隐私配置(await getCapabilityConfig(能力_隐私));
     setSkills(await listSkills(false));
+    setBackups(await listBackups());
   }, []);
 
   useEffect(() => {
@@ -121,9 +129,12 @@ export function SettingsPage() {
   async function 执行(action: () => Promise<unknown>, 成功提示?: string) {
     setNotice('');
     try {
-      await action();
+      const 结果 = await action();
       if (成功提示 !== undefined) {
         setNotice(成功提示);
+      } else if (typeof 结果 === 'string') {
+        // 动作自己带回的说明（比如「重启后生效」）比通用提示有用。
+        setNotice(结果);
       }
       await 刷新();
     } catch (错误) {
@@ -177,6 +188,14 @@ export function SettingsPage() {
     set新模型上下文('');
   }
 
+  async function 建备份() {
+    await 执行(() => createBackup(), '备份已创建');
+  }
+
+  async function 恢复备份(备份标识: string) {
+    await 执行(() => restoreBackup(备份标识));
+  }
+
   async function 切换隐私开关(键: string, 值: boolean) {
     await 执行(() => setCapabilitySwitch(能力_隐私, undefined, 键, 值));
   }
@@ -217,7 +236,28 @@ export function SettingsPage() {
           </dl>
 
           <h3 className="settings-subtitle">备份恢复</h3>
-          <p className="settings-note">尚未接入：创建备份、查看备份记录、恢复备份与迁移实例属 P6。</p>
+          <p className="settings-note">
+            备份含数据库的一致快照、资产与配置。恢复要重启应用后才生效——
+            应用开着数据库的时候把它换掉，连接会拿着旧文件继续跑。
+          </p>
+          <ul className="settings-backup-list">
+            {backups.map((备份) => (
+              <li key={备份.backup_id}>
+                <p className="settings-backup-name">{备份.backup_id}</p>
+                <p className="settings-backup-meta">
+                  {备份.created_at} · 数据库 {备份.database_bytes} 字节 · 资产与配置{' '}
+                  {备份.asset_bytes} 字节
+                </p>
+                <button type="button" onClick={() => void 恢复备份(备份.backup_id)}>
+                  恢复这份备份
+                </button>
+              </li>
+            ))}
+          </ul>
+          {backups.length === 0 ? <p className="settings-note">还没有备份。</p> : null}
+          <button type="button" onClick={() => void 建备份()}>
+            创建备份
+          </button>
         </section>
 
         <section className="page-region" aria-label="模型与能力配置">

@@ -4,6 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { listSkills, toggleSkill, type SkillView } from '../../services/skill';
 import {
+  createBackup,
+  listBackups,
+  restoreBackup,
+  type BackupInfo,
+} from '../../services/backup';
+import {
   getCapabilityConfig,
   listCapabilityConfigs,
   listInstancePaths,
@@ -15,6 +21,11 @@ import {
 } from '../../services/settings';
 import type { CapabilityConfig, ModelProfile, ProviderConfig } from '../../services/model';
 import { SettingsPage } from './SettingsPage';
+
+vi.mock('../../services/backup', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/backup')>();
+  return { ...actual, createBackup: vi.fn(), listBackups: vi.fn(), restoreBackup: vi.fn() };
+});
 
 vi.mock('../../services/skill', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/skill')>();
@@ -50,6 +61,9 @@ const switchMock = vi.mocked(setCapabilitySwitch);
 const pathsMock = vi.mocked(listInstancePaths);
 const skillsMock = vi.mocked(listSkills);
 const toggleSkillMock = vi.mocked(toggleSkill);
+const createBackupMock = vi.mocked(createBackup);
+const listBackupsMock = vi.mocked(listBackups);
+const restoreBackupMock = vi.mocked(restoreBackup);
 
 function 供应方(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
   return {
@@ -97,6 +111,16 @@ beforeEach(() => {
   vi.clearAllMocks();
   providersMock.mockResolvedValue([供应方()]);
   profilesMock.mockResolvedValue([档案()]);
+  listBackupsMock.mockResolvedValue([]);
+  createBackupMock.mockResolvedValue({
+    backup_id: 'backup-1',
+    created_at: '2026-01-01T00:00:00Z',
+    schema_version: 2,
+    database_bytes: 1024,
+    asset_bytes: 2048,
+    path: '/tmp/vpeople/data/backups/backup-1',
+  });
+  restoreBackupMock.mockResolvedValue('备份已就位，重启应用后恢复生效。');
   capabilityListMock.mockResolvedValue([]);
   capabilityMock.mockResolvedValue(能力配置());
   switchMock.mockResolvedValue(能力配置());
@@ -246,11 +270,55 @@ describe('设置页', () => {
     expect(await screen.findByRole('checkbox', { name: '敏感信息过滤' })).toBeChecked();
   });
 
-  it('备份恢复标明尚未接入', async () => {
+  it('能创建备份并列出备份记录', async () => {
+    const 备份: BackupInfo = {
+      backup_id: 'backup-1',
+      created_at: '2026-01-01T00:00:00Z',
+      schema_version: 2,
+      database_bytes: 1024,
+      asset_bytes: 2048,
+      path: '/tmp/vpeople/data/backups/backup-1',
+    };
+    listBackupsMock.mockResolvedValue([备份]);
+
+    render(<SettingsPage />);
+
+    expect(await screen.findByText('backup-1')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '创建备份' }));
+    await waitFor(() => {
+      expect(createBackupMock).toHaveBeenCalled();
+    });
+  });
+
+  it('恢复备份会明说要重启才生效', async () => {
+    const 备份: BackupInfo = {
+      backup_id: 'backup-1',
+      created_at: '2026-01-01T00:00:00Z',
+      schema_version: 2,
+      database_bytes: 1024,
+      asset_bytes: 2048,
+      path: '/tmp/vpeople/data/backups/backup-1',
+    };
+    listBackupsMock.mockResolvedValue([备份]);
+
+    render(<SettingsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: '恢复这份备份' }));
+
+    await waitFor(() => {
+      expect(restoreBackupMock).toHaveBeenCalledWith('backup-1');
+    });
+    expect(await screen.findByText(/重启应用后恢复生效/)).toBeInTheDocument();
+  });
+
+  it('备份恢复说明备份含什么与什么时候生效', async () => {
     render(<SettingsPage />);
 
     expect(
-      await screen.findByText(/创建备份、查看备份记录、恢复备份与迁移实例属 P6/),
+      await screen.findByText(/备份含数据库的一致快照、资产与配置/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/恢复要重启应用后才生效/),
     ).toBeInTheDocument();
   });
 

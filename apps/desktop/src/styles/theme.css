@@ -1740,3 +1740,30 @@ body {
 .home-shortcuts a:hover {
   border-color: var(--accent);
 }
+
+.settings-backup-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-backup-list li {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel);
+}
+
+.settings-backup-name {
+  margin: 0 0 2px;
+  font-weight: 600;
+}
+
+.settings-backup-meta {
+  margin: 0 0 6px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
