@@ -9,7 +9,8 @@
 use chrono::{Duration, TimeZone, Utc};
 use vp_domain::artifact::Modality;
 use vp_domain::expression_asset::{
-    IdentityAssetKind, AssetLicense, AssetParams, IdentityAsset, LicenseError, VisualParams, VoiceParams,
+    AssetError, IdentityAssetKind, AssetLicense, AssetParams, IdentityAsset, LicenseError, VisualParams,
+    VoiceParams,
 };
 
 fn 时刻(偏移秒: i64) -> chrono::DateTime<Utc> {
@@ -74,7 +75,7 @@ fn 资产标识为空时不合法() {
         授权(),
     );
 
-    assert!(matches!(结果, Err(_)));
+    assert!(matches!(结果, Err(AssetError::MissingId)));
 }
 
 #[test]
@@ -90,7 +91,7 @@ fn 资产类型与参数对不上时不合法() {
         授权(),
     );
 
-    assert!(matches!(结果, Err(_)));
+    assert!(matches!(结果, Err(AssetError::KindMismatch { .. })));
 }
 
 #[test]
@@ -109,7 +110,7 @@ fn 授权没有所有者时不合法() {
         授权,
     );
 
-    assert!(matches!(结果, Err(_)));
+    assert!(matches!(结果, Err(AssetError::MissingOwner)));
 }
 
 #[test]
