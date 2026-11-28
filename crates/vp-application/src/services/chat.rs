@@ -192,6 +192,8 @@ impl<'a> ChatService<'a> {
             skill_versions: Vec::new(),
             tool_versions: Vec::new(),
             privacy_policy_version: 隐私策略版本.to_string(),
+            // 技能的工作流优先于默认计划；没挂技能仓储时就是没有覆盖。
+            plan_override: None,
         })
     }
 }

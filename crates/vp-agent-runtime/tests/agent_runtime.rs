@@ -94,6 +94,7 @@ fn 请求() -> ExecutionRequest {
         skill_versions: Vec::new(),
         tool_versions: Vec::new(),
         privacy_policy_version: "privacy-001".to_string(),
+        plan_override: None,
     }
 }
 
@@ -147,8 +148,32 @@ fn 多步骤任务会跑到完成() {
 }
 
 #[test]
-fn 每一步都会落库() {
+fn 技能工作流给出的计划优先于默认计划() {
     let persona_repo = 人格仓储();
+    let persona = PersonaRuntime::new(&persona_repo);
+    let tasks = 假任务仓储::new();
+    let planner = 规划器();
+
+    let runtime = AgentRuntime::new(&persona, &tasks, &planner)
+        .with_tool(Box::new(回显工具::new("knowledge.search")))
+        .with_tool(Box::new(回显工具::new("expression.generate")));
+
+    let mut 请求 = 请求();
+    // 技能只走一步，而且不是默认计划里的那两步。
+    请求.plan_override = Some(TaskPlan::new(vec![PlanStep::new(
+        "技能的第一步",
+        "knowledge.search",
+        "{request}",
+    )]));
+
+    let 结局 = runtime.execute(请求).expect("执行应当成功");
+
+    assert_eq!(结局.steps.len(), 1, "技能说走一步就走一步");
+    assert_eq!(结局.steps[0].name, "技能的第一步");
+}
+
+#[test]
+fn 每一步都会落库() {    let persona_repo = 人格仓储();
     let persona = PersonaRuntime::new(&persona_repo);
     let tasks = 假任务仓储::new();
     let planner = 规划器();

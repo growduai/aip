@@ -70,6 +70,88 @@ impl TaskPlan {
     pub fn is_empty(&self) -> bool {
         self.steps.is_empty()
     }
+
+    /// 从技能工作流解析出计划。
+    ///
+    /// 技能的工作流就是这次执行要走的步骤：
+    /// 技能说清楚了要调哪些工具、按什么顺序调
+    /// （`kernel.md` §13.4 的「产物要能追溯实际使用的 Skill 版本」）。
+    pub fn from_workflow(workflow: &str) -> Result<TaskPlan, WorkflowError> {
+        let 解析 = SkillWorkflow::parse(workflow)?;
+        let mut 步骤 = Vec::new();
+
+        for (序号, 步) in 解析.steps.iter().enumerate() {
+            if 步.tool.trim().is_empty() {
+                return Err(WorkflowError::MissingTool { 序号 });
+            }
+            步骤.push(PlanStep::new(
+                步.name.clone(),
+                步.tool.clone(),
+                步.input.clone(),
+            ));
+        }
+
+        Ok(TaskPlan::new(步骤))
+    }
+}
+
+/// 技能工作流解析失败。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum WorkflowError {
+    /// 不是合法 JSON。
+    #[error("技能工作流不是合法 JSON：{0}")]
+    InvalidJson(String),
+
+    /// 步骤没写调哪个工具。
+    #[error("技能工作流的第 {序号} 步没写调哪个工具")]
+    MissingTool {
+        /// 第几步（从 0 起）。
+        序号: usize,
+    },
+}
+
+/// 一个技能的工作流。
+///
+/// 工作流 JSON 长这样：
+///
+/// ```json
+/// {
+///   "task_types": ["article"],
+///   "steps": [{"name": "检索知识", "tool": "knowledge_search", "input": "{request}"}]
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct SkillWorkflow {
+    /// 这个技能服务哪些任务类型。没写就是哪儿都不服务。
+    #[serde(default)]
+    pub task_types: Vec<String>,
+    /// 步骤序列。
+    pub steps: Vec<WorkflowStep>,
+}
+
+impl SkillWorkflow {
+    /// 解析一份工作流。
+    pub fn parse(workflow: &str) -> Result<SkillWorkflow, WorkflowError> {
+        serde_json::from_str(workflow)
+            .map_err(|错误| WorkflowError::InvalidJson(错误.to_string()))
+    }
+
+    /// 这个技能服务不服务某个任务类型。
+    pub fn 服务(&self, task_type: &str) -> bool {
+        self.task_types.iter().any(|项| 项 == task_type)
+    }
+}
+
+/// 工作流里的一步。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct WorkflowStep {
+    /// 步骤名。会记进任务步骤表。
+    pub name: String,
+    /// 要调用的工具名。
+    pub tool: String,
+    /// 这一步的输入。可以带占位符。
+    #[serde(default)]
+    pub input: String,
 }
 
 /// 任务规划器。

@@ -17,7 +17,7 @@ use vp_domain::task::{
 };
 use vp_persona_runtime::runtime::{PersonaError, PersonaRuntime};
 
-use crate::plan::Planner;
+use crate::plan::{Planner, TaskPlan};
 use crate::prompt::system_prompt;
 use crate::tools::{Tool, ToolContext, ToolError, ToolOutput};
 
@@ -83,6 +83,11 @@ pub struct ExecutionRequest {
     pub tool_versions: Vec<ToolVersionRef>,
     /// 隐私策略版本。
     pub privacy_policy_version: String,
+    /// 技能工作流给出的计划。
+    ///
+    /// 有就用它：技能说清楚了要调哪些工具、按什么顺序调。
+    /// 没有就走规划器的模板。
+    pub plan_override: Option<TaskPlan>,
 }
 
 /// 一次执行的结局。
@@ -170,7 +175,11 @@ impl<'a> AgentRuntime<'a> {
         task.transition_to(TaskStatus::Validating)?;
         self.tasks.save_task(&task)?;
 
-        let plan = self.planner.plan(&request.task_type, &request.user_request);
+        // 技能的工作流优先于默认计划：技能显式说了要调哪些工具。
+        let plan = match &request.plan_override {
+            Some(技能计划) if !技能计划.is_empty() => 技能计划.clone(),
+            _ => self.planner.plan(&request.task_type, &request.user_request),
+        };
         if plan.is_empty() {
             return Err(AgentError::InvalidPlan("计划里没有步骤".into()));
         }
