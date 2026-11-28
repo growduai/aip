@@ -1,0 +1,6 @@
+{
+  "commands": {
+    "getDiagnostics": "get_diagnostics",
+    "listLogs": "list_logs"
+  }
+}

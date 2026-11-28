@@ -5,6 +5,7 @@
 
 pub mod backup;
 pub mod bootstrap;
+pub mod diagnostics;
 pub mod error;
 pub mod repository;
 pub mod sqlite;

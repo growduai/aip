@@ -7,6 +7,7 @@
 pub mod backup;
 pub mod chat;
 pub mod commands;
+pub mod diagnostics;
 pub mod governance;
 pub mod execution;
 pub mod home;
@@ -103,6 +104,10 @@ impl AppState {
         vp_storage::backup::apply_pending_restore(root)
             .map_err(|错误| StorageError::InvalidData(错误.to_string()))?;
 
+        // 升级前先备份：应用升级不能把用户数据搞坏
+        // （`v-people-single-machine-architecture-v1.2.md` §12）。
+        升级前备份(root)?;
+
         let instance = ensure_instance(root, display_name)?;
         let db_path = database_path(root);
 
@@ -129,6 +134,36 @@ impl AppState {
             identity_assets: Mutex::new(FileIdentityAssetRepository::new(资产根目录(root))),
         })
     }
+}
+
+/// 升级前备份。
+///
+/// 有待应用的迁移才备份：没升级就不必白占一份磁盘。
+fn 升级前备份(root: &Path) -> Result<(), StorageError> {
+    let 数据库 = vp_storage::bootstrap::database_path(root);
+    if !数据库.exists() {
+        // 首次启动还没有库，没什么可备份的。
+        return Ok(());
+    }
+
+    let conn = vp_storage::sqlite::open_database(&数据库)?;
+    let 当前 = vp_storage::sqlite::current_schema_version(&conn)?;
+    let 最新 = vp_storage::sqlite::migrations()
+        .last()
+        .map(|迁移| 迁移.version)
+        .unwrap_or(0);
+    if 当前 >= 最新 {
+        return Ok(());
+    }
+
+    vp_storage::backup::create_backup(root, &conn)
+        .map_err(|错误| StorageError::InvalidData(错误.to_string()))?;
+    vp_storage::diagnostics::write_log(
+        root,
+        "info",
+        &format!("升级前自动备份：schema {当前} → {最新}"),
+    )?;
+    Ok(())
 }
 
 /// 产物落盘目录。
@@ -213,6 +248,8 @@ pub fn run() {
             backup::create_backup,
             backup::list_backups,
             backup::restore_backup,
+            diagnostics::get_diagnostics,
+            diagnostics::list_logs,
             settings::list_provider_configs,
             settings::save_provider_config,
             settings::list_model_profiles,
