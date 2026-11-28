@@ -697,6 +697,42 @@ def check_m7_contract(root: Path, files: dict[str, str], rep: Report) -> None:
         rep.check(False, "代码: 存在 crates/vp-storage/src/instance_lock.rs")
 
 
+def check_upgrade_contract(files: dict[str, str], rep: Report) -> None:
+    """P6 升级契约：迁移失败要有恢复路径，恢复前要查 schema 兼容性。
+
+    依据 `v-people-single-machine-architecture-v1.2.md` §10.2 第 2 步与
+    §10.3 的五条要求。V1.2 是这条要求的**出处**：它不能被悄悄删掉。
+    """
+    print("\n[19] P6 升级契约（迁移失败要有恢复路径）")
+    kernel = files.get(KERNEL, "")
+    single = files.get(SINGLE, "")
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+
+    p6_body = section_body(kernel, "## 13.7 P6：产品化", "\n## ")
+    rep.check("升级机制" in p6_body, "kernel: P6 交付里有「升级机制」")
+    rep.check(
+        "恢复路径" in p6_body,
+        "kernel: P6 交付里写了迁移失败的「恢复路径」",
+    )
+
+    for phrase in [
+        "迁移失败时保留原数据库并提供恢复路径",
+        "检查应用与数据库 schema 兼容性",
+    ]:
+        rep.check(
+            phrase in single,
+            f"V1.2: 保留了「{phrase}」",
+            "这是要求的出处，删了就没人知道该做什么",
+        )
+
+    rep.check(
+        "schema" in readme and "兼容" in readme,
+        "README: 讲了 schema 兼容性检查",
+    )
+    rep.check("迁移失败" in guide, "手册: 讲了迁移失败怎么办")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -731,6 +767,7 @@ def main() -> int:
         check_home_contract(files, rep)
         check_p6_contract(files, rep)
         check_m7_contract(root, files, rep)
+        check_upgrade_contract(files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
