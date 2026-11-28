@@ -8,6 +8,7 @@ pub mod chat;
 pub mod commands;
 pub mod governance;
 pub mod execution;
+pub mod home;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
@@ -202,6 +203,7 @@ pub fn run() {
             task::retry_task,
             task::delete_task,
             task::recover_tasks,
+            home::get_home_overview,
             settings::list_provider_configs,
             settings::save_provider_config,
             settings::list_model_profiles,
