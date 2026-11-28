@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { NAVIGATION } from './navigation';
 import { PAGE_LAYOUTS } from './pageLayouts';
 import { PAGE_COMPONENTS } from './pageRegistry';
+import { ArtifactDrawerProvider } from './providers/ArtifactDrawerProvider';
 import { parseUiLayoutTable, readUiDoc } from '../test-support/uiDoc';
 
 describe('页面布局', () => {
@@ -41,7 +42,11 @@ describe('页面布局', () => {
       const nav = NAVIGATION.find((item) => item.pageId === layout.pageId)!;
       const PageComponent = PAGE_COMPONENTS[layout.pageId];
 
-      render(<PageComponent />);
+      render(
+        <ArtifactDrawerProvider>
+          <PageComponent />
+        </ArtifactDrawerProvider>,
+      );
       for (const region of layout.regions) {
         expect(
           screen.getByRole('region', { name: region }),

@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
 import { NAVIGATION } from './navigation';
+import { ArtifactDrawerProvider } from './providers/ArtifactDrawerProvider';
 import { AppRoutes } from './router';
 
 const CASES: Array<[string, string, string]> = NAVIGATION.map((item) => [
@@ -15,7 +16,9 @@ describe('页面路由', () => {
   it.each(CASES)('路径 %s 渲染对应页面', (_pageId, path, title) => {
     render(
       <MemoryRouter initialEntries={[path]}>
-        <AppRoutes />
+        <ArtifactDrawerProvider>
+          <AppRoutes />
+        </ArtifactDrawerProvider>
       </MemoryRouter>,
     );
 
@@ -27,7 +30,9 @@ describe('页面路由', () => {
 
     render(
       <MemoryRouter initialEntries={['/not-a-page']}>
-        <AppRoutes />
+        <ArtifactDrawerProvider>
+          <AppRoutes />
+        </ArtifactDrawerProvider>
       </MemoryRouter>,
     );
 
@@ -37,7 +42,9 @@ describe('页面路由', () => {
   it('首页不会在其它路径上误命中', () => {
     render(
       <MemoryRouter initialEntries={['/settings']}>
-        <AppRoutes />
+        <ArtifactDrawerProvider>
+          <AppRoutes />
+        </ArtifactDrawerProvider>
       </MemoryRouter>,
     );
 

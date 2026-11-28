@@ -1,0 +1,259 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  ArtifactDrawerProvider,
+  useArtifactDrawer,
+} from '../../app/providers/ArtifactDrawerProvider';
+import {
+  exportArtifact,
+  fetchArtifacts,
+  fetchProvenance,
+  readArtifactContent,
+} from '../../services/studio';
+import type { Artifact, ArtifactContent, Provenance } from '../../services/model';
+import { ArtifactDrawer } from './ArtifactDrawer';
+
+vi.mock('../../services/studio', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/studio')>();
+  return {
+    ...actual,
+    fetchArtifacts: vi.fn(),
+    fetchProvenance: vi.fn(),
+    readArtifactContent: vi.fn(),
+    exportArtifact: vi.fn(),
+  };
+});
+
+const artifactsMock = vi.mocked(fetchArtifacts);
+const provenanceMock = vi.mocked(fetchProvenance);
+const contentMock = vi.mocked(readArtifactContent);
+const exportMock = vi.mocked(exportArtifact);
+
+function 产物(overrides: Partial<Artifact> = {}): Artifact {
+  return {
+    artifact_id: 'art-1',
+    person_id: 'v-people-growdu',
+    task_id: null,
+    modality: 'text',
+    title: '逻辑解码',
+    path: '/tmp/vpeople/data/assets/artifacts/art-1.txt',
+    sha256: 'a'.repeat(64),
+    size_bytes: 128,
+    mime_type: 'text/markdown',
+    content_ir_id: null,
+    created_at: '2026-01-01T00:00:02Z',
+    updated_at: '2026-01-01T00:00:02Z',
+    ...overrides,
+  };
+}
+
+function 内容(overrides: Partial<ArtifactContent> = {}): ArtifactContent {
+  return {
+    artifact_id: 'art-1',
+    modality: 'text',
+    mime_type: 'text/markdown',
+    path: '/tmp/vpeople/data/assets/artifacts/art-1.txt',
+    size_bytes: 12,
+    text: '逻辑解码把字节流还原成源程序。',
+    data_base64: null,
+    ...overrides,
+  };
+}
+
+function 溯源(): Provenance {
+  return {
+    artifact_id: 'art-1',
+    persona_release_id: 'rel-001',
+    knowledge_snapshot_id: 'ks-001',
+    memory_selection: null,
+    skill_version_id: null,
+    prompt_template_version: 'studio-v1',
+    provider_id: 'local',
+    model_id: 'mock-text',
+    model_version: '1.0.0',
+    model_parameters: null,
+    claim_refs: [
+      {
+        knowledge_id: 'kn-1',
+        chunk_id: 'ck-1',
+        source_uri: 'file:///notes/logic-decoding.md',
+      },
+    ],
+    evaluation_id: 'ev-1',
+    created_at: '2026-01-01T00:00:02Z',
+  };
+}
+
+/** 打开抽屉的按钮。 */
+function 触发器() {
+  const { openDrawer } = useArtifactDrawer();
+  return (
+    <button type="button" onClick={() => openDrawer()}>
+      打开抽屉
+    </button>
+  );
+}
+
+function 渲染() {
+  return render(
+    <ArtifactDrawerProvider>
+      <触发器 />
+      <ArtifactDrawer />
+    </ArtifactDrawerProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  artifactsMock.mockResolvedValue([产物()]);
+  contentMock.mockResolvedValue(内容());
+  provenanceMock.mockResolvedValue(溯源());
+  exportMock.mockResolvedValue('/tmp/vpeople/data/exports/art-1-art-1.txt');
+});
+
+describe('作品抽屉', () => {
+  it('没打开的时候不渲染', () => {
+    渲染();
+
+    expect(screen.queryByRole('dialog', { name: '作品抽屉' })).not.toBeInTheDocument();
+  });
+
+  it('打开后列出最近的作品', async () => {
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+
+    expect(await screen.findByRole('dialog', { name: '作品抽屉' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '逻辑解码' })).toBeInTheDocument();
+  });
+
+  it('按类型筛选只留该类型的作品', async () => {
+    artifactsMock.mockResolvedValue([
+      产物(),
+      产物({ artifact_id: 'art-2', modality: 'audio', title: '口播稿' }),
+    ]);
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await screen.findByRole('button', { name: '逻辑解码' });
+
+    await userEvent.selectOptions(screen.getByLabelText('类型筛选'), 'audio');
+
+    expect(screen.getByRole('button', { name: '口播稿' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '逻辑解码' })).not.toBeInTheDocument();
+  });
+
+  it('按时间筛选把旧的挡在外面', async () => {
+    const 四十天前 = new Date(Date.now() - 40 * 24 * 3600 * 1000).toISOString();
+    artifactsMock.mockResolvedValue([
+      产物({ artifact_id: 'art-old', title: '旧作品', created_at: 四十天前 }),
+    ]);
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await screen.findByRole('button', { name: '旧作品' });
+
+    await userEvent.selectOptions(screen.getByLabelText('时间筛选'), '30d');
+
+    expect(screen.queryByRole('button', { name: '旧作品' })).not.toBeInTheDocument();
+  });
+
+  it('点作品进预览并显示正文', async () => {
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+
+    expect(await screen.findByText('逻辑解码把字节流还原成源程序。')).toBeInTheDocument();
+    expect(screen.getByText('模态：text')).toBeInTheDocument();
+  });
+
+  it('音频产物能播放', async () => {
+    artifactsMock.mockResolvedValue([
+      产物({ artifact_id: 'art-a', modality: 'audio', title: '口播稿' }),
+    ]);
+    contentMock.mockResolvedValue(
+      内容({
+        artifact_id: 'art-a',
+        modality: 'audio',
+        mime_type: 'audio/wav',
+        text: null,
+        data_base64: 'UklGRg==',
+      }),
+    );
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '口播稿' }));
+
+    const 播放器 = await screen.findByLabelText('音频预览');
+    expect(播放器).toHaveAttribute('src', 'data:audio/wav;base64,UklGRg==');
+  });
+
+  it('图像产物能显示', async () => {
+    artifactsMock.mockResolvedValue([
+      产物({ artifact_id: 'art-i', modality: 'image', title: '封面图' }),
+    ]);
+    contentMock.mockResolvedValue(
+      内容({
+        artifact_id: 'art-i',
+        modality: 'image',
+        mime_type: 'image/png',
+        text: null,
+        data_base64: 'iVBORw0KGgo=',
+      }),
+    );
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '封面图' }));
+
+    expect(await screen.findByRole('img', { name: '图片预览' })).toHaveAttribute(
+      'src',
+      'data:image/png;base64,iVBORw0KGgo=',
+    );
+  });
+
+  it('导出后把导出路径说清楚', async () => {
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+    await userEvent.click(await screen.findByRole('button', { name: '导出' }));
+
+    expect(
+      await screen.findByText('已导出到：/tmp/vpeople/data/exports/art-1-art-1.txt'),
+    ).toBeInTheDocument();
+    expect(exportMock).toHaveBeenCalledWith('art-1');
+  });
+
+  it('溯源面板说清人格版本知识条目模型与模板版本', async () => {
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+
+    expect(await screen.findByText('溯源')).toBeInTheDocument();
+    expect(screen.getByText('人格版本：rel-001')).toBeInTheDocument();
+    expect(screen.getByText('知识快照：ks-001')).toBeInTheDocument();
+    expect(screen.getByText('知识条目：kn-1')).toBeInTheDocument();
+    expect(screen.getByText('模型：local / mock-text')).toBeInTheDocument();
+    expect(screen.getByText('模板版本：studio-v1')).toBeInTheDocument();
+    expect(screen.getByText('评测结果：ev-1')).toBeInTheDocument();
+  });
+
+  it('关掉抽屉就收起面板', async () => {
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await screen.findByRole('dialog', { name: '作品抽屉' });
+
+    await userEvent.click(screen.getByRole('button', { name: '关闭抽屉' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '作品抽屉' })).not.toBeInTheDocument();
+    });
+  });
+});

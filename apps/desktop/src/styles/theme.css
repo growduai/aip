@@ -140,6 +140,207 @@ body {
   padding: 28px 32px;
 }
 
+/* ---------- 顶部导航栏（ui.md §2.3） ---------- */
+
+.app-workspace {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 32px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-sidebar);
+}
+
+.app-topbar-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.app-topbar-name {
+  font-size: var(--size-card-title);
+  font-weight: 600;
+}
+
+.app-topbar-description {
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.app-topbar-instance {
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.app-topbar-link {
+  color: var(--text-primary);
+  font-size: var(--size-body);
+  text-decoration: none;
+}
+
+.app-topbar-link:hover {
+  color: var(--accent);
+}
+
+/* ---------- 作品抽屉（ui.md §5.6） ---------- */
+
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 8, 18, 0.55);
+  z-index: 20;
+}
+
+.artifact-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 420px;
+  max-width: 92vw;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  overflow: auto;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border);
+  z-index: 21;
+}
+
+.drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.drawer-title {
+  margin: 0;
+  font-size: var(--size-card-title);
+}
+
+.drawer-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.drawer-filters label {
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.drawer-notice {
+  font-size: var(--size-caption);
+  color: var(--danger);
+}
+
+.drawer-artifact-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.drawer-artifact-grid button {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.drawer-artifact-grid button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.drawer-preview {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.drawer-preview-title {
+  margin: 0 0 6px;
+  font-size: var(--size-body);
+}
+
+.drawer-preview-meta {
+  margin: 0 0 4px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+.drawer-content {
+  max-height: 240px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel-alt);
+  font-size: var(--size-caption);
+  white-space: pre-wrap;
+}
+
+.drawer-player,
+.drawer-cover {
+  width: 100%;
+  margin: 8px 0;
+}
+
+.drawer-actions {
+  margin-top: 8px;
+}
+
+.drawer-export {
+  margin: 6px 0 0;
+  font-size: var(--size-caption);
+  color: var(--success);
+  word-break: break-all;
+}
+
+.drawer-provenance {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.drawer-provenance-title {
+  margin: 0 0 6px;
+  font-size: var(--size-body);
+}
+
+.drawer-provenance-meta {
+  margin: 0 0 2px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
 /* ---------- 页面 ---------- */
 
 .app-page {

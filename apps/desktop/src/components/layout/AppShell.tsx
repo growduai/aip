@@ -2,53 +2,66 @@ import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 
 import { NAVIGATION } from '../../app/navigation';
+import { ArtifactDrawerProvider } from '../../app/providers/ArtifactDrawerProvider';
+import { ArtifactDrawer } from '../drawers/ArtifactDrawer';
 import { useInstanceInfo } from '../../hooks/useInstanceInfo';
+import { TopBar } from './TopBar';
 
 /**
- * 应用外壳：左侧一级导航 + 中央工作区 + 底部实例状态。
+ * 应用外壳：左侧一级导航 + 顶部导航栏 + 中央工作区 + 底部实例状态。
  *
  * 布局依据 `ui.md` §2.1 与 §2.3。
+ *
+ * 作品抽屉是全局面板（`ui.md` §5.6），所以 provider 放在外壳里：
+ * 顶栏的入口与各页面的「我的作品」共用同一份抽屉状态。
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const instance = useInstanceInfo();
 
   return (
-    <div className="app-shell">
-      <aside className="app-sidebar">
-        <div className="app-brand">
-          <span className="app-brand-mark" aria-hidden="true">
-            V
-          </span>
-          <span className="app-brand-name">v-people</span>
+    <ArtifactDrawerProvider>
+      <div className="app-shell">
+        <aside className="app-sidebar">
+          <div className="app-brand">
+            <span className="app-brand-mark" aria-hidden="true">
+              V
+            </span>
+            <span className="app-brand-name">v-people</span>
+          </div>
+
+          <nav aria-label="一级导航">
+            <ul className="app-nav">
+              {NAVIGATION.map((item) => (
+                <li key={item.pageId}>
+                  <NavLink
+                    to={item.path}
+                    end={item.path === '/'}
+                    className={({ isActive }) =>
+                      isActive ? 'app-nav-link app-nav-link-active' : 'app-nav-link'
+                    }
+                  >
+                    {item.label}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
+          <div className="app-sidebar-footer" role="status" aria-label="实例状态">
+            <span className="app-person-name">{instance.displayName}</span>
+            <span className="app-person-status">{instance.statusLabel}</span>
+          </div>
+        </aside>
+
+        <div className="app-workspace">
+          <TopBar instance={instance} />
+          <main className="app-main">
+            <div className="app-page">{children}</div>
+          </main>
         </div>
 
-        <nav aria-label="一级导航">
-          <ul className="app-nav">
-            {NAVIGATION.map((item) => (
-              <li key={item.pageId}>
-                <NavLink
-                  to={item.path}
-                  end={item.path === '/'}
-                  className={({ isActive }) =>
-                    isActive ? 'app-nav-link app-nav-link-active' : 'app-nav-link'
-                  }
-                >
-                  {item.label}
-                </NavLink>
-              </li>
-            ))}
-          </ul>
-        </nav>
-
-        <div className="app-sidebar-footer" role="status" aria-label="实例状态">
-          <span className="app-person-name">{instance.displayName}</span>
-          <span className="app-person-status">{instance.statusLabel}</span>
-        </div>
-      </aside>
-
-      <main className="app-main">
-        <div className="app-page">{children}</div>
-      </main>
-    </div>
+        <ArtifactDrawer />
+      </div>
+    </ArtifactDrawerProvider>
   );
 }

@@ -1,9 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 import { NAVIGATION } from '../../app/navigation';
 import { fetchInstanceInfo } from '../../services/instance';
+import { fetchArtifacts } from '../../services/studio';
 import { AppShell } from './AppShell';
 
 vi.mock('../../services/instance', async (importOriginal) => {
@@ -14,7 +16,19 @@ vi.mock('../../services/instance', async (importOriginal) => {
   };
 });
 
+vi.mock('../../services/studio', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/studio')>();
+  return {
+    ...actual,
+    fetchArtifacts: vi.fn(),
+    fetchProvenance: vi.fn(),
+    readArtifactContent: vi.fn(),
+    exportArtifact: vi.fn(),
+  };
+});
+
 const fetchMock = vi.mocked(fetchInstanceInfo);
+const artifactsMock = vi.mocked(fetchArtifacts);
 
 describe('应用外壳', () => {
   it('渲染八个一级导航项', async () => {
@@ -30,7 +44,8 @@ describe('应用外壳', () => {
 
     const nav = screen.getByRole('navigation', { name: '一级导航' });
     expect(nav).toBeInTheDocument();
-    expect(screen.getAllByRole('link')).toHaveLength(8);
+    // 链接数按导航区算：顶栏还有个全局设置入口，不是一级导航。
+    expect(within(nav).getAllByRole('link')).toHaveLength(8);
     for (const item of NAVIGATION) {
       expect(screen.getByRole('link', { name: item.label })).toBeInTheDocument();
     }
@@ -121,5 +136,89 @@ describe('应用外壳', () => {
     await waitFor(() => {
       expect(screen.getByRole('status', { name: '实例状态' })).toHaveTextContent('实例异常');
     });
+  });
+
+  it('顶栏显示当前页面名称与说明', () => {
+    fetchMock.mockResolvedValue(null);
+
+    render(
+      <MemoryRouter initialEntries={['/studio']}>
+        <AppShell>
+          <p>工作区内容</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('banner')).toHaveTextContent('创作工坊');
+    expect(screen.getByRole('banner')).toHaveTextContent('通过能力卡片发起多模态创作任务');
+  });
+
+  it('顶栏有全局设置入口', () => {
+    fetchMock.mockResolvedValue(null);
+
+    render(
+      <MemoryRouter>
+        <AppShell>
+          <p>工作区内容</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    const 设置 = screen.getByRole('link', { name: '设置' });
+    expect(设置).toHaveAttribute('href', '/settings');
+  });
+
+  it('备份与帮助入口标明尚未接入，不装样子', () => {
+    fetchMock.mockResolvedValue(null);
+
+    render(
+      <MemoryRouter>
+        <AppShell>
+          <p>工作区内容</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('button', { name: '备份' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '帮助' })).toBeDisabled();
+  });
+
+  it('顶栏的作品入口能打开作品抽屉', async () => {
+    fetchMock.mockResolvedValue(null);
+    artifactsMock.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter>
+        <AppShell>
+          <p>工作区内容</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '作品' }));
+
+    expect(await screen.findByRole('dialog', { name: '作品抽屉' })).toBeInTheDocument();
+  });
+
+  it('关掉抽屉不丢当前页面状态', async () => {
+    fetchMock.mockResolvedValue(null);
+    artifactsMock.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter>
+        <AppShell>
+          <p>工作区内容</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '作品' }));
+    await screen.findByRole('dialog', { name: '作品抽屉' });
+    await userEvent.click(screen.getByRole('button', { name: '关闭抽屉' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '作品抽屉' })).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('工作区内容')).toBeInTheDocument();
   });
 });

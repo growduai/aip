@@ -2,12 +2,15 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ArtifactDrawerProvider } from '../../app/providers/ArtifactDrawerProvider';
+import { ArtifactDrawer } from '../../components/drawers/ArtifactDrawer';
 import {
   createStudioTask,
   expressMultimodal,
   fetchArtifacts,
   fetchProvenance,
   listIdentityAssets,
+  readArtifactContent,
   runStudioTask,
   type MultimodalRun,
   type StudioRun,
@@ -36,6 +39,8 @@ vi.mock('../../services/studio', async (importOriginal) => {
     fetchProvenance: vi.fn(),
     expressMultimodal: vi.fn(),
     listIdentityAssets: vi.fn(),
+    readArtifactContent: vi.fn(),
+    exportArtifact: vi.fn(),
   };
 });
 
@@ -60,6 +65,7 @@ const artifactsMock = vi.mocked(fetchArtifacts);
 const provenanceMock = vi.mocked(fetchProvenance);
 const multimodalMock = vi.mocked(expressMultimodal);
 const assetsMock = vi.mocked(listIdentityAssets);
+const contentMock = vi.mocked(readArtifactContent);
 const tasksMock = vi.mocked(fetchTasks);
 const plansMock = vi.mocked(fetchRecoveryPlans);
 const detailMock = vi.mocked(fetchTaskDetail);
@@ -217,6 +223,15 @@ beforeEach(() => {
     artifacts: [产物({ modality: 'audio', content_ir_id: 'ir-1' })],
   } as MultimodalRun);
   assetsMock.mockResolvedValue([身份资产()]);
+  contentMock.mockResolvedValue({
+    artifact_id: 'art-1',
+    modality: 'text',
+    mime_type: 'text/markdown',
+    path: '/tmp/vpeople/data/assets/artifacts/art-1.txt',
+    size_bytes: 128,
+    text: '逻辑解码把字节流还原成源程序。',
+    data_base64: null,
+  });
   pauseMock.mockResolvedValue(任务({ status: 'paused' }));
   resumeMock.mockResolvedValue(任务({ status: 'pending' }));
   cancelMock.mockResolvedValue(任务({ status: 'cancelled' }));
@@ -226,14 +241,24 @@ beforeEach(() => {
 
 describe('创作工坊页面', () => {
   it('列出创作任务并显示状态标签', async () => {
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     expect(await screen.findByText('写一篇讲逻辑解码的技术文章')).toBeInTheDocument();
     expect(screen.getByText('状态：已完成')).toBeInTheDocument();
   });
 
   it('能力卡片全部解禁，不再标着待支持', async () => {
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     const 音频 = await screen.findByRole('button', { name: /音频生成/ });
     expect(音频).toBeEnabled();
@@ -245,7 +270,12 @@ describe('创作工坊页面', () => {
   });
 
   it('选中音频生成后默认带上音频模态', async () => {
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     await userEvent.click(await screen.findByRole('button', { name: /音频生成/ }));
 
@@ -254,7 +284,12 @@ describe('创作工坊页面', () => {
   });
 
   it('一次生成多种模态时把要求、模态与范围传过去', async () => {
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     await userEvent.click(await screen.findByRole('button', { name: /音频生成/ }));
     await userEvent.type(await screen.findByLabelText('创作要求'), '写一篇讲逻辑解码的文章');
@@ -271,7 +306,12 @@ describe('创作工坊页面', () => {
   });
 
   it('可以自己勾掉默认模态，按剩下的出活', async () => {
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     await userEvent.click(await screen.findByRole('button', { name: /音频生成/ }));
     await userEvent.click(screen.getByRole('checkbox', { name: '文本' }));
@@ -288,7 +328,12 @@ describe('创作工坊页面', () => {
   });
 
   it('多模态产出显示共享的内容中间层', async () => {
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     await userEvent.click(await screen.findByRole('button', { name: /图像创作/ }));
     await userEvent.type(await screen.findByLabelText('创作要求'), '画一张封面');
@@ -301,7 +346,12 @@ describe('创作工坊页面', () => {
   it('模态表达失败时把原因显示出来', async () => {
     multimodalMock.mockRejectedValue(new Error('身份资产授权已过期'));
 
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
     await userEvent.click(await screen.findByRole('button', { name: /图像创作/ }));
     await userEvent.type(await screen.findByLabelText('创作要求'), '画一张封面');
     await userEvent.click(screen.getByRole('button', { name: '一次生成多种模态' }));
@@ -310,7 +360,12 @@ describe('创作工坊页面', () => {
   });
 
   it('身份资产显示归属与授权期限', async () => {
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     expect(await screen.findByText('voice-1')).toBeInTheDocument();
     expect(
@@ -325,7 +380,12 @@ describe('创作工坊页面', () => {
       产物({ artifact_id: 'art-2', modality: 'image', title: '封面图' }),
     ]);
 
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
     await screen.findByText('逻辑解码');
 
     await userEvent.selectOptions(screen.getByLabelText('模态筛选'), 'image');
@@ -340,7 +400,12 @@ describe('创作工坊页面', () => {
       产物({ artifact_id: 'art-old', title: '旧作品', created_at: 四十天前 }),
     ]);
 
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
     await screen.findByText('旧作品');
 
     await userEvent.selectOptions(screen.getByLabelText('时间筛选'), '30d');
@@ -349,7 +414,12 @@ describe('创作工坊页面', () => {
   });
 
   it('填了创作要求后创建并运行任务', async () => {
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     await userEvent.type(await screen.findByLabelText('创作要求'), '写一篇技术文章');
     await userEvent.click(screen.getByRole('button', { name: '创建并运行' }));
@@ -361,7 +431,12 @@ describe('创作工坊页面', () => {
   });
 
   it('空白创作要求不发出去', async () => {
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     await userEvent.click(await screen.findByRole('button', { name: '创建并运行' }));
 
@@ -369,7 +444,12 @@ describe('创作工坊页面', () => {
   });
 
   it('任务详情显示步骤与冻结的模型', async () => {
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     await userEvent.click(await screen.findByRole('button', { name: '详情' }));
 
@@ -379,7 +459,12 @@ describe('创作工坊页面', () => {
   });
 
   it('任务可以暂停继续取消重试与删除', async () => {
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     await userEvent.click(await screen.findByRole('button', { name: '暂停' }));
     await waitFor(() => {
@@ -407,22 +492,32 @@ describe('创作工坊页面', () => {
     });
   });
 
-  it('作品可以查看溯源', async () => {
-    render(<StudioPage />);
+  it('点作品打开作品抽屉并看到溯源', async () => {
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
 
-    expect(await screen.findByText('产物溯源')).toBeInTheDocument();
-    expect(screen.getByText('供应方：local · 模型：mock-text')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: '作品抽屉' })).toBeInTheDocument();
+    expect(screen.getByText('溯源')).toBeInTheDocument();
     expect(screen.getByText('人格版本：rel-001')).toBeInTheDocument();
-    expect(screen.getByText('知识快照：ks-001')).toBeInTheDocument();
-    expect(screen.getByText('提示模板：studio-v1')).toBeInTheDocument();
+    expect(screen.getByText('模型：local / mock-text')).toBeInTheDocument();
+    expect(screen.getByText('模板版本：studio-v1')).toBeInTheDocument();
   });
 
   it('创作失败时把原因显示出来', async () => {
     createMock.mockRejectedValue(new Error('创作要求为空'));
 
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
     await userEvent.type(await screen.findByLabelText('创作要求'), '写一篇技术文章');
     await userEvent.click(screen.getByRole('button', { name: '创建并运行' }));
 
@@ -437,7 +532,12 @@ describe('创作工坊页面', () => {
       },
     ]);
 
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     expect(await screen.findByText('待恢复任务')).toBeInTheDocument();
     expect(screen.getByText('上次没写完的文章')).toBeInTheDocument();
@@ -459,7 +559,12 @@ describe('创作工坊页面', () => {
       },
     ]);
 
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
 
     expect(
       await screen.findByText(
@@ -478,7 +583,12 @@ describe('创作工坊页面', () => {
       },
     ]);
 
-    render(<StudioPage />);
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
     await userEvent.click(await screen.findByRole('button', { name: '继续执行' }));
 
     await waitFor(() => {

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -25,6 +25,8 @@ describe('应用根组件', () => {
 
     expect(screen.getByRole('navigation', { name: '一级导航' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
-    expect(screen.getAllByRole('link')).toHaveLength(8);
+    // 链接数按导航区算：顶栏还有个全局设置入口，不是一级导航。
+    const nav = screen.getByRole('navigation', { name: '一级导航' });
+    expect(within(nav).getAllByRole('link')).toHaveLength(8);
   });
 });

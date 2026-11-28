@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 
+import { useArtifactDrawer } from '../../app/providers/ArtifactDrawerProvider';
 import {
   createStudioTask,
   expressMultimodal,
   fetchArtifacts,
-  fetchProvenance,
   listIdentityAssets,
   runStudioTask,
   type MultimodalRun,
@@ -27,7 +27,6 @@ import {
   type Artifact,
   type IdentityAsset,
   type Modality,
-  type Provenance,
   type Task,
 } from '../../services/model';
 
@@ -89,6 +88,7 @@ const TIME_OPTIONS: { value: TimeFilter; label: string }[] = [
  *   它们共享同一份内容中间层（`kernel.md` §13.6）。
  */
 export function StudioPage() {
+  const { openDrawer } = useArtifactDrawer();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [assets, setAssets] = useState<IdentityAsset[]>([]);
@@ -101,7 +101,6 @@ export function StudioPage() {
   const [run, setRun] = useState<StudioRun | null>(null);
   const [multimodal, setMultimodal] = useState<MultimodalRun | null>(null);
   const [detail, setDetail] = useState<TaskDetail | null>(null);
-  const [provenance, setProvenance] = useState<Provenance | null>(null);
   const [plans, setPlans] = useState<RecoveryPlan[]>([]);
   const [modalityFilter, setModalityFilter] = useState<Modality | 'all'>('all');
   const [timeFilter, setTimeFilter] = useState<TimeFilter>('all');
@@ -194,15 +193,6 @@ export function StudioPage() {
       setDetail(await fetchTaskDetail(taskId));
     } catch (错误) {
       setNotice(`读取详情失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
-    }
-  }
-
-  async function 查看溯源(artifactId: string) {
-    setNotice('');
-    try {
-      setProvenance(await fetchProvenance(artifactId));
-    } catch (错误) {
-      setNotice(`读取溯源失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
     }
   }
 
@@ -408,7 +398,11 @@ export function StudioPage() {
               </ul>
               <ul className="studio-detail-artifacts">
                 {detail.artifacts.map((artifact) => (
-                  <li key={artifact.artifact_id}>{artifact.path}</li>
+                  <li key={artifact.artifact_id}>
+                    <button type="button" onClick={() => openDrawer(artifact)}>
+                      {artifact.path}
+                    </button>
+                  </li>
                 ))}
               </ul>
             </div>
@@ -416,7 +410,12 @@ export function StudioPage() {
         </section>
 
         <section className="page-region" aria-label="我的作品">
-          <h2 className="page-region-title">我的作品</h2>
+          <div className="studio-region-header">
+            <h2 className="page-region-title">我的作品</h2>
+            <button type="button" onClick={() => openDrawer()}>
+              查看全部
+            </button>
+          </div>
 
           <div className="studio-filters">
             <label htmlFor="studio-filter-modality">模态筛选</label>
@@ -450,7 +449,7 @@ export function StudioPage() {
           <ul className="studio-artifact-grid">
             {作品.map((artifact) => (
               <li key={artifact.artifact_id} className="studio-artifact">
-                <button type="button" onClick={() => void 查看溯源(artifact.artifact_id)}>
+                <button type="button" onClick={() => openDrawer(artifact)}>
                   <span className="studio-artifact-cover" aria-hidden="true">
                     {MODALITY_LABELS[artifact.modality] ?? artifact.modality}
                   </span>
@@ -464,24 +463,6 @@ export function StudioPage() {
               </li>
             ))}
           </ul>
-
-          {provenance ? (
-            <div className="studio-provenance">
-              <h3 className="studio-provenance-title">产物溯源</h3>
-              <p className="studio-provenance-meta">
-                供应方：{provenance.provider_id ?? '未记录'} · 模型：{provenance.model_id ?? '未记录'}
-              </p>
-              <p className="studio-provenance-meta">
-                人格版本：{provenance.persona_release_id ?? '未记录'}
-              </p>
-              <p className="studio-provenance-meta">
-                知识快照：{provenance.knowledge_snapshot_id ?? '未记录'}
-              </p>
-              <p className="studio-provenance-meta">
-                提示模板：{provenance.prompt_template_version ?? '未记录'}
-              </p>
-            </div>
-          ) : null}
         </section>
       </div>
     </div>
