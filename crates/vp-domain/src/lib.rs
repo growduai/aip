@@ -5,6 +5,7 @@
 //! 也不直接依赖任何具体模型供应商。
 
 pub mod artifact;
+pub mod content_ir;
 pub mod conversation;
 pub mod feedback;
 pub mod governance;
