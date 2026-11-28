@@ -9,7 +9,7 @@
 use chrono::{Duration, TimeZone, Utc};
 use vp_domain::artifact::Modality;
 use vp_domain::expression_asset::{
-    AssetKind, AssetLicense, AssetParams, IdentityAsset, LicenseError, VisualParams, VoiceParams,
+    IdentityAssetKind, AssetLicense, AssetParams, IdentityAsset, LicenseError, VisualParams, VoiceParams,
 };
 
 fn 时刻(偏移秒: i64) -> chrono::DateTime<Utc> {
@@ -30,7 +30,7 @@ fn 授权() -> AssetLicense {
 fn 声音资产() -> IdentityAsset {
     IdentityAsset::new(
         "voice-001",
-        AssetKind::Voice,
+        IdentityAssetKind::Voice,
         AssetParams::Voice(VoiceParams {
             base_frequency: 180.0,
             speech_rate: 5.0,
@@ -44,7 +44,7 @@ fn 声音资产() -> IdentityAsset {
 fn 视觉资产() -> IdentityAsset {
     IdentityAsset::new(
         "visual-001",
-        AssetKind::Visual,
+        IdentityAssetKind::Visual,
         AssetParams::Visual(VisualParams {
             primary_color: "#2F6F4F".to_string(),
             palette: vec!["#2F6F4F".to_string(), "#F2F4F3".to_string()],
@@ -65,7 +65,7 @@ fn 构造得出来的资产能通过校验() {
 fn 资产标识为空时不合法() {
     let 结果 = IdentityAsset::new(
         "  ",
-        AssetKind::Voice,
+        IdentityAssetKind::Voice,
         AssetParams::Voice(VoiceParams {
             base_frequency: 180.0,
             speech_rate: 5.0,
@@ -81,7 +81,7 @@ fn 资产标识为空时不合法() {
 fn 资产类型与参数对不上时不合法() {
     let 结果 = IdentityAsset::new(
         "voice-002",
-        AssetKind::Voice,
+        IdentityAssetKind::Voice,
         AssetParams::Visual(VisualParams {
             primary_color: "#000000".to_string(),
             palette: vec![],
@@ -100,7 +100,7 @@ fn 授权没有所有者时不合法() {
 
     let 结果 = IdentityAsset::new(
         "voice-003",
-        AssetKind::Voice,
+        IdentityAssetKind::Voice,
         AssetParams::Voice(VoiceParams {
             base_frequency: 180.0,
             speech_rate: 5.0,

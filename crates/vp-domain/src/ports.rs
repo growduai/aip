@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::artifact::{Artifact, Provenance};
 use crate::conversation::{Conversation, Message};
+use crate::expression_asset::{IdentityAsset, IdentityAssetKind};
 use crate::feedback::{FeedbackCategory, FeedbackEvent};
 use crate::governance::{
     AuditEvent, ChangeProposal, Evaluation, ProposalStatus, ReleaseRecord,
@@ -167,6 +168,36 @@ pub trait ArtifactRepository {
 
     /// 列出某个数字人全部产物的溯源，按溯源创建时间倒序。
     fn list_provenance(&self, person_id: &str) -> Result<Vec<Provenance>, RepositoryError>;
+}
+
+/// 身份资产仓储。
+///
+/// 声音与视觉身份资产是**文件**，不是数据库行：它们要能整份拷走、
+/// 整份校验，授权信息也跟着一份资产走
+/// （`kernel.md` §13.6、`docs/design-alignment-v1.0.md` 缺口 G-04）。
+///
+/// 资产可版本化：同一份身份可以有多个版本，用哪一版由执行上下文决定。
+pub trait IdentityAssetRepository {
+    /// 列出身份资产。给类型就只列该类型的。
+    ///
+    /// 列出的是**全部版本**：哪个版本在用，由调用方按上下文挑。
+    fn list_assets(
+        &self,
+        kind: Option<IdentityAssetKind>,
+    ) -> Result<Vec<IdentityAsset>, RepositoryError>;
+
+    /// 读出某个身份资产的某一版。
+    fn load_asset(
+        &self,
+        asset_id: &str,
+        version: u32,
+    ) -> Result<Option<IdentityAsset>, RepositoryError>;
+
+    /// 保存一个身份资产。
+    ///
+    /// 同一个资产标识与版本的重复保存是覆盖写入；
+    /// 同一资产的新版本与旧版本并存。
+    fn save_asset(&self, asset: &IdentityAsset) -> Result<(), RepositoryError>;
 }
 
 /// 技能仓储。

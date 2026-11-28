@@ -19,21 +19,25 @@ use sha2::{Digest, Sha256};
 use crate::artifact::Modality;
 
 /// 身份资产类型。
+///
+/// 叫「身份资产类型」而不是「资产类型」：人格那边已经有一个
+/// `AssetKind`（Identity / Tone / Stance / Taste），两个同名枚举
+/// 在同一层里迟早撞车（`kernel.md` §13.6）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum AssetKind {
+pub enum IdentityAssetKind {
     /// 声音资产：音色、语速。
     Voice,
     /// 视觉资产：主色、配色、构图。
     Visual,
 }
 
-impl AssetKind {
+impl IdentityAssetKind {
     /// 稳定标识，用于持久化与跨文档契约。
     pub fn as_str(&self) -> &'static str {
         match self {
-            AssetKind::Voice => "voice",
-            AssetKind::Visual => "visual",
+            IdentityAssetKind::Voice => "voice",
+            IdentityAssetKind::Visual => "visual",
         }
     }
 
@@ -42,8 +46,8 @@ impl AssetKind {
     /// 声音资产用于音频，视频里也带声音；视觉资产用于图片与视频。
     pub fn 默认模态(&self) -> Vec<Modality> {
         match self {
-            AssetKind::Voice => vec![Modality::Audio, Modality::Video],
-            AssetKind::Visual => vec![Modality::Image, Modality::Video],
+            IdentityAssetKind::Voice => vec![Modality::Audio, Modality::Video],
+            IdentityAssetKind::Visual => vec![Modality::Image, Modality::Video],
         }
     }
 }
@@ -203,7 +207,7 @@ pub struct IdentityAsset {
     /// 资产标识。
     pub asset_id: String,
     /// 资产类型。
-    pub kind: AssetKind,
+    pub kind: IdentityAssetKind,
     /// 版本号，从 1 开始。
     pub version: u32,
     /// 参数的校验和：同参数同校验和，参数变了校验和就变。
@@ -223,7 +227,7 @@ impl IdentityAsset {
     /// 参数和校验和必须对得上，否则「可追溯」就是空话。
     pub fn new(
         asset_id: impl Into<String>,
-        kind: AssetKind,
+        kind: IdentityAssetKind,
         params: AssetParams,
         license: AssetLicense,
     ) -> Result<Self, AssetError> {
@@ -250,7 +254,7 @@ impl IdentityAsset {
         }
         let 对得上 = matches!(
             (&self.kind, &self.params),
-            (AssetKind::Voice, AssetParams::Voice(_)) | (AssetKind::Visual, AssetParams::Visual(_))
+            (IdentityAssetKind::Voice, AssetParams::Voice(_)) | (IdentityAssetKind::Visual, AssetParams::Visual(_))
         );
         if !对得上 {
             return Err(AssetError::KindMismatch {
