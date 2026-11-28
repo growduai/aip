@@ -110,6 +110,9 @@ impl ModalityAdapter for VideoAdapter {
 ///
 /// 一行一个镜头：「序号. 小节标题 —— 要点1；要点2」。
 /// 供应方照着念就行。
+///
+/// 一个段落都没有时（知识一条没命中），导语就是全部素材：
+/// 投影要是空的，供应方连请求都发不出去，视频这一模态就废了。
 fn 分镜脚本(ir: &ContentIr) -> String {
     let mut 行: Vec<String> = Vec::new();
 
@@ -117,12 +120,23 @@ fn 分镜脚本(ir: &ContentIr) -> String {
         行.push(format!("{}. {} —— {}", 序号 + 1, 段.heading.trim(), 旁白(段)));
     }
 
+    if 行.is_empty() {
+        if !ir.summary.trim().is_empty() {
+            行.push(ir.summary.trim().to_string());
+        } else if !ir.title.trim().is_empty() {
+            行.push(ir.title.trim().to_string());
+        }
+    }
+
     行.join("\n")
 }
 
 /// 镜头表：内容中间层的每个段落一个镜头。
+///
+/// 没有段落时出一个兜底镜头：标题当小节，导语当旁白。
 fn 镜头们(ir: &ContentIr) -> Vec<serde_json::Value> {
-    ir.sections
+    let 镜头 = ir
+        .sections
         .iter()
         .enumerate()
         .map(|(序号, 段)| {
@@ -134,7 +148,23 @@ fn 镜头们(ir: &ContentIr) -> Vec<serde_json::Value> {
                 "duration_seconds": 时长(&旁白),
             })
         })
-        .collect()
+        .collect::<Vec<_>>();
+
+    if !镜头.is_empty() {
+        return 镜头;
+    }
+
+    let 旁白 = if ir.summary.trim().is_empty() {
+        ir.title.trim().to_string()
+    } else {
+        ir.summary.trim().to_string()
+    };
+    vec![serde_json::json!({
+        "index": 1,
+        "heading": ir.title.trim(),
+        "narration": 旁白,
+        "duration_seconds": 时长(&旁白),
+    })]
 }
 
 /// 这一镜念什么：有关键点就念关键点，没有就念正文首句。

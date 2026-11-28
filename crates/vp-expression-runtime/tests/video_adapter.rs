@@ -263,3 +263,44 @@ fn 分镜脚本投影出镜头行() {
     assert!(投影.contains("2. 语法树 —— 控制流要单独还原"));
     assert!(!投影.contains("这一段正文不该被念出来"), "正文不进旁白");
 }
+
+/// 知识一条都没命中时的内容中间层：只有标题与导语。
+fn 空内容中间层() -> ContentIr {
+    ContentIr::new(
+        "ir-002",
+        "只有标题",
+        "只有导语",
+        vec![],
+        String::new(),
+    )
+    .expect("构造空内容中间层")
+}
+
+#[test]
+fn 内容中间层没有段落时投影也不能是空的() {
+    let 投影 = VideoAdapter.project(Some(&空内容中间层()));
+
+    assert!(
+        !投影.trim().is_empty(),
+        "知识没命中时也得有话可说，不然供应方连请求都发不出去"
+    );
+    assert!(投影.contains("只有导语"), "导语就是这时候的全部素材：{投影}");
+}
+
+#[test]
+fn 没有段落时也要出一个镜头() {
+    let 资产 = AssetBundle {
+        voice: None,
+        visual: Some(视觉资产("#1B3A5C")),
+    };
+
+    let 字节 = VideoAdapter
+        .render("稿件", Some(&空内容中间层()), &上下文(&资产, &[]))
+        .expect("渲染应当成功");
+    let 清单: serde_json::Value = serde_json::from_slice(&字节).expect("分镜清单得能解析");
+
+    let 镜头 = 清单["shots"].as_array().expect("得有镜头列表");
+    assert_eq!(镜头.len(), 1, "没段落也要有镜头");
+    assert_eq!(镜头[0]["heading"], "只有标题");
+    assert_eq!(镜头[0]["narration"], "只有导语");
+}
