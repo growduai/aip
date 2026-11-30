@@ -1897,6 +1897,38 @@ def check_skill_choice_contract(root: Path, files: dict[str, str], rep: Report) 
     rep.check("用这个技能做下面的活儿" in ui, "ui.md: 写了能指定技能")
 
 
+def check_empowerment_loop_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """「越攒越多」这条链要有端到端测试。
+
+    单点都测过了，整链没测过——链子上哪一环断了，只有走一遍才知道。
+
+    依据 `ui.md` §4.1.3 与 §4.7.4.1。
+    """
+    print("\n[43] 端到端测试（整条链走一遍）")
+
+    端到端 = root / "apps" / "desktop" / "src-tauri" / "tests" / "empowerment_loop.rs"
+    if 端到端.exists():
+        内容 = 端到端.read_text(encoding="utf-8")
+        rep.check(
+            "propose_skill_from_task_of" in 内容,
+            "代码: 端到端测试走完了沉淀这条链",
+        )
+        rep.check(
+            "publish_skill_proposal_of" in 内容,
+            "代码: 端到端测试走到了技能发布",
+        )
+        rep.check(
+            "toggle_skill_of" in 内容,
+            "代码: 端到端测试走到了启用",
+        )
+        rep.check(
+            "send_message_with_skill_of" in 内容,
+            "代码: 端到端测试走到了指定技能发送",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/tests/empowerment_loop.rs")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1955,6 +1987,7 @@ def main() -> int:
         check_tool_settings_contract(root, files, rep)
         check_skill_pick_rule_contract(root, files, rep)
         check_skill_choice_contract(root, files, rep)
+        check_empowerment_loop_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
