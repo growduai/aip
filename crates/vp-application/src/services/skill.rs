@@ -107,6 +107,39 @@ impl<'a> SkillService<'a> {
     ///
     /// 工作流坏了就报错——不能当成「这个技能不服务这个任务类型」，
     /// 那会把配置错误藏起来。
+    /// 挑一个**指定的**技能。
+    ///
+    /// 用户明确点了哪个就用哪个，不再按任务类型猜。
+    /// 停用的技能挑不到——停用了就是不用。
+    pub fn 挑指定技能(&self, skill_id: &str) -> Result<Option<SkillSelection>, SkillServiceError> {
+        let Some(skill) = self
+            .skills
+            .list_skills(true)?
+            .into_iter()
+            .find(|一项| 一项.skill_id == skill_id)
+        else {
+            return Ok(None);
+        };
+        let Some(version) = self.skills.latest_version(skill_id)? else {
+            return Ok(None);
+        };
+        let Some(workflow) = version.workflow.as_deref() else {
+            return Ok(None);
+        };
+        let 解析 = SkillWorkflow::parse(workflow)?;
+        let 计划 = if 解析.steps.is_empty() {
+            None
+        } else {
+            Some(TaskPlan::from_workflow(workflow)?)
+        };
+        Ok(Some(SkillSelection {
+            skill_id: skill.skill_id.clone(),
+            版本: version.version.clone(),
+            引用: version.as_ref(),
+            计划,
+        }))
+    }
+
     pub fn 挑技能(&self, task_type: &str) -> Result<Option<SkillSelection>, SkillServiceError> {
         // 候选里留「最近动过」的那一个。
         let mut 候选: Option<(Skill, SkillVersion)> = None;

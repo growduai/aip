@@ -211,7 +211,7 @@ describe('对话页面', () => {
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     await waitFor(() => {
-      expect(sendMock).toHaveBeenCalledWith('c-1', '逻辑解码怎么用？');
+      expect(sendMock).toHaveBeenCalledWith('c-1', '逻辑解码怎么用？', undefined);
     });
     expect(await screen.findByText('逻辑解码把字节流还原成源程序。')).toBeInTheDocument();
     expect(await screen.findByText('引用：k-1')).toBeInTheDocument();

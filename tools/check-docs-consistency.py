@@ -1850,6 +1850,53 @@ def check_skill_pick_rule_contract(root: Path, files: dict[str, str], rep: Repor
     rep.check("最近动过的技能先用" in ui, "ui.md: 写了挑技能的规则")
 
 
+def check_skill_choice_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """派活时能指定用哪个技能。
+
+    技能是主线，但技能一直是被**挑**出来的：用户点了哪个技能，
+    也得能用那个——不然「它会什么」这条线只剩看的份。
+
+    依据 `ui.md` §4.1.3 的「详情面板·技能详情」。
+    """
+    print("\n[42] 指定技能（点了哪个就用哪个）")
+    ui = files.get(UI, "")
+
+    服务 = root / "crates" / "vp-application" / "src" / "services" / "skill.rs"
+    if 服务.exists():
+        内容 = 服务.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 挑指定技能(" in 内容,
+            "代码: 能挑一个指定的技能",
+            "只会按任务类型挑的话，用户点了哪个技能也没用",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/skill.rs")
+
+    对话 = root / "crates" / "vp-application" / "src" / "services" / "chat.rs"
+    if 对话.exists():
+        内容 = 对话.read_text(encoding="utf-8")
+        rep.check("pub fn with_skill(" in 内容, "代码: 对话服务能接住指定的技能")
+        rep.check("挑指定技能(" in 内容, "代码: 指定了就用他指定的")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/chat.rs")
+
+    桌面 = root / "apps" / "desktop" / "src-tauri" / "src" / "chat.rs"
+    if 桌面.exists():
+        内容 = 桌面.read_text(encoding="utf-8")
+        rep.check("skill_id: Option<String>" in 内容, "代码: 桌面命令带 skill_id")
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/chat.rs")
+
+    详情 = root / "apps" / "desktop" / "src" / "pages" / "main" / "SkillDetail.tsx"
+    if 详情.exists():
+        内容 = 详情.read_text(encoding="utf-8")
+        rep.check("用这个技能做下面的活儿" in 内容, "代码: 技能详情里有选用入口")
+    else:
+        rep.check(False, "代码: 存在 SkillDetail.tsx")
+
+    rep.check("用这个技能做下面的活儿" in ui, "ui.md: 写了能指定技能")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1907,6 +1954,7 @@ def main() -> int:
         check_tool_registry_contract(root, files, rep)
         check_tool_settings_contract(root, files, rep)
         check_skill_pick_rule_contract(root, files, rep)
+        check_skill_choice_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

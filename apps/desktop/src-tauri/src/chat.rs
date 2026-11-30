@@ -107,8 +107,9 @@ pub fn send_message(
     state: State<'_, AppState>,
     conversation_id: String,
     content: String,
+    skill_id: Option<String>,
 ) -> Result<ChatTurn, String> {
-    send_message_of(&state, conversation_id, content)
+    send_message_with_skill_of(&state, conversation_id, content, skill_id)
 }
 
 /// 发一条消息。
@@ -120,12 +121,25 @@ pub fn send_message_of(
     conversation_id: String,
     content: String,
 ) -> Result<ChatTurn, String> {
+    send_message_with_skill_of(state, conversation_id, content, None)
+}
+
+/// 发一条消息，并指定用哪个技能。
+///
+/// 指定了就用他指定的——用户点了哪个技能，就用哪个，不再按任务类型猜。
+pub fn send_message_with_skill_of(
+    state: &AppState,
+    conversation_id: String,
+    content: String,
+    skill_id: Option<String>,
+) -> Result<ChatTurn, String> {
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
     let 服务 = ChatService::new(&环境)
         .with_skills(&*仓储.skills)
-        .with_memory(&*仓储.memory);
+        .with_memory(&*仓储.memory)
+        .with_skill(skill_id);
 
     let 结局 = 服务
         .send_message(&conversation_id, &content)

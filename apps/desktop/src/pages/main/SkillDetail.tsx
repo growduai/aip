@@ -12,14 +12,27 @@ import type { SkillView } from '../../services/skill';
 export function SkillDetail({
   技能,
   版本列表,
+  正在用,
+  onUse,
 }: {
   技能: SkillView;
   版本列表: SkillVersion[];
+  /** 这个技能是不是当前的「就它了」。 */
+  正在用: boolean;
+  /** 选用这个技能。 */
+  onUse: () => void;
 }) {
   return (
     <>
       <h3 className="page-region-subtitle">技能详情</h3>
       <p className="main-detail-name">{技能.display_name}</p>
+      {正在用 ? (
+        <p className="main-detail-meta">当前技能：接下来的活儿用它</p>
+      ) : (
+        <button type="button" className="main-use-skill" onClick={onUse}>
+          用这个技能做下面的活儿
+        </button>
+      )}
       {技能.description !== '' ? (
         <p className="main-detail-desc">{技能.description}</p>
       ) : null}

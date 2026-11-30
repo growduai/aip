@@ -61,6 +61,8 @@ pub struct ChatService<'a> {
     skills: Option<&'a dyn SkillRepository>,
     /// 记忆仓储。没挂上的话不检索记忆，执行上下文里的记忆选择就是空的。
     memory: Option<&'a dyn MemoryRepository>,
+    /// 用户明确指定的技能。留空就按任务类型挑。
+    skill_id: Option<String>,
 }
 
 impl<'a> ChatService<'a> {
@@ -68,6 +70,7 @@ impl<'a> ChatService<'a> {
         Self {
             env,
             skills: None,
+            skill_id: None,
             memory: None,
         }
     }
@@ -86,6 +89,14 @@ impl<'a> ChatService<'a> {
     /// 挂上之后，这次对话会按用户说的话检索长期记忆，
     /// 选中的记忆进执行上下文（标识与版本），
     /// 正文也跟着进提示——数字人才真的「用记忆说话」。
+    /// 指定用哪个技能。
+    ///
+    /// 留空就按任务类型挑（`SkillService::挑技能`）。
+    pub fn with_skill(mut self, skill_id: Option<String>) -> Self {
+        self.skill_id = skill_id;
+        self
+    }
+
     pub fn with_memory(mut self, memory: &'a dyn MemoryRepository) -> Self {
         self.memory = Some(memory);
         self
@@ -230,10 +241,16 @@ impl<'a> ChatService<'a> {
             None => Vec::new(),
         };
 
-        // 挑技能：工作流说它服务这个任务类型，就用它。
+        // 挑技能：用户指定了就用他指定的，没指定就按任务类型挑。
         // 挑不到就不填——执行上下文里的技能版本该是空的。
         let 技能 = match self.skills {
-            Some(仓储) => crate::services::skill::SkillService::new(仓储).挑技能(task_type)?,
+            Some(仓储) => {
+                let 服务 = crate::services::skill::SkillService::new(仓储);
+                match self.skill_id.as_deref() {
+                    Some(技能标识) => 服务.挑指定技能(技能标识)?,
+                    None => 服务.挑技能(task_type)?,
+                }
+            }
             None => None,
         };
 

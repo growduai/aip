@@ -34,7 +34,9 @@ import { useChat } from '../chat/useChat';
  * 靠谱得多。想直接说也行（「把立场改得更谨慎」），但那是补充，不是唯一入口。
  */
 export function MainPage() {
-  const chat = useChat();
+  /** 当前技能：接下来的活儿用它。null = 不指定，按任务类型挑。 */
+  const [当前技能, set当前技能] = useState<string | null>(null);
+  const chat = useChat(当前技能);
   const [技能, set技能] = useState<SkillView[]>([]);
   const [会话列表, set会话列表] = useState<Conversation[]>([]);
   const [任务列表, set任务列表] = useState<Task[]>([]);
@@ -244,6 +246,15 @@ export function MainPage() {
             ))}
           </ul>
 
+          {当前技能 !== null ? (
+            <p className="main-current-skill">
+              当前技能：{技能.find((一项) => 一项.skill_id === 当前技能)?.display_name ?? 当前技能}
+              <button type="button" onClick={() => set当前技能(null)}>
+                不指定
+              </button>
+            </p>
+          ) : null}
+
           <GlobalInput
             id="main-input"
             label="派个活，或说句话"
@@ -262,6 +273,8 @@ export function MainPage() {
             <SkillDetail
               技能={技能.find((一项) => 一项.skill_id === 选中技能) ?? 技能[0]}
               版本列表={版本列表}
+              正在用={当前技能 === 选中技能}
+              onUse={() => set当前技能(选中技能)}
             />
           ) : (
             <>

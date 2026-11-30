@@ -256,7 +256,7 @@ describe('主界面', () => {
     await userEvent.type(输入框, '读一遍这个仓库');
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
-    await waitFor(() => expect(sendMock).toHaveBeenCalledWith('c-1', '读一遍这个仓库'));
+    await waitFor(() => expect(sendMock).toHaveBeenCalledWith('c-1', '读一遍这个仓库', undefined));
   });
 
   it('点技能能在详情面板看到契约与版本历史', async () => {
@@ -341,5 +341,40 @@ describe('主界面', () => {
 
     expect(await screen.findByText(/读不到：技能/)).toBeInTheDocument();
     expect(await screen.findByText('Growdu')).toBeInTheDocument();
+  });
+
+  it('点「用这个技能」后发消息会带上这个技能', async () => {
+    sendMock.mockResolvedValue({ task: 任务, steps: [], context: null, artifacts: [] } as never);
+    渲染主界面();
+
+    // 先选中技能，再选用它。
+    await userEvent.click(await screen.findByRole('button', { name: /知识问答/ }));
+    await userEvent.click(await screen.findByRole('button', { name: '用这个技能做下面的活儿' }));
+
+    expect(
+      await screen.findByText('当前技能：接下来的活儿用它'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/当前技能：知识问答/)).toBeInTheDocument();
+
+    const 输入框 = screen.getByLabelText('派个活，或说句话');
+    await userEvent.type(输入框, '读一遍这个仓库');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await waitFor(() => expect(sendMock).toHaveBeenCalled());
+    expect(
+      sendMock.mock.calls.some((调用) => 调用[2] === 's-1'),
+      '发消息要带上选中的技能',
+    );
+  });
+
+  it('可以取消选用', async () => {
+    渲染主界面();
+
+    await userEvent.click(await screen.findByRole('button', { name: /知识问答/ }));
+    await userEvent.click(await screen.findByRole('button', { name: '用这个技能做下面的活儿' }));
+    expect(screen.getByText(/当前技能：知识问答/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '不指定' }));
+    await waitFor(() => expect(screen.queryByText(/当前技能：知识问答/)).toBeNull());
   });
 });

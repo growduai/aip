@@ -444,3 +444,85 @@ fn 执行上下文记得住这次用了哪些工具版本() {
         "对话要走检索与生成两步：{工具名们:?}"
     );
 }
+
+#[test]
+fn 指定了技能就用那个技能() {
+    use vp_domain::ports::SkillRepository;
+    use vp_domain::skill::{Skill, SkillVersion};
+
+    let (_dir, conn) = 实例!();
+    let provider = MockProvider::new();
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
+    let skill_repo = vp_storage::repository::SqliteSkillRepository::new(&conn);
+
+    // 两个技能都服务 chat：一个内置的，一个沉淀的。
+    for (技能标识, 版本) in [("skill-chat", "1.0.0"), ("learned-chat", "1.0.0")] {
+        let 技能 = Skill::new(技能标识, 技能标识, "说一段").expect("技能参数应当合法");
+        skill_repo.save_skill(&技能).expect("保存技能应当成功");
+        let mut 版本记录 = SkillVersion::new(
+            format!("{技能标识}-{版本}"),
+            技能标识,
+            版本,
+        )
+        .expect("版本参数应当合法");
+        版本记录.workflow = Some(
+            r#"{"task_types": ["chat"], "steps": [{"name": "写", "tool": "expression.generate", "input": "{request}"}]}"#
+                .to_string(),
+        );
+        skill_repo
+            .save_version(&版本记录)
+            .expect("保存版本应当成功");
+    }
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let persona = PersonaRuntime::new(&persona_repo);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let artifact_repo = SqliteArtifactRepository::new(&conn);
+    let conversation_repo = SqliteConversationRepository::new(&conn);
+    let knowledge_repo = SqliteKnowledgeRepository::new(&conn);
+    let search_repo = SqliteKnowledgeSearchRepository::new(&conn);
+
+    let env = ExecutionEnv {
+        persona: &persona,
+        tasks: &task_repo,
+        artifacts: &artifact_repo,
+        conversations: &conversation_repo,
+        knowledge: &knowledge_repo,
+        knowledge_search: &search_repo,
+        provider: &provider,
+        text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
+        tools: None,
+        rerank: None,
+        assets_dir: _dir.path().join("assets"),
+    };
+    // 明确指定用沉淀的那个技能。
+    let service = ChatService::new(&env)
+        .with_skills(&skill_repo)
+        .with_skill(Some("learned-chat".into()));
+
+    let conversation = service
+        .create_conversation("v-people-growdu", None)
+        .expect("开一段对话");
+    let 结局 = service
+        .send_message(&conversation.conversation_id, "逻辑解码怎么用？")
+        .expect("发送应当成功");
+
+    let 上下文 = task_repo
+        .load_context(&结局.task.task_id)
+        .expect("读取应当成功")
+        .expect("上下文已经落库");
+
+    assert_eq!(
+        上下文.skill_versions.len(),
+        1,
+        "用了技能就该记进执行上下文：{:?}",
+        上下文.skill_versions
+    );
+    assert_eq!(
+        上下文.skill_versions[0].skill_id, "learned-chat",
+        "指定了哪个就用哪个"
+    );
+}

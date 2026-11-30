@@ -61,6 +61,7 @@ export async function fetchMessages(conversationId: string): Promise<Message[]> 
 export async function sendMessage(
   conversationId: string,
   content: string,
+  skillId?: string,
 ): Promise<ChatTurn> {
-  return await invoke<ChatTurn>(contract.commands.send, { conversationId, content });
+  return await invoke<ChatTurn>(contract.commands.send, { conversationId, content, skillId });
 }

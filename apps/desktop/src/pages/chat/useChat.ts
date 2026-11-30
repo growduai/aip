@@ -54,7 +54,7 @@ function use引用(messages: Message[]) {
 }
 
 /** 会话状态与动作。 */
-export function useChat(): 会话 {
+export function useChat(skillId?: string | null): 会话 {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -129,7 +129,7 @@ export function useChat(): 会话 {
       setSending(true);
       setNotice('');
       try {
-        const 回合 = await sendMessage(current, content);
+        const 回合 = await sendMessage(current, content, skillId ?? undefined);
         setMessages(await fetchMessages(current));
         setConversations(await 刷新会话());
         setInput('');
@@ -140,7 +140,7 @@ export function useChat(): 会话 {
         setSending(false);
       }
     },
-    [input, current, sending, 刷新会话],
+    [input, current, sending, 刷新会话, skillId],
   );
 
   const 引用 = use引用(messages);
