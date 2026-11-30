@@ -822,6 +822,130 @@ def check_source_encoding(root: Path, rep: Report) -> None:
     rep.check(not 坏, "源码: 没有替换字符", f"{坏[:5]}")
 
 
+# V1.0 交付清单 → 每项在代码里的标记。
+#
+# 清单不是许愿池：勾上的项，代码里必须找得到对应的东西。
+# 全靠人记，迟早会记错——所以每项都挂一个代码标记，守卫逐条查。
+交付清单: list[tuple[str, list[tuple[str, str]]]] = [
+    ("macOS 桌面安装包（首发平台）", []),
+    ("v-people 桌面应用源代码和可构建工程", [
+        ("apps/desktop/src-tauri/Cargo.toml", 'name = "v-people-desktop"'),
+        ("apps/desktop/src-tauri/tauri.conf.json", '"productName"'),
+    ]),
+    ("首次启动向导和单实例初始化", [
+        ("crates/vp-storage/src/instance_lock.rs", "pub fn acquire"),
+        ("apps/desktop/src-tauri/src/setup.rs", "get_setup_status"),
+    ]),
+    ("SQLite schema 与 migration", [
+        ("migrations/001_initial.sql", "CREATE TABLE app_meta"),
+        ("crates/vp-storage/src/sqlite/migrate.rs", "pub fn apply_migrations"),
+    ]),
+    ("本地文件资产管理模块", [
+        ("crates/vp-storage/src/repository/identity_asset.rs", "FileIdentityAssetRepository"),
+        ("apps/desktop/src-tauri/src/lib.rs", "studio::export_artifact"),
+    ]),
+    ("Persona 编辑、版本发布和回滚", [
+        ("apps/desktop/src-tauri/src/lib.rs", "persona::publish_persona"),
+        ("apps/desktop/src-tauri/src/lib.rs", "persona::rollback_persona"),
+    ]),
+    ("Chat 与本地会话历史", [
+        ("apps/desktop/src-tauri/src/lib.rs", "chat::send_message"),
+        ("apps/desktop/src-tauri/src/lib.rs", "chat::list_messages"),
+    ]),
+    ("文档导入、知识检索和来源展示", [
+        ("apps/desktop/src-tauri/src/lib.rs", "knowledge::import_knowledge_file"),
+        ("apps/desktop/src-tauri/src/lib.rs", "knowledge::search_knowledge"),
+    ]),
+    ("长期记忆查看、确认、修订和删除", [
+        ("apps/desktop/src-tauri/src/lib.rs", "memory::confirm_memory"),
+        ("apps/desktop/src-tauri/src/lib.rs", "memory::revise_memory"),
+        ("apps/desktop/src-tauri/src/lib.rs", "memory::expire_memory"),
+    ]),
+    ("Agent Runtime 与至少两个可用 Skill", [
+        ("apps/desktop/src-tauri/src/skill.rs", "种下内置技能"),
+    ]),
+    ("任务列表、进度、取消、重试和恢复", [
+        ("apps/desktop/src-tauri/src/lib.rs", "task::cancel_task"),
+        ("apps/desktop/src-tauri/src/lib.rs", "task::retry_task"),
+        ("apps/desktop/src-tauri/src/lib.rs", "task::recover_tasks"),
+    ]),
+    ("Artifact 管理和 Provenance", [
+        ("apps/desktop/src-tauri/src/lib.rs", "studio::get_artifact_provenance"),
+        ("apps/desktop/src-tauri/src/lib.rs", "studio::list_artifacts"),
+    ]),
+    ("Feedback Event 与 Change Proposal", [
+        ("apps/desktop/src-tauri/src/lib.rs", "governance::record_governance_feedback"),
+        ("apps/desktop/src-tauri/src/lib.rs", "governance::create_governance_proposal"),
+    ]),
+    ("基础评测和人工审批", [
+        ("apps/desktop/src-tauri/src/lib.rs", "governance::submit_proposal_evaluation"),
+        ("apps/desktop/src-tauri/src/lib.rs", "governance::approve_governance_proposal"),
+    ]),
+    ("Provider 配置和隐私控制", [
+        ("apps/desktop/src-tauri/src/lib.rs", "settings::save_provider_config"),
+        ("apps/desktop/src-tauri/src/lib.rs", "settings::set_capability_switch"),
+    ]),
+    ("完整备份、恢复和迁移", [
+        ("crates/vp-storage/src/backup.rs", "pub fn stage_restore"),
+        ("crates/vp-storage/src/sqlite/migrate.rs", "pub fn apply_migrations"),
+    ]),
+    ("自动化测试、安装说明和用户手册", [
+        ("docs/ui-debugging-guide.md", "环境准备"),
+        ("apps/desktop/package.json", '"test"'),
+    ]),
+]
+
+
+def 读文件(路径: Path) -> str | None:
+    """读一个文本文件；读不了就返回 None。"""
+    try:
+        return 路径.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def 验收行(readme: str, 项: str) -> str | None:
+    """找 README 验收表里某一项那一行。"""
+    for 行 in readme.split("\n"):
+        if 行.startswith(f"| {项} |"):
+            return 行
+    return None
+
+
+def check_v1_delivery_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """V1.0 交付清单：勾上的每一项，代码里都要真有实现。
+
+    依据 `v-people-single-machine-architecture-v1.2.md` §13 的清单。
+    两头都要查：
+
+    - 勾上了 → 代码里必须有对应的东西，README 验收表里也要有这一行
+    - 没勾 → README 验收表里必须写明欠什么，不许悄悄漏掉
+    """
+    print("\n[23] V1.0 交付清单（勾上的项代码里要有实现）")
+    single = files.get(SINGLE, "")
+    readme = files.get(README, "")
+
+    for 项, 标记 in 交付清单:
+        已勾 = f"- [x] {项}" in single
+        行 = 验收行(readme, 项)
+
+        if 行 is None:
+            rep.check(False, f"README: 验收表里有「{项}」这一行")
+            continue
+
+        if 已勾:
+            rep.check("未完成" not in 行, f"README: 「{项}」标成已完成")
+            for 路径, 片段 in 标记:
+                内容 = 读文件(root / 路径)
+                rep.check(
+                    内容 is not None and 片段 in 内容,
+                    f"代码: 「{项}」有 {片段}（{路径}）",
+                    "清单勾上了，代码里却找不到",
+                )
+        else:
+            rep.check("未完成" in 行, f"README: 「{项}」写明未完成")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -860,6 +984,7 @@ def main() -> int:
         check_topbar_contract(files, rep)
         check_builtin_skills_contract(root, files, rep)
         check_source_encoding(root, rep)
+        check_v1_delivery_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
