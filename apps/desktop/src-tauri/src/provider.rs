@@ -79,6 +79,53 @@ pub fn 选文本供应方(settings: &OwnedSettingsRepository) -> Box<dyn ModelAd
     选文本供应方从(settings, &环境取值::读当前(), &凭据::default())
 }
 
+/// 供应方的三样东西：端点、密钥、模型。
+#[derive(Debug, Clone, PartialEq)]
+pub struct 供应方参数 {
+    /// 端点基址。
+    pub 端点: String,
+    /// 密钥。
+    pub 密钥: String,
+    /// 模型标识。
+    pub 模型: String,
+}
+
+/// 解析供应方参数。
+///
+/// 优先级（每一项独立判断）：设置里的供应方配置 → 环境变量 → 凭据文件。
+/// 活体验证工具与应用共用这一条路，免得两边解析法不一样。
+pub fn 解析供应方参数(
+    配置: Option<&vp_domain::settings::ProviderConfig>,
+    环境: &环境取值,
+    凭据: &凭据,
+) -> Option<供应方参数> {
+    let 端点 = 配置
+        .and_then(|配置| 配置.endpoint.clone())
+        .or_else(|| 环境.读(端点变量).map(|值| 值.to_string()))
+        .or_else(|| 凭据.minimax.base_url.clone())
+        .filter(|值| !值.trim().is_empty())?;
+
+    // 密钥：配置里写了引用就以引用为准，解析不出来就退回本地——
+    // 不能拿别的变量的密钥凑数，那只会得到一串看不懂的 401。
+    // 配置没写引用（或压根没配置）才看环境变量与凭据文件。
+    let 密钥 = match 配置.and_then(|配置| 配置.api_key_ref.as_deref()) {
+        Some(引用) => 解析密钥(引用, 环境),
+        None => 环境
+            .读(密钥变量)
+            .map(|值| 值.to_string())
+            .or_else(|| 凭据.minimax.api_key.clone()),
+    }
+    .filter(|值| !值.trim().is_empty())?;
+
+    let 模型 = 环境
+        .读(模型变量)
+        .map(|值| 值.to_string())
+        .or_else(|| 凭据.minimax.model.clone())
+        .unwrap_or_else(|| MINIMAX_DEFAULT_MODEL_ID.to_string());
+
+    Some(供应方参数 { 端点, 密钥, 模型 })
+}
+
 /// 选文本供应方（取值口显式给出）。
 ///
 /// 拿不到端点或密钥就退回本地 mock：宁可本机跑，不要拿一个猜的
@@ -94,33 +141,32 @@ pub fn 选文本供应方从(
         .flatten()
         .filter(|配置| 配置.enabled);
 
-    let 端点 = 配置
-        .as_ref()
-        .and_then(|配置| 配置.endpoint.clone())
-        .or_else(|| 环境.读(端点变量).map(|值| 值.to_string()))
-        .or_else(|| 凭据.minimax.base_url.clone())
-        .filter(|值| !值.trim().is_empty());
-
-    // 密钥：配置里写了引用就以引用为准，解析不出来就退回本地——
-    // 不能拿别的变量的密钥凑数，那只会得到一串看不懂的 401。
-    // 配置没写引用（或压根没配置）才看环境变量。
-    let 密钥 = match 配置.as_ref().and_then(|配置| 配置.api_key_ref.as_deref()) {
-        Some(引用) => 解析密钥(引用, 环境),
-        None => 环境
-            .读(密钥变量)
-            .map(|值| 值.to_string())
-            .or_else(|| 凭据.minimax.api_key.clone()),
-    }
-    .filter(|值| !值.trim().is_empty());
-
-    let (Some(端点), Some(密钥)) = (端点, 密钥) else {
+    let Some(参数) = 解析供应方参数(配置.as_ref(), 环境, 凭据) else {
         return Box::new(MockProvider::new());
     };
 
+    // 模型档案优先：那是用户在设置页里挑过的。
     let 模型 = 选模型(settings, 环境, 凭据);
 
-    let 形状 = 选形状(&端点, 环境);
-    match MiniMaxProvider::with_shape(端点, 密钥, 模型, 形状) {
+    let 形状 = 选形状(&参数.端点, 环境);
+    match MiniMaxProvider::with_shape(参数.端点, 参数.密钥, 模型, 形状) {
+        Ok(供应方) => Box::new(供应方),
+        // 端点不合法之类的情况：退回本地，别让应用起不来。
+        Err(_) => Box::new(MockProvider::new()),
+    }
+}
+
+/// 按参数建一个供应方。
+///
+/// 应用与活体验证工具都走这里，免得两边建法不一样。
+pub fn 建供应方(参数: &供应方参数, 环境: &环境取值) -> Box<dyn ModelAdapter> {
+    let 形状 = 选形状(&参数.端点, 环境);
+    match MiniMaxProvider::with_shape(
+        参数.端点.clone(),
+        参数.密钥.clone(),
+        参数.模型.clone(),
+        形状,
+    ) {
         Ok(供应方) => Box::new(供应方),
         // 端点不合法之类的情况：退回本地，别让应用起不来。
         Err(_) => Box::new(MockProvider::new()),
