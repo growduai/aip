@@ -1810,6 +1810,46 @@ def check_tool_settings_contract(root: Path, files: dict[str, str], rep: Report)
     rep.check("### 工具" in ui, "ui.md: §4.8 写了工具模块")
 
 
+def check_skill_pick_rule_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """同类任务里最近动过的技能先用。
+
+    启用了却挑不中，等于没启用——用户刚启用的那个沉淀技能，
+    不该被更早创建的内置技能压住。
+
+    依据 `ui.md` §4.8 的「技能管理」。
+    """
+    print("\n[41] 挑技能的规则（最近动过的先用）")
+    ui = files.get(UI, "")
+
+    服务 = root / "crates" / "vp-application" / "src" / "services" / "skill.rs"
+    if 服务.exists():
+        内容 = 服务.read_text(encoding="utf-8")
+        rep.check(
+            "updated_at" in 内容,
+            "代码: 挑技能按最近动过的选",
+            "只按创建顺序挑的话，刚启用的技能挑不中",
+        )
+        rep.check(
+            "最近动过" in 内容,
+            "代码: 挑技能的规则写在代码里",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/skill.rs")
+
+    设置页 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
+    if 设置页.exists():
+        内容 = 设置页.read_text(encoding="utf-8")
+        rep.check(
+            "最近动过的技能先用" in 内容,
+            "代码: 设置页把这条规则说给用户听",
+            "不知道规则，用户不知道自己启用的技能会不会被挑中",
+        )
+    else:
+        rep.check(False, "代码: 存在 SettingsPage.tsx")
+
+    rep.check("最近动过的技能先用" in ui, "ui.md: 写了挑技能的规则")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1866,6 +1906,7 @@ def main() -> int:
         check_skill_default_disabled_contract(root, files, rep)
         check_tool_registry_contract(root, files, rep)
         check_tool_settings_contract(root, files, rep)
+        check_skill_pick_rule_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

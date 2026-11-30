@@ -462,6 +462,9 @@ export function SettingsPage() {
                   服务任务类型：{skill.task_types.length > 0 ? skill.task_types.join('、') : '未声明'}
                 </p>
                 <p className="settings-skill-meta">
+                  同类任务里，最近动过的技能先用——刚启用的会立刻接管。
+                </p>
+                <p className="settings-skill-meta">
                   版本：{skill.versions.length > 0 ? skill.versions.join('、') : '无'}
                   {skill.permissions === null ? '' : ` · 权限：${skill.permissions}`}
                 </p>

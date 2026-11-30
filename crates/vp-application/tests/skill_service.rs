@@ -55,6 +55,48 @@ fn 装技能(
     repo.save_version(&version).expect("保存版本应当成功");
 }
 
+/// 装一个技能，并指定它的更新时刻。
+///
+/// 「最近动过的先用」这条规则要能测，就得能控制更新时刻。
+fn 装技能带更新时刻(
+    repo: &SqliteSkillRepository<'_>,
+    skill_id: &str,
+    显示名: &str,
+    task_types: &str,
+    版本号: &str,
+    enabled: bool,
+    更新时刻: chrono::DateTime<chrono::Utc>,
+) {
+    装技能(repo, skill_id, 显示名, task_types, 版本号, enabled);
+    let Some(mut skill) = repo.load_skill(skill_id).expect("读技能应当成功") else {
+        panic!("技能应当存在");
+    };
+    skill.updated_at = 更新时刻;
+    repo.save_skill(&skill).expect("保存技能应当成功");
+}
+
+#[test]
+fn 同类任务里最近动过的技能先用() {
+    let (_dir, repo) = 仓储();
+    let 服务 = SkillService::new(&repo);
+
+    // 两个技能都服务 chat：一个早（内置的），一个晚（刚启用的）。
+    let 早 = chrono::Utc::now() - chrono::Duration::hours(2);
+    let 晚 = chrono::Utc::now();
+    装技能带更新时刻(&repo, "skill-chat", "日常对话", "\"chat\"", "1.0.0", true, 早);
+    装技能带更新时刻(&repo, "learned-chat", "沉淀的做法", "\"chat\"", "1.0.0", true, 晚);
+
+    let 选中 = 服务
+        .挑技能("chat")
+        .expect("挑技能应当成功")
+        .expect("有技能");
+
+    assert_eq!(
+        选中.skill_id, "learned-chat",
+        "最近动过的先用：刚启用的技能不该被更早创建的内置技能压住"
+    );
+}
+
 #[test]
 fn 技能能列出来() {
     let (_dir, repo) = 仓储();

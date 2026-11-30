@@ -99,9 +99,18 @@ impl<'a> SkillService<'a> {
     /// 选法：启用的技能逐个看它最新可用版本的工作流，
     /// 工作流说它服务这个任务类型，就选它。
     ///
+    /// **同类任务里，最近动过的技能先用。**
+    ///
+    /// 列表是按创建时间排的（新建的在前），但**挑选用「最近动过的」**：
+    /// 用户刚启用的那个技能就该立刻被挑中，而不是被更早创建的内置技能
+    /// 压住——启用了却挑不中，等于没启用。
+    ///
     /// 工作流坏了就报错——不能当成「这个技能不服务这个任务类型」，
     /// 那会把配置错误藏起来。
     pub fn 挑技能(&self, task_type: &str) -> Result<Option<SkillSelection>, SkillServiceError> {
+        // 候选里留「最近动过」的那一个。
+        let mut 候选: Option<(Skill, SkillVersion)> = None;
+
         for skill in self.skills.list_skills(true)? {
             let Some(version) = self.skills.latest_version(&skill.skill_id)? else {
                 continue;
@@ -115,20 +124,34 @@ impl<'a> SkillService<'a> {
                 continue;
             }
 
-            let 计划 = if 解析.steps.is_empty() {
-                None
-            } else {
-                Some(TaskPlan::from_workflow(workflow)?)
+            let 更新 = skill.updated_at;
+            let 更近 = match &候选 {
+                Some((已有, _)) => 更新 > 已有.updated_at,
+                None => true,
             };
-
-            return Ok(Some(SkillSelection {
-                skill_id: skill.skill_id.clone(),
-                版本: version.version.clone(),
-                引用: version.as_ref(),
-                计划,
-            }));
+            if 更近 {
+                候选 = Some((skill, version));
+            }
         }
 
-        Ok(None)
+        let Some((skill, version)) = 候选 else {
+            return Ok(None);
+        };
+        let Some(workflow) = version.workflow.as_deref() else {
+            return Ok(None);
+        };
+        let 解析 = SkillWorkflow::parse(workflow)?;
+        let 计划 = if 解析.steps.is_empty() {
+            None
+        } else {
+            Some(TaskPlan::from_workflow(workflow)?)
+        };
+
+        Ok(Some(SkillSelection {
+            skill_id: skill.skill_id.clone(),
+            版本: version.version.clone(),
+            引用: version.as_ref(),
+            计划,
+        }))
     }
 }
