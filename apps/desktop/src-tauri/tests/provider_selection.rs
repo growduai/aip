@@ -147,6 +147,51 @@ use std::thread;
 
 use vp_provider::minimax::MiniMaxProvider;
 
+/// 把请求整个读掉：先读到头尾，再按 Content-Length 读正文。
+///
+/// 只 read 一次是不够的：客户端可能把请求头和请求体分两段发过来，
+/// Windows 上尤其如此。这时正文还在发送，服务端就写响应并关掉连接，
+/// 客户端会收到 RST，报 os error 10054 / 10053。
+fn 读完整个请求(流: &mut impl Read) {
+    let mut 收到的: Vec<u8> = Vec::new();
+    let mut 缓冲 = [0u8; 4096];
+    let mut 头尾位置: Option<usize> = None;
+    let mut 正文长度 = 0usize;
+
+    loop {
+        let 读到 = match 流.read(&mut 缓冲) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        收到的.extend_from_slice(&缓冲[..读到]);
+
+        if 头尾位置.is_none() {
+            if let Some(位置) = 收到的.windows(4).position(|窗口| 窗口 == b"\r\n\r\n") {
+                头尾位置 = Some(位置);
+                正文长度 = 收到的[..位置]
+                    .split(|b| *b == b'\n')
+                    .filter_map(|行| {
+                        let 行 = String::from_utf8_lossy(行);
+                        let (名字, 值) = 行.trim().split_once(':')?;
+                        if 名字.trim().eq_ignore_ascii_case("content-length") {
+                            值.trim().parse::<usize>().ok()
+                        } else {
+                            None
+                        }
+                    })
+                    .next()
+                    .unwrap_or(0);
+            }
+        }
+
+        if let Some(位置) = 头尾位置 {
+            if 收到的.len() >= 位置 + 4 + 正文长度 {
+                break;
+            }
+        }
+    }
+}
+
 /// 起一个假供应方服务器：回一句固定的话。
 fn 假供应方(回复: &'static str) -> (String, thread::JoinHandle<()>) {
     let 监听 = TcpListener::bind("127.0.0.1:0").expect("绑定端口");
@@ -157,8 +202,7 @@ fn 假供应方(回复: &'static str) -> (String, thread::JoinHandle<()>) {
                 Ok(连接) => 连接,
                 Err(_) => break,
             };
-            let mut 缓冲 = [0u8; 8192];
-            let _ = 流.read(&mut 缓冲);
+            读完整个请求(&mut 流);
             let 响应 = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{回复}",
                 回复.len()
