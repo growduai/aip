@@ -1016,6 +1016,51 @@ def check_real_provider_contract(root: Path, files: dict[str, str], rep: Report)
         rep.check(False, "代码: 存在 crates/vp-application/src/services/knowledge.rs")
 
 
+def check_platform_provider_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """开放平台那一面：OpenAI 形状接上了，文档也写清了怎么接。
+
+    MiniMax 有两个入口，形状不一样（`/chat/completions` 与 `/messages`）。
+    形状选错会 404，所以代码里两种都要有，文档里也要说清哪个是哪个。
+    """
+    print("\n[25] 开放平台供应方（两种形状都在、文档说清怎么接）")
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+
+    for phrase in ["开放平台", "OpenAI 形状", "MINIMAX_API_SHAPE"]:
+        rep.check(phrase in readme, f"README: 写了「{phrase}」")
+    rep.check(
+        "api.minimax.io/v1" in guide,
+        "手册: 写了开放平台的端点",
+    )
+    rep.check(
+        "chat/completions" in guide and "/messages" in guide,
+        "手册: 两种形状的路径都写了",
+    )
+
+    代码路径 = root / "crates" / "vp-provider" / "src" / "minimax.rs"
+    if 代码路径.exists():
+        内容 = 代码路径.read_text(encoding="utf-8")
+        rep.check("pub enum 协议形状" in 内容, "代码: 供应方支持两种协议形状")
+        rep.check(
+            "协议形状::OpenAi" in 内容 and "协议形状::Anthropic" in 内容,
+            "代码: 两种形状都实现了",
+        )
+        rep.check(
+            "/chat/completions" in 内容,
+            "代码: OpenAI 形状打 chat/completions",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-provider/src/minimax.rs")
+
+    # 壳里要真的按端点选形状。
+    壳 = root / "apps" / "desktop" / "src-tauri" / "src" / "provider.rs"
+    if 壳.exists():
+        内容 = 壳.read_text(encoding="utf-8")
+        rep.check("选形状" in 内容, "代码: 壳按端点选协议形状")
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/provider.rs")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1056,6 +1101,7 @@ def main() -> int:
         check_source_encoding(root, rep)
         check_v1_delivery_contract(root, files, rep)
         check_real_provider_contract(root, files, rep)
+        check_platform_provider_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

@@ -258,10 +258,14 @@ tools/                    文档一致性校验脚本
 
 - **真实供应方接了 MiniMax，但默认还是本地 mock**：设置里配了 `minimax`
   供应方，或环境变量里有 `MINIMAX_API_KEY`，就用真的；没配就用 mock
-  （不联网、不花钱、结果可复现）。适配器的对话那面讲 **Anthropic 兼容
-  形状**（`POST {base_url}/messages`）；MiniMax 开放平台的公开对话 API 是
-  OpenAI 形状（`/v1/chat/completions`），那一面**还没接**。密钥只从环境
-  变量读，设置里存的是引用（`api_key_ref = "env:VAR"`）。
+  （不联网、不花钱、结果可复现）。**MiniMax 有两个入口，形状不一样**：
+  开放平台走 OpenAI 形状（`POST {base_url}/chat/completions`），agent 网关
+  走 Anthropic 形状（`POST {base_url}/messages`）——按端点自动判断，也能用
+  `MINIMAX_API_SHAPE` 显式指定。密钥只从环境变量读，设置里存的是引用
+  （`api_key_ref = "env:VAR"`）。
+- **本机手上没有平台 API key**：现在能真调的只有 agent 网关的 OAuth 令牌，
+  它会过期；生产要的是开放平台的 `sk-…` key。开放平台的**嵌入**路由
+  （`embo-01`）适配器已经写好，拿到 key 就能用。
 - **P5 的四种模态产出的是真文件，但不是真片子**：语音是可播放的 WAV，
   图像是真 PNG，视频是「分镜清单 + 封面帧」——真 mp4 要等真实供应方
   （`kernel.md` §2.10、§2.11）。

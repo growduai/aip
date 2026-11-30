@@ -350,27 +350,44 @@ Windows 要代码签名证书，在 `tauri.conf.json` 的
 默认跑的是本地 mock 供应方：不联网、不花钱、结果可复现。接上真的只要
 端点与密钥。
 
+**生产用开放平台**（平台 API key，长期有效）：
+
 ```bash
-# 对话：Anthropic 兼容形状
+export MINIMAX_API_KEY="sk-…"                            # 平台 key
+export MINIMAX_BASE_URL="https://api.minimax.io/v1"       # 国内站 api.minimaxi.com
+export MINIMAX_MODEL="MiniMax-M3.1-Flash"
+
+# 嵌入端点会自动派生成 {MINIMAX_BASE_URL}/embeddings
+export MINIMAX_EMBEDDING_MODEL="embo-01"
+
+# 自定义嵌入端点就用它覆盖（派生不出来时）
+# export MINIMAX_EMBEDDING_BASE_URL="https://api.minimax.io/v1/embeddings"
+```
+
+**本机开发用 agent 网关**（OAuth 令牌，会过期）：
+
+```bash
 export MINIMAX_API_KEY="…"
 export MINIMAX_BASE_URL="https://agent.minimax.cn/mavis/api/v1/llm/v1"
 export MINIMAX_MODEL="MiniMax-M3.1-Flash"
-
-# 嵌入（向量检索用）：开放平台的 /v1/embeddings
-export MINIMAX_EMBEDDING_BASE_URL="https://api.minimax.io/v1/embeddings"
-export MINIMAX_EMBEDDING_MODEL="embo-01"
 ```
+
+| 入口 | 形状 | 请求路径 |
+|---|---|---|
+| 开放平台 | OpenAI 兼容 | `{base}/chat/completions` |
+| agent 网关 | Anthropic 兼容 | `{base}/messages` |
+
+按端点自动判断；自定义端点用 `MINIMAX_API_SHAPE=openai|anthropic` 显式指定。
+**agent 网关没有嵌入路由**，所以不会自动派生嵌入端点——要嵌就得用开放平台。
 
 **密钥只从环境变量读。** 设置页里的供应方配置存的是引用
 （`api_key_ref = "env:MINIMAX_API_KEY"`），不是密钥本身；明文密钥混进
 `config` 会被校验挡下。配置里写了引用就以引用为准，解析不出来就退回
 本地 mock。
 
-**对话端点与嵌入端点不是一回事。** 对话那面讲 Anthropic 形状
-（`POST {base_url}/messages`）；嵌入那面讲 MiniMax 自己的形状
-（`POST {url}`，请求体是 `texts` + `type`，响应是 `vectors`——**不是**
-OpenAI 的 `input` / `data[].embedding`）。公开平台的对话 API 是 OpenAI
-形状（`/v1/chat/completions`），那一面还没接。
+**对话端点与嵌入端点不是一回事。** 对话那面按上面的表走；嵌入那面讲
+MiniMax 自己的形状（`POST {url}`，请求体是 `texts` + `type`，响应是
+`vectors`——**不是** OpenAI 的 `input` / `data[].embedding`）。
 
 **查连通性**：
 
