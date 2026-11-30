@@ -448,7 +448,12 @@ MiniMax 自己的形状（`POST {url}`，请求体是 `texts` + `type`，响应�
 **查连通性**：
 
 ```bash
+# 只验供应方与嵌入能不能调通
 cargo run -p v-people-desktop --example minimax_live
+
+# 验整条链路：建实例 → 导入知识（会算向量）→ 用一个跟知识正文
+# 毫无共同三元组的句子检索 → 真模型回答
+cargo run -p v-people-desktop --example vpeople_live
 ```
 
 它读的就是上面那个凭据文件，走的也是应用自己那条选供应方的路
@@ -463,6 +468,20 @@ cargo run -p v-people-desktop --example minimax_live
 | `invalid api key (2049)` | key 与站点不对上（国内站的 key 打了国际站） |
 | `HTTP 402 insufficient_balance_error (1008)` | key 是好的，**账户余额不足**——去平台充值 |
 | `HTTP 200` 但正文里 `base_resp.status_code = 1008` | 同上，但走的是嵌入接口：**出错也返回 200**，只看 HTTP 状态码会把失败当成功 |
+| `HTTP 429 rate_limit_error (2056)` | **Token Plan 用量上限**——升级套餐或买积分 |
+
+**嵌入的实测结论**（2026-11-30 真平台）：
+
+| 事项 | 结论 |
+|---|---|
+| 模型名 | `embo-01`（写 `embo1` 会报 `2013 invalid params`） |
+| 维度 | **1536**，从响应里读，不写死 |
+| 归一化 | 返回的向量**已经归一化**（模长 1.0），余弦相似度就是点积 |
+| 用途参数 | 入库 `type: "db"`、检索 `type: "query"`，两种都得给 |
+
+**对话里的检索也走向量了。** 关键词（BM25）与向量（余弦）两路各出各的
+名次，用 RRF 融合。**两路的过滤口径必须一样**：生命周期、核验状态、
+知识分类——用户选了「只检索技术笔记」，向量那路也得照办。
 
 **向量检索**：导入知识时会顺带算向量；检索时关键词（BM25）与向量
 （余弦）两路的名次用 RRF 融合——两路的分不是一个量纲，只看名次不看

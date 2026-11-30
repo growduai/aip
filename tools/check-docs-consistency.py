@@ -1244,6 +1244,61 @@ def check_keychain_contract(root: Path, files: dict[str, str], rep: Report) -> N
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/provider.rs")
 
 
+def check_vector_retrieval_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """向量检索：两路口径一致、对话里也生效、模型名与维度是实测出来的。
+
+    依据 `v-people-single-machine-architecture-v1.2.md` §2.7.6 第二阶段
+    （Embedding、向量检索、混合检索）。
+    """
+    print("\n[31] 向量检索（两路口径一致、对话里也生效）")
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+
+    rep.check("embo-01" in guide, "手册: 写了嵌入模型名 embo-01")
+    rep.check("1536" in guide, "手册: 写了嵌入维度 1536")
+    rep.check("embo-01" in readme, "README: 写了嵌入模型名")
+    rep.check(
+        "对话与创作里的检索也走向量" in readme,
+        "README: 说了对话里也走向量那路",
+    )
+
+    检索 = root / "crates" / "vp-application" / "src" / "services" / "retrieval.rs"
+    if 检索.exists():
+        内容 = 检索.read_text(encoding="utf-8")
+        rep.check("pub fn 混合检索" in 内容, "代码: 有共用的混合检索")
+        rep.check("fn 融合(" in 内容, "代码: 应用层把两路结果融合")
+        rep.check("RRF" in 内容 or "常数" in 内容, "代码: 用了 RRF 融合")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/retrieval.rs")
+
+    # 对话里的检索工具必须走混合检索，不能直接查仓储。
+    工具 = root / "crates" / "vp-application" / "src" / "services" / "tools.rs"
+    if 工具.exists():
+        内容 = 工具.read_text(encoding="utf-8")
+        rep.check(
+            "混合检索" in 内容,
+            "代码: 对话里的知识检索走混合检索",
+            "直接查仓储就绕过了向量那路",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/tools.rs")
+
+    # 向量那路要带过滤条件：两路口径必须一样。
+    仓储 = root / "crates" / "vp-storage" / "src" / "repository" / "embedding.rs"
+    if 仓储.exists():
+        内容 = 仓储.read_text(encoding="utf-8")
+        rep.check(
+            "knowledge_types" in 内容,
+            "代码: 向量检索也按知识分类过滤",
+        )
+        rep.check(
+            "verification_status" in 内容,
+            "代码: 向量检索也按核验状态过滤",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/repository/embedding.rs")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1290,6 +1345,7 @@ def main() -> int:
         check_backup_package_contract(root, files, rep)
         check_ops_hygiene_contract(root, files, rep)
         check_keychain_contract(root, files, rep)
+        check_vector_retrieval_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
