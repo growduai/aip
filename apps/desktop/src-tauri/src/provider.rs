@@ -273,8 +273,25 @@ pub fn 选重排器(
     let 参数 = 解析供应方参数(配置.as_ref(), 环境, 凭据)?;
 
     let 重排模型 = 指定模型.unwrap_or_else(|| 选模型(settings, 环境, 凭据));
+    选重排器从(&参数, 环境, &重排模型)
+}
+
+/// 选重排器（供应方参数已经解析好的那一面）。
+///
+/// 实况验证工具走这里：它已经有端点与密钥了，不用再解析一遍。
+pub fn 选重排器从(
+    参数: &供应方参数,
+    环境: &环境取值,
+    重排模型: &str,
+) -> Option<Box<dyn RerankAdapter>> {
     let 形状 = 选形状(&参数.端点, 环境);
-    let 供应方 = MiniMaxProvider::with_shape(参数.端点, 参数.密钥, 重排模型, 形状).ok()?;
+    let 供应方 = MiniMaxProvider::with_shape(
+        参数.端点.clone(),
+        参数.密钥.clone(),
+        重排模型.to_string(),
+        形状,
+    )
+    .ok()?;
     Some(Box::new(MiniMaxRerank::new(Box::new(供应方))))
 }
 

@@ -11,7 +11,7 @@
 //! 测试套件里跑的是本机假服务器版本（`crates/vp-provider/tests/minimax.rs`）。
 
 use v_people_desktop_lib::credentials::{读凭据, 默认路径};
-use v_people_desktop_lib::provider::{选嵌入模型, 解析供应方参数, 环境取值};
+use v_people_desktop_lib::provider::{选嵌入模型, 选重排器从, 解析供应方参数, 环境取值};
 use vp_domain::artifact::Modality;
 use vp_provider::adapter::GenerationRequest;
 
@@ -85,5 +85,31 @@ fn main() {
             eprintln!("调用失败：{错误}");
             std::process::exit(1);
         }
+    }
+
+    // 重排也验一下：§2.7.6 第二阶段的最后一项。
+    // 它走的是同一个供应方（对话模型）——MiniMax 没有重排端点。
+    let 重排模型 = 环境
+        .读("MINIMAX_RERANK_MODEL")
+        .unwrap_or(参数.模型.as_str())
+        .to_string();
+    match 选重排器从(&参数, &环境, &重排模型) {
+        Some(重排器) => {
+            let 候选 = vec![
+                "今天适合去公园散步。".to_string(),
+                "WAL 模式下写入先落日志再落主库。".to_string(),
+                "SQLite 的 WAL 模式让读不阻塞写。".to_string(),
+            ];
+            match 重排器.rerank("WAL 模式是怎么回事？", &候选) {
+                Ok(打分) => {
+                    println!("\n重排：供应方 {} 模型 {}", 重排器.provider_id(), 重排器.model_id());
+                    for (下标, 分) in 打分 {
+                        println!("  · {分:.3} {}", 候选[下标]);
+                    }
+                }
+                Err(错误) => eprintln!("\n重排失败：{错误}"),
+            }
+        }
+        None => eprintln!("\n重排：建不出来（端点或密钥不对）"),
     }
 }

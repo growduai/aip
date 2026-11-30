@@ -448,7 +448,7 @@ MiniMax 自己的形状（`POST {url}`，请求体是 `texts` + `type`，响应�
 **查连通性**：
 
 ```bash
-# 只验供应方与嵌入能不能调通
+# 验供应方、嵌入与重排能不能调通
 cargo run -p v-people-desktop --example minimax_live
 
 # 验整条链路：建实例 → 导入知识（会算向量）→ 用一个跟知识正文
@@ -509,6 +509,10 @@ cargo run -p v-people-desktop --example vpeople_live
 没开重排时，顺序就是两路融合后的名次——也就是 §3.4 里说的 RRF 顺序。
 开了之后，多出来的开销是每次检索一次模型调用；值不值看你在意的是
 「说法不同、意思相近」能不能被排到前面。
+
+**查连通性**：`cargo run -p v-people-desktop --example minimax_live` 也会
+验重排——它拿三个候选（一个不相关、两个相关）让模型排序，把分数与顺序
+打出来。
 
 ## 4. 只跑前端：能做什么，不能做什么
 
