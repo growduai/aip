@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`8f08686ce073eca27deb65ee3ec64b6da65a6f6b`
+- 提交：`fc1101d6659f0943c4477d4fedc60444d1a35611`
 - 分支：`main`
-- 运行：46478644494（第 1 次尝试）
-- 时间：2026-11-30T17:57:39Z
+- 运行：46480935322（第 1 次尝试）
+- 时间：2026-11-30T18:10:11Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,14 +13,6 @@
 
 ## docs-guard.log
 ```
-  PASS  代码: 有共用的混合检索
-  PASS  代码: 应用层把两路结果融合
-  PASS  代码: 用了 RRF 融合
-  PASS  代码: 对话里的知识检索走混合检索
-  PASS  代码: 向量检索也按知识分类过滤
-  PASS  代码: 向量检索也按核验状态过滤
-
-[32] 重排（接进检索了、默认不开、坏了不致命）
   PASS  README: 写了怎么开重排
   PASS  手册: 写了怎么开重排
   PASS  手册: 说了 MiniMax 没有重排端点
@@ -132,7 +124,15 @@
   PASS  代码: 设置页把这条规则说给用户听
   PASS  ui.md: 写了挑技能的规则
 
-OK: 369 项检查全部通过
+[42] 指定技能（点了哪个就用哪个）
+  PASS  代码: 能挑一个指定的技能
+  PASS  代码: 对话服务能接住指定的技能
+  PASS  代码: 指定了就用他指定的
+  PASS  代码: 桌面命令带 skill_id
+  PASS  代码: 技能详情里有选用入口
+  PASS  ui.md: 写了能指定技能
+
+OK: 375 项检查全部通过
 ```
 
 ## rust-test.log
@@ -154,8 +154,8 @@ test 保存步骤要求步骤属于该任务 ... ok
 test 创建任务会落库 ... ok
 test 取消任务会记下取消状态 ... ok
 test 推进状态会落库 ... ok
-test 暂停任务会记下暂停状态 ... ok
 test 运行时错误能透出仓储失败 ... ok
+test 暂停任务会记下暂停状态 ... ok
 test 重试任务会计上重试次数 ... ok
 test 非法转移不改变状态也不落库 ... ok
 
@@ -280,8 +280,8 @@ rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-Bq9epdF6.css  [39m[1m[2m 26.91 kB[22m[1m[22m[2m │ gzip:   4.45 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-BBtzSE_3.js   [39m[1m[2m359.32 kB[22m[1m[22m[2m │ gzip: 108.66 kB[22m
-[32m✓ built in 1.62s[39m
+[2mdist/[22m[2massets/[22m[36mindex-DTyvq4O8.js   [39m[1m[2m359.86 kB[22m[1m[22m[2m │ gzip: 108.85 kB[22m
+[32m✓ built in 2.21s[39m
 ```
 
 ## vitest.log
@@ -395,16 +395,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 223[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 322[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
-[2m      Tests [22m [1m[32m239 passed[39m[22m[90m (239)[39m
-[2m   Start at [22m 17:55:41
-[2m   Duration [22m 28.04s[2m (transform 821ms, setup 1.26s, collect 2.77s, tests 9.03s, environment 9.10s, prepare 2.43s)[22m
+[2m      Tests [22m [1m[32m241 passed[39m[22m[90m (241)[39m
+[2m   Start at [22m 18:08:24
+[2m   Duration [22m 35.96s[2m (transform 925ms, setup 1.61s, collect 3.42s, tests 12.00s, environment 11.57s, prepare 3.12s)[22m
 
 ```
 
