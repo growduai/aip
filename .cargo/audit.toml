@@ -1,0 +1,16 @@
+# cargo-audit 的忽略名单。
+#
+# 这里只放"已知、暂时改不动、且写清了原因"的条目。
+# 新条目必须在 CI 的 audit 任务里留下记录，别默默加进来。
+# 名单之外任何一条漏洞都会让 CI 变红。
+
+[advisories]
+ignore = [
+  # libsqlite3-sys 0.35 自带的 SQLite 命中 CVE-2026-119375（中危）。
+  # 修它要升 rusqlite 到 0.41——上游在 0.41 删掉了 u64 的 ToSql 实现，
+  # 存储层得跟着改类型，不是改一行依赖的事。等存储层迁移时一并处理。
+  "RUSTSEC-2026-0459",
+]
+
+# 未维护 / unsound 的警告只记录不拦截：它们大多来自传递依赖
+# （chrono、proc-macro-error、ttf-parser、glib），上游没给修复版本。

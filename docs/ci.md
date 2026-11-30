@@ -1,0 +1,234 @@
+# CI 流水线
+
+这份文档说明 `.github/workflows/ci.yml` 现在实际跑什么、覆盖到哪里、哪里还有缺口。
+
+它是一份**说明**，不是事实来源。流水线本身的定义以 `.github/workflows/ci.yml` 为准；
+两者对不上时，以 yml 为准，并且回来改这份文档。
+
+## 触发条件
+
+| 事件 | 条件 |
+|---|---|
+| `push` | 推到 `main` |
+| `pull_request` | 目标分支是 `main` |
+| `workflow_dispatch` | 手动触发 |
+
+**并发**：并发组按 `github.workflow` + `github.ref` 划分，`cancel-in-progress: true`。
+同一个分支上有新推送时，旧的运行会被掐掉，不排队。
+
+**权限**：工作流默认 `contents: read`；只有 `report` 这个 job 单独提到 `contents: write`
+（它要往 `ci/status` 分支推报告）。其余 job 没有写权限。
+
+**环境变量**：全流程 `CARGO_TERM_COLOR=always`、`RUST_BACKTRACE=1`。
+
+## 七个 job
+
+```
+push / PR → main
+   ├─ rust      Rust 测试                 ~2 min
+   ├─ frontend  前端类型检查与测试        ~1 min
+   ├─ docs      文档一致性守卫            ~7 s
+   ├─ lint      clippy 门禁 + rustfmt 报告 ~5 min
+   ├─ audit     依赖漏洞审计              ~1 min
+   ├─ release   桌面安装包打包            ~10 min
+   └─ report    流水线结果汇总（等前六个跑完，无论成败）
+```
+
+六个检查互相独立，可以并行；`report` 等它们全跑完再汇总。
+
+### rust —— Rust 测试
+
+- runner：`ubuntu-latest`，超时 90 分钟。
+- 装 Tauri 2 的 Linux 系统依赖：`build-essential`、`curl`、`wget`、`file`、
+  `libwebkit2gtk-4.1-dev`、`libxdo-dev`、`libssl-dev`、
+  `libayatana-appindicator3-dev`、`librsvg2-dev`。
+  少了这些，桌面壳 crate（`apps/desktop/src-tauri`）编译不过。
+- 工具链：`stable`（仓库声明 `rust-version = 1.90`）。
+- 缓存：`Swatinem/rust-cache`，workspace 根目录 → `target`。
+- **前端资源占位目录**：先建 `apps/desktop/dist/index.html`。
+  Tauri 的 `generate_context!` 在 release 构建下会把前端产物嵌进去，
+  放一个占位目录是为了让全新检出也能编译通过（CI 只跑 debug 测试）。
+- **锁文件校验**：`cargo metadata --locked`——锁文件跟清单对不上就在这里报错。
+- 跑 `cargo test --workspace --locked`。
+- 日志 `tee` 到 `rust-test.log`，无论成败都作为 artifact 上传（保留 7 天）。
+
+当前规模：**122 个测试二进制、1210 个用例**，13 个 crate 全在 workspace 里
+（含桌面壳的 177 个用例）。
+
+### frontend —— 前端类型检查与测试
+
+- runner：`ubuntu-latest`，超时 30 分钟，工作目录 `apps/desktop`。
+- Node.js 22，npm 缓存按 `apps/desktop/package-lock.json` 走。
+- `npm ci` 装依赖（锁文件严格生效）。
+- 三步依次跑，每步的结论单独记进 job 输出：`npm run typecheck`（`tsc --noEmit`）、
+  `npm run test`（`vitest run`）、`npm run build`（`tsc --noEmit && vite build`）。
+- 三份日志都 `tee` 出来上传。
+
+当前规模：**27 个测试文件、230 个用例**全绿，生产构建产物约 349 kB（gzip 106 kB）。
+
+> `npm run build` 本身已经含 `tsc --noEmit`，所以 `typecheck` 那一步等于跑了两遍。
+> 多花十几秒，不是 bug。
+
+### docs —— 文档一致性守卫
+
+- runner：`ubuntu-latest`，超时 15 分钟。
+- Python 3.12（脚本只用标准库，没有第三方依赖，也没有 `requirements.txt`）。
+- 跑 `python tools/check-docs-consistency.py --cross`。
+- 日志同样 `tee` 出来上传。
+
+这一道检查是本仓库的"文档测试"。仓库没有文档的单元测试，但设计文档之间存在大量
+**跨文档契约**：同一个枚举在 `kernel.md` 和 `ui.md` 里必须同名同义，同一张表清单在两处
+必须逐名对齐，章节交叉引用必须指向真实存在的章节，README 验收表里勾上的每一项在源码里
+必须能找到对应的东西。
+
+当前规模：**288 项检查全部通过**，分 32 组。
+
+### lint —— 静态检查
+
+- runner：`ubuntu-latest`，超时 45 分钟。
+- 同样要装 Tauri 的 Linux 系统依赖、同样要放前端占位目录——
+  clippy 也会编译桌面壳 crate，`generate_context!` 照样要前端产物。
+- 工具链 `stable`，额外装 `clippy`、`rustfmt` 两个组件。
+- **clippy 当门禁**：`cargo clippy --workspace --all-targets --locked -- -D warnings`，
+  有告警直接红。仓库 13 个 crate 当前全部干净。
+- **rustfmt 只报告不拦截**：`cargo fmt --all --check` 的差异写进 `rustfmt.log`，
+  这一步 `continue-on-error`，不会让流水线变红，差异条数记进汇总报告。
+- 两份日志一起上传（artifact 名 `lint-log`）。
+
+> 为什么 fmt 不设门禁：仓库现在的写法是手写的，**跟 rustfmt 有 625 处出入**
+> （中文标识符按字宽算，rustfmt 按显示宽度算，两边对不齐；调 `max_width` 试过，
+> 50–200 都没有能一次对上的值）。硬卡 fmt 会让流水线当场变红，收益不抵代价。
+> 什么时候把这 625 处重排掉、正式设门禁，单独排一次。
+
+### audit —— 依赖漏洞审计
+
+- runner：`ubuntu-latest`，超时 30 分钟。
+- **Rust 侧**：`cargo audit`（用 `taiki-e/install-action` 装二进制），扫 `Cargo.lock`。
+  忽略名单在 `.cargo/audit.toml`，每一条都写了原因。
+  名单之外任何一条漏洞都会让 CI 变红。
+- **前端侧**：`npm audit --registry=https://registry.npmjs.org --audit-level=high`。
+  显式指定官方 registry 是因为部分镜像站不实现 audit 接口，走镜像只会报错不给结论。
+  `npm audit` 需要装好的依赖树，所以这一步前面先跑 `npm ci`。
+- 两份日志一起上传（artifact 名 `audit-log`）。
+
+当前状态：Rust 侧 0 条漏洞（忽略名单外）、4 条警告（`chrono`、`proc-macro-error`、
+`ttf-parser`、`glib` 未维护或 unsound，上游没给修复版本，只记录不拦截）；
+前端侧 0 条漏洞。
+
+> 忽略名单里现在有一条：`RUSTSEC-2026-0459`——`rusqlite 0.37` 带的
+> `libsqlite3-sys 0.35` 内置 SQLite 命中 CVE-2026-119375（中危）。
+> 修它要升 `rusqlite` 到 0.41，而上游在 0.41 删掉了 `u64` 的 `ToSql` 实现，
+> 存储层得跟着改类型。这不是改一行依赖的事，等存储层迁移时一并处理。
+
+### release —— 桌面安装包打包
+
+- runner：`ubuntu-latest`，超时 60 分钟。
+- Tauri 的 Linux 系统依赖 + Rust 工具链 + Node.js 22（npm 缓存照旧）。
+- **锁文件校验**：`cargo metadata --locked`（`tauri build` 自己跑 cargo，
+  不接受 `--locked`，所以在这里先确认锁文件是准的）。
+- `npm ci` 装前端依赖，然后 `npm run desktop:build -- --ci --bundles deb`。
+  `tauri build` 会先跑 `beforeBuildCommand`（`npm run build`），**真的**把前端产物
+  构建出来再嵌进二进制——这正是这条 job 要验的东西。
+- 产物在 `target/release/bundle/deb/*.deb`，作为 artifact `desktop-bundle-linux`
+  上传（保留 14 天）。上传用 `if-no-files-found: error`，
+  没打出安装包就当失败，不会悄悄放过。
+- 打包日志单独上传（artifact 名 `release-log`）。
+
+> 这条 job 是 2026-11-30 加的。在那之前，**交付给用户的二进制在 CI 里一次都没被构建过**：
+> 图标缺失、bundle 配置写错、release 下 `generate_context!` 嵌前端出问题，
+> 只能等装到机器上才炸。现在每次 PR 都会真的打一次包。
+>
+> 局限：目前只出 **Linux 的 `.deb`**。macOS 与 Windows 的安装包仍然没在 CI 里产出过，
+> README 验收表里「macOS 桌面安装包（首发平台）」仍然是**未完成**。
+
+### report —— 流水线结果汇总
+
+- `needs: [rust, frontend, docs, lint, audit, release]`，`if: always()`：
+  前六个无论成败都跑。
+- `continue-on-error: true`：汇总本身出问题不拖累流水线结论。
+- 流程：下载六个 job 的日志 → 切到 `ci/status` 分支 → 生成 `ci-status.md` → 提交推送。
+- `ci-status.md` 里有一张结论表（任务 / 结论 / 关键步骤），
+  后面是安装包清单（如果有）和各日志尾部 120 行。
+
+## 结果回写：ci/status 分支
+
+每次运行都会把结论写回仓库里的 `ci/status` 分支（`ci-status.md`）。
+好处是不打开 GitHub 网页也能读到流水线结果，事后复盘也方便。
+
+报告里区分两个东西：
+
+- **job 结论**（`needs.<job>.result`）：`success` / `failure` / `cancelled` / `skipped`。
+- **关键步骤结论**（`needs.<job>.outputs.<step>`）：具体哪一步挂了。
+  例如 `cargo test = success`、`typecheck = success / vitest = success / build = success`、
+  `clippy = success / rustfmt = failure（已知差异，只报告不拦截）`。
+
+**推送会重试**：并发组按 ref 划分，`main` 的 push 与某个 PR 的运行可能同时改
+`ci/status`，后推的那个会被远端拒绝。现在推送失败会自动同步远端、变基、再推，
+最多重试 5 次（间隔递增）。`continue-on-error: true` 还在，但静默丢报告的概率小了。
+
+## 本地等价命令
+
+CI 跑的就是这些，本地可以逐条复现：
+
+```bash
+# Rust：全工作区测试（CI 的 rust job）
+cargo test --workspace --locked
+
+# Rust：静态检查（CI 的 lint job）
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo fmt --all --check          # 只报告，不拦截
+
+# 前端：CI 的 frontend job 三步
+cd apps/desktop
+npm ci
+npm run typecheck
+npm run test
+npm run build
+
+# 依赖审计（CI 的 audit job）
+cargo audit
+cd apps/desktop && npm audit --registry=https://registry.npmjs.org --audit-level=high
+
+# 文档：CI 的 docs job
+python3 tools/check-docs-consistency.py --cross
+
+# 桌面安装包（CI 的 release job）
+cd apps/desktop
+npm run desktop:build -- --ci --bundles deb
+```
+
+## 已知缺口
+
+按严重程度排：
+
+1. **release 只出 Linux 的 `.deb`。** macOS 与 Windows 的安装包仍然没在 CI 里构建过，
+   而 macOS 是首发平台。签名与公证需要证书，仓库里放不了，这部分得在 CI 之外解决。
+2. **只跑 ubuntu-latest。** 这是个 Tauri 桌面应用，主力用户在 Windows 上，
+   但流水线里没有任何 Windows / macOS 矩阵。前端测试跑在 jsdom 上，碰不到真实
+   WebView 的差异。
+3. **rustfmt 没有门禁。** 仓库当前写法与 rustfmt 有 625 处出入，lint job 只报告不拦截。
+   clippy 是门禁，fmt 不是。
+4. **没有覆盖率统计。** 1210 个 Rust 用例不少，但没人知道哪块没盖到。
+5. **守卫脚本自己没有测试。** `tools/check-docs-consistency.py` 有 1400 多行 Python，
+   是仓库里最复杂的单个文件，本身零测试。它一旦有 bug，可能变成"永远通过"的假守卫。
+6. **没有端到端测试。** 前端测的是 service 层和部分页面，没有真正驱动 Tauri 窗口的测试。
+7. **依赖审计里压着一条漏洞。** `RUSTSEC-2026-0459` 记在 `.cargo/audit.toml` 里，
+   修它要动存储层的类型，不是改一行依赖的事。
+8. **没有覆盖率之外的门禁元数据。** 仓库里看不到 required checks / 分支保护的配置，
+   也就无法确认这些 job 是否真的挡住了合并。
+
+## 改流水线时的注意事项
+
+- **加 `tee` 的教训**：日志一定要 `tee` 到文件再上传。
+  `npm run build 2>&1 | vite-build.log` 会把日志文件当成命令去执行——
+  2026-11-28 踩过一次，CI 当场红了。
+- **step 必须有 `id`**：`report` 依赖 `steps.<id>.outcome` 汇总结论，
+  新增步骤想要出现在报告里，得给它加 `id` 并在 job 的 `outputs` 里透出来。
+- **占位目录**：新增前端产物依赖时，记得同步 `apps/desktop/dist` 占位那一步，
+  否则全新检出编译不过。
+- **日志文件名要互不相同**：`report` 用 `merge-multiple: true` 下载所有 `*-log`，
+  两个 artifact 里同名文件会互相覆盖。
+- **忽略名单要写原因**：`.cargo/audit.toml` 里每一条都得写清楚为什么先放着，
+  否则过几个月没人知道还能不能拖。
+- **改完跑一遍守卫**：`python3 tools/check-docs-consistency.py --cross`。
+  守卫会检查文档里的相对链接目标和源码标记，改了文档结构容易撞上。

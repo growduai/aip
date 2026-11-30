@@ -60,11 +60,15 @@ jobs:
           mkdir -p apps/desktop/dist
           printf '<!doctype html><title>placeholder</title>' > apps/desktop/dist/index.html
 
+      # 锁文件必须跟清单对得上，否则 --locked 会在这里就报错。
+      - name: 校验锁文件与清单一致
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
       - name: cargo test
         id: test
         run: |
           set -o pipefail
-          cargo test --workspace 2>&1 | tee rust-test.log
+          cargo test --workspace --locked 2>&1 | tee rust-test.log
 
       - name: 上传测试日志
         if: always()
@@ -158,11 +162,213 @@ jobs:
           path: docs-guard.log
           retention-days: 7
 
-  # 把本次运行的三道测试结论与日志尾部写回仓库的 ci/status 分支。
+  # clippy 当门禁：-D warnings，有问题直接红。
+  # rustfmt 只报告不拦截——仓库现在的写法是手写的，跟 rustfmt 有出入，
+  # 硬卡 fmt 会让流水线当场变红，收益不抵代价。差异条数记在报告里。
+  lint:
+    name: 静态检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      clippy: ${{ steps.clippy.outcome }}
+      fmt: ${{ steps.fmt.outcome }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Tauri 2 的 Linux 系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - name: 安装 Rust 工具链
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+
+      - name: 缓存 Rust 构建产物
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+
+      # clippy 也会编译桌面壳 crate，generate_context! 照样要前端占位目录。
+      - name: 准备前端资源占位目录
+        run: |
+          mkdir -p apps/desktop/dist
+          printf '<!doctype html><title>placeholder</title>' > apps/desktop/dist/index.html
+
+      - name: cargo clippy
+        id: clippy
+        run: |
+          set -o pipefail
+          cargo clippy --workspace --all-targets --locked -- -D warnings 2>&1 | tee clippy.log
+
+      # 差异照样记下来，但不拦流水线。
+      - name: cargo fmt（只报告，不拦截）
+        id: fmt
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cargo fmt --all --check 2>&1 | tee rustfmt.log
+
+      - name: 上传静态检查日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-log
+          path: |
+            clippy.log
+            rustfmt.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  # 依赖漏洞审计。cargo audit 认 .cargo/audit.toml，
+  # 里面的忽略项都写了原因，别随便加。
+  audit:
+    name: 依赖审计
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      cargo: ${{ steps.cargo_audit.outcome }}
+      npm: ${{ steps.npm_audit.outcome }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 cargo-audit
+        uses: taiki-e/install-action@cargo-audit
+
+      - name: Rust 依赖审计
+        id: cargo_audit
+        run: |
+          set -o pipefail
+          cargo audit 2>&1 | tee cargo-audit.log
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # npm audit 需要装好的依赖树，锁文件 alone 不够。
+      - name: 安装前端依赖
+        working-directory: apps/desktop
+        run: npm ci
+
+      # 显式指定官方 registry：部分镜像站不实现 audit 接口，
+      # 走镜像会直接报错而不是给出结论。
+      - name: 前端依赖审计
+        id: npm_audit
+        working-directory: apps/desktop
+        run: |
+          set -o pipefail
+          npm audit --registry=https://registry.npmjs.org --audit-level=high 2>&1 | tee npm-audit.log
+
+      - name: 上传审计日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-log
+          path: |
+            cargo-audit.log
+            apps/desktop/npm-audit.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  # 真的打一次安装包：前端产物是真构建出来的，tauri 会把它嵌进去。
+  # 以前这条链路一次都没在 CI 里跑过，图标、bundle 配置、嵌入产物
+  # 出问题只能等装到机器上才炸。
+  release:
+    name: 桌面安装包打包
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      bundle: ${{ steps.bundle.outcome }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Tauri 2 的 Linux 系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - name: 安装 Rust 工具链
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: 缓存 Rust 构建产物
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          cache-on-failure: true
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      # tauri build 自己跑 cargo，不加 --locked；这里先确认锁文件是准的。
+      - name: 校验锁文件与清单一致
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
+      - name: 安装前端依赖
+        working-directory: apps/desktop
+        run: npm ci
+
+      # beforeBuildCommand 会先跑 npm run build，产出真前端资源给 tauri 嵌。
+      - name: 打包桌面安装包
+        id: bundle
+        working-directory: apps/desktop
+        run: |
+          set -o pipefail
+          npm run desktop:build -- --ci --bundles deb 2>&1 | tee tauri-build.log
+
+      - name: 上传安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-bundle-linux
+          path: |
+            target/release/bundle/deb/*.deb
+            apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 上传打包日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-log
+          path: apps/desktop/tauri-build.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  # 把本次运行各项检查的结论与日志尾部写回仓库的 ci/status 分支。
   # 这样不看 GitHub 网页也能读到流水线结果，也方便事后复盘。
   report:
     name: 流水线结果汇总
-    needs: [rust, frontend, docs]
+    needs: [rust, frontend, docs, lint, audit, release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -181,7 +387,16 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: logs
-          pattern: "*-test-log"
+          pattern: "*-log"
+          merge-multiple: true
+
+      - name: 下载打包产物清单
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          path: bundles
+          pattern: "desktop-bundle-*"
           merge-multiple: true
 
       - name: 切到 ci/status 分支
@@ -203,7 +418,18 @@ jobs:
           FRONTEND_BUILD: ${{ needs.frontend.outputs.build }}
           DOCS_RESULT: ${{ needs.docs.result }}
           DOCS_GUARD: ${{ needs.docs.outputs.guard }}
+          LINT_RESULT: ${{ needs.lint.result }}
+          LINT_CLIPPY: ${{ needs.lint.outputs.clippy }}
+          LINT_FMT: ${{ needs.lint.outputs.fmt }}
+          AUDIT_RESULT: ${{ needs.audit.result }}
+          AUDIT_CARGO: ${{ needs.audit.outputs.cargo }}
+          AUDIT_NPM: ${{ needs.audit.outputs.npm }}
+          RELEASE_RESULT: ${{ needs.release.result }}
+          RELEASE_BUNDLE: ${{ needs.release.outputs.bundle }}
         run: |
+          # grep -c 没有匹配时会打印 0 并且退出码非零，所以要吃掉退出码，
+          # 不然 "|| echo 0" 会多打一行，把表格撑坏。
+          FMT_DIFF=$( (grep -c "^Diff in" logs/rustfmt.log || echo 0) 2>/dev/null | head -1 )
           {
             echo "# CI 流水线结果"
             echo
@@ -217,8 +443,21 @@ jobs:
             echo "| Rust 测试 | ${RUST_RESULT} | cargo test = ${RUST_TEST:-n/a} |"
             echo "| 前端类型检查与测试 | ${FRONTEND_RESULT} | typecheck = ${FRONTEND_TYPECHECK:-n/a} / vitest = ${FRONTEND_TEST:-n/a} / build = ${FRONTEND_BUILD:-n/a} |"
             echo "| 文档一致性守卫 | ${DOCS_RESULT} | guard = ${DOCS_GUARD:-n/a} |"
+            echo "| 静态检查 | ${LINT_RESULT} | clippy = ${LINT_CLIPPY:-n/a} / rustfmt = ${LINT_FMT:-n/a}（差异 ${FMT_DIFF} 处，只报告不拦截） |"
+            echo "| 依赖审计 | ${AUDIT_RESULT} | cargo audit = ${AUDIT_CARGO:-n/a} / npm audit = ${AUDIT_NPM:-n/a} |"
+            echo "| 桌面安装包打包 | ${RELEASE_RESULT} | tauri build = ${RELEASE_BUNDLE:-n/a} |"
             echo
           } > ci-status.md
+          if [ -d bundles ]; then
+            {
+              echo "## 安装包"
+              echo
+              for f in $(find bundles -type f | sort); do
+                echo "- \`${f#bundles/}\`"
+              done
+              echo
+            } >> ci-status.md
+          fi
           for f in logs/*.log; do
             [ -e "$f" ] || continue
             echo "## $(basename "$f")" >> ci-status.md
@@ -228,6 +467,8 @@ jobs:
             echo >> ci-status.md
           done
 
+      # 并发运行会同时改 ci/status：后推的那个会被拒。
+      # 这里失败就同步远端、变基、再推，最多重试 5 次。
       - name: 推送到 ci/status 分支
         continue-on-error: true
         run: |
@@ -236,7 +477,21 @@ jobs:
           git add ci-status.md
           if git diff --cached --quiet; then
             echo "报告内容无变化，跳过提交"
-          else
-            git commit -m "ci: 记录 ${GITHUB_SHA} 的流水线结果"
-            git push origin ci/status
+            exit 0
           fi
+          git commit -m "ci: 记录 ${GITHUB_SHA} 的流水线结果"
+          for attempt in 1 2 3 4 5; do
+            if git push origin ci/status; then
+              echo "推送成功"
+              exit 0
+            fi
+            echo "推送失败（第 ${attempt} 次），同步远端后重试"
+            git fetch origin +refs/heads/ci/status:refs/remotes/origin/ci/status || true
+            if ! git rebase origin/ci/status; then
+              echo "变基失败，放弃推送"
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
+          echo "重试 5 次仍未推送成功"
+          exit 1

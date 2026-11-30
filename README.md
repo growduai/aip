@@ -33,6 +33,7 @@
 | `docs/ui-debugging-guide.md` | 开发手册：环境准备、界面启动与调试流程（不是 SSOT） |
 | `docs/superpowers/specs/2026-11-30-ui-empowerment-redesign.md` | 设计提案：界面精简为「单一输入框 + 技能主线」（**未实施**，见下方说明） |
 | `docs/superpowers/specs/2026-11-30-ui-stage-a-prime-landing.md` | 落地文档：阶段 A′ 的结构定义、规范回写清单与守卫改法（**未实施**） |
+| `docs/ci.md` | 流水线说明：跑什么、覆盖规模、已知缺口（不是 SSOT） |
 | `v-people-architecture-v1.0.md` | 历史参考，已降级为非 SSOT |
 
 改实现前先读对应 SSOT；改完跑一致性校验。
@@ -349,8 +350,8 @@ V1.0 是否完成，以 `v-people-single-machine-architecture-v1.2.md` §13 的�
 | 首次启动向导和单实例初始化 | 已完成 | 实例锁 `crates/vp-storage/src/instance_lock.rs`；向导 `crates/vp-storage/src/setup.rs` 与前端 `SetupWizard.tsx` |
 | Agent Runtime 与至少两个可用 Skill | 已完成 | 三个内置技能开箱即有（`种下内置技能`）；技能链路 `SkillService::挑技能` 按工作流挑 |
 | 完整备份、恢复和迁移 | 已完成 | `crates/vp-storage/src/backup.rs`（zip 备份包 + sha256 校验和 + 待恢复区 + 引用完整性检查）与 `migrate.rs`；恢复前查 schema 兼容性，迁移失败给出恢复路径 |
-| 自动化测试、安装说明和用户手册 | 已完成 | 115 个测试二进制、1111 个用例全绿；`docs/ui-debugging-guide.md` 覆盖环境准备、启动、打包与排障 |
-| macOS 桌面安装包（首发平台） | **未完成** | 打包配置与手册 §3.3 就绪，但**没产出过安装包**：签名与公证要证书，仓库里放不了 |
+| 自动化测试、安装说明和用户手册 | 已完成 | 122 个测试二进制、1210 个用例全绿；`docs/ui-debugging-guide.md` 覆盖环境准备、启动、打包与排障 |
+| macOS 桌面安装包（首发平台） | **未完成** | 打包配置与手册 §3.3 就绪，CI 已经能在 Linux 上真的打出 `.deb` 安装包（`.github/workflows/ci.yml` 的 release 任务）；但 macOS 包仍需签名与公证，证书放不进仓库 |
 
 ## 环境要求
 
@@ -386,22 +387,30 @@ MSVC 工具链）、前后端各自的调试手段，以及常见故障的排查
 
 ## 持续集成
 
-`.github/workflows/ci.yml` 在每次 push 到 `main` 与每个 PR 上跑三道检查：
+`.github/workflows/ci.yml` 在每次 push 到 `main` 与每个 PR 上跑六道检查：
 
 | 任务 | 内容 |
 |---|---|
-| Rust 测试 | `cargo test --workspace`（含 Tauri 桌面壳） |
+| Rust 测试 | `cargo test --workspace --locked`（含 Tauri 桌面壳） |
 | 前端类型检查与测试 | `npm run typecheck` + `npm run test` + `npm run build` |
 | 文档一致性守卫 | `python tools/check-docs-consistency.py --cross` |
+| 静态检查 | `cargo clippy --workspace --all-targets --locked -- -D warnings`（门禁）+ `cargo fmt --all --check`（只报告，不拦截） |
+| 依赖审计 | `cargo audit` + `npm audit --audit-level=high` |
+| 桌面安装包打包 | `npm run desktop:build -- --ci --bundles deb`，产出 `.deb` 并上传 |
 
-Rust 任务跑在 Linux runner 上，必须先装 Tauri 2 的系统依赖
+Rust 相关的任务都跑在 Linux runner 上，必须先装 Tauri 2 的系统依赖
 （`libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev` 等），
 否则桌面壳 crate 编译不过。
 
-每次运行的结论与日志尾部会写到 `ci/status` 分支的 `ci-status.md`，
-不打开 GitHub 网页也能看到三道检查各自的结果。
+打包任务用的是**真前端产物**：`tauri build` 会先跑 `npm run build`，
+再把产物嵌进二进制——这条链路以前一次都没在 CI 里跑过。
 
-`cargo clippy --workspace --all-targets` 目前仍是本地静态检查，没有进 CI。
+每次运行的结论与日志尾部会写到 `ci/status` 分支的 `ci-status.md`，
+不打开 GitHub 网页也能看到六道检查各自的结果。
+
+流水线的完整说明——每个 job 跑什么、当前覆盖规模、结果怎么回写到 `ci/status`
+分支、以及已知缺口（release 只出 Linux 的包、只跑 Linux、rustfmt 还没设门禁等）——
+见 [`docs/ci.md`](docs/ci.md)。
 
 ## 本机数据目录
 
