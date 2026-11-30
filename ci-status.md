@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`5ce42b4ce66c418555b2a9349f323097ee623db9`
+- 提交：`05a4d13328778815e7a93a1054a43d586e8ea92f`
 - 分支：`main`
-- 运行：46170642645（第 1 次尝试）
-- 时间：2026-11-28T17:30:15Z
+- 运行：46366623992（第 1 次尝试）
+- 时间：2026-11-30T06:30:44Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,58 +13,6 @@
 
 ## docs-guard.log
 ```
-  PASS  docs/design-alignment-v1.0.md: 任务状态计数表述均为 12
-  PASS  README.md: 任务状态计数表述均为 12
-  PASS  docs/ui-debugging-guide.md: 任务状态计数表述均为 12
-
-[8] 跨文档章节引用
-  PASS  kernel.md: 章节引用均命中
-  PASS  ui.md: 章节引用均命中
-  PASS  v-people-single-machine-architecture-v1.2.md: 章节引用均命中
-  PASS  v-people-architecture-v1.0.md: 章节引用均命中
-  PASS  docs/design-alignment-v1.0.md: 章节引用均命中
-  PASS  README.md: 章节引用均命中
-  PASS  docs/ui-debugging-guide.md: 章节引用均命中
-
-[9] 失效引用清理
-  PASS  无旧文件名引用
-
-[10] V1.0 降级横幅
-  PASS  legacy: 含降级横幅并指向裁定文档
-
-[11] SQL schema 与 kernel.md 表清单一致
-  PASS  SQL 建表数量 = 31
-  PASS  SQL 表清单与 kernel.md §6.1 逐名一致
-  PASS  迁移版本号连续且从 1 开始
-
-[12] P5 多模态契约（内容中间层与身份资产）
-  PASS  kernel: Content IR 结构字段齐全（6 项）
-  PASS  kernel: 有 Content IR 的引入时机一节
-  PASS  kernel: 有声音与视觉身份资产一节
-  PASS  kernel: 身份资产字段齐全（4 项）
-  PASS  kernel: 授权拦截写明「已过期」
-  PASS  kernel: 授权拦截写明「可用模态」
-  PASS  kernel: 授权拦截写明「禁止范围」
-  PASS  kernel.md: 内容中间层与身份资产不新增表
-  PASS  v-people-single-machine-architecture-v1.2.md: 内容中间层与身份资产不新增表
-
-[13] P5 界面契约（顶栏与作品抽屉）
-  PASS  ui.md: 顶栏要素齐全（7 项）
-  PASS  ui.md: 有作品抽屉一节
-  PASS  ui.md: 顶栏的作品抽屉入口指向 §5.6
-  PASS  ui.md: 作品抽屉要素齐全（4 项）
-  PASS  ui.md: 「我的作品」点击进入全局作品抽屉
-  PASS  ui.md: 没有指向 §5.5 的引用
-  PASS  README: 里程碑列表里有 P5
-  PASS  README: 有 P5 章节
-
-[14] 能力接线契约（配置、技能与记忆）
-  PASS  ui.md: 设置页配置模块齐全（7 项）
-  PASS  kernel: 表清单里有 provider_configs
-  PASS  kernel: 表清单里有 model_profiles
-  PASS  kernel: 表清单里有 capability_configs
-  PASS  kernel: 写明密钥要安全存储
-  PASS  README: 有能力接线章节
   PASS  README: 里程碑列表里有 P6 前置
 
 [15] 执行上下文契约（用户可调的执行上下文）
@@ -132,7 +80,59 @@
 [22] 源码编码（前端与脚本不能有替换字符）
   PASS  源码: 没有替换字符
 
-OK: 160 项检查全部通过
+[23] V1.0 交付清单（勾上的项代码里要有实现）
+  PASS  README: 「macOS 桌面安装包（首发平台）」写明未完成
+  PASS  README: 「v-people 桌面应用源代码和可构建工程」标成已完成
+  PASS  代码: 「v-people 桌面应用源代码和可构建工程」有 name = "v-people-desktop"（apps/desktop/src-tauri/Cargo.toml）
+  PASS  代码: 「v-people 桌面应用源代码和可构建工程」有 "productName"（apps/desktop/src-tauri/tauri.conf.json）
+  PASS  README: 「首次启动向导和单实例初始化」标成已完成
+  PASS  代码: 「首次启动向导和单实例初始化」有 pub fn acquire（crates/vp-storage/src/instance_lock.rs）
+  PASS  代码: 「首次启动向导和单实例初始化」有 get_setup_status（apps/desktop/src-tauri/src/setup.rs）
+  PASS  README: 「SQLite schema 与 migration」标成已完成
+  PASS  代码: 「SQLite schema 与 migration」有 CREATE TABLE app_meta（migrations/001_initial.sql）
+  PASS  代码: 「SQLite schema 与 migration」有 pub fn apply_migrations（crates/vp-storage/src/sqlite/migrate.rs）
+  PASS  README: 「本地文件资产管理模块」标成已完成
+  PASS  代码: 「本地文件资产管理模块」有 FileIdentityAssetRepository（crates/vp-storage/src/repository/identity_asset.rs）
+  PASS  代码: 「本地文件资产管理模块」有 studio::export_artifact（apps/desktop/src-tauri/src/lib.rs）
+  PASS  README: 「Persona 编辑、版本发布和回滚」标成已完成
+  PASS  代码: 「Persona 编辑、版本发布和回滚」有 persona::publish_persona（apps/desktop/src-tauri/src/lib.rs）
+  PASS  代码: 「Persona 编辑、版本发布和回滚」有 persona::rollback_persona（apps/desktop/src-tauri/src/lib.rs）
+  PASS  README: 「Chat 与本地会话历史」标成已完成
+  PASS  代码: 「Chat 与本地会话历史」有 chat::send_message（apps/desktop/src-tauri/src/lib.rs）
+  PASS  代码: 「Chat 与本地会话历史」有 chat::list_messages（apps/desktop/src-tauri/src/lib.rs）
+  PASS  README: 「文档导入、知识检索和来源展示」标成已完成
+  PASS  代码: 「文档导入、知识检索和来源展示」有 knowledge::import_knowledge_file（apps/desktop/src-tauri/src/lib.rs）
+  PASS  代码: 「文档导入、知识检索和来源展示」有 knowledge::search_knowledge（apps/desktop/src-tauri/src/lib.rs）
+  PASS  README: 「长期记忆查看、确认、修订和删除」标成已完成
+  PASS  代码: 「长期记忆查看、确认、修订和删除」有 memory::confirm_memory（apps/desktop/src-tauri/src/lib.rs）
+  PASS  代码: 「长期记忆查看、确认、修订和删除」有 memory::revise_memory（apps/desktop/src-tauri/src/lib.rs）
+  PASS  代码: 「长期记忆查看、确认、修订和删除」有 memory::expire_memory（apps/desktop/src-tauri/src/lib.rs）
+  PASS  README: 「Agent Runtime 与至少两个可用 Skill」标成已完成
+  PASS  代码: 「Agent Runtime 与至少两个可用 Skill」有 种下内置技能（apps/desktop/src-tauri/src/skill.rs）
+  PASS  README: 「任务列表、进度、取消、重试和恢复」标成已完成
+  PASS  代码: 「任务列表、进度、取消、重试和恢复」有 task::cancel_task（apps/desktop/src-tauri/src/lib.rs）
+  PASS  代码: 「任务列表、进度、取消、重试和恢复」有 task::retry_task（apps/desktop/src-tauri/src/lib.rs）
+  PASS  代码: 「任务列表、进度、取消、重试和恢复」有 task::recover_tasks（apps/desktop/src-tauri/src/lib.rs）
+  PASS  README: 「Artifact 管理和 Provenance」标成已完成
+  PASS  代码: 「Artifact 管理和 Provenance」有 studio::get_artifact_provenance（apps/desktop/src-tauri/src/lib.rs）
+  PASS  代码: 「Artifact 管理和 Provenance」有 studio::list_artifacts（apps/desktop/src-tauri/src/lib.rs）
+  PASS  README: 「Feedback Event 与 Change Proposal」标成已完成
+  PASS  代码: 「Feedback Event 与 Change Proposal」有 governance::record_governance_feedback（apps/desktop/src-tauri/src/lib.rs）
+  PASS  代码: 「Feedback Event 与 Change Proposal」有 governance::create_governance_proposal（apps/desktop/src-tauri/src/lib.rs）
+  PASS  README: 「基础评测和人工审批」标成已完成
+  PASS  代码: 「基础评测和人工审批」有 governance::submit_proposal_evaluation（apps/desktop/src-tauri/src/lib.rs）
+  PASS  代码: 「基础评测和人工审批」有 governance::approve_governance_proposal（apps/desktop/src-tauri/src/lib.rs）
+  PASS  README: 「Provider 配置和隐私控制」标成已完成
+  PASS  代码: 「Provider 配置和隐私控制」有 settings::save_provider_config（apps/desktop/src-tauri/src/lib.rs）
+  PASS  代码: 「Provider 配置和隐私控制」有 settings::set_capability_switch（apps/desktop/src-tauri/src/lib.rs）
+  PASS  README: 「完整备份、恢复和迁移」标成已完成
+  PASS  代码: 「完整备份、恢复和迁移」有 pub fn stage_restore（crates/vp-storage/src/backup.rs）
+  PASS  代码: 「完整备份、恢复和迁移」有 pub fn apply_migrations（crates/vp-storage/src/sqlite/migrate.rs）
+  PASS  README: 「自动化测试、安装说明和用户手册」标成已完成
+  PASS  代码: 「自动化测试、安装说明和用户手册」有 环境准备（docs/ui-debugging-guide.md）
+  PASS  代码: 「自动化测试、安装说明和用户手册」有 "test"（apps/desktop/package.json）
+
+OK: 210 项检查全部通过
 ```
 
 ## rust-test.log
@@ -156,8 +156,8 @@ test 取消任务会记下取消状态 ... ok
 test 推进状态会落库 ... ok
 test 暂停任务会记下暂停状态 ... ok
 test 运行时错误能透出仓储失败 ... ok
-test 重试任务会计上重试次数 ... ok
 test 非法转移不改变状态也不落库 ... ok
+test 重试任务会计上重试次数 ... ok
 
 test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -169,9 +169,9 @@ test 完成的步骤之后从下一步继续 ... ok
 test 已结束的任务不需要恢复 ... ok
 test 待执行的步骤从该步继续 ... ok
 test 执行中且有幂等键的步骤要重试 ... ok
-test 执行中且没有幂等键的步骤要人工处理 ... ok
 test 扫描只找可恢复的任务 ... ok
 test 扫描只看当前数字人的任务 ... ok
+test 执行中且没有幂等键的步骤要人工处理 ... ok
 test 扫描给出每个任务的恢复决策 ... ok
 test 找不到当前步骤时退回最后一步 ... ok
 test 没有步骤时从当前步骤继续 ... ok
@@ -281,7 +281,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-CG-psGT0.css  [39m[1m[2m 26.74 kB[22m[1m[22m[2m │ gzip:   4.43 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-DhExLfMp.js   [39m[1m[2m348.41 kB[22m[1m[22m[2m │ gzip: 105.81 kB[22m
-[32m✓ built in 2.13s[39m
+[32m✓ built in 2.17s[39m
 ```
 
 ## vitest.log
@@ -395,16 +395,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 288[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 300[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
  [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
  [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
  [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
 [2m      Tests [22m [1m[32m227 passed[39m[22m[90m (227)[39m
-[2m   Start at [22m 17:28:38
-[2m   Duration [22m 35.92s[2m (transform 977ms, setup 1.68s, collect 3.44s, tests 11.52s, environment 11.63s, prepare 3.30s)[22m
+[2m   Start at [22m 06:29:15
+[2m   Duration [22m 36.78s[2m (transform 1.04s, setup 1.59s, collect 3.52s, tests 11.71s, environment 12.35s, prepare 3.14s)[22m
 
 ```
 
