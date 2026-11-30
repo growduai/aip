@@ -60,6 +60,10 @@ export interface TaskStep {
   task_id: string;
   seq: number;
   name: string;
+  /** 这一步调的是哪个工具（老任务的步骤没有）。 */
+  tool?: string | null;
+  /** 这一步的输入模板（老任务的步骤没有）。 */
+  input_template?: string | null;
   status: StepStatus;
   idempotency_key: string | null;
   payload: string | null;

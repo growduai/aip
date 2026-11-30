@@ -33,6 +33,11 @@ pub fn migrations() -> &'static [Migration] {
             name: "knowledge_embeddings",
             sql: include_str!("../../../../migrations/003_knowledge_embeddings.sql"),
         },
+        Migration {
+            version: 4,
+            name: "task_step_tool",
+            sql: include_str!("../../../../migrations/004_task_step_tool.sql"),
+        },
     ]
 }
 

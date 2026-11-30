@@ -219,11 +219,13 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         self.conn
             .execute(
                 "INSERT INTO task_steps
-                    (step_id, task_id, seq, name, status, idempotency_key, payload, output,
-                     error, started_at, finished_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                    (step_id, task_id, seq, name, status, tool, input_template,
+                     idempotency_key, payload, output, error, started_at, finished_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
                  ON CONFLICT(step_id) DO UPDATE SET
                     status          = excluded.status,
+                    tool            = excluded.tool,
+                    input_template  = excluded.input_template,
                     idempotency_key = excluded.idempotency_key,
                     payload         = excluded.payload,
                     output          = excluded.output,
@@ -236,6 +238,8 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                     step.seq,
                     step.name,
                     step.status.as_str(),
+                    step.tool,
+                    step.input_template,
                     step.idempotency_key,
                     step.payload,
                     step.output,
@@ -252,8 +256,8 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT step_id, task_id, seq, name, status, idempotency_key, payload, output,
-                        error, started_at, finished_at
+                "SELECT step_id, task_id, seq, name, status, tool, input_template,
+                        idempotency_key, payload, output, error, started_at, finished_at
                  FROM task_steps WHERE task_id = ?1 ORDER BY seq",
             )
             .map_err(storage_err)?;
@@ -262,8 +266,8 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         let mut 结果 = Vec::new();
         while let Some(row) = rows.next().map_err(storage_err)? {
             let status: String = row.get(4).map_err(storage_err)?;
-            let started_at: Option<String> = row.get(9).map_err(storage_err)?;
-            let finished_at: Option<String> = row.get(10).map_err(storage_err)?;
+            let started_at: Option<String> = row.get(11).map_err(storage_err)?;
+            let finished_at: Option<String> = row.get(12).map_err(storage_err)?;
 
             结果.push(TaskStep {
                 step_id: row.get(0).map_err(storage_err)?,
@@ -271,10 +275,12 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                 seq: row.get(2).map_err(storage_err)?,
                 name: row.get(3).map_err(storage_err)?,
                 status: parse_step_status(&status)?,
-                idempotency_key: row.get(5).map_err(storage_err)?,
-                payload: row.get(6).map_err(storage_err)?,
-                output: row.get(7).map_err(storage_err)?,
-                error: row.get(8).map_err(storage_err)?,
+                tool: row.get(5).map_err(storage_err)?,
+                input_template: row.get(6).map_err(storage_err)?,
+                idempotency_key: row.get(7).map_err(storage_err)?,
+                payload: row.get(8).map_err(storage_err)?,
+                output: row.get(9).map_err(storage_err)?,
+                error: row.get(10).map_err(storage_err)?,
                 started_at: started_at.as_deref().map(parse_time).transpose()?,
                 finished_at: finished_at.as_deref().map(parse_time).transpose()?,
             });

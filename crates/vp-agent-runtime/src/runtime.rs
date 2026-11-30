@@ -254,6 +254,10 @@ impl<'a> AgentRuntime<'a> {
                 plan_step.name.clone(),
             )?;
             step.payload = Some(输入.clone());
+            // 工具名也要记：沉淀技能时要从步骤里推出「这套做法」。
+            step.tool = Some(plan_step.tool.clone());
+            // 模板也要记：只记解析后的输入，沉淀技能时会把第一次的请求固化进去。
+            step.input_template = Some(plan_step.input.clone());
 
             let tool = self
                 .tools

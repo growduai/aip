@@ -115,6 +115,18 @@ pub struct TaskStep {
     pub seq: i64,
     pub name: String,
     pub status: StepStatus,
+    /// 这一步调的是哪个工具。
+    ///
+    /// **沉淀技能要用它**：从一次任务里提取「这套做法」，靠的就是
+    /// 每一步调了什么工具。老任务的步骤没有这个值。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// 这一步的输入**模板**（带 `{request}` 这类占位符）。
+    ///
+    /// **沉淀技能要用它**：记下来的只是解析后的输入，模板丢了，
+    /// 技能里就会固化住第一次的那句请求。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_template: Option<String>,
     /// 幂等键：同一个键的步骤可以安全重跑。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<String>,
@@ -164,6 +176,8 @@ impl TaskStep {
             seq,
             name,
             status: StepStatus::Pending,
+            tool: None,
+            input_template: None,
             idempotency_key: None,
             payload: None,
             output: None,
@@ -171,6 +185,11 @@ impl TaskStep {
             started_at: None,
             finished_at: None,
         })
+    }
+
+    /// 记下这一步调的是哪个工具。
+    pub fn set_tool(&mut self, tool: impl Into<String>) {
+        self.tool = Some(tool.into());
     }
 
     /// 设置幂等键。
