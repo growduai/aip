@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`f57428585c8a40eaa4638df5c8cb8c93b29efbde`
+- 提交：`3d4dacd5b2ed21eef740a4d2e1c19b54ed888a91`
 - 分支：`main`
-- 运行：46469833054（第 1 次尝试）
-- 时间：2026-11-30T17:10:33Z
+- 运行：46474720437（第 1 次尝试）
+- 时间：2026-11-30T17:35:59Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,20 +13,6 @@
 
 ## docs-guard.log
 ```
-
-[28] 备份包格式与恢复校验
-  PASS  手册: 写了「checksums.sha256」
-  PASS  手册: 写了「manifest.json」
-  PASS  手册: 写了备份包的结构（vpeople-backup.zip）
-  PASS  README: 说了备份包的格式
-  PASS  代码: 备份包里写校验和清单
-  PASS  代码: 恢复前核对校验和
-  PASS  代码: 恢复后检查产物引用的文件
-
-[29] 运维卫生（日志轮转与目录权限）
-  PASS  README: 说了日志会轮转
-  PASS  README: 说了目录权限
-  PASS  手册: 说了日志会轮转
   PASS  手册: 说了目录权限
   PASS  代码: 日志有单文件大小上限
   PASS  代码: 日志有保留份数上限
@@ -132,13 +118,27 @@
   PASS  kernel.md: 写了沉淀的技能默认停用
   PASS  ui.md: 写了停用的技能怎么显示
 
-OK: 343 项检查全部通过
+[39] 工具注册表（工具是数据，用了哪一版记得住）
+  PASS  代码: 有工具表
+  PASS  代码: 有工具版本表
+  PASS  代码: 有工具的领域模型
+  PASS  代码: 有工具版本的领域模型
+  PASS  代码: 有工具仓储端口
+  PASS  代码: 启动时注册内置工具
+  PASS  代码: 内置工具来自目录
+  PASS  代码: 按注册表判断工具能不能用
+  PASS  代码: 算得出这次用了哪些工具版本
+  PASS  代码: 对话侧的执行上下文记下了工具版本
+  PASS  kernel.md: 表清单里有工具表
+  PASS  kernel.md: 表清单里有工具版本表
+
+OK: 355 项检查全部通过
 ```
 
 ## rust-test.log
 ```
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 
 [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/vp-task-runtime/719505b67e900586/out/vp_task_runtime-719505b67e900586)
 
@@ -149,9 +149,9 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 [1m[92m     Running[0m tests/task_lifecycle.rs (target/debug/build/vp-task-runtime/f0a05f929be4be5a/out/task_lifecycle-f0a05f929be4be5a)
 
 running 9 tests
-test 保存步骤会推进当前步骤并落库 ... ok
 test 保存步骤要求步骤属于该任务 ... ok
 test 创建任务会落库 ... ok
+test 保存步骤会推进当前步骤并落库 ... ok
 test 取消任务会记下取消状态 ... ok
 test 推进状态会落库 ... ok
 test 暂停任务会记下暂停状态 ... ok
@@ -164,8 +164,8 @@ test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 [1m[92m     Running[0m tests/task_recovery.rs (target/debug/build/vp-task-runtime/94c8739917baa55b/out/task_recovery-94c8739917baa55b)
 
 running 12 tests
-test 失败的步骤要重试 ... ok
 test 完成的步骤之后从下一步继续 ... ok
+test 失败的步骤要重试 ... ok
 test 已结束的任务不需要恢复 ... ok
 test 待执行的步骤从该步继续 ... ok
 test 执行中且有幂等键的步骤要重试 ... ok
@@ -281,7 +281,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-Bq9epdF6.css  [39m[1m[2m 26.91 kB[22m[1m[22m[2m │ gzip:   4.45 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-CiZyZDtn.js   [39m[1m[2m358.14 kB[22m[1m[22m[2m │ gzip: 108.47 kB[22m
-[32m✓ built in 1.64s[39m
+[32m✓ built in 1.89s[39m
 ```
 
 ## vitest.log
@@ -395,16 +395,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 221[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 253[2mms[22m[39m
  [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
  [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
 [2m      Tests [22m [1m[32m237 passed[39m[22m[90m (237)[39m
-[2m   Start at [22m 17:08:19
-[2m   Duration [22m 26.18s[2m (transform 815ms, setup 1.04s, collect 2.70s, tests 9.00s, environment 7.86s, prepare 2.40s)[22m
+[2m   Start at [22m 17:34:16
+[2m   Duration [22m 32.59s[2m (transform 915ms, setup 1.31s, collect 3.12s, tests 11.30s, environment 10.09s, prepare 2.78s)[22m
 
 ```
 
