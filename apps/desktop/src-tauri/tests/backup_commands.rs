@@ -66,14 +66,16 @@ fn 备份里带着真实数据() {
         .expect("写数字人");
 
     let 备份 = create_backup_of(&state).expect("建备份应当成功");
-    let 快照 = root
-        .path()
-        .join("data/backups")
-        .join(&备份.backup_id)
-        .join("vpeople.sqlite");
-    assert!(快照.exists(), "备份里要有数据库快照，实际路径：{}；备份路径：{}", 快照.display(), 备份.path);
+    // 备份是一个 zip 包，数据库快照在包里的 database/vpeople.sqlite。
+    let 包路径 = root.path().join("data/backups").join(format!("{}.zip", 备份.backup_id));
+    assert!(包路径.exists(), "备份包要存在，实际路径：{}", 包路径.display());
 
-    let conn = vp_storage::sqlite::open_database(&快照).expect("打开备份里的数据库");
+    let 临时 = tempfile::tempdir().expect("创建临时目录");
+    let 快照路径 = 临时.path().join("vpeople.sqlite");
+    std::fs::write(&快照路径, 取包内文件(&包路径, "database/vpeople.sqlite"))
+        .expect("写出数据库快照");
+
+    let conn = vp_storage::sqlite::open_database(&快照路径).expect("打开备份里的数据库");
     let 名字: String = conn
         .query_row(
             "SELECT display_name FROM v_people WHERE person_id = 'v-people-growdu'",
@@ -90,19 +92,12 @@ fn 恢复新版本的备份会被挡住并说清原因() {
     let state = common::状态(root.path());
 
     // 造一份「来自更新版本」的备份：清单里的 schema 版本比应用新。
-    let 目录 = root.path().join("data/backups/backup-future");
-    std::fs::create_dir_all(&目录).expect("建备份目录");
-    std::fs::copy(
-        root.path().join("data/vpeople.sqlite"),
-        目录.join("vpeople.sqlite"),
-    )
-    .expect("拷数据库");
-    std::fs::write(
-        目录.join("manifest.json"),
-        r#"{"backup_id":"backup-future","created_at":"2026-11-28T00:00:00Z",
-             "schema_version":999,"database_bytes":1,"asset_bytes":0,"path":"/tmp/x"}"#,
-    )
-    .expect("写清单");
+    造一份备份(
+        root.path(),
+        "backup-future",
+        999,
+        &root.path().join("data/vpeople.sqlite"),
+    );
 
     let 结果 = restore_backup_of(&state, "backup-future");
 
@@ -112,4 +107,53 @@ fn 恢复新版本的备份会被挡住并说清原因() {
         错误.contains("更新版本"),
         "要说清是版本问题：{错误}"
     );
+}
+
+/// 从 zip 包里取一个文件。
+fn 取包内文件(包路径: &std::path::Path, 名字: &str) -> Vec<u8> {
+    use std::io::Read;
+
+    let 字节 = std::fs::read(包路径).expect("读备份包");
+    let mut 压缩包 =
+        zip::ZipArchive::new(std::io::Cursor::new(字节)).expect("打开备份包");
+    let mut 条目 = 压缩包.by_name(名字).expect("找条目");
+    let mut 内容 = Vec::new();
+    条目.read_to_end(&mut 内容).expect("读内容");
+    内容
+}
+
+/// 造一份指定 schema 版本的备份包。
+fn 造一份备份(root: &std::path::Path, 备份标识: &str, schema版本: i64, 数据库源: &std::path::Path) {
+    let 目录 = root.join("data/backups");
+    std::fs::create_dir_all(&目录).expect("建备份目录");
+
+    let 文件 = std::fs::File::create(目录.join(format!("{备份标识}.zip"))).expect("建备份包");
+    let mut 写 = zip::ZipWriter::new(文件);
+    let 选项 = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+
+    let 数据库 = std::fs::read(数据库源).expect("读数据库");
+    写.start_file("database/vpeople.sqlite", 选项).expect("写数据库");
+    std::io::Write::write_all(&mut 写, &数据库).expect("写数据库");
+
+    let 清单 = serde_json::json!({
+        "backup_id": 备份标识,
+        "created_at": "2026-11-28T00:00:00Z",
+        "schema_version": schema版本,
+        "database_bytes": 数据库.len(),
+        "asset_bytes": 0,
+        "path": 目录.join(format!("{备份标识}.zip")).to_string_lossy(),
+    });
+    写.start_file("manifest.json", 选项).expect("写清单");
+    std::io::Write::write_all(&mut 写, &serde_json::to_vec_pretty(&清单).expect("序列化清单"))
+        .expect("写清单");
+
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(&数据库);
+    let 摘要: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    写.start_file("checksums.sha256", 选项).expect("写校验和");
+    std::io::Write::write_all(&mut 写, format!("{摘要}  database/vpeople.sqlite\n").as_bytes())
+        .expect("写校验和");
+
+    写.finish().expect("收尾");
 }

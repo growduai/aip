@@ -4475,6 +4475,7 @@ dependencies = [
  "chrono",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tempfile",
@@ -4490,6 +4491,7 @@ dependencies = [
  "vp-provider",
  "vp-storage",
  "vp-task-runtime",
+ "zip",
 ]
 
 [[package]]
@@ -4654,6 +4656,7 @@ dependencies = [
  "uuid",
  "vp-common",
  "vp-domain",
+ "zip",
 ]
 
 [[package]]

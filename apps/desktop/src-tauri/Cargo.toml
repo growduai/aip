@@ -34,6 +34,8 @@ base64 = "0.22"
 toml = { workspace = true }
 
 [dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }
+sha2 = { workspace = true }
 chrono = { workspace = true }
 tempfile = "3"
 base64 = "0.22"

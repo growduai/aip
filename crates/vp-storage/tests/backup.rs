@@ -1,12 +1,17 @@
 //! 备份与恢复的集成测试。
 //!
-//! 依据 `v-people-single-machine-architecture-v1.2.md` §12 的 P6：
-//! 「可以完整备份并恢复到另一台机器」「应用升级不破坏用户数据」。
+//! 依据 `v-people-single-machine-architecture-v1.2.md` §10：
+//! 备份包是一个 zip（`manifest.json` + `database/` + `assets/` +
+//! `config/` + `checksums.sha256`），恢复要先校验再摊开。
 //!
-//! 两条要点：
+//! 三条要点：
 //! - 备份要用 SQLite 的一致快照（WAL 模式下直接拷文件会丢数据）
 //! - 恢复不能在应用运行时直接覆盖数据库：先摊到待恢复区，
 //!   下次启动时再应用
+//! - **恢复前要校验**：格式不对、校验和对不上，一律不摊
+
+use std::io::{Cursor, Read, Write};
+use std::path::Path;
 
 use vp_storage::backup::{
     apply_pending_restore, create_backup, list_backups, stage_restore, BackupError,
@@ -36,24 +41,85 @@ fn 实例() -> (tempfile::TempDir, std::path::PathBuf) {
     (dir, root)
 }
 
+/// 读出备份包里的全部条目名。
+fn 包内条目(路径: &Path) -> Vec<String> {
+    let 字节 = std::fs::read(路径).expect("读备份包");
+    let mut 压缩包 = zip::ZipArchive::new(Cursor::new(字节)).expect("打开备份包");
+    (0..压缩包.len())
+        .map(|i| {
+            压缩包
+                .by_index(i)
+                .expect("读条目")
+                .name()
+                .expect("读条目名")
+                .to_string()
+        })
+        .collect()
+}
+
+/// 读出备份包里的一个条目。
+fn 包内内容(路径: &Path, 名字: &str) -> Vec<u8> {
+    let 字节 = std::fs::read(路径).expect("读备份包");
+    let mut 压缩包 = zip::ZipArchive::new(Cursor::new(字节)).expect("打开备份包");
+    let mut 条目 = 压缩包.by_name(名字).expect("找条目");
+    let mut 内容 = Vec::new();
+    条目.read_to_end(&mut 内容).expect("读内容");
+    内容
+}
+
 #[test]
-fn 备份包含数据库资产与配置() {
+fn 备份是一个_zip_包_按_ssot_的布局() {
     let (_dir, root) = 实例();
     let conn = open_database(&root.join("data/vpeople.sqlite")).expect("打开数据库");
 
     let 备份 = create_backup(&root, &conn).expect("创建备份应当成功");
 
-    let 备份目录 = root.join("data/backups").join(&备份.backup_id);
-    assert!(备份目录.join("vpeople.sqlite").exists(), "备份里要有数据库");
-    assert!(
-        备份目录.join("assets/knowledge/笔记.md").exists(),
-        "备份里要有资产"
-    );
-    assert!(
-        备份目录.join("config/settings.toml").exists(),
-        "备份里要有配置"
-    );
-    assert!(备份目录.join("manifest.json").exists(), "备份里要有清单");
+    let 包路径 = root.join("data/backups").join(format!("{}.zip", 备份.backup_id));
+    assert!(包路径.exists(), "备份包是一个 zip 文件");
+
+    let 条目 = 包内条目(&包路径);
+    for 期望 in [
+        "manifest.json",
+        "checksums.sha256",
+        "database/vpeople.sqlite",
+        "assets/knowledge/笔记.md",
+        "config/settings.toml",
+    ] {
+        assert!(
+            条目.iter().any(|名| 名 == 期望),
+            "备份包里要有 {期望}，实际有：{条目:?}"
+        );
+    }
+}
+
+#[test]
+fn 校验和清单覆盖每一个内容文件() {
+    let (_dir, root) = 实例();
+    let conn = open_database(&root.join("data/vpeople.sqlite")).expect("打开数据库");
+
+    let 备份 = create_backup(&root, &conn).expect("创建备份应当成功");
+    let 包路径 = root.join("data/backups").join(format!("{}.zip", 备份.backup_id));
+
+    let 文本 = String::from_utf8(包内内容(&包路径, "checksums.sha256")).expect("校验和是文本");
+
+    for 期望 in [
+        "database/vpeople.sqlite",
+        "assets/knowledge/笔记.md",
+        "config/settings.toml",
+    ] {
+        assert!(
+            文本.contains(期望),
+            "校验和清单要覆盖 {期望}：{文本}"
+        );
+    }
+    // sha256sum 那种格式：摘要、空格、路径。
+    let 行: Vec<&str> = 文本.lines().filter(|行| !行.trim().is_empty()).collect();
+    assert!(!行.is_empty(), "校验和清单不能是空的");
+    for 一行 in 行 {
+        let (摘要, 路径) = 一行.split_once("  ").expect("校验和行是「摘要  路径」");
+        assert_eq!(摘要.len(), 64, "sha256 是 32 字节的十六进制");
+        assert!(!路径.is_empty(), "校验和行要有路径");
+    }
 }
 
 #[test]
@@ -64,8 +130,14 @@ fn 备份里的数据库是能读的一致快照() {
     let 备份 = create_backup(&root, &conn).expect("创建备份应当成功");
     drop(conn);
 
-    let 快照 = open_database(&root.join("data/backups").join(&备份.backup_id).join("vpeople.sqlite"))
-        .expect("打开备份里的数据库");
+    let 包路径 = root.join("data/backups").join(format!("{}.zip", 备份.backup_id));
+    let 快照字节 = 包内内容(&包路径, "database/vpeople.sqlite");
+
+    let 临时 = tempfile::tempdir().expect("创建临时目录");
+    let 快照路径 = 临时.path().join("vpeople.sqlite");
+    std::fs::write(&快照路径, &快照字节).expect("写快照");
+
+    let 快照 = open_database(&快照路径).expect("打开备份里的数据库");
     let 数量: i64 = 快照
         .query_row("SELECT COUNT(*) FROM v_people", [], |row| row.get(0))
         .expect("查数字人数量");
@@ -85,6 +157,11 @@ fn 备份能一个一个列出来() {
     for 备份 in &列表 {
         assert!(!备份.backup_id.is_empty());
         assert!(备份.database_bytes > 0, "备份要记下数据库有多大");
+        assert!(
+            备份.path.ends_with(".zip"),
+            "备份路径指向 zip 包：{}",
+            备份.path
+        );
     }
 }
 
@@ -125,7 +202,8 @@ fn 恢复要先摊到待恢复区再在启动时应用() {
     }
 
     let 应用了 = apply_pending_restore(&root).expect("应用待恢复的备份应当成功");
-    assert_eq!(应用了.as_deref(), Some(备份.backup_id.as_str()));
+    let 应用了 = 应用了.expect("应当有恢复结果");
+    assert_eq!(应用了.backup_id, 备份.backup_id);
 
     // 数据回到备份时的样子。
     let conn = open_database(&root.join("data/vpeople.sqlite")).expect("打开数据库");
@@ -164,31 +242,159 @@ fn 恢复不存在的备份会报错() {
     assert!(matches!(结果, Err(BackupError::NotFound(_))));
 }
 
+#[test]
+fn 内容被改过的备份不能恢复() {
+    let (_dir, root) = 实例();
+    let conn = open_database(&root.join("data/vpeople.sqlite")).expect("打开数据库");
+    let 备份 = create_backup(&root, &conn).expect("创建备份应当成功");
+    drop(conn);
+
+    // 把包里的资产改一个字：校验和就对不上了。
+    let 包路径 = root.join("data/backups").join(format!("{}.zip", 备份.backup_id));
+    改内容(&包路径, "assets/knowledge/笔记.md", "逻辑解码笔记", "被改过的笔记");
+
+    let 结果 = stage_restore(&root, &备份.backup_id);
+
+    match 结果 {
+        Err(BackupError::ChecksumMismatch(说明)) => {
+            assert!(说明.contains("笔记.md"), "要说清是哪个文件：{说明}");
+        }
+        其他 => panic!("应当报校验不通过，实际是：{其他:?}"),
+    }
+    assert!(
+        !root.join("data/restore-pending").exists(),
+        "校验不过就不该摊到待恢复区"
+    );
+}
+
+#[test]
+fn 不是_zip_的文件不能当备份恢复() {
+    let (_dir, root) = 实例();
+    let 目录 = root.join("data/backups");
+    std::fs::create_dir_all(&目录).expect("建备份目录");
+    std::fs::write(目录.join("backup-fake.zip"), "这不是压缩包").expect("写假备份");
+
+    let 结果 = stage_restore(&root, "backup-fake");
+
+    assert!(
+        matches!(结果, Err(BackupError::InvalidPackage(_))),
+        "不是 zip 的文件不能当备份：{结果:?}"
+    );
+}
+
+#[test]
+fn 缺校验和清单的备份不能恢复() {
+    let (_dir, root) = 实例();
+    let conn = open_database(&root.join("data/vpeople.sqlite")).expect("打开数据库");
+    let 备份 = create_backup(&root, &conn).expect("创建备份应当成功");
+    drop(conn);
+
+    // 把校验和清单从包里去掉。
+    let 包路径 = root.join("data/backups").join(format!("{}.zip", 备份.backup_id));
+    重打包(&包路径, |条目| {
+        条目.into_iter()
+            .filter(|(名, _)| 名 != "checksums.sha256")
+            .collect()
+    });
+
+    let 结果 = stage_restore(&root, &备份.backup_id);
+
+    assert!(
+        matches!(结果, Err(BackupError::InvalidPackage(_))),
+        "缺校验和清单的包不能恢复：{结果:?}"
+    );
+}
+
+/// 把包里某个条目的内容改掉，重写回 zip。
+fn 改内容(路径: &Path, 条目名: &str, 旧: &str, 新: &str) {
+    let 字节 = std::fs::read(路径).expect("读备份包");
+    let mut 压缩包 = zip::ZipArchive::new(Cursor::new(字节)).expect("打开备份包");
+
+    let mut 条目集: Vec<(String, Vec<u8>)> = Vec::new();
+    for i in 0..压缩包.len() {
+        let mut 条目 = 压缩包.by_index(i).expect("读条目");
+        let 名 = 条目.name().expect("读名").to_string();
+        let mut 内容 = Vec::new();
+        条目.read_to_end(&mut 内容).expect("读内容");
+        if 名 == 条目名 {
+            let 文本 = String::from_utf8_lossy(&内容).to_string();
+            内容 = 文本.replace(旧, 新).into_bytes();
+        }
+        条目集.push((名, 内容));
+    }
+
+    重打包(路径, |_| 条目集);
+}
+
+/// 用给定的条目集重写 zip。
+fn 重打包(路径: &Path, 条目: impl FnOnce(Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)>) {
+    let 字节 = std::fs::read(路径).expect("读备份包");
+    let mut 压缩包 = zip::ZipArchive::new(Cursor::new(字节)).expect("打开备份包");
+
+    let mut 原条目: Vec<(String, Vec<u8>)> = Vec::new();
+    for i in 0..压缩包.len() {
+        let mut 条目 = 压缩包.by_index(i).expect("读条目");
+        let 名 = 条目.name().expect("读名").to_string();
+        let mut 内容 = Vec::new();
+        条目.read_to_end(&mut 内容).expect("读内容");
+        原条目.push((名, 内容));
+    }
+
+    let 目标条目 = 条目(原条目);
+    let 文件 = std::fs::File::create(路径).expect("建备份包");
+    let mut 写 = zip::ZipWriter::new(文件);
+    let 选项 = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (名, 内容) in 目标条目 {
+        写.start_file(&名, 选项).expect("写条目");
+        写.write_all(&内容).expect("写内容");
+    }
+    写.finish().expect("收尾");
+}
+
 /// 造一份指定 schema 版本的备份。
 ///
 /// 用来模拟「这份备份来自更新版本的应用」。
-fn 造一份备份(root: &std::path::Path, 备份标识: &str, schema版本: i64) -> String {
-    let 目录 = root.join("data/backups").join(备份标识);
+fn 造一份备份(root: &Path, 备份标识: &str, schema版本: i64) -> String {
+    let 目录 = root.join("data/backups");
     std::fs::create_dir_all(&目录).expect("建备份目录");
-    std::fs::copy(
-        root.join("data/vpeople.sqlite"),
-        目录.join("vpeople.sqlite"),
-    )
-    .expect("拷贝数据库");
+
+    let 文件 = std::fs::File::create(目录.join(format!("{备份标识}.zip"))).expect("建备份包");
+    let mut 写 = zip::ZipWriter::new(文件);
+    let 选项 = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+
+    let 数据库 = std::fs::read(root.join("data/vpeople.sqlite")).expect("读数据库");
+    写.start_file("database/vpeople.sqlite", 选项).expect("写数据库");
+    写.write_all(&数据库).expect("写数据库");
+
     let 清单 = serde_json::json!({
         "backup_id": 备份标识,
         "created_at": "2026-11-28T00:00:00Z",
         "schema_version": schema版本,
-        "database_bytes": 1,
+        "database_bytes": 数据库.len(),
         "asset_bytes": 0,
-        "path": 目录.to_string_lossy(),
+        "path": 目录.join(format!("{备份标识}.zip")).to_string_lossy(),
     });
-    std::fs::write(
-        目录.join("manifest.json"),
-        serde_json::to_vec_pretty(&清单).expect("序列化清单"),
-    )
-    .expect("写清单");
+    写.start_file("manifest.json", 选项).expect("写清单");
+    写.write_all(&serde_json::to_vec_pretty(&清单).expect("序列化清单"))
+        .expect("写清单");
+
+    // 校验和清单得对得上，否则先挂在格式上。
+    let 摘要 = sha256_hex(&数据库);
+    let 校验和 = format!("{摘要}  database/vpeople.sqlite\n");
+    写.start_file("checksums.sha256", 选项).expect("写校验和");
+    写.write_all(校验和.as_bytes()).expect("写校验和");
+
+    写.finish().expect("收尾");
     备份标识.to_string()
+}
+
+/// 内容的 sha256（十六进制）。
+fn sha256_hex(内容: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(内容);
+    digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[test]
@@ -225,4 +431,49 @@ fn 恢复旧版本的备份是允许的() {
         结果.is_ok(),
         "旧版本的备份恢复后会自动迁移，不该拦住：{结果:?}"
     );
+}
+
+#[test]
+fn 恢复后要检查产物引用的文件在不在() {
+    let (_dir, root) = 实例();
+    let conn = open_database(&root.join("data/vpeople.sqlite")).expect("打开数据库");
+
+    // 先造一个产物，它指向一个**不会进备份**的文件。
+    conn.execute(
+        "INSERT INTO artifacts (artifact_id, person_id, modality, title, path, created_at, updated_at)
+         VALUES ('a1', 'p1', 'text', '产物', '/tmp/不存在的产物.txt', '2026-11-28T00:00:00Z', '2026-11-28T00:00:00Z')",
+        [],
+    )
+    .expect("插入产物");
+
+    let 备份 = create_backup(&root, &conn).expect("创建备份应当成功");
+    drop(conn);
+
+    stage_restore(&root, &备份.backup_id).expect("摊到待恢复区应当成功");
+    let 结果 = apply_pending_restore(&root)
+        .expect("应用待恢复的备份应当成功")
+        .expect("应当有恢复结果");
+
+    assert_eq!(结果.backup_id, 备份.backup_id);
+    assert!(
+        结果.缺失文件.iter().any(|路径| 路径.contains("不存在的产物")),
+        "产物指向的文件没回来，要报出来：{:?}",
+        结果.缺失文件
+    );
+}
+
+#[test]
+fn 产物文件都在时恢复结果没有缺失() {
+    let (_dir, root) = 实例();
+    let conn = open_database(&root.join("data/vpeople.sqlite")).expect("打开数据库");
+
+    let 备份 = create_backup(&root, &conn).expect("创建备份应当成功");
+    drop(conn);
+
+    stage_restore(&root, &备份.backup_id).expect("摊到待恢复区应当成功");
+    let 结果 = apply_pending_restore(&root)
+        .expect("应用待恢复的备份应当成功")
+        .expect("应当有恢复结果");
+
+    assert!(结果.缺失文件.is_empty(), "文件都在就不该报缺失");
 }
