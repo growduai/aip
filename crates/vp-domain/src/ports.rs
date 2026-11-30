@@ -15,8 +15,8 @@ use crate::governance::{
     AuditEvent, ChangeProposal, Evaluation, ProposalStatus, ReleaseRecord,
 };
 use crate::knowledge::{
-    KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSnapshot, KnowledgeSource, SearchHit,
-    SearchQuery,
+    EmbeddingRecord, KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSnapshot,
+    KnowledgeSource, SearchHit, SearchQuery,
 };
 use crate::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use crate::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
@@ -383,6 +383,29 @@ pub trait KnowledgeSearchRepository {
 
     /// 检索知识切片，返回带来源追踪的命中。
     fn search(&self, query: &SearchQuery) -> Result<Vec<SearchHit>, RepositoryError>;
+}
+
+/// 知识向量端口。
+///
+/// 向量属于切片：检索时拿查询向量与这些向量比余弦相似度，
+/// 找出「说法不同、意思相近」的片段（`kernel.md` §2.7.3）。
+pub trait EmbeddingRepository {
+    /// 保存一条切片的向量。同一个 `chunk_id` 重复保存是覆盖写入。
+    fn save_embedding(&self, record: &EmbeddingRecord) -> Result<(), RepositoryError>;
+
+    /// 用向量检索切片，返回带来源追踪的命中，按相似度倒序。
+    ///
+    /// 只有维度与查询向量一致的向量参与比较：换了嵌入模型维度就变了，
+    /// 混在一起比出来的数没有意义。
+    fn search_by_vector(
+        &self,
+        person_id: &str,
+        query: &[f32],
+        limit: usize,
+    ) -> Result<Vec<SearchHit>, RepositoryError>;
+
+    /// 删掉某个条目的全部向量。
+    fn delete_embeddings(&self, knowledge_id: &str) -> Result<(), RepositoryError>;
 }
 
 /// 反馈事件端口。

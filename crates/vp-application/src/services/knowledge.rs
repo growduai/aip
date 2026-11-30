@@ -3,11 +3,16 @@
 //! 应用层通过仓储接口协调知识的导入、检索与治理，
 //! 并**不直接依赖具体存储实现**（`kernel.md` §8.1 约束 3）。
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use vp_domain::knowledge::{
-    KnowledgeFilter, KnowledgeItem, KnowledgeItemError, SearchHit, Sensitivity,
+    EmbeddingRecord, KnowledgeFilter, KnowledgeItem, KnowledgeItemError, SearchHit, Sensitivity,
 };
-use vp_domain::ports::{KnowledgeRepository, KnowledgeSearchRepository, RepositoryError};
+use vp_domain::ports::{
+    EmbeddingRepository, KnowledgeRepository, KnowledgeSearchRepository, RepositoryError,
+};
+use vp_provider::embedding::{EmbeddingAdapter, 嵌入用途};
 use vp_knowledge_runtime::parser::{parse_bytes, DocumentFormat, ParseError};
 use vp_knowledge_runtime::{
     ImportOutcome, ImportRequest, KnowledgeError as RuntimeError, KnowledgeRuntime,
@@ -33,6 +38,9 @@ pub enum KnowledgeError {
 
     #[error("识别不出文件格式：{0}")]
     UnsupportedFile(String),
+
+    #[error("嵌入模型调用失败：{0}")]
+    Embedding(#[from] vp_provider::adapter::ProviderError),
 }
 
 /// 文档导入请求。
@@ -75,6 +83,10 @@ pub struct DocumentImportOutcome {
 pub struct KnowledgeService<'a> {
     knowledge: &'a dyn KnowledgeRepository,
     search: &'a dyn KnowledgeSearchRepository,
+    /// 向量仓储。没挂上就只走关键词检索。
+    embeddings: Option<&'a dyn EmbeddingRepository>,
+    /// 嵌入模型。没挂上就没有向量。
+    embedding: Option<&'a dyn EmbeddingAdapter>,
 }
 
 impl<'a> KnowledgeService<'a> {
@@ -82,7 +94,26 @@ impl<'a> KnowledgeService<'a> {
         knowledge: &'a dyn KnowledgeRepository,
         search: &'a dyn KnowledgeSearchRepository,
     ) -> Self {
-        Self { knowledge, search }
+        Self {
+            knowledge,
+            search,
+            embeddings: None,
+            embedding: None,
+        }
+    }
+
+    /// 挂上向量仓储与嵌入模型。
+    ///
+    /// 检索从此变成两条路：关键词（BM25）与向量（余弦相似度），
+    /// 两路结果按名次融合。挂不上就退回只有关键词的老路。
+    pub fn with_embeddings(
+        mut self,
+        embeddings: &'a dyn EmbeddingRepository,
+        embedding: &'a dyn EmbeddingAdapter,
+    ) -> Self {
+        self.embeddings = Some(embeddings);
+        self.embedding = Some(embedding);
+        self
     }
 
     /// 知识运行时。
@@ -144,13 +175,75 @@ impl<'a> KnowledgeService<'a> {
     }
 
     /// 检索知识，默认只取生效且核验通过的条目。
+    ///
+    /// 两条路：关键词命中（BM25）与向量命中（余弦相似度）。
+    /// 两路的名次用 RRF 融合——BM25 分与余弦相似度不是一个量纲，
+    /// 直接相加没有意义，只看名次不看分。
     pub fn retrieve(
         &self,
         person_id: &str,
         text: &str,
         limit: usize,
     ) -> Result<Vec<SearchHit>, KnowledgeError> {
-        Ok(self.runtime().retrieve(person_id, text, limit)?)
+        let 关键词 = self.runtime().retrieve(person_id, text, limit)?;
+
+        let (Some(仓储), Some(模型)) = (self.embeddings, self.embedding) else {
+            return Ok(关键词);
+        };
+
+        // 嵌入模型挂了不该让检索整个失败：退回关键词那条路。
+        let 查询向量 = match 模型.embed(&[text.to_string()], 嵌入用途::查询) {
+            Ok(向量) => 向量.into_iter().next().unwrap_or_default(),
+            Err(_) => return Ok(关键词),
+        };
+        if 查询向量.is_empty() {
+            return Ok(关键词);
+        }
+
+        let 向量命中 = 仓储.search_by_vector(person_id, &查询向量, limit)?;
+        Ok(融合(关键词, 向量命中, limit))
+    }
+
+    /// 给一个条目的切片算向量并存起来。
+    ///
+    /// 返回算了几条。没有嵌入模型时返回 0——不报错：
+    /// 向量是检索的加分项，不是知识本身。
+    pub fn 索引向量(&self, person_id: &str, knowledge_id: &str) -> Result<usize, KnowledgeError> {
+        let (Some(仓储), Some(模型)) = (self.embeddings, self.embedding) else {
+            return Ok(0);
+        };
+
+        let 切片 = self.knowledge.list_chunks(knowledge_id)?;
+        if 切片.is_empty() {
+            return Ok(0);
+        }
+
+        let 文本: Vec<String> = 切片.iter().map(|切片| 切片.content.clone()).collect();
+        let 向量 = 模型.embed(&文本, 嵌入用途::入库)?;
+
+        let mut 数量 = 0;
+        for (切片, 向量) in 切片.iter().zip(向量) {
+            仓储.save_embedding(&EmbeddingRecord::new(
+                切片.chunk_id.clone(),
+                切片.knowledge_id.clone(),
+                person_id,
+                模型.provider_id(),
+                模型.model_id(),
+                向量,
+            ))?;
+            数量 += 1;
+        }
+        Ok(数量)
+    }
+
+    /// 重建某个数字人的全部向量。
+    pub fn 重建向量(&self, person_id: &str) -> Result<usize, KnowledgeError> {
+        let 条目列表 = self.knowledge.list_items(person_id, &KnowledgeFilter::new())?;
+        let mut 数量 = 0;
+        for 条目 in 条目列表 {
+            数量 += self.索引向量(person_id, &条目.knowledge_id)?;
+        }
+        Ok(数量)
     }
 
     /// 删除知识条目，并重建索引。
@@ -205,4 +298,48 @@ fn 文件名标题(文件名: &str) -> String {
     } else {
         去扩展名.to_string()
     }
+}
+
+/// 融合两路命中。
+///
+/// **倒数排名融合（RRF）**：只看名次不看分数。
+/// 关键词的 BM25 分与向量的余弦相似度不是一个量纲（一个无上界、
+/// 一个在 -1 到 1 之间），直接相加没有意义；名次却可以比。
+/// 常数 60 是文献里的常用值：名次靠后的加分被压得足够扁，
+/// 但不为零——两路都排前面的片段要能赢过只有一路排前面的。
+fn 融合(关键词: Vec<SearchHit>, 向量: Vec<SearchHit>, limit: usize) -> Vec<SearchHit> {
+    const 常数: f64 = 60.0;
+
+    // 只有一路有结果时，不融合：直接按原来的分返回。
+    if 关键词.is_empty() || 向量.is_empty() {
+        let mut 结果 = if 关键词.is_empty() { 向量 } else { 关键词 };
+        结果.truncate(limit);
+        return 结果;
+    }
+
+    let mut 分数: BTreeMap<String, (f64, SearchHit)> = BTreeMap::new();
+    for (名次, 命中) in 关键词.iter().enumerate() {
+        let 项 = 分数
+            .entry(命中.chunk_id.clone())
+            .or_insert_with(|| (0.0, 命中.clone()));
+        项.0 += 1.0 / (常数 + 名次 as f64 + 1.0);
+    }
+    for (名次, 命中) in 向量.iter().enumerate() {
+        let 项 = 分数
+            .entry(命中.chunk_id.clone())
+            .or_insert_with(|| (0.0, 命中.clone()));
+        项.0 += 1.0 / (常数 + 名次 as f64 + 1.0);
+    }
+
+    let mut 结果: Vec<SearchHit> = 分数
+        .into_values()
+        .map(|(分, mut 命中)| {
+            // score 记的是融合后的排名分：BM25 分与余弦相似度不能混着给。
+            命中.score = 分;
+            命中
+        })
+        .collect();
+    结果.sort_by(|左, 右| 右.score.partial_cmp(&左.score).unwrap_or(std::cmp::Ordering::Equal));
+    结果.truncate(limit);
+    结果
 }

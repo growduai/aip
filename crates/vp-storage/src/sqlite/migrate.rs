@@ -28,6 +28,11 @@ pub fn migrations() -> &'static [Migration] {
             name: "task_execution_options",
             sql: include_str!("../../../../migrations/002_task_execution_options.sql"),
         },
+        Migration {
+            version: 3,
+            name: "knowledge_embeddings",
+            sql: include_str!("../../../../migrations/003_knowledge_embeddings.sql"),
+        },
     ]
 }
 

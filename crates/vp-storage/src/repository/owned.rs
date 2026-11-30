@@ -14,14 +14,15 @@ use vp_domain::conversation::{Conversation, Message};
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent};
 use vp_domain::governance::{AuditEvent, ChangeProposal, Evaluation, ProposalStatus, ReleaseRecord};
 use vp_domain::knowledge::{
-    KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSnapshot, KnowledgeSource, SearchHit,
-    SearchQuery,
+    EmbeddingRecord, KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSnapshot,
+    KnowledgeSource, SearchHit, SearchQuery,
 };
 use vp_domain::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use vp_domain::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use vp_domain::ports::{
-    ArtifactRepository, AuditRepository, ConversationRepository, EvaluationRepository,
-    FeedbackRepository, KnowledgeRepository, KnowledgeSearchRepository, MemoryRepository,
+    ArtifactRepository, AuditRepository, ConversationRepository, EmbeddingRepository,
+    EvaluationRepository, FeedbackRepository, KnowledgeRepository, KnowledgeSearchRepository,
+    MemoryRepository,
     PersonRepository, PersonaRepository, ProposalRepository, ReleaseRepository, RepositoryError,
     SettingsRepository, SkillRepository, TaskRepository,
 };
@@ -32,7 +33,8 @@ use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 use crate::error::StorageError;
 use crate::repository::{
     SqliteArtifactRepository, SqliteAuditRepository, SqliteConversationRepository,
-    SqliteEvaluationRepository, SqliteFeedbackRepository, SqliteKnowledgeRepository,
+    SqliteEmbeddingRepository, SqliteEvaluationRepository, SqliteFeedbackRepository,
+    SqliteKnowledgeRepository,
     SqliteKnowledgeSearchRepository, SqliteMemoryRepository, SqlitePersonaRepository,
     SqlitePersonRepository, SqliteProposalRepository, SqliteReleaseRepository,
     SqliteSettingsRepository, SqliteSkillRepository, SqliteTaskRepository,
@@ -462,6 +464,40 @@ impl KnowledgeSearchRepository for OwnedKnowledgeSearchRepository {
 
     fn search(&self, query: &SearchQuery) -> Result<Vec<SearchHit>, RepositoryError> {
         SqliteKnowledgeSearchRepository::new(&self.conn).search(query)
+    }
+}
+
+/// 自持连接的知识向量仓储。
+#[derive(Debug)]
+pub struct OwnedEmbeddingRepository {
+    conn: Connection,
+}
+
+impl OwnedEmbeddingRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl EmbeddingRepository for OwnedEmbeddingRepository {
+    fn save_embedding(&self, record: &EmbeddingRecord) -> Result<(), RepositoryError> {
+        SqliteEmbeddingRepository::new(&self.conn).save_embedding(record)
+    }
+
+    fn search_by_vector(
+        &self,
+        person_id: &str,
+        query: &[f32],
+        limit: usize,
+    ) -> Result<Vec<SearchHit>, RepositoryError> {
+        SqliteEmbeddingRepository::new(&self.conn).search_by_vector(person_id, query, limit)
+    }
+
+    fn delete_embeddings(&self, knowledge_id: &str) -> Result<(), RepositoryError> {
+        SqliteEmbeddingRepository::new(&self.conn).delete_embeddings(knowledge_id)
     }
 }
 

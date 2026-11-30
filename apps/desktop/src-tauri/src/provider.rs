@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 
 use vp_domain::ports::SettingsRepository;
 use vp_provider::adapter::ModelAdapter;
+use vp_provider::embedding::{EmbeddingAdapter, LocalEmbedding, MiniMaxEmbedding};
 use vp_provider::minimax::{MiniMaxProvider, MINIMAX_DEFAULT_MODEL_ID};
 use vp_provider::MockProvider;
 use vp_storage::repository::OwnedSettingsRepository;
@@ -34,6 +35,12 @@ pub const 密钥变量: &str = "MINIMAX_API_KEY";
 
 /// 模型环境变量。
 pub const 模型变量: &str = "MINIMAX_MODEL";
+
+/// 嵌入端点环境变量。
+pub const 嵌入端点变量: &str = "MINIMAX_EMBEDDING_BASE_URL";
+
+/// 嵌入模型环境变量。
+pub const 嵌入模型变量: &str = "MINIMAX_EMBEDDING_MODEL";
 
 /// 环境取值快照。
 #[derive(Debug, Clone, Default)]
@@ -105,6 +112,31 @@ pub fn 选文本供应方从(
         // 端点不合法之类的情况：退回本地，别让应用起不来。
         Err(_) => Box::new(MockProvider::new()),
     }
+}
+
+/// 选嵌入模型。
+///
+/// MiniMax 的**嵌入端点与对话端点不是一回事**：对话走 agent 网关的
+/// Anthropic 形状，嵌入走开放平台的 `/v1/embeddings`——网关没有
+/// 嵌入路由。配了嵌入端点就用真的，没配就用本机确定性向量。
+pub fn 选嵌入模型(环境: &环境取值) -> Box<dyn EmbeddingAdapter> {
+    let 端点 = 环境
+        .读(嵌入端点变量)
+        .map(|值| 值.to_string())
+        .filter(|值| !值.trim().is_empty());
+    let 密钥 = 环境
+        .读(密钥变量)
+        .map(|值| 值.to_string())
+        .filter(|值| !值.trim().is_empty());
+
+    if let (Some(端点), Some(密钥)) = (端点, 密钥) {
+        let 模型 = 环境.读(嵌入模型变量).unwrap_or("embo-01");
+        if let Ok(嵌入) = MiniMaxEmbedding::new(端点, 密钥, 模型) {
+            return Box::new(嵌入);
+        }
+    }
+
+    Box::new(LocalEmbedding::new())
 }
 
 /// 选模型标识。

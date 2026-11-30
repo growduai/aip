@@ -26,13 +26,15 @@ use std::sync::Mutex;
 
 use tauri::Manager;
 use vp_provider::adapter::ModelAdapter;
+use vp_provider::embedding::EmbeddingAdapter;
 use vp_provider::MockProvider;
 use vp_storage::bootstrap::{database_path, ensure_instance, InstanceInfo};
 use vp_storage::instance_lock::InstanceLock;
 use vp_storage::repository::{
     FileIdentityAssetRepository, OwnedArtifactRepository, OwnedAuditRepository,
-    OwnedConversationRepository, OwnedEvaluationRepository, OwnedFeedbackRepository,
-    OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository, OwnedMemoryRepository,
+    OwnedConversationRepository, OwnedEmbeddingRepository, OwnedEvaluationRepository,
+    OwnedFeedbackRepository, OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository,
+    OwnedMemoryRepository,
     OwnedPersonaRepository, OwnedPersonRepository, OwnedProposalRepository, OwnedReleaseRepository,
     OwnedSettingsRepository, OwnedSkillRepository, OwnedTaskRepository,
 };
@@ -67,6 +69,8 @@ pub struct AppState {
     pub conversations: Mutex<OwnedConversationRepository>,
     /// 知识仓储。
     pub knowledge: Mutex<OwnedKnowledgeRepository>,
+    /// 知识向量仓储：向量挂在切片上。
+    pub embeddings: Mutex<OwnedEmbeddingRepository>,
     /// 知识检索仓储（全文索引）。
     pub knowledge_search: Mutex<OwnedKnowledgeSearchRepository>,
     /// 记忆仓储。
@@ -88,7 +92,11 @@ pub struct AppState {
     ///
     /// 它负责图像、语音、视频这些模态——真实供应方只出文本。
     pub provider: MockProvider,
-    /// 文本模态的供应方。
+    /// 嵌入模型：把文本变成向量。
+    ///
+    /// 配了 MiniMax 的嵌入端点就用真的，没配就用本机确定性向量
+    /// （词袋，**不是语义向量**）。
+    pub embedding: Box<dyn EmbeddingAdapter>,
     ///
     /// 配了真实供应方（`provider::选文本供应方`）就用真的，
     /// 没配就还是本地 mock。分开两个供应方，产物溯源里的
@@ -137,6 +145,9 @@ impl AppState {
         // （V1.2 §13 清单第 10 项「至少两个可用 Skill」）。
         let skills = OwnedSkillRepository::open(&db_path)?;
         let settings = OwnedSettingsRepository::open(&db_path)?;
+        let embeddings = OwnedEmbeddingRepository::open(&db_path)?;
+        // 环境拍一次快照：供应方与嵌入模型看的是同一份环境。
+        let 环境 = provider::环境取值::读当前();
         skill::种下内置技能(&skills).map_err(StorageError::InvalidData)?;
 
         Ok(Self {
@@ -148,6 +159,7 @@ impl AppState {
             artifacts: Mutex::new(OwnedArtifactRepository::open(&db_path)?),
             conversations: Mutex::new(OwnedConversationRepository::open(&db_path)?),
             knowledge: Mutex::new(OwnedKnowledgeRepository::open(&db_path)?),
+            embeddings: Mutex::new(embeddings),
             knowledge_search: Mutex::new(OwnedKnowledgeSearchRepository::open(&db_path)?),
             memory: Mutex::new(OwnedMemoryRepository::open(&db_path)?),
             feedback: Mutex::new(OwnedFeedbackRepository::open(&db_path)?),
@@ -156,7 +168,8 @@ impl AppState {
             audits: Mutex::new(OwnedAuditRepository::open(&db_path)?),
             releases: Mutex::new(OwnedReleaseRepository::open(&db_path)?),
             provider: MockProvider::new(),
-            text_provider: provider::选文本供应方(&settings),
+            text_provider: provider::选文本供应方从(&settings, &环境),
+            embedding: provider::选嵌入模型(&环境),
             assets_dir: 产物目录(root),
             exports_dir: root.join("data").join("exports"),
             skills: Mutex::new(skills),

@@ -125,9 +125,14 @@ export function KnowledgePage() {
     });
     setItems(await fetchKnowledgeItems());
     setNotice(
-      outcome.verification.decision === 'activate'
-        ? '导入完成，条目已生效'
-        : '导入完成，条目需要进一步核验',
+      [
+        outcome.verification.decision === 'activate'
+          ? '导入完成，条目已生效'
+          : '导入完成，条目需要进一步核验',
+        outcome.vector_warning ?? '',
+      ]
+        .filter(Boolean)
+        .join('；'),
     );
     setTitle('');
     setContent('');
@@ -149,9 +154,14 @@ export function KnowledgePage() {
       });
       setItems(await fetchKnowledgeItems());
       setNotice(
-        outcome.verification.decision === 'activate'
-          ? '文件导入完成，条目已生效'
-          : '文件导入完成，条目需要进一步核验',
+        [
+          outcome.verification.decision === 'activate'
+            ? '文件导入完成，条目已生效'
+            : '文件导入完成，条目需要进一步核验',
+          outcome.vector_warning ?? '',
+        ]
+          .filter(Boolean)
+          .join('；'),
       );
       set待导入文件(null);
     } catch (错误) {

@@ -87,6 +87,13 @@ export interface ImportKnowledgeOutcome {
   item: KnowledgeItem;
   chunk_count: number;
   verification: VerificationOutcome;
+  /**
+   * 向量没建成的说明。
+   *
+   * 导入本身是成功的，知识也在库里；只是检索少了一条向量那路。
+   * 这一栏写清楚，别让人以为「全都好了」。
+   */
+  vector_warning: string | null;
 }
 
 /** 导入请求。 */

@@ -16,7 +16,9 @@ use vp_application::services::knowledge::{DocumentImportRequest, KnowledgeServic
 use vp_domain::knowledge::{KnowledgeItem, SearchHit, Sensitivity, VerificationOutcome};
 use vp_knowledge_runtime::parser::DocumentFormat;
 use vp_knowledge_runtime::ImportRequest;
-use vp_storage::repository::{OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository};
+use vp_storage::repository::{
+    OwnedEmbeddingRepository, OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository,
+};
 
 use crate::AppState;
 
@@ -58,6 +60,11 @@ pub struct ImportKnowledgeOutcome {
     pub chunk_count: usize,
     /// 本次核验的结论。
     pub verification: VerificationOutcome,
+    /// 向量没建成的说明。
+    ///
+    /// 导入本身是成功的，知识也在库里；只是检索少了一条向量那路。
+    /// 这一栏写清楚，别让用户以为「全都好了」。
+    pub vector_warning: Option<String>,
 }
 
 /// 文件导入请求（来自前端）。
@@ -103,6 +110,8 @@ pub struct ImportKnowledgeFileOutcome {
     pub format: String,
     /// 自动识别出的标题。
     pub detected_title: Option<String>,
+    /// 向量没建成的说明（见 `ImportKnowledgeOutcome`）。
+    pub vector_warning: Option<String>,
 }
 
 /// 列出当前数字人的全部知识条目。
@@ -114,7 +123,8 @@ pub fn list_knowledge(state: State<'_, AppState>) -> Result<Vec<KnowledgeItem>, 
 /// 列出当前数字人的全部知识条目。
 pub fn list_knowledge_of(state: &AppState) -> Result<Vec<KnowledgeItem>, String> {
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search);
+    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
+        .with_embeddings(&*repos.embeddings, &*state.embedding);
     let person_id = state.instance.person_id.clone();
 
     service
@@ -137,12 +147,13 @@ pub fn import_knowledge_of(
     request: ImportKnowledgeRequest,
 ) -> Result<ImportKnowledgeOutcome, String> {
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search);
+    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
+        .with_embeddings(&*repos.embeddings, &*state.embedding);
     let person_id = state.instance.person_id.clone();
 
     let outcome = service
         .import(ImportRequest {
-            person_id,
+            person_id: person_id.clone(),
             knowledge_id: None,
             title: request.title,
             knowledge_type: request.knowledge_type,
@@ -156,10 +167,17 @@ pub fn import_knowledge_of(
         })
         .map_err(to_string)?;
 
+    // 顺带把向量建上：建不上不算导入失败，但要把原因说清楚。
+    let vector_warning = service
+        .索引向量(&person_id, &outcome.item.knowledge_id)
+        .err()
+        .map(|错误| format!("向量索引没建成，检索少了一条向量那路：{错误}"));
+
     Ok(ImportKnowledgeOutcome {
         chunk_count: outcome.chunks.len(),
         item: outcome.item,
         verification: outcome.verification,
+        vector_warning,
     })
 }
 
@@ -192,12 +210,13 @@ pub fn import_knowledge_file_of(
         .unwrap_or_else(|| format!("file://{}", 资产路径.display()));
 
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search);
+    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
+        .with_embeddings(&*repos.embeddings, &*state.embedding);
     let person_id = state.instance.person_id.clone();
 
     let 结局 = service
         .import_document(DocumentImportRequest {
-            person_id,
+            person_id: person_id.clone(),
             file_name: request.file_name,
             bytes,
             source_uri,
@@ -210,12 +229,19 @@ pub fn import_knowledge_file_of(
         })
         .map_err(to_string)?;
 
+    // 顺带把向量建上：建不上不算导入失败，但要把原因说清楚。
+    let vector_warning = service
+        .索引向量(&person_id, &结局.outcome.item.knowledge_id)
+        .err()
+        .map(|错误| format!("向量索引没建成，检索少了一条向量那路：{错误}"));
+
     Ok(ImportKnowledgeFileOutcome {
         chunk_count: 结局.outcome.chunks.len(),
         item: 结局.outcome.item,
         verification: 结局.outcome.verification,
         format: 结局.format.as_str().to_string(),
         detected_title: 结局.detected_title,
+        vector_warning,
     })
 }
 
@@ -285,7 +311,8 @@ pub fn search_knowledge_of(
     limit: Option<usize>,
 ) -> Result<Vec<SearchHit>, String> {
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search);
+    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
+        .with_embeddings(&*repos.embeddings, &*state.embedding);
     let person_id = state.instance.person_id.clone();
 
     service
@@ -305,7 +332,8 @@ pub fn delete_knowledge(
 /// 删除知识条目。
 pub fn delete_knowledge_of(state: &AppState, knowledge_id: String) -> Result<(), String> {
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search);
+    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
+        .with_embeddings(&*repos.embeddings, &*state.embedding);
     service.remove(&knowledge_id).map_err(to_string)
 }
 
@@ -328,7 +356,8 @@ pub fn review_knowledge_of(
     editor_id: Option<String>,
 ) -> Result<KnowledgeItem, String> {
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search);
+    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
+        .with_embeddings(&*repos.embeddings, &*state.embedding);
     let editor = editor_id.unwrap_or_else(|| "user".to_string());
     service
         .human_review(&knowledge_id, approved, &editor)
@@ -344,9 +373,13 @@ pub fn reindex_knowledge(state: State<'_, AppState>) -> Result<(), String> {
 /// 重建全文索引。
 pub fn reindex_knowledge_of(state: &AppState) -> Result<(), String> {
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search);
+    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
+        .with_embeddings(&*repos.embeddings, &*state.embedding);
     let person_id = state.instance.person_id.clone();
-    service.reindex(&person_id).map_err(to_string)
+    service.reindex(&person_id).map_err(to_string)?;
+    // 全文索引重建了，向量也得跟着重建：换了嵌入模型或维度就变了。
+    service.重建向量(&person_id).map_err(to_string)?;
+    Ok(())
 }
 
 /// 锁住知识与检索仓储。
@@ -356,6 +389,7 @@ pub fn reindex_knowledge_of(state: &AppState) -> Result<(), String> {
 struct Repos<'a> {
     knowledge: std::sync::MutexGuard<'a, OwnedKnowledgeRepository>,
     knowledge_search: std::sync::MutexGuard<'a, OwnedKnowledgeSearchRepository>,
+    embeddings: std::sync::MutexGuard<'a, OwnedEmbeddingRepository>,
 }
 
 fn lock(state: &AppState) -> Result<Repos<'_>, String> {
@@ -367,9 +401,14 @@ fn lock(state: &AppState) -> Result<Repos<'_>, String> {
         .knowledge_search
         .lock()
         .map_err(|_| "知识检索仓储不可用".to_string())?;
+    let embeddings = state
+        .embeddings
+        .lock()
+        .map_err(|_| "知识向量仓储不可用".to_string())?;
     Ok(Repos {
         knowledge,
         knowledge_search,
+        embeddings,
     })
 }
 

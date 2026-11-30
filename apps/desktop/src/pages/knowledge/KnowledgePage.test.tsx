@@ -68,6 +68,7 @@ beforeEach(() => {
     item: 条目(),
     chunk_count: 2,
     verification: { decision: 'activate', layers: [], confidence: null },
+    vector_warning: null,
   });
   searchMock.mockResolvedValue([]);
   deleteMock.mockResolvedValue(undefined);
@@ -78,10 +79,29 @@ beforeEach(() => {
     verification: { decision: 'activate', layers: [], confidence: null },
     format: 'markdown',
     detected_title: '笔记',
+    vector_warning: null,
   });
 });
 
 describe('知识页面', () => {
+  it('向量没建成时把原因说清楚', async () => {
+    importMock.mockResolvedValue({
+      item: 条目(),
+      chunk_count: 2,
+      verification: { decision: 'activate', layers: [], confidence: null },
+      vector_warning: '向量索引没建成，检索少了一条向量那路：嵌入模型不可用',
+    });
+
+    render(<KnowledgePage />);
+
+    await userEvent.type(screen.getByLabelText('标题'), '逻辑解码');
+    await userEvent.type(screen.getByLabelText('来源'), 'file:///notes/a.md');
+    await userEvent.type(screen.getByLabelText('内容'), '正文内容');
+    await userEvent.click(screen.getByRole('button', { name: '导入' }));
+
+    expect(await screen.findByText(/向量索引没建成/)).toBeInTheDocument();
+  });
+
   it('列出知识条目并显示核验状态', async () => {
     fetchItemsMock.mockResolvedValue([条目()]);
 
