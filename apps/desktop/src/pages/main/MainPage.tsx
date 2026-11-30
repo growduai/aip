@@ -56,7 +56,8 @@ export function MainPage() {
       // 读不到的记下来说一声。
       const [技能结果, 会话结果, 任务结果, 人格结果, 概览结果, 记忆结果, 实例结果] =
         await Promise.allSettled([
-          listSkills(true),
+          // 全部列出来：停用的（刚沉淀的）也得看得见。
+          listSkills(false),
           fetchConversations(),
           fetchTasks(),
           fetchPersona(),
@@ -173,6 +174,9 @@ export function MainPage() {
                   >
                     <span className="main-skill-name">{一项.display_name}</span>
                     <span className="main-skill-version">{一项.versions[0] ?? 'v1'}</span>
+                    {一项.enabled ? null : (
+                      <span className="main-skill-state">停用</span>
+                    )}
                   </button>
                 </li>
               ))}

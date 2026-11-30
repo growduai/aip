@@ -12,6 +12,7 @@
 use chrono::Utc;
 use vp_application::services::governance::GovernanceService;
 use vp_application::services::persona::PersonaService;
+use vp_application::services::skill::SkillService;
 use vp_domain::governance::{ProposalStatus, ReleaseKind};
 use vp_domain::ports::{PersonRepository, SkillRepository, VPerson};
 use vp_domain::task::{StepStatus, TaskStatus, TaskStep};
@@ -304,5 +305,57 @@ fn 任务没跑完就不许沉淀() {
     assert!(
         错误.to_string().contains("还没跑完"),
         "要说清是任务没跑完：{错误}"
+    );
+}
+
+#[test]
+fn 沉淀出来的技能默认停用_不抢正常对话() {
+    let (_dir, conn) = 数据库!();
+    let feedback_repo = SqliteFeedbackRepository::new(&conn);
+    let proposal_repo = SqliteProposalRepository::new(&conn);
+    let evaluation_repo = SqliteEvaluationRepository::new(&conn);
+    let audit_repo = SqliteAuditRepository::new(&conn);
+    let release_repo = SqliteReleaseRepository::new(&conn);
+    let skill_repo = SqliteSkillRepository::new(&conn);
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let persona = PersonaService::new(&persona_repo, &task_repo);
+    let 服务 = GovernanceService::new(
+        &feedback_repo,
+        &proposal_repo,
+        &evaluation_repo,
+        &audit_repo,
+        &release_repo,
+        persona,
+        &skill_repo,
+    );
+
+    let 提案 = 服务
+        .提出技能提案("v-people-growdu", "t-1", "chat", TaskStatus::Completed, &步骤())
+        .expect("提出技能提案");
+    服务
+        .审批提案(&提案.proposal_id, "human:owner")
+        .expect("批准提案");
+    let 结果 = 服务
+        .发布技能提案(&提案.proposal_id)
+        .expect("发布技能提案");
+
+    let 技能 = skill_repo
+        .load_skill(&结果.skill_id)
+        .expect("读技能")
+        .expect("技能在");
+    assert!(
+        !技能.enabled,
+        "沉淀出来的技能默认停用：机器推出来的做法还没被证明可靠，\
+         不该静默接管正常对话"
+    );
+
+    // 停用的技能不该被挑中。
+    let 选择 = SkillService::new(&skill_repo)
+        .挑技能("chat")
+        .expect("挑技能");
+    assert!(
+        选择.is_none(),
+        "停用的技能不该被挑中：{选择:?}"
     );
 }

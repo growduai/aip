@@ -606,6 +606,12 @@ impl<'a> GovernanceService<'a> {
             )?;
             // 权限跟着工具走：调了要写的工具，这个技能就是要写。
             技能.permissions = Some(权限.clone());
+            // **默认停用**：这是机器从一次任务里推出来的做法，还没被证明
+            // 可靠。它跟内置技能服务同一类任务（task_types 一样），
+            // 一启用就静默接管正常对话——用户点了「固化为技能」是同意
+            // 「记下这套做法」，不是同意「让它接管我的流程」。
+            // 要启用，去设置页的技能管理里开。
+            技能.enabled = false;
             self.skills.save_skill(&技能)?;
         }
         self.skills.save_version(&版本)?;

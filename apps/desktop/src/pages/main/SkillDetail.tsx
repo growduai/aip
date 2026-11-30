@@ -25,6 +25,11 @@ export function SkillDetail({
       ) : null}
 
       <dl className="main-detail">
+        <dt>状态</dt>
+        <dd>
+          {技能.enabled ? '启用中' : '停用——在设置页的技能管理里启用后才会被挑中'}
+        </dd>
+
         <dt>输入契约</dt>
         <dd>{技能.input_schema ?? '还没有约定'}</dd>
 

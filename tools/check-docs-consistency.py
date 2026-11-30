@@ -1638,6 +1638,53 @@ def check_skill_detail_contract(root: Path, files: dict[str, str], rep: Report) 
     rep.check("输入契约" in ui and "版本历史" in ui, "ui.md: 写了契约与版本历史")
 
 
+def check_skill_default_disabled_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """沉淀出来的技能默认停用——不然它会静默接管正常对话。
+
+    依据 `kernel.md` §4.6 与 `ui.md` §4.1.3。
+
+    盯两件事：
+
+    - **沉淀的技能默认停用**：它是机器推出来的做法，还没被证明可靠
+    - **停用的也要看得见**：人要知道刚才沉淀了什么
+    """
+    print("\n[38] 沉淀的技能默认停用（不抢正常对话）")
+    kernel = files.get(KERNEL, "")
+    ui = files.get(UI, "")
+
+    治理 = root / "crates" / "vp-application" / "src" / "services" / "governance.rs"
+    if 治理.exists():
+        内容 = 治理.read_text(encoding="utf-8")
+        rep.check(
+            "技能.enabled = false" in 内容,
+            "代码: 沉淀出来的技能默认停用",
+            "它与内置技能服务同一类任务，启用就静默接管正常对话",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/governance.rs")
+
+    主界面 = root / "apps" / "desktop" / "src" / "pages" / "main" / "MainPage.tsx"
+    if 主界面.exists():
+        内容 = 主界面.read_text(encoding="utf-8")
+        rep.check(
+            "listSkills(false)" in 内容,
+            "代码: 主界面把停用的技能也列出来",
+            "刚沉淀了什么，人得看得见",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/main/MainPage.tsx")
+
+    详情 = root / "apps" / "desktop" / "src" / "pages" / "main" / "SkillDetail.tsx"
+    if 详情.exists():
+        内容 = 详情.read_text(encoding="utf-8")
+        rep.check("启用中" in 内容, "代码: 技能详情说得清启用还是停用")
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/main/SkillDetail.tsx")
+
+    rep.check("默认停用" in kernel, "kernel.md: 写了沉淀的技能默认停用")
+    rep.check("停用" in ui, "ui.md: 写了停用的技能怎么显示")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1691,6 +1738,7 @@ def main() -> int:
         check_skill_precipitation_contract(root, files, rep)
         check_tool_catalog_contract(root, files, rep)
         check_skill_detail_contract(root, files, rep)
+        check_skill_default_disabled_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

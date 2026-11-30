@@ -284,6 +284,26 @@ describe('主界面', () => {
     expect(screen.queryByText('关键数据')).toBeNull();
   });
 
+  it('停用的技能标出来', async () => {
+    skillsMock.mockResolvedValue([
+      {
+        skill_id: 's-1',
+        display_name: '知识问答',
+        description: '答问题',
+        input_schema: null,
+        output_schema: null,
+        permissions: null,
+        enabled: false,
+        versions: ['v1'],
+        task_types: [],
+      },
+    ]);
+    渲染主界面();
+
+    // 刚沉淀出来的技能是停用的——它不该静默接管正常对话。
+    expect(await screen.findByText('停用')).toBeInTheDocument();
+  });
+
   it('能把这次的做法固化成技能提案', async () => {
     proposeMock.mockResolvedValue({
       proposal_id: 'p-1',
