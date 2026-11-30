@@ -265,6 +265,9 @@ tools/                    文档一致性校验脚本
   供应方配置（存的是引用 `api_key_ref = "env:VAR"`）→ 环境变量 →
   **凭据文件** `~/.config/v-people/credentials.toml`（桌面用户配一次就
   长期用，不必每次 export；文件权限要 600）。
+- **端点与 key 要对上同一个站点**：国内站 `api.minimaxi.com`、国际站
+  `api.minimax.io`，两边的 key 不通用。拿国内站的 key 打国际站，报的是
+  `invalid api key (2049)`——看着像 key 错了，其实是站点错了。
 - **本机手上没有平台 API key**：现在能真调的只有 agent 网关的 OAuth 令牌，
   它会过期；生产要的是开放平台的 `sk-…` key。开放平台的**嵌入**路由
   （`embo-01`）适配器已经写好，拿到 key 就能用。

@@ -1094,6 +1094,56 @@ def check_credentials_contract(root: Path, files: dict[str, str], rep: Report) -
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/credentials.rs")
 
 
+def check_provider_site_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """站点与 key 要对上：国内站与国际站的 key 不通用。
+
+    两条实测结论写进文档，别让下一个人拿国内站的 key 打国际站、
+    然后以为 key 坏了：
+
+    - `invalid api key (2049)` → 站点错了（不是 key 坏了）
+    - `insufficient_balance` → key 是好的，余额不足
+
+    另加一条：活体验证工具必须与应用走同一条解析路（读凭据文件）。
+    """
+    print("\n[27] 站点与凭据（key 与站点要对上）")
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+
+    for 站点 in ["api.minimaxi.com", "api.minimax.io"]:
+        rep.check(站点 in readme, f"README: 写了「{站点}」")
+    rep.check("invalid api key" in guide, "手册: 写了站点不对时的报错")
+    rep.check("insufficient_balance" in guide, "手册: 写了余额不足时的报错")
+    rep.check(
+        "cargo run -p v-people-desktop --example minimax_live" in guide,
+        "手册: 写了活体验证怎么跑",
+    )
+
+    # 活体验证工具在桌面壳里（它要读凭据文件）。
+    工具 = root / "apps" / "desktop" / "src-tauri" / "examples" / "minimax_live.rs"
+    if 工具.exists():
+        内容 = 工具.read_text(encoding="utf-8")
+        rep.check("读凭据" in 内容, "代码: 活体验证工具读凭据文件")
+        rep.check(
+            "解析供应方参数" in 内容,
+            "代码: 活体验证与应用走同一条解析路",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/examples/minimax_live.rs")
+
+    # 测试夹具必须强制用本地 mock：供应方的选择会读开发者本机的凭据文件，
+    # 不覆盖的话测试会真去调远程接口——余额不足就红，余额够就飘。
+    夹具 = root / "apps" / "desktop" / "src-tauri" / "tests" / "common" / "mod.rs"
+    if 夹具.exists():
+        内容 = 夹具.read_text(encoding="utf-8")
+        rep.check("MockProvider" in 内容, "代码: 测试夹具用本地 mock")
+        rep.check(
+            "text_provider" in 内容,
+            "代码: 测试夹具覆盖了选出来的供应方",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/tests/common/mod.rs")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1136,6 +1186,7 @@ def main() -> int:
         check_real_provider_contract(root, files, rep)
         check_platform_provider_contract(root, files, rep)
         check_credentials_contract(root, files, rep)
+        check_provider_site_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

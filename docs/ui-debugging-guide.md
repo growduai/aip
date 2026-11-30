@@ -385,16 +385,20 @@ chmod 600 ~/.config/v-people/credentials.toml
 **生产用开放平台**（平台 API key，长期有效）：
 
 ```bash
-export MINIMAX_API_KEY="sk-…"                            # 平台 key
-export MINIMAX_BASE_URL="https://api.minimax.io/v1"       # 国内站 api.minimaxi.com
+export MINIMAX_API_KEY="sk-…"                              # 平台 key
+export MINIMAX_BASE_URL="https://api.minimaxi.com/v1"       # 国内站
 export MINIMAX_MODEL="MiniMax-M3.1-Flash"
 
 # 嵌入端点会自动派生成 {MINIMAX_BASE_URL}/embeddings
 export MINIMAX_EMBEDDING_MODEL="embo-01"
 
 # 自定义嵌入端点就用它覆盖（派生不出来时）
-# export MINIMAX_EMBEDDING_BASE_URL="https://api.minimax.io/v1/embeddings"
+# export MINIMAX_EMBEDDING_BASE_URL="https://api.minimaxi.com/v1/embeddings"
 ```
+
+**端点与 key 要对上同一个站点。** 国内站是 `api.minimaxi.com`，国际站是
+`api.minimax.io`，两边的 key **不通用**：拿国内站的 key 打到国际站，报的是
+`invalid api key (2049)`——看着像 key 错了，其实是站点错了。
 
 **本机开发用 agent 网关**（OAuth 令牌，会过期）：
 
@@ -424,12 +428,21 @@ MiniMax 自己的形状（`POST {url}`，请求体是 `texts` + `type`，响应�
 **查连通性**：
 
 ```bash
-cargo run -p vp-provider --example minimax_live
+cargo run -p v-people-desktop --example minimax_live
 ```
 
-它会真的发一次请求，把回答与 token 用量打出来。这个例子不进测试套件：
-要网络、要凭据，进了 CI 就是 flaky 的来源。测试套件里跑的是本机假
-服务器版本。
+它读的就是上面那个凭据文件，走的也是应用自己那条选供应方的路
+（`provider::解析供应方参数`），然后真发一次请求，把回答与 token 用量
+打出来。这个例子不进测试套件：要网络、要凭据，进了 CI 就是 flaky 的
+来源。测试套件里跑的是本机假服务器版本。
+
+**常见报错长什么样**（2026-11-30 实测）：
+
+| 现象 | 含义 |
+|---|---|
+| `invalid api key (2049)` | key 与站点不对上（国内站的 key 打了国际站） |
+| `HTTP 402 insufficient_balance_error (1008)` | key 是好的，**账户余额不足**——去平台充值 |
+| `HTTP 200` 但正文里 `base_resp.status_code = 1008` | 同上，但走的是嵌入接口：**出错也返回 200**，只看 HTTP 状态码会把失败当成功 |
 
 **向量检索**：导入知识时会顺带算向量；检索时关键词（BM25）与向量
 （余弦）两路的名次用 RRF 融合——两路的分不是一个量纲，只看名次不看
