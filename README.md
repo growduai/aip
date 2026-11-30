@@ -31,9 +31,17 @@
 | `v-people-single-machine-architecture-v1.2.md` | 产品约束：单机部署、数据目录、隐私 |
 | `docs/design-alignment-v1.0.md` | 跨文档裁定记录（裁定 C-01~C-20、待拍板 D-1~D-5） |
 | `docs/ui-debugging-guide.md` | 开发手册：环境准备、界面启动与调试流程（不是 SSOT） |
+| `docs/superpowers/specs/2026-11-30-ui-empowerment-redesign.md` | 设计提案：界面精简为「单一输入框 + 技能主线」（**未实施**，见下方说明） |
 | `v-people-architecture-v1.0.md` | 历史参考，已降级为非 SSOT |
 
 改实现前先读对应 SSOT；改完跑一致性校验。
+
+**关于界面精简提案**：2026-11-30 完成了一轮界面分析，结论是界面应当以「赋能」为主线 ——
+一个全局输入框 + 左侧「它会什么」（技能列表）+ 右侧只读展示面板，其余功能由对话驱动。
+该分析已核对过后端实体（`skills` / `task_contexts` / `task_steps` / `ReleaseKind::Skill`），
+架构上可行，详见上表的设计提案。
+
+**该提案尚未实施**：现行界面仍以 `ui.md` §2.2 / §2.3 为准，提案与 `ui.md` 冲突之处以 `ui.md` 为准。
 
 ## 目录结构
 

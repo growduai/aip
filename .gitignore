@@ -11,3 +11,6 @@ __pycache__/
 
 # Tauri 构建期自动生成的权限 schema（源文件在 capabilities/ 下）
 apps/desktop/src-tauri/gen/schemas/
+
+# 设计讨论期的可视化 mockup（不入库）
+.superpowers/

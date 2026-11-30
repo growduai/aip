@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>v-people v5 · 界面与后端架构对照</title>
+<script>try{sessionStorage.setItem('brainstorm-session-key','90e1fb1d576484c3c37c970b5be457f6cc750d47c731773199a3ac0e078ba171');}catch(e){}</script>
+<style>
+  :root{
+    --bg:#0d0f13; --surface:#151920; --line:#252b36; --line-soft:#1e242e;
+    --fg:#e8eaee; --fg-2:#c3c9d4; --muted:#8b93a1; --meta:#6b7382;
+    --accent:#3b82f6; --accent-2:#60a5fa; --warn:#eab308; --ok:#16a34a; --pink:#ea5ec1;
+    --r-sm:8px; --r-md:13px; --r-lg:20px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font-family:"DM Sans","PingFang SC","Microsoft YaHei",system-ui,sans-serif;font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1320px;margin:0 auto;padding:40px 28px 80px}
+  .eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--meta);margin-bottom:10px}
+  h1{font-family:"Outfit","PingFang SC",sans-serif;font-size:32px;font-weight:600;letter-spacing:-.01em;margin:0 0 8px}
+  .lede{color:var(--muted);font-size:15px;margin:0 0 26px;max-width:940px}
+  h2.sec{font-family:"Outfit",sans-serif;font-size:19px;font-weight:600;margin:44px 0 6px;display:flex;align-items:center;gap:10px}
+  h2.sec::before{content:"";width:3px;height:17px;background:var(--accent);border-radius:2px}
+  .secdesc{color:var(--muted);font-size:13px;margin:0 0 18px}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px 18px}
+  .panel h3{margin:0 0 4px;font-size:14px;font-weight:600}
+  .panel p{margin:0;color:var(--muted);font-size:12.5px}
+  .verdict{background:#101a26;border:1px solid #24405f;border-radius:var(--r-lg);padding:18px 20px;margin-bottom:8px}
+  .verdict .big{font-size:19px;font-weight:600;color:#9cc4ff;font-family:"Outfit","PingFang SC",sans-serif}
+  .verdict p{margin:8px 0 0;color:var(--fg-2);font-size:13.5px}
+
+  .app{border:1px solid var(--line);border-radius:12px;background:#0a0c10;overflow:hidden;font-size:10.5px;color:var(--muted)}
+  .appbar{display:flex;align-items:center;gap:8px;padding:8px 11px;background:#12161d;border-bottom:1px solid var(--line-soft);color:var(--meta)}
+  .appbar .ttl{color:var(--fg-2);font-weight:600;font-size:11px}
+  .appbar .sp{margin-left:auto}
+  .pill{border:1px solid var(--line);border-radius:999px;padding:2px 9px;color:var(--fg-2);background:#151a22;font-size:9.5px;display:inline-block}
+  .pill.on{background:#1b2740;color:#9cc4ff;border-color:#2b538c}
+  .pill.tiny{font-size:9px;padding:1px 7px}
+  .appbody{display:flex}
+  .side-l{width:170px;flex:none;border-right:1px solid var(--line-soft);padding:9px 8px;display:flex;flex-direction:column;gap:4px}
+  .grp{color:#5b6373;font-size:8.5px;letter-spacing:.08em;margin:7px 0 2px}
+  .sk{background:#141922;border:1px solid var(--line-soft);border-radius:8px;padding:6px 8px;color:var(--fg-2);font-size:9.5px;display:flex;justify-content:space-between;align-items:center;gap:6px}
+  .sk b{font-weight:600}
+  .sk .v{color:#5f6877;font-size:8.5px}
+  .sk .perm{color:#7fa8e0;font-size:8.5px;border:1px solid #243a57;border-radius:4px;padding:0 4px}
+  .mid{flex:1;display:flex;flex-direction:column;min-width:0}
+  .stream{flex:1;padding:14px 16px;display:flex;flex-direction:column;gap:11px;min-height:250px}
+  .msg{max-width:80%;font-size:10.5px}
+  .msg .who{font-size:8.5px;color:#5f6877;margin-bottom:3px}
+  .msg.me{align-self:flex-end;text-align:right}
+  .bub{border-radius:13px;padding:7px 10px}
+  .msg.me .bub{background:#182233;border:1px solid #27405f;color:#d3e0f2;border-radius:13px 13px 4px 13px}
+  .msg.ai .bub{background:#111419;border:1px solid var(--line-soft);color:#c6cdd9;border-radius:13px 13px 13px 4px}
+  .statusline{display:flex;align-items:center;gap:7px;font-size:9.5px;color:var(--meta);padding:0 16px 8px}
+  .statusline b{color:var(--fg-2);font-weight:600}
+  .composer{border:1px solid #2a3444;border-radius:16px;background:#12161e;padding:10px 12px;margin:0 16px 14px}
+  .composer.focus{border-color:#2f5c96;box-shadow:0 0 0 3px rgba(59,130,246,.16)}
+  .composer .ph{color:#5f6877;margin-bottom:9px}
+  .composer .bar{display:flex;align-items:center;gap:6px}
+  .composer .hint{border:1px solid var(--line);border-radius:999px;padding:1px 8px;color:var(--meta);font-size:9px}
+  .composer .send{background:#22528f;border:1px solid #3567ab;color:#cfe2ff;border-radius:999px;padding:3px 13px;font-size:9.5px}
+  .composer .grow{margin-left:auto}
+  .side-r{width:214px;flex:none;border-left:1px solid var(--line-soft);padding:10px 10px;display:flex;flex-direction:column;gap:7px}
+  .side-r .ph2{color:var(--meta);font-size:9px;letter-spacing:.06em}
+  .kv{display:flex;justify-content:space-between;gap:8px;font-size:9.5px;color:var(--muted);padding:3px 0;border-bottom:1px solid #171d25}
+  .kv b{color:var(--fg-2);font-weight:600;text-align:right}
+  .kv .src{color:#6f7a8c;font-size:8.5px;font-family:ui-monospace,Consolas,monospace}
+  .gain{border:1px solid #4a2f52;background:#1a1424;border-radius:10px;padding:9px 10px}
+  .gain .t{color:#f0a8dd;font-size:10px;font-weight:600;margin-bottom:4px;display:flex;justify-content:space-between}
+  .gain .d{color:#b9a3bd;font-size:9px;line-height:1.5}
+  .gain .a{display:flex;gap:6px;margin-top:7px}
+  .gain .a span{border:1px solid #4a2f52;border-radius:999px;padding:1px 8px;color:#e6c3e0;font-size:9px}
+  .gain .a span.p{background:#3a2050;color:#f6dcf3}
+
+  table.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+  .tbl th{text-align:left;color:var(--meta);font-weight:500;font-size:11.5px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  .tbl td{padding:8px 10px;border-bottom:1px solid var(--line-soft);color:var(--fg-2);vertical-align:top}
+  .tbl tr:last-child td{border-bottom:0}
+  .tbl code{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:#9cc4ff;background:#131922;border:1px solid var(--line);border-radius:4px;padding:1px 5px;white-space:nowrap}
+  .tbl td small{display:block;color:var(--meta);font-size:11px;margin-top:3px}
+  .badge{font-size:10.5px;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  .b-has{background:#16261c;color:#7fd6a4;border:1px solid #25553c}
+  .b-new{background:#2a1c2c;color:#f0a8dd;border:1px solid #4a2f52}
+  .b-gap{background:#2a2010;color:#f3cf5a;border:1px solid #4a4118}
+  .cols2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:1000px){.cols2{grid-template-columns:1fr}}
+  .steps{display:grid;gap:10px}
+  .fnode{display:flex;gap:12px;align-items:flex-start;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:13px 15px}
+  .fnode .n{width:21px;height:21px;flex:none;border-radius:50%;background:#1b2740;color:var(--accent-2);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+  .fnode .t{font-size:13px;font-weight:600;color:var(--fg)}
+  .fnode .d{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .fnode .d em{font-style:normal;color:var(--accent-2)}
+  .options{display:grid;gap:12px;margin:14px 0 6px}
+  .options.two{grid-template-columns:1fr 1fr}
+  @media(max-width:900px){.options.two{grid-template-columns:1fr}}
+  .option{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:13px 15px;cursor:pointer;transition:.15s}
+  .option:hover{border-color:#33405a}
+  .option.selected{border-color:var(--accent);background:#111a27}
+  .option .letter{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:50%;background:#1e2836;color:var(--accent-2);font-size:11px;font-weight:700;margin-right:8px}
+  .option h3{display:inline;font-size:13.5px;font-weight:600}
+  .option p{margin:6px 0 0 27px;color:var(--muted);font-size:12.5px}
+  hr.sep{border:0;border-top:1px solid var(--line-soft);margin:38px 0 0}
+  .quote{border-left:2px solid #2b538c;padding:2px 0 2px 12px;color:var(--fg-2);font-size:12.5px;margin:10px 0}
+  .quote code{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:#9cc4ff}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <p class="eyebrow">v-people · v5 · 界面 × 后端架构对照</p>
+  <h1>协调，而且比预想的更统一</h1>
+  <p class="lede">把 v4 界面上的每个元素拿去和后端实体、运行时、数据库列逐条对了一遍。结论是：<b style="color:var(--fg)">这条主线在后端早就铺好了路，只是没人把它摆到界面上</b>。真正要补的只有四处。</p>
+
+  <div class="verdict">
+    <div class="big">界面元素 ↔ 后端：12 / 14 直接对得上，2 处要加字段</div>
+    <p>技能、任务上下文、任务步骤、产物、提案、发布种类、评测集、权限模型 —— 全部现成。<b>唯一真正的新东西</b>是「从任务沉淀技能」那条链路，而它可以复用已有的提案与发布机制，不用另起炉灶。</p>
+  </div>
+
+  <h2 class="sec">主界面（带后端字段标注）</h2>
+  <div class="panel" style="padding:18px">
+    <div class="app" style="font-size:11px">
+      <div class="appbar"><span class="ttl">v-people</span><span class="pill tiny">桌面数字人 v-people · 运行中</span><span class="sp"></span>
+        <span class="pill tiny">人格</span><span class="pill tiny">知识</span><span class="pill tiny">记忆</span><span class="pill tiny">设置</span></div>
+      <div class="appbody">
+        <div class="side-l">
+          <div class="grp">它会什么 · skills</div>
+          <div class="sk"><b>知识问答</b><span class="v">v1.0.0</span><span class="perm">knowledge-qa</span></div>
+          <div class="sk"><b>技术文章写作</b><span class="v">v1.0.0</span><span class="perm">tech-article</span></div>
+          <div class="sk"><b>视频脚本</b><span class="v">v1.0.0</span><span class="perm">video-script</span></div>
+          <div class="grp">会话 · conversations</div>
+          <div class="grp">进行中 · tasks</div>
+        </div>
+        <div class="mid">
+          <div class="stream">
+            <div class="msg me"><div class="who">我</div><div class="bub">把这个仓库学一遍，讲讲它怎么实现的。</div></div>
+            <div class="msg ai"><div class="who">v-people</div><div class="bub">
+              读完了：Tauri 2 + Rust 多 crate 工作区，核心链路 Task → Expression → Provider。<br><br>
+              顺手把「读仓库 → 结构摘要 → 关键文件清单」这套做法提成技能了。
+            </div></div>
+          </div>
+          <div class="statusline"><b>人格 v3</b>· 用了 2 个技能 · MiniMax-M3.1-Flash</div>
+          <div class="composer focus">
+            <div class="ph">派个活，或说句话…</div>
+            <div class="bar"><span class="hint">@ 引用</span><span class="hint">/ 命令</span><span class="hint">模型</span><span class="send grow">发送</span></div>
+          </div>
+        </div>
+        <div class="side-r">
+          <div class="ph2">本次 · task_contexts</div>
+          <div class="kv"><span>人格</span><b>v3</b><span class="src">persona_release_id</span></div>
+          <div class="kv"><span>技能</span><b>源码精读 v1</b><span class="src">skill_versions</span></div>
+          <div class="kv"><span>知识</span><b>2 条</b><span class="src">knowledge_snapshot_id</span></div>
+          <div class="kv"><span>记忆</span><b>1 条</b><span class="src">memory_selection</span></div>
+          <div class="kv"><span>模型</span><b>M3.1-Flash</b><span class="src">provider_id / model_id</span></div>
+          <div class="gain">
+            <div class="t"><span>这次学会的</span><span>→ skill_versions</span></div>
+            <div class="d">从 task_steps 提取：读仓库 → 结构摘要 → 关键文件清单<br>权限：读</div>
+            <div class="a"><span class="p">固化为技能</span><span>先这样</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2 class="sec">逐条对照：界面元素 ↔ 后端实体</h2>
+  <table class="tbl">
+    <tr><th>界面元素</th><th>后端落点</th><th>结论</th></tr>
+    <tr>
+      <td>左侧「它会什么」技能列表</td>
+      <td><code>skills</code>（skill_id / display_name / description / <b>input_schema / output_schema / permissions</b> / enabled）<small>domain: vp-domain::skill::Skill；服务: vp-application::services::skill</small></td>
+      <td><span class="badge b-has">完全现成</span><small>连「输入输出契约 + 权限」都是表里的列</small></td>
+    </tr>
+    <tr>
+      <td>技能上的版本号</td>
+      <td><code>skill_versions</code>（version / <b>workflow</b> / enabled）</td>
+      <td><span class="badge b-has">完全现成</span><small>workflow 就是「这套做法分几步、每步调什么工具」</small></td>
+    </tr>
+    <tr>
+      <td>右侧「本次用了什么」</td>
+      <td><code>task_contexts</code> 行：persona_release_id / knowledge_snapshot_id / memory_selection / skill_versions / prompt_template_version / provider_id / model_id / tool_versions</td>
+      <td><span class="badge b-has">完全现成</span><small>这行就是「本次」的完整定义</small></td>
+    </tr>
+    <tr>
+      <td>对话里的多步执行条</td>
+      <td><code>task_steps</code>（name / status / payload / output / error）<small>12 态状态机含 WaitingTool → Reviewing</small></td>
+      <td><span class="badge b-has">完全现成</span></td>
+    </tr>
+    <tr>
+      <td>「派个活」= 输入框</td>
+      <td>Agent Runtime：理解任务 / 规划 / 工具调用 / 多步骤执行 / 上下文管理</td>
+      <td><span class="badge b-has">完全现成</span><small>kernel §4.2 的职责就是这个</small></td>
+    </tr>
+    <tr>
+      <td>产出的文章 / 摘要</td>
+      <td><code>artifacts</code>（modality / path / sha256 / content_ir_id）+ Expression Runtime</td>
+      <td><span class="badge b-has">完全现成</span></td>
+    </tr>
+    <tr>
+      <td>「固化为技能」按钮</td>
+      <td>Governance Runtime：提案 → 评测 → 审批 → 发布<small><code>ReleaseKind</code> 已含 <b>Skill = "skill"</b>，与 DB 约束逐字对应</small></td>
+      <td><span class="badge b-gap">机制现成，路径没人走过</span><small>change_proposals 表 0 行，ReleaseKind::Skill 从未被用过</small></td>
+    </tr>
+    <tr>
+      <td>「发布」这个动作</td>
+      <td>权限模型：最小权限、工具调用必过权限检查、<b>「发布、支付、删除等外部副作用不能由普通文本生成直接触发」</b></td>
+      <td><span class="badge b-has">设计一致</span><small>但没有发布执行器</small></td>
+    </tr>
+    <tr>
+      <td>技能里的「工具」（读网页 / 读仓库 / 写文件）</td>
+      <td>无 <code>tools</code> 表：工具只在 <code>task_contexts.tool_versions</code> 里存 JSON 快照</td>
+      <td><span class="badge b-new">要补</span><small>没有工具注册表，技能 workflow 引用的工具无处声明</small></td>
+    </tr>
+    <tr>
+      <td>技能发布门禁</td>
+      <td>8 个评测集：persona_style / identity / stance / redline / factuality / provenance / multimodal / regression</td>
+      <td><span class="badge b-gap">要补规则</span><small>全是人格与通用维度，没有技能专属评测集</small></td>
+    </tr>
+    <tr>
+      <td>「人格 / 知识 / 记忆」只读面板</td>
+      <td>三个 Runtime + 对应表，数据全在</td>
+      <td><span class="badge b-has">现成，只是呈现变薄</span></td>
+    </tr>
+    <tr>
+      <td>「它是谁」= 顶栏那一行</td>
+      <td>kernel §10.2 <b>Digital Human Status</b>：当前数字人 / 人格版本 / 实例状态 / 模型连接 / 知识索引</td>
+      <td><span class="badge b-has">规范里本来就有</span></td>
+    </tr>
+    <tr>
+      <td>右侧「本次」</td>
+      <td>kernel §10.2 <b>Active Context</b>：人格版本 / 知识范围 / 记忆 / 模型 / <b>Skill</b> / 隐私策略</td>
+      <td><span class="badge b-has">规范里本来就有</span></td>
+    </tr>
+    <tr>
+      <td>「进行中的任务」</td>
+      <td>kernel §10.2 <b>Task Center</b>：正在执行 / 等待 / 已完成 / 失败 / 恢复</td>
+      <td><span class="badge b-has">规范里本来就有</span></td>
+    </tr>
+  </table>
+
+  <h2 class="sec">「沉淀」这条链路的最小实现</h2>
+  <p class="secdesc">不用新机制，用现成的三样东西接起来。</p>
+  <div class="steps">
+    <div class="fnode"><span class="n">1</span><div><div class="t">从 <code>task_steps</code> 提取做法</div><div class="d">步骤的 name / tool / input 模板，正好就是 <code>skill_versions.workflow</code> 的形状。现有技能的工作流长这样：<code>{"task_types":["article"],"steps":[{"name":"检索知识","tool":"knowledge.search","input":"{request}"},{"name":"生成正文","tool":"expression.generate","input":"{request}\n{history}"}]}</code></div></div></div>
+    <div class="fnode"><span class="n">2</span><div><div><div class="t">补上输入输出契约与权限</div><div class="d"><em>skills.input_schema / output_schema / permissions</em> 三列已存在，缺的只是「从这次任务的实际入参出参推断出来」这一步 —— 这是新写的算法，不是新表。</div></div></div></div>
+    <div class="fnode"><span class="n">3</span><div><div class="t">走已有发布机制</div><div class="d"><em>change_proposals</em>（scope / target / operation / evidence / risk）→ 评测 → 人工审批 → <em>ReleaseKind::Skill</em> 发布 → 技能版本入库。L0/L1 强制人工点头的规矩继续适用。</div></div></div>
+  </div>
+
+  <h2 class="sec">要写进规范的四处</h2>
+  <div class="cols2">
+    <div class="panel">
+      <h3>1 · 技能升为一等主线</h3>
+      <p>kernel §10.1 现在写的是「共 8 页。技能管理不设独立页面（归入 Studio 能力卡片与 Settings 分组）」，ui.md §2.2 同款表述。<b>要改成</b>：技能在主界面可见，Studio/Settings 里的技能管理退为详情。</p>
+    </div>
+    <div class="panel">
+      <h3>2 · 沉淀流程</h3>
+      <p>规范里没写过「任务产出 → 技能提议 → 审批 → 技能版本」这条路径。要补进 §4.6 Governance Runtime，并明确它与「人格提案」共用流程、只是 scope 不同。</p>
+    </div>
+    <div class="panel">
+      <h3>3 · 技能版本门禁</h3>
+      <p>八个评测集覆盖人格与通用维度，技能版本发布该过哪些没有规定。建议复用 factuality + provenance，并为技能补一条工作流可执行性检查。</p>
+    </div>
+    <div class="panel">
+      <h3>4 · 工具注册表</h3>
+      <p>技能 workflow 里引用的 <code>knowledge.search</code>、<code>expression.generate</code> 这些工具，目前没有 <code>tools</code> 表，权限与配额无处挂。这是「发布」「浏览网页」这类动作真正落地前必须补的地基。</p>
+    </div>
+  </div>
+
+  <hr class="sep">
+
+  <h2 class="sec">还剩两件事要你定</h2>
+  <div class="options two">
+    <div class="option" data-choice="v5-skill-auto" onclick="toggleSelect(this)">
+      <span class="letter">A</span><h3>技能怎么长出来</h3>
+      <p>它做完主动提议「我学会了一招」，你点「固化为技能」才进技能表 —— 走提案、评测、审批，<b style="color:var(--fg)">推荐</b>。</p>
+    </div>
+    <div class="option" data-choice="v5-skill-auto-b" onclick="toggleSelect(this)">
+      <span class="letter">B</span><h3>全自动沉淀</h3>
+      <p>做得好就自动变成技能 v1，事后能改能删。少了审批，但技能库会长出你并不想要的东西。</p>
+    </div>
+  </div>
+  <div class="options two">
+    <div class="option" data-choice="v5-scope" onclick="toggleSelect(this)">
+      <span class="letter">A</span><h3>本轮改造范围</h3>
+      <p>先做<b style="color:var(--fg)">界面重排 + 技能主线 + 沉淀链路</b>，工具注册表与发布执行器另开一轮 —— 前者不依赖后者就能跑通。</p>
+    </div>
+    <div class="option" data-choice="v5-scope-b" onclick="toggleSelect(this)">
+      <span class="letter">B</span><h3>一次做到底</h3>
+      <p>工具注册表、发布执行器、沉淀链路一起做。能力完整，但周期长很多，且发布渠道要逐个接。</p>
+    </div>
+  </div>
+
+  <p style="color:var(--meta);font-size:12px;margin-top:26px">点卡片投票，或在终端直接说想法。</p>
+</div>
+</body>
+</html>

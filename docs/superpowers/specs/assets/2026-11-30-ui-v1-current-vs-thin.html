@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>v-people 界面精简对照稿 · 8 页</title>
+<script>try{sessionStorage.setItem('brainstorm-session-key','90e1fb1d576484c3c37c970b5be457f6cc750d47c731773199a3ac0e078ba171');}catch(e){}</script>
+<style>
+  :root{
+    --bg:#0d0f13; --surface:#151920; --surface-2:#1b2029; --line:#252b36; --line-soft:#1e242e;
+    --fg:#e8eaee; --fg-2:#c3c9d4; --muted:#8b93a1; --meta:#6b7382;
+    --accent:#3b82f6; --accent-2:#60a5fa; --warn:#eab308; --danger:#dc2626; --ok:#16a34a; --pink:#ea5ec1;
+    --r-sm:8px; --r-md:13px; --r-lg:20px;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--fg);
+    font-family:"DM Sans","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    font-size:14px; line-height:1.55; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1320px;margin:0 auto;padding:40px 28px 80px}
+  .eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--meta);margin-bottom:10px}
+  h1{font-family:"Outfit","PingFang SC",sans-serif;font-size:32px;font-weight:600;letter-spacing:-.01em;margin:0 0 8px}
+  .lede{color:var(--muted);font-size:15px;margin:0 0 22px;max-width:920px}
+  .rulebar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:34px}
+  .rule{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:13px;color:var(--fg-2)}
+  .rule b{color:var(--fg);font-weight:600}
+  .rule i{font-style:normal;color:var(--accent-2)}
+  h2.sec{font-family:"Outfit",sans-serif;font-size:20px;font-weight:600;margin:44px 0 6px;display:flex;align-items:center;gap:10px}
+  h2.sec::before{content:"";width:3px;height:18px;background:var(--accent);border-radius:2px}
+  .secdesc{color:var(--muted);font-size:13px;margin:0 0 16px}
+  .cmp{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:34px}
+  @media(max-width:1000px){.cmp{grid-template-columns:1fr}}
+  .col{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden}
+  .colhd{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line-soft)}
+  .tag{font-size:11px;font-weight:600;letter-spacing:.04em;padding:3px 9px;border-radius:999px}
+  .tag-now{background:#2a1c1c;color:#f0a2a2;border:1px solid #4a2a2a}
+  .tag-new{background:#16263a;color:var(--accent-2);border:1px solid #24405f}
+  .colhd span.t{color:var(--fg-2);font-size:13px}
+  .wire{background:#0a0c10;padding:14px}
+  .notes{margin:0;padding:12px 16px 16px 30px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line-soft)}
+  .notes li{margin:3px 0}
+  .notes li b{color:var(--fg-2);font-weight:600}
+  .notes .cut{color:#f0a2a2}
+  .notes .gain{color:#7fd6a4}
+
+  /* ---- 线框元件 ---- */
+  .app{border:1px solid var(--line);border-radius:10px;background:#0e1116;overflow:hidden;font-size:10.5px}
+  .appbar{display:flex;align-items:center;gap:8px;padding:6px 9px;background:#12161d;border-bottom:1px solid var(--line-soft);color:var(--meta)}
+  .appbar .dot{width:6px;height:6px;border-radius:50%;background:#2d3644}
+  .appbar .ttl{color:var(--fg-2);font-weight:600}
+  .appbody{display:flex}
+  .nav{width:64px;flex:none;border-right:1px solid var(--line-soft);padding:8px 6px;display:flex;flex-direction:column;gap:5px}
+  .nav i{font-style:normal;color:var(--meta);padding:3px 5px;border-radius:5px;display:block}
+  .nav i.on{background:#1e2836;color:var(--accent-2)}
+  .main{flex:1;padding:10px;min-width:0}
+  .blk{border:1px dashed #2f3949;border-radius:7px;padding:7px 8px;color:var(--meta);margin-bottom:7px}
+  .blk.solid{background:#131820;border-style:solid;border-color:var(--line);color:var(--fg-2)}
+  .blk.hi{border-color:#24405f;background:#111a27;color:var(--accent-2)}
+  .rowline{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid #1a202a;color:var(--muted)}
+  .rowline:last-child{border-bottom:0}
+  .rowline .bar{flex:1;height:5px;background:#212a36;border-radius:3px}
+  .rowline .bar.s{width:40%}
+  .rowline .bar.m{width:65%}
+  .rowline .bar.l{width:88%}
+  .rowline .v{color:#5c6675;font-size:9.5px}
+  .side{width:104px;flex:none;border-left:1px solid var(--line-soft);padding:8px 7px}
+  .stat4{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:7px}
+  .stat{background:#131820;border:1px solid var(--line);border-radius:7px;padding:6px 5px;text-align:center}
+  .stat b{display:block;color:var(--fg);font-size:12px}
+  .stat span{color:var(--meta);font-size:8.5px}
+  .btn{border:1px solid var(--line);border-radius:999px;padding:3px 9px;color:var(--fg-2);background:#141922;font-size:9.5px;display:inline-block}
+  .btn.p{background:#1f3career}
+  .btn.p{background:#1d3category}
+  .btn.p{background:#1e3a63;color:#9cc4ff;border-color:#2b538c}
+  .chip{background:#111a27;border:1px solid #24405f;color:#9cc4ff;border-radius:999px;padding:3px 9px;font-size:9.5px;display:inline-block}
+  .tabs{display:flex;gap:5px;margin-bottom:7px}
+  .tabs span{padding:2px 7px;border-radius:999px;color:var(--meta);font-size:9px}
+  .tabs span.on{background:#1e2836;color:var(--accent-2)}
+  .fld{border:1px solid var(--line);border-radius:6px;padding:5px 7px;color:#5c6675;margin-bottom:5px;background:#10141b}
+  .fld.on{border-color:#24405f;color:#9cc4ff}
+  .cnt{position:absolute;right:8px;top:8px;background:#3a1f22;color:#f0a2a2;border:1px solid #5a2a30;border-radius:999px;padding:1px 7px;font-size:9px;font-weight:600}
+  .wrappos{position:relative}
+
+  /* 总对话框 */
+  .dialogwrap{display:grid;grid-template-columns:1fr 400px;gap:20px;align-items:start}
+  @media(max-width:1000px){.dialogwrap{grid-template-columns:1fr}}
+  .dlg{background:var(--surface);border:1px solid #2b3545;border-radius:var(--r-lg);overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+  .dlghd{display:flex;align-items:center;gap:8px;padding:12px 15px;border-bottom:1px solid var(--line-soft)}
+  .dlghd .ttl{font-weight:600;font-size:13px}
+  .dlghd .x{margin-left:auto;color:var(--meta)}
+  .dlgtabs{display:flex;gap:4px;padding:8px 15px 0;border-bottom:1px solid var(--line-soft)}
+  .dlgtabs span{padding:5px 11px;font-size:11.5px;color:var(--muted);border-bottom:2px solid transparent}
+  .dlgtabs span.on{color:var(--fg);border-bottom-color:var(--accent)}
+  .dlgbody{padding:14px 15px}
+  .dlgfoot{display:flex;gap:8px;align-items:center;padding:11px 15px;border-top:1px solid var(--line-soft);background:#12161d}
+  .dlgfoot .sp{margin-left:auto}
+
+  /* 选项 */
+  .options{display:grid;gap:12px;margin:14px 0 8px}
+  .options.two{grid-template-columns:1fr 1fr}
+  @media(max-width:900px){.options.two{grid-template-columns:1fr}}
+  .option{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:14px 16px;cursor:pointer;transition:.15s}
+  .option:hover{border-color:#33405a}
+  .option.selected{border-color:var(--accent);background:#111a27}
+  .option .letter{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#1e2836;color:var(--accent-2);font-size:11px;font-weight:700;margin-right:8px}
+  .option h3{display:inline;font-size:13.5px;font-weight:600}
+  .option p{margin:6px 0 0 28px;color:var(--muted);font-size:12.5px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:1000px){.grid2{grid-template-columns:1fr}}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px 18px}
+  .panel h3{margin:0 0 4px;font-size:14px;font-weight:600}
+  .panel p{margin:0;color:var(--muted);font-size:12.5px}
+  .swatches{display:flex;gap:7px;margin-top:12px;flex-wrap:wrap}
+  .sw{width:54px;text-align:center;font-size:9px;color:var(--meta)}
+  .sw i{display:block;height:26px;border-radius:7px;margin-bottom:4px;border:1px solid rgba(255,255,255,.06)}
+  .kicker{font-size:11px;color:var(--meta);letter-spacing:.06em;text-transform:uppercase;margin:0 0 8px}
+  .lvl{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 2px}
+  .lvl span{font-size:10.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+  .lvl span.l1{border-color:#2b538c;color:#9cc4ff;background:#111a27}
+  .lvl span.l3{border-color:#33383f;color:var(--meta)}
+  hr.sep{border:0;border-top:1px solid var(--line-soft);margin:38px 0 0}
+  a{color:var(--accent-2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <p class="eyebrow">v-people · 界面精简对照稿 v1</p>
+  <h1>8 个页面保留，每页做薄，明细统一收进一个对话框</h1>
+  <p class="lede">左栏是现在的实现，右栏是精简后的结构。规则只有三条：每页只留<b style="color:var(--fg)">一个主任务区</b>；状态压成<b style="color:var(--fg)">一行摘要</b>；所有明细与编辑统一进<b style="color:var(--fg)">右侧总对话框</b>。视觉向 MiniMax Code 的克制深色靠拢，配色与圆角取 MiniMax design system 的 token。</p>
+
+  <div class="rulebar">
+    <span class="rule"><b>L1</b> 主任务区 · 每页只留一件正事</span>
+    <span class="rule"><b>L2</b> 状态摘要 · 一行，随内容变</span>
+    <span class="rule"><b>L3</b> 明细 · <i>点摘要即开总对话框</i></span>
+    <span class="rule">8 页导航不变，路由与页面注册不动</span>
+    <span class="rule">后端闭环不变：反馈 → 提案 → 评测 → 审批 → 发布</span>
+  </div>
+
+  <h2 class="sec">统一出口：总对话框</h2>
+  <p class="secdesc">你提的「是不是总的一个对话框就可以」——就是这个。所有页面的明细、详情、编辑、审批都从这里出，右滑覆盖，不跳页、不撑长页面。</p>
+  <div class="dialogwrap">
+    <div class="panel">
+      <p class="kicker">它承载什么</p>
+      <h3>一个面板，六种内容</h3>
+      <p>对话页的上下文明细、人格页的字段编辑、知识条目的溯源、记忆条目、任务详情、提案确认 —— 全部是同一个面板的不同「标签」。用户学会一次。</p>
+      <div class="swatches">
+        <div class="sw"><i style="background:#0d0f13"></i>bg</div>
+        <div class="sw"><i style="background:#151920"></i>surface</div>
+        <div class="sw"><i style="background:#3b82f6"></i>accent</div>
+        <div class="sw"><i style="background:#ea5ec1"></i>pink</div>
+        <div class="sw"><i style="background:#16a34a"></i>ok</div>
+        <div class="sw"><i style="background:#eab308"></i>warn</div>
+        <div class="sw"><i style="background:#dc2626"></i>danger</div>
+      </div>
+      <p style="margin-top:14px">MiniMax design system 的 token：圆角 8 / 13 / 20、pill 9999、焦点环 3px 半透明蓝、动效 150–200ms。</p>
+    </div>
+    <div class="dlg">
+      <div class="dlghd"><span class="ttl">本次回答的上下文</span><span class="x">✕</span></div>
+      <div class="dlgtabs"><span class="on">概览</span><span>明细</span><span>来源</span><span>操作</span></div>
+      <div class="dlgbody">
+        <div class="rowline"><span class="v">人格</span><span class="bar m"></span><span class="v">draft-v-people…c563</span></div>
+        <div class="rowline"><span class="v">知识</span><span class="bar m"></span><span class="v">引用 2 条</span></div>
+        <div class="rowline"><span class="v">记忆</span><span class="bar s"></span><span class="v">未使用</span></div>
+        <div class="rowline"><span class="v">模型</span><span class="bar l"></span><span class="v">MiniMax-M3.1-Flash</span></div>
+        <div class="rowline"><span class="v">模板</span><span class="bar s"></span><span class="v">chat-v1</span></div>
+        <div class="blk" style="margin-top:10px">来源：知识库 / PostgreSQL 笔记 / 185.199.108.133…</div>
+      </div>
+      <div class="dlgfoot"><span class="btn p">加入知识库</span><span class="btn">生成记忆</span><span class="btn">提交人格改进建议</span><span class="sp"></span><span class="btn">关闭</span></div>
+    </div>
+  </div>
+
+  <hr class="sep">
+
+  <h2 class="sec">1 · 首页</h2>
+  <p class="secdesc">现状：身份卡 + 4 个统计块 + 最近活动列表（带 UUID）+ 4 个快捷入口。工作台变成了看板。</p>
+  <div class="cmp">
+    <div class="col">
+      <div class="colhd"><span class="tag tag-now">现状</span><span>工作台 · 双列卡片布局</span></div>
+      <div class="wire"><div class="wrappos"><span class="cnt">12 块</span>
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">工作台</span></div>
+          <div class="appbody"><div class="nav"><i class="on">首页</i><i>对话</i><i>人格</i><i>知识</i><i>记忆</i><i>工坊</i><i>进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="blk solid">当前数字人 · v-people · 还没有定位 · 运行中</div>
+              <div class="stat4"><div class="stat"><b>2</b><span>对话次数</span></div><div class="stat"><b>0</b><span>知识条目</span></div><div class="stat"><b>0</b><span>创作产物</span></div><div class="stat"><b>—</b><span>成长评分</span></div></div>
+              <div class="blk solid">最近活动</div>
+              <div class="rowline"><span class="bar l"></span><span class="v">c-7065de97…</span></div>
+              <div class="rowline"><span class="bar l"></span><span class="v">c-f32c2c0c…</span></div>
+              <div class="blk solid">快捷入口</div>
+              <div class="rowline"><span class="bar m"></span><span class="v">开始对话</span></div>
+              <div class="rowline"><span class="bar m"></span><span class="v">创作内容</span></div>
+              <div class="rowline"><span class="bar m"></span><span class="v">管理知识</span></div>
+              <div class="rowline"><span class="bar m"></span><span class="v">查看成长</span></div>
+            </div></div></div></div>
+      <ul class="notes"><li class="cut">4 个统计块 + 活动流水 + 4 个入口，全是重复入口</li><li class="cut">「还没有定位」「—」这类空态占了整块视觉</li><li class="gain">首页真正要回答的只有一句：<b>现在有什么等我处理</b></li></ul>
+    </div>
+    <div class="col">
+      <div class="colhd"><span class="tag tag-new">精简后</span><span>工作台 · 一句状态 + 一行待办</span></div>
+      <div class="wire">
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">工作台</span></div>
+          <div class="appbody"><div class="nav"><i class="on">首页</i><i>对话</i><i>人格</i><i>知识</i><i>记忆</i><i>工坊</i><i>进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="blk solid">v-people · <span style="color:#7fd6a4">运行中</span> · 驻留在本机的数字人助理</div>
+              <div class="blk hi" style="display:flex;justify-content:space-between;align-items:center">
+                <span>2 条提案待确认 · 3 条知识待核验</span><span class="btn">查看</span></div>
+              <div class="blk solid">开始对话</div>
+              <div class="blk">最近一次对话 · 3 分钟前</div>
+            </div></div></div>
+      <ul class="notes"><li class="gain">主任务区 = <b>「现在有什么等我处理」</b>，可点</li><li class="gain">统计数字退到摘要行，不再占四块版面</li><li class="gain">快捷入口从 4 个减到 1 个：开始对话</li></ul>
+    </div>
+  </div>
+
+  <h2 class="sec">2 · 对话</h2>
+  <p class="secdesc">现状：右侧「对话上下文」常驻 7 行 + 每条回复下 6 个反馈按钮。最挤的一页。</p>
+  <div class="cmp">
+    <div class="col">
+      <div class="colhd"><span class="tag tag-now">现状</span><span>主聊天区 + 7 行上下文面板</span></div>
+      <div class="wire"><div class="wrappos"><span class="cnt">7 行 + 6 钮</span>
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">与数字人交流</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i class="on">对话</i><i>人格</i><i>知识</i><i>记忆</i><i>工坊</i><i>进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="tabs"><span>新会话</span><span class="on">未命名会话</span><span>未命名会话</span></div>
+              <div class="blk solid">我：用一句中文自我介绍…</div>
+              <div class="blk solid">数字人：我是桌面数字人 v-people…</div>
+              <div class="rowline"><span class="bar s"></span><span class="v">有帮助  没有帮助  修改回答</span></div>
+              <div class="rowline"><span class="bar s"></span><span class="v">加入知识库  生成记忆  提交建议</span></div>
+              <div class="blk">输入问题…</div>
+            </div>
+            <div class="side">
+              <div class="rowline"><span class="v">人格版本</span><span class="v">尚未发起</span></div>
+              <div class="rowline"><span class="v">知识检索</span><span class="v">尚未发起</span></div>
+              <div class="rowline"><span class="v">知识快照</span><span class="v">尚未发起</span></div>
+              <div class="rowline"><span class="v">引用知识</span><span class="v">尚未发起</span></div>
+              <div class="rowline"><span class="v">记忆信息</span><span class="v">尚未发起</span></div>
+              <div class="rowline"><span class="v">模型信息</span><span class="v">尚未发起</span></div>
+              <div class="rowline"><span class="v">提示模板</span><span class="v">尚未发起</span></div>
+            </div></div></div></div>
+      <ul class="notes"><li class="cut">上下文 7 行全常驻，未发起时 7 个「尚未发起」</li><li class="cut">6 个反馈按钮占两行，属于「用时才需要」</li><li class="gain">这些正是<b>一行摘要 + 对话框</b>的典型对象</li></ul>
+    </div>
+    <div class="col">
+      <div class="colhd"><span class="tag tag-new">精简后</span><span>聊天为主 · 底部一行摘要</span></div>
+      <div class="wire">
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">与数字人交流</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i class="on">对话</i><i>人格</i><i>知识</i><i>记忆</i><i>工坊</i><i>进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="tabs"><span>新会话</span><span class="on">未命名会话</span></div>
+              <div class="blk solid">我：用一句中文自我介绍…</div>
+              <div class="blk solid">数字人：我是桌面数字人 v-people，背后的模型是 MiniMax-M3.1-Flash。</div>
+              <div class="blk">输入问题…</div>
+              <div class="blk hi" style="display:flex;justify-content:space-between;align-items:center">
+                <span>人格 v3 · 引用 2 条 · MiniMax-M3.1-Flash</span><span class="btn">详情</span></div>
+            </div></div></div>
+      <ul class="notes"><li class="gain">主任务区 = <b>聊天本身</b>，宽度还给对话</li><li class="gain">一行摘要代替 7 行面板，点「详情」进总对话框</li><li class="gain">反馈按钮：hover 出现或收进回复的「⋯」</li></ul>
+    </div>
+  </div>
+
+  <h2 class="sec">3 · 人格</h2>
+  <p class="secdesc">现状：4 个 tab × 每 tab 4–6 个字段，右侧还有形象/版本/回读/发布记录/审批人/评测记录。实测时我得填 5 个字段才能发第一条消息。</p>
+  <div class="cmp">
+    <div class="col">
+      <div class="colhd"><span class="tag tag-now">现状</span><span>编辑区 + 人格预览（两个表单区）</span></div>
+      <div class="wire"><div class="wrappos"><span class="cnt">20+ 字段</span>
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">人格契约</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i>对话</i><i class="on">人格</i><i>知识</i><i>记忆</i><i>工坊</i><i>进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="tabs"><span class="on">身份</span><span>语气</span><span>立场</span><span>审查</span></div>
+              <div class="fld on">名称　桌面数字人 v-people</div>
+              <div class="fld on">角色定位　驻留在本机的数字人助理</div>
+              <div class="fld on">身份与背景　一个在本机运行的数字人…</div>
+              <div class="fld on">受众　本机开发者</div>
+              <div class="fld">核心边界（红线）</div>
+              <div class="fld">语气 · 语言（必填）</div>
+              <div class="fld">表达风格 / 习惯 / 禁用表达</div>
+              <div class="fld">立场 · 原则 / 决策规则</div>
+            </div>
+            <div class="side">
+              <div class="blk solid">数字人形象　尚未定义</div>
+              <div class="rowline"><span class="v">当前版本</span><span class="v">尚未发布</span></div>
+              <div class="rowline"><span class="v">回读目标</span><span class="v">无</span></div>
+              <div class="blk solid">审批人 / 评测记录</div>
+              <div class="rowline"><span class="bar s"></span><span class="v">保存草稿  发布新版本</span></div>
+            </div></div></div></div>
+      <ul class="notes"><li class="cut">必填项只有 5 个，但用户要面对 20+ 个字段和 4 个 tab</li><li class="cut">「尚未定义 / 尚未发布 / 无」这类空态占掉半屏</li><li class="cut">实测踩坑：契约不合法时只弹一句「语气缺少语言设置」</li></ul>
+    </div>
+    <div class="col">
+      <div class="colhd"><span class="tag tag-new">精简后</span><span>一张当前人格卡 + 缺口摘要</span></div>
+      <div class="wire">
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">人格契约</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i>对话</i><i class="on">人格</i><i>知识</i><i>记忆</i><i>工坊</i><i>进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="blk solid">桌面数字人 v-people</div>
+              <div class="blk">驻留在本机的数字人助理</div>
+              <div class="blk hi" style="display:flex;justify-content:space-between;align-items:center">
+                <span>身份已定 · 语气缺语言 · 立场未设</span><span class="btn">在对话框里完善</span></div>
+              <div class="rowline"><span class="bar m"></span><span class="v">当前生效版本 draft-v-people…c563</span></div>
+              <div class="rowline"><span class="bar s"></span><span class="v">2 条提案待你确认</span></div>
+            </div></div></div>
+      <ul class="notes"><li class="gain">主任务区 = <b>「我的数字人现在是什么样」</b></li><li class="gain">摘要行直接说<b>缺什么</b>，并把人引到对话框去补</li><li class="gain">字段编辑与发布审批都在对话框里完成，页面不再摊表单</li></ul>
+    </div>
+  </div>
+
+  <h2 class="sec">4 · 知识</h2>
+  <p class="secdesc">现状：分类导航 + 导入表单（标题/来源/标签）+ 从文件导入 + 命中列表 + 条目列表，四个区域并排。</p>
+  <div class="cmp">
+    <div class="col">
+      <div class="colhd"><span class="tag tag-now">现状</span><span>分类导航 + 知识列表（4 区域）</span></div>
+      <div class="wire"><div class="wrappos"><span class="cnt">4 区域</span>
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">可溯源知识库</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i>对话</i><i>人格</i><i class="on">知识</i><i>记忆</i><i>工坊</i><i>进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="blk solid">分类导航（技术/产品/…）</div>
+              <div class="blk solid">导入知识</div>
+              <div class="fld">标题</div><div class="fld">来源</div><div class="fld">标签</div>
+              <div class="rowline"><span class="bar s"></span><span class="v">导入 · 从文件导入</span></div>
+              <div class="blk solid">命中列表</div>
+              <div class="rowline"><span class="bar l"></span><span class="v">SQLite WAL 模式…</span></div>
+              <div class="blk solid">知识条目</div>
+              <div class="rowline"><span class="bar l"></span><span class="v">PostgreSQL 笔记…</span></div>
+              <div class="rowline"><span class="bar l"></span><span class="v">DWARF 调试…</span></div>
+            </div></div></div></div>
+      <ul class="notes"><li class="cut">导入表单常驻占位，空的时候也在</li><li class="cut">「命中列表」与「知识条目」两套列表语义重叠</li></ul>
+    </div>
+    <div class="col">
+      <div class="colhd"><span class="tag tag-new">精简后</span><span>一个搜索框 + 一行计数</span></div>
+      <div class="wire">
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">可溯源知识库</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i>对话</i><i class="on">知识</i><i>记忆</i><i>工坊</i><i>进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="blk hi">🔍 搜索知识…</div>
+              <div class="blk hi" style="display:flex;justify-content:space-between;align-items:center">
+                <span>128 条 · 3 条待核验</span><span class="btn p">导入</span></div>
+              <div class="rowline"><span class="bar l"></span><span class="v">SQLite WAL 模式</span></div>
+              <div class="rowline"><span class="bar l"></span><span class="v">PostgreSQL 笔记</span></div>
+              <div class="rowline"><span class="bar l"></span><span class="v">DWARF 调试</span></div>
+            </div></div></div>
+      <ul class="notes"><li class="gain">主任务区 = <b>找与导入</b>：搜索框 + 一个导入按钮</li><li class="gain">分类导航退到对话框里做筛选</li><li class="gain">条目详情（来源、核验状态、溯源链）点开在对话框</li></ul>
+    </div>
+  </div>
+
+  <h2 class="sec">5 · 记忆</h2>
+  <p class="secdesc">现状：长期记忆列表 + 治理设置 + 冲突候选，三块并排。</p>
+  <div class="cmp">
+    <div class="col">
+      <div class="colhd"><span class="tag tag-now">现状</span><span>记忆列表 + 治理设置</span></div>
+      <div class="wire"><div class="wrappos"><span class="cnt">3 块</span>
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">长期经验</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i>对话</i><i>人格</i><i>知识</i><i class="on">记忆</i><i>工坊</i><i>进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="blk solid">长期记忆</div>
+              <div class="rowline"><span class="bar l"></span><span class="v">偏好型 / 事实型 / 经验型…</span></div>
+              <div class="rowline"><span class="bar l"></span><span class="v">…</span></div>
+              <div class="blk solid">治理设置</div>
+              <div class="fld">保留策略</div><div class="fld">遗忘阈值</div>
+              <div class="blk solid">冲突候选</div>
+              <div class="rowline"><span class="bar l"></span><span class="v">两条记忆互相矛盾</span></div>
+            </div></div></div></div>
+      <ul class="notes"><li class="cut">治理设置是低频操作，却和列表同屏</li><li class="cut">冲突候选要用户自己发现</li></ul>
+    </div>
+    <div class="col">
+      <div class="colhd"><span class="tag tag-new">精简后</span><span>摘要先行 + 冲突提到前面</span></div>
+      <div class="wire">
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">长期经验</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i>对话</i><i>人格</i><i>知识</i><i class="on">记忆</i><i>工坊</i><i>进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="blk hi" style="display:flex;justify-content:space-between;align-items:center">
+                <span>12 条 · <span style="color:#eab308">2 条冲突待裁决</span></span><span class="btn">处理</span></div>
+              <div class="rowline"><span class="bar l"></span><span class="v">最近写入 · 偏好型</span></div>
+              <div class="rowline"><span class="bar l"></span><span class="v">最近写入 · 经验型</span></div>
+              <div class="rowline"><span class="bar s"></span><span class="v">保留与遗忘策略 → 设置</span></div>
+            </div></div></div>
+      <ul class="notes"><li class="gain">主任务区 = <b>看最近记了什么 + 有什么要裁决</b></li><li class="gain">冲突从「一个区块」提升为<b>摘要里的黄字</b>，不埋没</li><li class="gain">治理策略挪进设置页；冲突裁决在对话框里做</li></ul>
+    </div>
+  </div>
+
+  <h2 class="sec">6 · 创作工坊</h2>
+  <p class="secdesc">现状：能力卡片 + 执行上下文 + 本次产出 + 多模态产出 + 身份资产 + 创作任务 + 待恢复任务，7 个区域。</p>
+  <div class="cmp">
+    <div class="col">
+      <div class="colhd"><span class="tag tag-now">现状</span><span>能力卡片 + 任务列表 + 我的作品</span></div>
+      <div class="wire"><div class="wrappos"><span class="cnt">7 区域</span>
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">多模态表达</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i>对话</i><i>人格</i><i>知识</i><i>记忆</i><i class="on">工坊</i><i>进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="blk solid">能力卡片（文案/图像/…）</div>
+              <div class="rowline"><span class="bar m"></span><span class="v">执行上下文</span></div>
+              <div class="rowline"><span class="bar m"></span><span class="v">本次产出</span></div>
+              <div class="rowline"><span class="bar m"></span><span class="v">多模态产出</span></div>
+              <div class="rowline"><span class="bar m"></span><span class="v">身份资产</span></div>
+              <div class="rowline"><span class="bar m"></span><span class="v">创作任务</span></div>
+              <div class="rowline"><span class="bar m"></span><span class="v">待恢复任务</span></div>
+            </div></div></div></div>
+      <ul class="notes"><li class="cut">产出信息散在 4 个区域，任务与产出对不上号</li><li class="cut">「待恢复任务」这种异常态和常规内容同屏</li></ul>
+    </div>
+    <div class="col">
+      <div class="colhd"><span class="tag tag-new">精简后</span><span>一张卡 + 一行任务 + 一个产出</span></div>
+      <div class="wire">
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">多模态表达</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i>对话</i><i>人格</i><i>知识</i><i>记忆</i><i class="on">工坊</i><i>进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="blk hi">选一个能力开始 →　文案 · 图像 · 语音 · 视频</div>
+              <div class="blk hi" style="display:flex;justify-content:space-between;align-items:center">
+                <span>3 个任务 · <span style="color:#eab308">1 个待恢复</span></span><span class="btn">任务</span></div>
+              <div class="blk solid">最近产出 · 3 分钟前</div>
+              <div class="rowline"><span class="bar l"></span><span class="v">查看作品</span></div>
+            </div></div></div>
+      <ul class="notes"><li class="gain">主任务区 = <b>发起一次创作</b></li><li class="gain">任务与产出各留一行摘要，明细进对话框</li><li class="gain">待恢复用黄字提出，不占版面</li></ul>
+    </div>
+  </div>
+
+  <h2 class="sec">7 · 进化</h2>
+  <p class="secdesc">现状：人格质量趋势 + 漂移检查 + 变更提案 + 新建提案表单 + 反馈，5 个区域。这是全站最重的一页。</p>
+  <div class="cmp">
+    <div class="col">
+      <div class="colhd"><span class="tag tag-now">现状</span><span>评测 + 漂移 + 提案 + 反馈</span></div>
+      <div class="wire"><div class="wrappos"><span class="cnt">5 区域</span>
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">人格治理闭环</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i>对话</i><i>人格</i><i>知识</i><i>记忆</i><i>工坊</i><i class="on">进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="blk solid">人格质量趋势（多次评测）</div>
+              <div class="rowline"><span class="bar m"></span><span class="v">通过 / 未通过</span></div>
+              <div class="blk solid">漂移检查</div>
+              <div class="blk solid">变更提案</div>
+              <div class="rowline"><span class="bar l"></span><span class="v">提案 A · 待评测</span></div>
+              <div class="blk solid">新建提案（表单）</div>
+              <div class="blk solid">反馈</div>
+            </div></div></div></div>
+      <ul class="notes"><li class="cut">趋势图、漂移、提案、反馈四种不同性质的信息挤在一起</li><li class="cut">「新建提案」表单常驻，但提案多数来自对话反馈</li><li class="gain">后端已有闭环：<b>反馈 → 提案 → 评测 → 审批 → 发布</b></li></ul>
+    </div>
+    <div class="col">
+      <div class="colhd"><span class="tag tag-new">精简后</span><span>一条待办 + 一条提案</span></div>
+      <div class="wire">
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">人格治理闭环</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i>对话</i><i>人格</i><i>知识</i><i>记忆</i><i>工坊</i><i class="on">进化</i><i>设置</i></div>
+            <div class="main">
+              <div class="blk hi" style="display:flex;justify-content:space-between;align-items:center">
+                <span><span style="color:#eab308">2 条提案待你确认</span> · 1 条漂移告警</span><span class="btn p">去确认</span></div>
+              <div class="blk solid">提案 · 语气更简洁</div>
+              <div class="rowline"><span class="bar m"></span><span class="v">L3 表达层 · 低风险可自动 · 来源：对话反馈</span></div>
+              <div class="rowline"><span class="bar s"></span><span class="v">评测趋势与漂移明细 → 对话框</span></div>
+            </div></div></div>
+      <ul class="notes"><li class="gain">主任务区 = <b>「有 2 条提案等你点头」</b></li><li class="gain">提案带等级与来源，用户一眼知道要不要管</li><li class="gain">L0/L1 强制人工审批、L2/L3 可自动 —— 规则在摘要里说清</li></ul>
+    </div>
+  </div>
+
+  <h2 class="sec">8 · 设置</h2>
+  <p class="secdesc">现状：诊断 + 路径 + 备份 + 供应方表单 + 模型档案表单 + 本地模型 + 语音 + 技能管理，一页 8 组。</p>
+  <div class="cmp">
+    <div class="col">
+      <div class="colhd"><span class="tag tag-now">现状</span><span>分组配置表单（8 组）</span></div>
+      <div class="wire"><div class="wrappos"><span class="cnt">8 组</span>
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">实例与能力配置</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i>对话</i><i>人格</i><i>知识</i><i>记忆</i><i>工坊</i><i>进化</i><i class="on">设置</i></div>
+            <div class="main">
+              <div class="blk solid">诊断：版本 / schema / 业务表 / 模型供应方</div>
+              <div class="blk solid">路径与备份</div>
+              <div class="blk solid">模型配置</div>
+              <div class="fld">供应方标识</div><div class="fld">显示名</div><div class="fld">服务种类</div><div class="fld">接口地址</div><div class="fld">密钥引用</div>
+              <div class="fld">模型标识</div><div class="fld">供应方</div><div class="fld">温度</div><div class="fld">上下文</div>
+              <div class="blk solid">本地模型 / 语音 / 技能管理</div>
+            </div></div></div></div>
+      <ul class="notes"><li class="cut">诊断信息（schema 版本、31 张表）放在用户不需要看的地方</li><li class="cut">两张表单共 9 个字段常年占位</li></ul>
+    </div>
+    <div class="col">
+      <div class="colhd"><span class="tag tag-new">精简后</span><span>四组折叠 + 默认展开模型</span></div>
+      <div class="wire">
+        <div class="app"><div class="appbar"><span class="dot"></span><span class="ttl">实例与能力配置</span></div>
+          <div class="appbody"><div class="nav"><i>首页</i><i>对话</i><i>人格</i><i>知识</i><i>记忆</i><i>工坊</i><i>进化</i><i class="on">设置</i></div>
+            <div class="main">
+              <div class="blk hi">模型　minimax / MiniMax-M3.1-Flash</div>
+              <div class="blk solid">隐私　本机存储 · 外部调用仅模型</div>
+              <div class="blk solid">技能　3 个已启用</div>
+              <div class="blk solid">实例与备份　schema 3 / 31 表</div>
+              <div class="rowline"><span class="bar s"></span><span class="v">诊断明细 → 对话框</span></div>
+            </div></div></div>
+      <ul class="notes"><li class="gain">主任务区 = <b>四组摘要，展开才见表单</b></li><li class="gain">诊断与备份退到实例组，不占首屏</li><li class="gain">密钥仍走引用，不进界面（规范不变）</li></ul>
+    </div>
+  </div>
+
+  <hr class="sep">
+
+  <h2 class="sec">还剩两件事要你定</h2>
+  <p class="secdesc">稿子里先按推荐项画了，改哪边我重出一版。</p>
+
+  <div class="options two">
+    <div class="option" data-choice="dialog-entry" onclick="toggleSelect(this)">
+      <span class="letter">A</span><h3>总对话框怎么唤起</h3>
+      <p>每页那行摘要可点开 <b style="color:var(--fg)">＋</b> 顶栏再放一个统一按钮，两处都通。信息藏得住，但入口不藏。</p>
+    </div>
+    <div class="option" data-choice="dialog-entry-b" onclick="toggleSelect(this)">
+      <span class="letter">B</span><h3>只靠顶栏一个按钮</h3>
+      <p>摘要行纯展示不可点，明细一律从顶栏统一入口进。界面最干净，但用户不容易发现摘要可展开。</p>
+    </div>
+  </div>
+  <div class="options two">
+    <div class="option" data-choice="tone-dark" onclick="toggleSelect(this)">
+      <span class="letter">A</span><h3>深色 · MiniMax Code 风</h3>
+      <p>石墨底 + 细描边 + 蓝色高亮 + pill 按钮。跟你现在用的桌面端一致，长时间看更省眼。</p>
+    </div>
+    <div class="option" data-choice="tone-light" onclick="toggleSelect(this)">
+      <span class="letter">B</span><h3>浅色 · MiniMax 官网风</h3>
+      <p>纯白底 + 品牌蓝 #1456f0 + 大圆角白卡。更接近 minimax.com 的产品页气质。</p>
+    </div>
+  </div>
+
+  <p style="color:var(--meta);font-size:12px;margin-top:26px">点上面的卡片可以投票；也可以直接在对话里说「要 B」「深色改成浅色」这类意见。</p>
+</div>
+</body>
+</html>
