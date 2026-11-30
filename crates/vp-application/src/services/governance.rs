@@ -813,6 +813,55 @@ fn 评测明细(套件结果: &[SuiteResult], 门禁: &门禁报告) -> String {
     明细.to_string()
 }
 
+// —— 技能提案的辅助 ——
+
+/// 从任务步骤推出工作流。
+///
+/// 步骤的 name / tool / 输入**模板**就是工作流的形状：
+/// 「这一步叫什么、调什么工具、传什么」。
+///
+/// **模板不是解析后的输入**：记下来的实际输入里已经把这次的话
+/// 固化了，拿它当模板，技能就只会做那一次的事。
+fn 推工作流(task_type: &str, steps: &[TaskStep]) -> String {
+    let 步骤: Vec<serde_json::Value> = steps
+        .iter()
+        .map(|步| {
+            serde_json::json!({
+                "name": 步.name,
+                "tool": 步.tool.clone().unwrap_or_default(),
+                "input": 步.input_template.clone().unwrap_or_default(),
+            })
+        })
+        .collect();
+
+    serde_json::json!({
+        "task_types": [task_type],
+        "steps": 步骤,
+    })
+    .to_string()
+}
+
+/// 技能标识：同类任务沉淀成同一个技能，每做一次加一版。
+fn 技能标识(target: &str) -> String {
+    format!("learned-{}", 任务类型(target))
+}
+
+/// 目标里的任务类型。
+fn 任务类型(target: &str) -> String {
+    target
+        .strip_prefix(&format!("{技能范围}."))
+        .unwrap_or(target)
+        .trim()
+        .to_string()
+}
+
+/// 下一个版本号。
+///
+/// 补丁号递增：同一套做法越用越熟，版本号往前走。
+fn 下一个版本号(已有: &[SkillVersion]) -> String {
+    format!("1.0.{}", 已有.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -929,53 +978,4 @@ mod tests {
         assert_eq!(解析["gates"].as_array().map(|a| a.len()), Some(1));
         assert_eq!(解析["suites"][0]["suite"], "persona_identity");
     }
-}
-
-// —— 技能提案的辅助 ——
-
-/// 从任务步骤推出工作流。
-///
-/// 步骤的 name / tool / 输入**模板**就是工作流的形状：
-/// 「这一步叫什么、调什么工具、传什么」。
-///
-/// **模板不是解析后的输入**：记下来的实际输入里已经把这次的话
-/// 固化了，拿它当模板，技能就只会做那一次的事。
-fn 推工作流(task_type: &str, steps: &[TaskStep]) -> String {
-    let 步骤: Vec<serde_json::Value> = steps
-        .iter()
-        .map(|步| {
-            serde_json::json!({
-                "name": 步.name,
-                "tool": 步.tool.clone().unwrap_or_default(),
-                "input": 步.input_template.clone().unwrap_or_default(),
-            })
-        })
-        .collect();
-
-    serde_json::json!({
-        "task_types": [task_type],
-        "steps": 步骤,
-    })
-    .to_string()
-}
-
-/// 技能标识：同类任务沉淀成同一个技能，每做一次加一版。
-fn 技能标识(target: &str) -> String {
-    format!("learned-{}", 任务类型(target))
-}
-
-/// 目标里的任务类型。
-fn 任务类型(target: &str) -> String {
-    target
-        .strip_prefix(&format!("{技能范围}."))
-        .unwrap_or(target)
-        .trim()
-        .to_string()
-}
-
-/// 下一个版本号。
-///
-/// 补丁号递增：同一套做法越用越熟，版本号往前走。
-fn 下一个版本号(已有: &[SkillVersion]) -> String {
-    format!("1.0.{}", 已有.len())
 }
