@@ -744,13 +744,30 @@ sqlite3 "$env:APPDATA\cn.growduai.vpeople\data\vpeople.sqlite" `
 
 备份在**设置 → 备份恢复**里：
 
-- 「创建备份」把三样东西收进 `data/backups/<备份标识>/`：
-  数据库的一致快照、资产目录、配置目录。
+- 「创建备份」把三样东西收进一个 zip 包
+  `data/backups/<备份标识>.zip`：数据库的一致快照、资产目录、配置目录。
   数据库用 `VACUUM INTO` 造快照——应用跑在 WAL 模式，
   直接拷 `.sqlite` 会丢掉还在 WAL 里的写入。
+- **包的结构**（`v-people-single-machine-architecture-v1.2.md` §10.1）：
+
+  ```text
+  vpeople-backup.zip
+  ├── manifest.json          备份的元信息
+  ├── database/vpeople.sqlite
+  ├── assets/…
+  ├── config/…
+  └── checksums.sha256       每个内容文件的 sha256
+  ```
+
+  `checksums.sha256` 是 `sha256sum` 那种格式（`<摘要>  <包内路径>`），
+  可以直接 `sha256sum -c` 核对。
 - 「恢复这份备份」**不会立刻生效**：应用开着数据库时把它换掉，
   连接会拿着旧文件继续跑。恢复会先把备份摊到
   `data/restore-pending/`，**重启应用后**才应用。
+- **恢复前先校验**：不是合法 zip、缺校验和清单、某个文件的校验和对不上，
+  一律不摊。「恢复成功」的假象比恢复失败更糟。
+- 恢复完会**检查产物引用的文件在不在**：库里的产物指向某个文件，
+  那个文件得真的在。缺了就显示在顶栏上，不装作没事。
 - 升级也会自动备份：有待应用的迁移时，启动先备份再迁移。
 
 命令行里查备份：

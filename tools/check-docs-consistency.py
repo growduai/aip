@@ -1144,6 +1144,43 @@ def check_provider_site_contract(root: Path, files: dict[str, str], rep: Report)
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/tests/common/mod.rs")
 
 
+def check_backup_package_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """备份包格式：SSOT §10.1 要求的 zip + 校验和，缺一不可。
+
+    还要盯住恢复流程的六步里我们最容易漏的两步：
+    恢复前**校验**、恢复后**检查引用完整性**。
+    """
+    print("\n[28] 备份包格式与恢复校验")
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+
+    for 词 in ["checksums.sha256", "manifest.json"]:
+        rep.check(词 in guide, f"手册: 写了「{词}」")
+    rep.check(
+        "vpeople-backup.zip" in guide,
+        "手册: 写了备份包的结构（vpeople-backup.zip）",
+    )
+    rep.check("校验和" in readme or "zip" in readme, "README: 说了备份包的格式")
+
+    代码路径 = root / "crates" / "vp-storage" / "src" / "backup.rs"
+    if 代码路径.exists():
+        内容 = 代码路径.read_text(encoding="utf-8")
+        rep.check(
+            'const 校验和路径: &str = "checksums.sha256"' in 内容,
+            "代码: 备份包里写校验和清单",
+        )
+        rep.check(
+            "fn 核对校验和" in 内容,
+            "代码: 恢复前核对校验和",
+        )
+        rep.check(
+            "fn 检查文件引用完整性" in 内容,
+            "代码: 恢复后检查产物引用的文件",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/backup.rs")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1187,6 +1224,7 @@ def main() -> int:
         check_platform_provider_contract(root, files, rep)
         check_credentials_contract(root, files, rep)
         check_provider_site_contract(root, files, rep)
+        check_backup_package_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

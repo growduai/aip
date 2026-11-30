@@ -322,7 +322,7 @@ V1.0 是否完成，以 `v-people-single-machine-architecture-v1.2.md` §13 的�
 | Provider 配置和隐私控制 | 已完成 | 命令 `list_provider_configs`、`save_provider_config`、`list_model_profiles`、`save_model_profile`、`get_capability_config`、`set_capability_switch`；L0/L1 恒开不可关，L2 语义核验默认关闭 |
 | 首次启动向导和单实例初始化 | 已完成 | 实例锁 `crates/vp-storage/src/instance_lock.rs`；向导 `crates/vp-storage/src/setup.rs` 与前端 `SetupWizard.tsx` |
 | Agent Runtime 与至少两个可用 Skill | 已完成 | 三个内置技能开箱即有（`种下内置技能`）；技能链路 `SkillService::挑技能` 按工作流挑 |
-| 完整备份、恢复和迁移 | 已完成 | `crates/vp-storage/src/backup.rs`（一致快照 + 待恢复区）与 `migrate.rs`；恢复前查 schema 兼容性，迁移失败给出恢复路径 |
+| 完整备份、恢复和迁移 | 已完成 | `crates/vp-storage/src/backup.rs`（zip 备份包 + sha256 校验和 + 待恢复区 + 引用完整性检查）与 `migrate.rs`；恢复前查 schema 兼容性，迁移失败给出恢复路径 |
 | 自动化测试、安装说明和用户手册 | 已完成 | 115 个测试二进制、1111 个用例全绿；`docs/ui-debugging-guide.md` 覆盖环境准备、启动、打包与排障 |
 | macOS 桌面安装包（首发平台） | **未完成** | 打包配置与手册 §3.3 就绪，但**没产出过安装包**：签名与公证要证书，仓库里放不了 |
 
