@@ -1181,6 +1181,38 @@ def check_backup_package_contract(root: Path, files: dict[str, str], rep: Report
         rep.check(False, "代码: 存在 crates/vp-storage/src/backup.rs")
 
 
+def check_ops_hygiene_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """运维卫生：日志会轮转，实例目录只有本人能访问。
+
+    依据 `v-people-single-machine-architecture-v1.2.md` §11（目录权限）
+    与 §12（本地结构化日志 + 日志轮转）。
+    """
+    print("\n[29] 运维卫生（日志轮转与目录权限）")
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+
+    rep.check("日志会轮转" in readme, "README: 说了日志会轮转")
+    rep.check("700" in readme, "README: 说了目录权限")
+    rep.check("日志会轮转" in guide, "手册: 说了日志会轮转")
+    rep.check("700" in guide, "手册: 说了目录权限")
+
+    日志 = root / "crates" / "vp-storage" / "src" / "diagnostics.rs"
+    if 日志.exists():
+        内容 = 日志.read_text(encoding="utf-8")
+        rep.check("pub const 单文件上限" in 内容, "代码: 日志有单文件大小上限")
+        rep.check("pub const 保留份数" in 内容, "代码: 日志有保留份数上限")
+        rep.check("fn 轮转" in 内容, "代码: 日志会轮转")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/diagnostics.rs")
+
+    初始化 = root / "crates" / "vp-storage" / "src" / "bootstrap.rs"
+    if 初始化.exists():
+        内容 = 初始化.read_text(encoding="utf-8")
+        rep.check("fn 收紧权限" in 内容, "代码: 实例目录会收紧权限")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/bootstrap.rs")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1225,6 +1257,7 @@ def main() -> int:
         check_credentials_contract(root, files, rep)
         check_provider_site_contract(root, files, rep)
         check_backup_package_contract(root, files, rep)
+        check_ops_hygiene_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

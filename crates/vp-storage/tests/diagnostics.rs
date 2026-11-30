@@ -83,3 +83,62 @@ fn 诊断报告数得出备份数量() {
 
     assert_eq!(报告.backup_count, 1);
 }
+
+#[test]
+fn 日志超过上限会轮转() {
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let root = dir.path();
+
+    // 写一个超大的当天日志：写下一条就该轮转了。
+    let 日志目录 = root.join("data/logs");
+    std::fs::create_dir_all(&日志目录).expect("建日志目录");
+    let 日期 = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let 当前 = 日志目录.join(format!("vpeople-{日期}.log"));
+    std::fs::write(&当前, vec![b'x'; (vp_storage::diagnostics::单文件上限 + 1) as usize])
+        .expect("写大日志");
+
+    write_log(root, "info", "轮转之后的一条").expect("写日志应当成功");
+
+    let 轮转件 = 日志目录.join(format!("vpeople-{日期}-1.log"));
+    assert!(轮转件.exists(), "超上限的日志要轮转成带序号的");
+    assert!(
+        当前.exists(),
+        "轮转之后要开一个新的当天日志"
+    );
+}
+
+#[test]
+fn 旧日志只留固定份数() {
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let root = dir.path();
+    let 日志目录 = root.join("data/logs");
+    std::fs::create_dir_all(&日志目录).expect("建日志目录");
+
+    // 造一堆旧日志。
+    for 序号 in 0..(vp_storage::diagnostics::保留份数 + 5) {
+        std::fs::write(
+            日志目录.join(format!("vpeople-2020-01-{:02}.log", 序号)),
+            "旧日志",
+        )
+        .expect("写旧日志");
+    }
+
+    write_log(root, "info", "新的一条").expect("写日志应当成功");
+
+    let 剩下 = std::fs::read_dir(&日志目录)
+        .expect("读日志目录")
+        .filter_map(|项| 项.ok())
+        .filter(|项| {
+            项.path()
+                .file_name()
+                .and_then(|名| 名.to_str())
+                .map(|名| 名.starts_with("vpeople-"))
+                .unwrap_or(false)
+        })
+        .count();
+
+    assert!(
+        剩下 <= vp_storage::diagnostics::保留份数 + 1,
+        "旧日志要清掉，剩下 {剩下} 份"
+    );
+}

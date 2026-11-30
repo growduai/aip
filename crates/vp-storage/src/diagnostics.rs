@@ -49,9 +49,70 @@ pub struct DiagnosticReport {
     pub provider_id: String,
 }
 
+/// 单个日志文件的大小上限。超过就轮转。
+pub const 单文件上限: u64 = 5 * 1024 * 1024;
+
+/// 保留多少个日志文件。超出的从最旧的删。
+pub const 保留份数: usize = 30;
+
 /// 日志目录。
 fn 日志目录(root: &Path) -> PathBuf {
     root.join("data").join("logs")
+}
+
+/// 日志文件大小（不存在就是 0）。
+fn 文件大小(路径: &Path) -> u64 {
+    std::fs::metadata(路径).map(|m| m.len()).unwrap_or(0)
+}
+
+/// 轮转：把当前的日志挪成带序号的，再开一个新的。
+///
+/// 序号从 1 开始，命名用 `-` 而不是 `.`：`vpeople-2026-11-28-1.log`
+/// 在字典序里排在 `vpeople-2026-11-28.log` **前面**，读日志时倒着读
+/// 才先读到最新的那个。
+fn 轮转(目录: &Path, 日期: &str) -> Result<(), StorageError> {
+    let 当前 = 目录.join(format!("vpeople-{日期}.log"));
+    if !当前.exists() {
+        return Ok(());
+    }
+    let mut 序号 = 1u32;
+    loop {
+        let 目标 = 目录.join(format!("vpeople-{日期}-{序号}.log"));
+        if !目标.exists() {
+            std::fs::rename(&当前, &目标)?;
+            return Ok(());
+        }
+        序号 += 1;
+        if 序号 > 1000 {
+            // 轮转不了就别把日志写崩了：留着当前文件继续写。
+            return Ok(());
+        }
+    }
+}
+
+/// 清理旧日志：只留最新的 `保留份数` 个。
+///
+/// 日志是本机的东西，但也不能无限长——磁盘满了谁都别想用。
+fn 清理旧日志(目录: &Path) -> Result<(), StorageError> {
+    let mut 文件: Vec<PathBuf> = std::fs::read_dir(目录)?
+        .filter_map(|项| 项.ok().map(|项| 项.path()))
+        .filter(|路径| {
+            路径
+                .file_name()
+                .and_then(|名| 名.to_str())
+                .map(|名| 名.starts_with("vpeople-") && 名.ends_with(".log"))
+                .unwrap_or(false)
+        })
+        .collect();
+    文件.sort();
+
+    if 文件.len() <= 保留份数 {
+        return Ok(());
+    }
+    for 路径 in 文件.iter().take(文件.len() - 保留份数) {
+        let _ = std::fs::remove_file(路径);
+    }
+    Ok(())
 }
 
 /// 写一条日志。
@@ -62,7 +123,14 @@ pub fn write_log(root: &Path, level: &str, message: &str) -> Result<(), StorageE
     let 目录 = 日志目录(root);
     std::fs::create_dir_all(&目录)?;
 
-    let 文件名 = format!("vpeople-{}.log", chrono::Utc::now().format("%Y-%m-%d"));
+    // 到了上限就轮转：日志不能无限长。
+    let 日期 = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let 当前 = 目录.join(format!("vpeople-{日期}.log"));
+    if 文件大小(&当前) > 单文件上限 {
+        let _ = 轮转(&目录, &日期);
+    }
+
+    let 文件名 = format!("vpeople-{日期}.log");
     let 行 = format!(
         "{} [{}] {}\n",
         chrono::Utc::now().to_rfc3339(),
@@ -76,6 +144,9 @@ pub fn write_log(root: &Path, level: &str, message: &str) -> Result<(), StorageE
         .append(true)
         .open(目录.join(文件名))?;
     文件.write_all(行.as_bytes())?;
+
+    // 写完顺手清一遍旧的：日志是本机的东西，也不能无限长。
+    let _ = 清理旧日志(&目录);
     Ok(())
 }
 

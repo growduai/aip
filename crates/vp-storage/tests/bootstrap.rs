@@ -139,3 +139,23 @@ fn 初始化函数返回结构化信息() {
     assert_eq!(info.root, root);
     assert!(info.person_created);
 }
+
+#[cfg(unix)]
+#[test]
+fn 实例目录只有本人能访问() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let root = dir.path().to_path_buf();
+    ensure_instance(&root, "v-people").expect("初始化实例");
+
+    for 目录 in [&root, &root.join("data"), &root.join("config")] {
+        let 元 = std::fs::metadata(目录).expect("读目录信息");
+        let 权限 = 元.permissions().mode() & 0o777;
+        assert_eq!(
+            权限, 0o700,
+            "{} 只有本人能访问，实际是 {权限:o}",
+            目录.display()
+        );
+    }
+}

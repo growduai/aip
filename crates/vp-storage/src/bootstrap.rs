@@ -60,6 +60,7 @@ pub fn ensure_instance(root: &Path, display_name: &str) -> Result<InstanceInfo, 
     }
 
     ensure_directories(root)?;
+    收紧权限(root);
 
     let db_path = database_path(root);
     let conn = open_database(&db_path)?;
@@ -109,6 +110,30 @@ fn 加上恢复指引(root: &Path, 错误: StorageError) -> StorageError {
         其他 => 其他,
     }
 }
+
+/// 把实例目录的权限收紧到只有本人可访问。
+///
+/// `v-people-single-machine-architecture-v1.2.md` §11：本地数据目录默认
+/// 仅当前操作系统用户可访问。里面是知识、记忆、产物与备份——
+/// 别人能读就等于数据泄露。
+///
+/// 收紧失败不拦着启动：权限不对是隐患，不该让应用起不来。
+#[cfg(unix)]
+fn 收紧权限(root: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+
+    for 目录 in [root, &root.join("data"), &root.join("config")] {
+        if 目录.exists() {
+            let _ = std::fs::set_permissions(
+                目录,
+                std::fs::Permissions::from_mode(0o700),
+            );
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn 收紧权限(_root: &Path) {}
 
 /// 创建实例的目录结构。
 fn ensure_directories(root: &Path) -> Result<(), StorageError> {

@@ -720,6 +720,10 @@ Rust 侧有测试断言「**契约文件里列的命令 == 已注册的命令**�
 应用内也能看到这些路径：**设置 → 数据管理**，对应后端命令
 `settings::list_instance_paths`。
 
+**目录权限是 700（仅本人可访问）。** 里面是知识、记忆、产物与备份——
+别人能读就等于数据泄露（`v-people-single-machine-architecture-v1.2.md` §11）。
+应用启动时会自己收紧；手工改过权限的话，下次启动会改回来。
+
 ### 7.2 直接查数据库
 
 数据库是标准 SQLite，可以用任意 SQLite 工具打开：
@@ -787,6 +791,10 @@ Get-ChildItem "$env:APPDATA\cn.growduai.vpeople\dataackups"
 
 命令速查里对应的两条是 `diagnostics::get_diagnostics` 与
 `diagnostics::list_logs`。
+
+**日志会轮转。** 单个日志文件超过 5MB 就轮转成带序号的旧文件
+（`vpeople-2026-11-28-1.log`），只保留最新的 30 份，更旧的删掉——
+日志是本机的东西，但也不能无限长，磁盘满了谁都别想用。
 
 ### 7.5 重置实例
 
