@@ -268,6 +268,8 @@ pub fn run() {
             governance::submit_proposal_evaluation,
             governance::approve_governance_proposal,
             governance::publish_governance_proposal,
+            governance::propose_skill_from_task,
+            governance::publish_skill_proposal,
             governance::list_governance_evaluations,
             governance::list_governance_releases,
             governance::rollback_governance_release,

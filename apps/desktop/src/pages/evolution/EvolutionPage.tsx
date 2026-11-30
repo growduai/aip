@@ -10,6 +10,7 @@ import {
   listFeedbacks,
   listProposals,
   publishProposal,
+  publishSkillProposal,
   submitEvaluation,
   type ChangeProposal,
   type DriftReport,
@@ -127,8 +128,16 @@ export function EvolutionPage() {
   const 审批 = (proposalId: string) =>
     void 做(() => approveProposal(proposalId, approver), '已批准。');
 
-  const 发布 = (proposalId: string) =>
-    void 做(() => publishProposal(proposalId), '已发布新版本。');
+  // 技能提案与人格提案走**不同的发布路**：人格那套评的是人格四资产，
+  // 技能这套评的是工作流本身。
+  const 发布 = (proposalId: string, scope: string) =>
+    void 做(
+      () =>
+        scope === 'skill'
+          ? publishSkillProposal(proposalId)
+          : publishProposal(proposalId),
+      '已发布新版本。',
+    );
 
   const 生成提案 = (eventId: string) =>
     void 做(() => generateProposal(eventId, '来自反馈的改进建议'), '已从反馈生成提案。');
@@ -228,7 +237,7 @@ export function EvolutionPage() {
                     </button>
                   ) : null}
                   {proposal.status === 'approved' ? (
-                    <button type="button" onClick={() => 发布(proposal.proposal_id)}>
+                    <button type="button" onClick={() => 发布(proposal.proposal_id, proposal.scope)}>
                       发布
                     </button>
                   ) : null}

@@ -18,9 +18,11 @@ use vp_domain::governance::{
     ReleaseRecordError, SuiteResult,
 };
 use vp_domain::persona::{PersonaContract, PersonaRelease};
+use vp_domain::skill::{Skill, SkillError, SkillVersion, SkillVersionError};
+use vp_domain::task::{TaskStatus, TaskStep};
 use vp_domain::ports::{
     AuditRepository, EvaluationRepository, FeedbackRepository, ProposalRepository,
-    ReleaseRepository, RepositoryError,
+    ReleaseRepository, RepositoryError, SkillRepository,
 };
 use vp_governance_runtime::candidate::{构建候选人格, 候选构建错误};
 use vp_governance_runtime::classify::反馈分类器;
@@ -28,6 +30,7 @@ use vp_governance_runtime::drift::{检查漂移, 漂移结论};
 use vp_governance_runtime::evaluation::{评测, 评测输入};
 use vp_governance_runtime::gate::{判定门禁, 门禁报告};
 use vp_governance_runtime::proposal::{从反馈生成提案, 提案构建错误};
+use vp_governance_runtime::workflow::检查工作流;
 use vp_persona_runtime::anchor::PersonaAnchor;
 
 use crate::services::persona::{PersonaError, PersonaService};
@@ -74,6 +77,21 @@ pub enum GovernanceError {
     #[error("找不到评测记录：{0}")]
     EvaluationNotFound(String),
 
+    #[error("这条提案不是技能提案：{0}")]
+    ProposalNotSkill(String),
+
+    #[error("任务还没跑完，沉淀不了：{0:?}")]
+    TaskNotCompleted(TaskStatus),
+
+    #[error("技能工作流不合法：{}", .0.join("；"))]
+    WorkflowInvalid(Vec<String>),
+
+    #[error("技能错误：{0}")]
+    Skill(#[from] SkillError),
+
+    #[error("技能版本错误：{0}")]
+    SkillVersion(#[from] SkillVersionError),
+
     #[error("还没有生效的人格版本：{0}")]
     NoActiveRelease(String),
 
@@ -106,6 +124,25 @@ pub struct 发布结果 {
     pub release: PersonaRelease,
     /// 发布时的门禁结论。
     pub 门禁: 门禁报告,
+}
+
+/// 技能提案的资产范围。
+///
+/// 提案的 `scope` 由目标前缀推出来（`vp_domain::governance::proposal`），
+/// `skill.*` 的目标就是技能提案。
+pub const 技能范围: &str = "skill";
+
+/// 技能发布的结论。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct 技能发布结果 {
+    /// 治理侧的发布记录：发了哪个技能版本、凭什么发的。
+    pub record: ReleaseRecord,
+    /// 技能标识。
+    pub skill_id: String,
+    /// 技能版本标识。
+    pub skill_version_id: String,
+    /// 版本号。
+    pub version: String,
 }
 
 /// 反馈的落款与关联。
@@ -151,6 +188,8 @@ pub struct GovernanceService<'a> {
     audits: &'a dyn AuditRepository,
     releases: &'a dyn ReleaseRepository,
     persona: PersonaService<'a>,
+    /// 技能仓储：技能提案发布时要把技能与版本写进去。
+    skills: &'a dyn SkillRepository,
     classifier: 反馈分类器,
 }
 
@@ -163,6 +202,7 @@ impl<'a> GovernanceService<'a> {
         audits: &'a dyn AuditRepository,
         releases: &'a dyn ReleaseRepository,
         persona: PersonaService<'a>,
+        skills: &'a dyn SkillRepository,
     ) -> Self {
         Self {
             feedback,
@@ -171,6 +211,7 @@ impl<'a> GovernanceService<'a> {
             audits,
             releases,
             persona,
+            skills,
             classifier: 反馈分类器::默认识别器(),
         }
     }
@@ -480,6 +521,116 @@ impl<'a> GovernanceService<'a> {
         })
     }
 
+    // —— 技能提案：任务做完，这套做法可以沉淀成技能 ——
+
+    /// 从一次任务提出「这套做法可以沉淀成技能」的提案。
+    ///
+    /// **不自动入库**：提案要人工批准，批准后才能发布（`kernel.md` §4.6）。
+    /// 依据 `ui.md` §4.1.3 的「这次学会的 → 固化为技能」。
+    pub fn 提出技能提案(
+        &self,
+        person_id: &str,
+        task_id: &str,
+        task_type: &str,
+        task_status: TaskStatus,
+        steps: &[TaskStep],
+    ) -> Result<ChangeProposal, GovernanceError> {
+        // 沉淀的是**跑通的做法**：失败的任务没有「这套做法」可言。
+        if task_status != TaskStatus::Completed {
+            return Err(GovernanceError::TaskNotCompleted(task_status));
+        }
+        let workflow = 推工作流(task_type, steps);
+        let mut proposal = ChangeProposal::new(
+            uuid::Uuid::new_v4().to_string(),
+            person_id,
+            format!("{技能范围}.{task_type}"),
+            ProposalOperation::Set,
+        )?;
+        proposal.set_value(&workflow);
+        proposal.set_evidence(task_id);
+        proposal.set_rationale("这次任务的做法可以复用");
+        // 提出来就是给人看的：直接进待审批，不留在草稿里等人再点一次「提交」。
+        proposal.submit()?;
+        self.proposals.save_proposal(&proposal)?;
+        self.留痕(
+            person_id,
+            "skill.proposed",
+            &proposal.proposal_id,
+            Some(task_id),
+            None,
+        )?;
+        Ok(proposal)
+    }
+
+    /// 发布一条技能提案。
+    ///
+    /// 走的是**另一条路**：人格提案评的是人格四资产，技能提案评的是
+    /// 工作流本身——形状对不对、每一步说不说清调什么工具。
+    /// 工具存不存在要到阶段 D 的工具注册表才说得清。
+    pub fn 发布技能提案(&self, proposal_id: &str) -> Result<技能发布结果, GovernanceError> {
+        let mut proposal = self.提案(proposal_id)?;
+        if proposal.scope != 技能范围 {
+            return Err(GovernanceError::ProposalNotSkill(proposal_id.to_string()));
+        }
+        if proposal.status != ProposalStatus::Approved {
+            return Err(GovernanceError::ProposalNotPublishable {
+                status: proposal.status,
+            });
+        }
+        let workflow = proposal.value.clone().ok_or_else(|| {
+            GovernanceError::WorkflowInvalid(vec!["提案里没有工作流".into()])
+        })?;
+        let 结论 = 检查工作流(&workflow);
+        if !结论.可发布 {
+            return Err(GovernanceError::WorkflowInvalid(结论.问题));
+        }
+
+        let skill_id = 技能标识(&proposal.target);
+        let 已有版本 = self.skills.list_versions(&skill_id)?;
+        let 版本号 = 下一个版本号(&已有版本);
+        let 版本标识 = format!("{skill_id}-v{版本号}");
+
+        let mut 版本 = SkillVersion::new(&版本标识, &skill_id, &版本号)?;
+        版本.workflow = Some(workflow);
+
+        // 技能本身：已有就保留它自己的名字与说明（人可能改过）。
+        if self.skills.load_skill(&skill_id)?.is_none() {
+            let 技能 = Skill::new(
+                &skill_id,
+                format!("从「{}」学到的做法", 任务类型(&proposal.target)),
+                "这套做法从一次真实任务里提取，等人批准后才算数。",
+            )?;
+            self.skills.save_skill(&技能)?;
+        }
+        self.skills.save_version(&版本)?;
+
+        let record = ReleaseRecord::new(
+            uuid::Uuid::new_v4().to_string(),
+            &proposal.person_id,
+            ReleaseKind::Skill,
+            &版本标识,
+        )?
+        .approved_by(proposal.decided_by.as_deref().unwrap_or("unknown"));
+        self.releases.save_release(&record)?;
+
+        proposal.publish()?;
+        self.proposals.save_proposal(&proposal)?;
+        self.留痕(
+            &proposal.person_id,
+            "skill.published",
+            &版本标识,
+            Some(&format!("由提案 {proposal_id} 发布")),
+            proposal.decided_by.as_deref(),
+        )?;
+
+        Ok(技能发布结果 {
+            record,
+            skill_id,
+            skill_version_id: 版本标识,
+            version: 版本号,
+        })
+    }
+
     /// 回滚到指定的人格版本。
     ///
     /// 回滚不是抹掉历史，而是用目标版本的资产重新发布一个新版本
@@ -778,4 +929,53 @@ mod tests {
         assert_eq!(解析["gates"].as_array().map(|a| a.len()), Some(1));
         assert_eq!(解析["suites"][0]["suite"], "persona_identity");
     }
+}
+
+// —— 技能提案的辅助 ——
+
+/// 从任务步骤推出工作流。
+///
+/// 步骤的 name / tool / 输入**模板**就是工作流的形状：
+/// 「这一步叫什么、调什么工具、传什么」。
+///
+/// **模板不是解析后的输入**：记下来的实际输入里已经把这次的话
+/// 固化了，拿它当模板，技能就只会做那一次的事。
+fn 推工作流(task_type: &str, steps: &[TaskStep]) -> String {
+    let 步骤: Vec<serde_json::Value> = steps
+        .iter()
+        .map(|步| {
+            serde_json::json!({
+                "name": 步.name,
+                "tool": 步.tool.clone().unwrap_or_default(),
+                "input": 步.input_template.clone().unwrap_or_default(),
+            })
+        })
+        .collect();
+
+    serde_json::json!({
+        "task_types": [task_type],
+        "steps": 步骤,
+    })
+    .to_string()
+}
+
+/// 技能标识：同类任务沉淀成同一个技能，每做一次加一版。
+fn 技能标识(target: &str) -> String {
+    format!("learned-{}", 任务类型(target))
+}
+
+/// 目标里的任务类型。
+fn 任务类型(target: &str) -> String {
+    target
+        .strip_prefix(&format!("{技能范围}."))
+        .unwrap_or(target)
+        .trim()
+        .to_string()
+}
+
+/// 下一个版本号。
+///
+/// 补丁号递增：同一套做法越用越熟，版本号往前走。
+fn 下一个版本号(已有: &[SkillVersion]) -> String {
+    format!("1.0.{}", 已有.len())
 }

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 
 import { GlobalInput } from '../../components/layout/GlobalInput';
 import { fetchConversations, type Conversation } from '../../services/chat';
+import { proposeSkillFromTask } from '../../services/evolution';
 import { getHomeOverview, type HomeOverview } from '../../services/home';
 import { fetchInstanceInfo } from '../../services/instance';
 import { fetchMemories } from '../../services/memory';
@@ -40,6 +41,7 @@ export function MainPage() {
   const [记忆条数, set记忆条数] = useState(0);
   const [运行状态, set运行状态] = useState('读取中');
   const [提示, set提示] = useState('');
+  const [沉淀提示, set沉淀提示] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -91,6 +93,26 @@ export function MainPage() {
   }, []);
 
   const 上下文 = chat.detail?.context ?? null;
+
+  /**
+   * 把这次的做法沉淀成技能。
+   *
+   * **不自动入库**：这一步只生成一条提案，要去进化页批准、发布。
+   */
+  const 固化为技能 = async (taskId: string) => {
+    if (taskId === '') {
+      return;
+    }
+    set沉淀提示('');
+    try {
+      const 提案 = await proposeSkillFromTask(taskId);
+      set沉淀提示(`已生成提案 ${提案.proposal_id}，去进化页批准后才算数。`);
+    } catch (错误) {
+      set沉淀提示(
+        `生成提案失败：${错误 instanceof Error ? 错误.message : String(错误)}`,
+      );
+    }
+  };
   const 名字 = 概览?.display_name ?? 人格?.contract.identity.display_name ?? '';
 
   return (
@@ -264,6 +286,24 @@ export function MainPage() {
                 : '本次回答没有引用'}
             </dd>
           </dl>
+
+          {上下文 ? (
+            <>
+              <h3 className="page-region-subtitle">这次学会的</h3>
+              <p className="main-hint">
+                这一次的做法可以沉淀成技能。沉淀要人点头——先出一条提案，
+                去进化页批准。
+              </p>
+              <button
+                type="button"
+                className="main-learn-button"
+                onClick={() => void 固化为技能(chat.detail?.task.task_id ?? '')}
+              >
+                固化为技能
+              </button>
+              {沉淀提示 !== '' ? <p className="main-hint">{沉淀提示}</p> : null}
+            </>
+          ) : null}
         </section>
       </div>
     </div>

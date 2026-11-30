@@ -6,7 +6,7 @@
 | 日期 | 2026-11-30 |
 | 上游提案 | `docs/superpowers/specs/2026-11-30-ui-empowerment-redesign.md`（界面精简设计：单一输入框与技能主线） |
 | 范围 | 上游提案的**阶段 A**（界面重排）+ 首装路径 |
-| 实施 | **A′ 已落地**：A′-1（首装向导建人格，提交 `9f8a6bf`）、A′-2（主界面，提交 `6d1f072`）。阶段 B/C/D 未动 |
+| 实施 | **A′ 已落地**：A′-1（首装向导建人格，提交 `9f8a6bf`）、A′-2（主界面，提交 `6d1f072`）。**阶段 C 最小切片也已落地**（任务 → 技能提案 → 审批 → 技能版本）。阶段 B（技能详情）、D（工具注册表）未动 |
 | 关联 | `ui.md` §2.1–§2.3、§4.1、§4.2；`kernel.md` §10.1；`v-people-single-machine-architecture-v1.2.md` §4.3；`tools/check-docs-consistency.py`；`apps/desktop/src/test-support/uiDoc.ts` |
 
 > **为什么有这份文档**：上游提案的诊断与后端对照都成立，但「一切改动靠说」与现状之间

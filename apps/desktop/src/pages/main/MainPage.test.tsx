@@ -9,6 +9,7 @@ import {
   fetchMessages,
   sendMessage,
 } from '../../services/chat';
+import { proposeSkillFromTask } from '../../services/evolution';
 import { getHomeOverview } from '../../services/home';
 import { fetchInstanceInfo } from '../../services/instance';
 import { fetchMemories } from '../../services/memory';
@@ -26,6 +27,11 @@ vi.mock('../../services/chat', async (importOriginal) => {
     fetchMessages: vi.fn(),
     sendMessage: vi.fn(),
   };
+});
+
+vi.mock('../../services/evolution', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/evolution')>();
+  return { ...actual, proposeSkillFromTask: vi.fn() };
 });
 
 vi.mock('../../services/home', async (importOriginal) => {
@@ -69,6 +75,7 @@ const personaMock = vi.mocked(fetchPersona);
 const memoriesMock = vi.mocked(fetchMemories);
 const overviewMock = vi.mocked(getHomeOverview);
 const instanceMock = vi.mocked(fetchInstanceInfo);
+const proposeMock = vi.mocked(proposeSkillFromTask);
 
 /** 一段会话。 */
 const 会话 = {
@@ -115,6 +122,7 @@ describe('主界面', () => {
     memoriesMock.mockReset();
     overviewMock.mockReset();
     instanceMock.mockReset();
+    proposeMock.mockReset();
 
     conversationsMock.mockResolvedValue([会话]);
     createMock.mockResolvedValue(会话);
@@ -231,6 +239,37 @@ describe('主界面', () => {
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     await waitFor(() => expect(sendMock).toHaveBeenCalledWith('c-1', '读一遍这个仓库'));
+  });
+
+  it('能把这次的做法固化成技能提案', async () => {
+    proposeMock.mockResolvedValue({
+      proposal_id: 'p-1',
+      person_id: 'v-people-1',
+      scope: 'skill',
+      target: 'skill.chat',
+      operation: 'set',
+      value: '{"task_types":["chat"],"steps":[]}',
+      evidence: 't-1',
+      rationale: null,
+      risk: 'low',
+      evaluation_id: null,
+      status: 'pending_approval',
+      created_at: '2026-11-30T00:00:00Z',
+      decided_at: null,
+      decided_by: null,
+    } as never);
+    sendMock.mockResolvedValue({ task: 任务, steps: [], context: null, artifacts: [] } as never);
+    渲染主界面();
+
+    const 输入框 = await screen.findByLabelText('派个活，或说句话');
+    await userEvent.type(输入框, '读一遍这个仓库');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    const 按钮 = await screen.findByRole('button', { name: '固化为技能' });
+    await userEvent.click(按钮);
+
+    await waitFor(() => expect(proposeMock).toHaveBeenCalledWith('t-1'));
+    expect(await screen.findByText(/已生成提案/)).toBeInTheDocument();
   });
 
   it('某一项读不到时其余照常显示', async () => {

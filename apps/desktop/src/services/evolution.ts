@@ -301,6 +301,32 @@ export async function publishProposal(proposalId: string): Promise<ReleaseOutcom
   return await invoke<ReleaseOutcome>(contract.commands.publishProposal, { proposalId });
 }
 
+/** 技能发布的结论。 */
+export interface SkillReleaseOutcome {
+  record: ReleaseRecord;
+  skill_id: string;
+  skill_version_id: string;
+  version: string;
+}
+
+/**
+ * 从一次任务提出「这套做法可以沉淀成技能」的提案。
+ *
+ * 沉淀不自动入库：提案要人去进化页批准。
+ */
+export async function proposeSkillFromTask(taskId: string): Promise<ChangeProposal> {
+  return await invoke<ChangeProposal>(contract.commands.proposeSkillFromTask, { taskId });
+}
+
+/** 发布一条技能提案。走的是技能那条路，不走人格那条。 */
+export async function publishSkillProposal(
+  proposalId: string,
+): Promise<SkillReleaseOutcome> {
+  return await invoke<SkillReleaseOutcome>(contract.commands.publishSkillProposal, {
+    proposalId,
+  });
+}
+
 /** 列出评测记录。 */
 export async function listEvaluations(): Promise<Evaluation[]> {
   return await invoke<Evaluation[]>(contract.commands.listEvaluations);

@@ -1456,6 +1456,87 @@ def check_main_screen_contract(root: Path, files: dict[str, str], rep: Report) -
         rep.check(False, "代码: 存在 PersonaPage.tsx")
 
 
+def check_skill_precipitation_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """沉淀链路：任务做完 → 技能提案 → 审批 → 技能版本。
+
+    依据 `kernel.md` §4.6 与 `ui.md` §4.1.3、§4.7.4.1。
+
+    盯三件事：
+
+    - **步骤要记工具与模板**：记了工具才推得出工作流，记了模板才不会
+      把这次的话固化成技能（那技能就只会做那一次的事）
+    - **发布走技能那条路**：人格那套评测集测的是人格四资产，
+      对工作流没有意义
+    - **不自动入库**：沉淀是提案，要人批准
+    """
+    print("\n[35] 沉淀链路（任务 → 技能提案 → 审批 → 技能版本）")
+    ui = files.get(UI, "")
+    kernel = files.get(KERNEL, "")
+
+    # 步骤要记工具与输入模板。
+    步骤 = root / "crates" / "vp-domain" / "src" / "task" / "step.rs"
+    if 步骤.exists():
+        内容 = 步骤.read_text(encoding="utf-8")
+        rep.check("pub tool: Option<String>" in 内容, "代码: 步骤记下调了哪个工具")
+        rep.check(
+            "pub input_template: Option<String>" in 内容,
+            "代码: 步骤记下输入模板",
+            "只记实际输入，沉淀出来的技能就只会做那一次的事",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/task/step.rs")
+
+    迁移 = root / "migrations" / "004_task_step_tool.sql"
+    if 迁移.exists():
+        内容 = 迁移.read_text(encoding="utf-8")
+        rep.check("ADD COLUMN tool" in 内容, "代码: 迁移给步骤加了 tool 列")
+        rep.check(
+            "ADD COLUMN input_template" in 内容,
+            "代码: 迁移给步骤加了 input_template 列",
+        )
+    else:
+        rep.check(False, "代码: 存在 migrations/004_task_step_tool.sql")
+
+    # 应用层：提出与发布是两条不同的路。
+    治理 = root / "crates" / "vp-application" / "src" / "services" / "governance.rs"
+    if 治理.exists():
+        内容 = 治理.read_text(encoding="utf-8")
+        rep.check("pub fn 提出技能提案(" in 内容, "代码: 能从任务提出技能提案")
+        rep.check("pub fn 发布技能提案(" in 内容, "代码: 技能提案有专门的发布路")
+        rep.check("ReleaseKind::Skill" in 内容, "代码: 发布记录是 ReleaseKind::Skill")
+        rep.check("WorkflowInvalid" in 内容, "代码: 工作流不合法就不许发布")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/governance.rs")
+
+    # 工作流形状检查。
+    工作流 = root / "crates" / "vp-governance-runtime" / "src" / "workflow.rs"
+    if 工作流.exists():
+        内容 = 工作流.read_text(encoding="utf-8")
+        rep.check("pub fn 检查工作流(" in 内容, "代码: 有工作流形状检查")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-governance-runtime/src/workflow.rs")
+
+    # 界面：主界面能发起，进化页能发布。
+    主界面 = root / "apps" / "desktop" / "src" / "pages" / "main" / "MainPage.tsx"
+    if 主界面.exists():
+        内容 = 主界面.read_text(encoding="utf-8")
+        rep.check("固化为技能" in 内容, "代码: 主界面有「固化为技能」入口")
+        rep.check("proposeSkillFromTask" in 内容, "代码: 主界面调提出技能提案")
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/main/MainPage.tsx")
+
+    进化页 = root / "apps" / "desktop" / "src" / "pages" / "evolution" / "EvolutionPage.tsx"
+    if 进化页.exists():
+        内容 = 进化页.read_text(encoding="utf-8")
+        rep.check("publishSkillProposal" in 内容, "代码: 进化页按 scope 分派发布")
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/evolution/EvolutionPage.tsx")
+
+    # 文档：这条路径要写在规范里。
+    rep.check("固化为技能" in ui, "ui.md: 写了固化为技能")
+    rep.check("scope = skill" in kernel, "kernel.md: 写了技能提议这条路径")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1506,6 +1587,7 @@ def main() -> int:
         check_rerank_contract(root, files, rep)
         check_setup_persona_contract(root, files, rep)
         check_main_screen_contract(root, files, rep)
+        check_skill_precipitation_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

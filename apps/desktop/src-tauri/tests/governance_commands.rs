@@ -8,13 +8,15 @@ use v_people_desktop_lib::governance::{
     approve_governance_proposal_of, check_persona_drift_of, correct_feedback_category_of,
     create_governance_proposal_of, generate_proposal_from_feedback_of, governance_overview_of,
     list_governance_audit_events_of, list_governance_evaluations_of, list_governance_feedbacks_of,
-    list_governance_proposals_of, list_governance_releases_of, publish_governance_proposal_of,
-    record_governance_feedback_of, rollback_governance_release_of, submit_answer_feedback_of,
-    submit_proposal_evaluation_of,
+    list_governance_proposals_of, list_governance_releases_of, propose_skill_from_task_of,
+    publish_governance_proposal_of, publish_skill_proposal_of, record_governance_feedback_of,
+    rollback_governance_release_of, submit_answer_feedback_of, submit_proposal_evaluation_of,
 };
 use v_people_desktop_lib::AppState;
 use vp_domain::feedback::{FeedbackCategory, FeedbackSource};
-use vp_domain::governance::{ProposalOperation, ProposalStatus};
+use vp_domain::governance::{ProposalOperation, ProposalStatus, ReleaseKind};
+use vp_domain::ports::TaskRepository;
+use vp_domain::task::{Task, TaskStatus, TaskStep};
 
 mod common;
 
@@ -402,4 +404,43 @@ fn 概览给出通过率与漂移档位() {
     assert_eq!(概览.drift_tier.as_deref(), Some("normal"));
     assert!(概览.current_release.is_some(), "已经有生效的人格版本");
     assert_eq!(概览.pending_approval_proposals, 1, "提交评测后提案在等审批");
+}
+
+#[test]
+fn 任务做完能提出技能提案并发布成技能版本() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    // 造一个跑完的任务，带一个记了工具与模板的步骤。
+    let mut task = Task::new(
+        state.instance.person_id.clone(),
+        format!("t-{}", uuid::Uuid::new_v4()),
+        "chat",
+    )
+    .expect("建任务");
+    for 状态 in [
+        TaskStatus::Validating,
+        TaskStatus::Pending,
+        TaskStatus::Running,
+        TaskStatus::Completed,
+    ] {
+        task.transition_to(状态).expect("状态转移应当合法");
+    }
+    {
+        let 仓储 = state.tasks.lock().expect("锁住任务仓储");
+        仓储.save_task(&task).expect("任务应当落库");
+        let mut step = TaskStep::new(&task.task_id, "step-0", 0, "检索知识").expect("造步骤");
+        step.tool = Some("knowledge.search".into());
+        step.input_template = Some("{request}".into());
+        仓储.save_step(&step).expect("步骤应当落库");
+    }
+
+    let 提案 = propose_skill_from_task_of(&state, &task.task_id).expect("提出技能提案");
+    assert_eq!(提案.scope, "skill", "提案要落在技能这个范围上");
+
+    approve_governance_proposal_of(&state, &提案.proposal_id, "human:owner").expect("批准提案");
+    let 结果 = publish_skill_proposal_of(&state, &提案.proposal_id).expect("发布技能提案");
+
+    assert_eq!(结果.record.kind, ReleaseKind::Skill, "发布记录是技能");
+    assert_eq!(结果.skill_id, "learned-chat", "同类任务沉淀成同一个技能");
 }

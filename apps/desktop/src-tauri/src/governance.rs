@@ -10,7 +10,7 @@
 use serde::Serialize;
 use tauri::State;
 use vp_application::services::governance::{
-    GovernanceError, GovernanceService, 反馈落款, 新建提案请求,
+    GovernanceError, GovernanceService, 反馈落款, 技能发布结果, 新建提案请求,
 };
 use vp_application::services::persona::PersonaService;
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent, FeedbackSource};
@@ -27,6 +27,7 @@ use vp_storage::repository::{
     OwnedAuditRepository, OwnedConversationRepository, OwnedEvaluationRepository,
     OwnedFeedbackRepository, OwnedPersonaRepository, OwnedProposalRepository, OwnedReleaseRepository,
     OwnedTaskRepository,
+    OwnedSkillRepository,
 };
 
 use crate::AppState;
@@ -691,6 +692,61 @@ fn 通过率与趋势(评测: &[Evaluation]) -> (Option<f64>, Vec<f64>) {
     (通过率, 趋势)
 }
 
+/// 从一次任务提出「这套做法可以沉淀成技能」的提案。
+///
+/// **沉淀不自动入库**：提案要人去进化页批准，批准后才能发布
+/// （`kernel.md` §4.6 的治理闭环）。
+#[tauri::command]
+pub fn propose_skill_from_task(
+    state: State<'_, AppState>,
+    task_id: String,
+) -> Result<ChangeProposal, String> {
+    propose_skill_from_task_of(&state, &task_id)
+}
+
+/// 从一次任务提出「这套做法可以沉淀成技能」的提案。
+pub fn propose_skill_from_task_of(
+    state: &AppState,
+    task_id: &str,
+) -> Result<ChangeProposal, String> {
+    let 详情 = crate::task::get_task_detail_of(state, task_id.to_string())?;
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    let person_id = state.instance.person_id.clone();
+
+    service
+        .提出技能提案(
+            &person_id,
+            task_id,
+            &详情.task.task_type,
+            详情.task.status,
+            &详情.steps,
+        )
+        .map_err(to_string)
+}
+
+/// 发布一条技能提案。
+///
+/// 与人格提案走**不同的路**：人格那套评的是人格四资产，
+/// 技能这套评的是工作流本身。
+#[tauri::command]
+pub fn publish_skill_proposal(
+    state: State<'_, AppState>,
+    proposal_id: String,
+) -> Result<技能发布结果, String> {
+    publish_skill_proposal_of(&state, &proposal_id)
+}
+
+/// 发布一条技能提案。
+pub fn publish_skill_proposal_of(
+    state: &AppState,
+    proposal_id: &str,
+) -> Result<技能发布结果, String> {
+    let repos = lock(state)?;
+    let service = 服务(&repos);
+    service.发布技能提案(proposal_id).map_err(to_string)
+}
+
 /// 装配治理服务。
 fn 服务<'a>(repos: &'a Repos<'_>) -> GovernanceService<'a> {
     GovernanceService::new(
@@ -700,6 +756,7 @@ fn 服务<'a>(repos: &'a Repos<'_>) -> GovernanceService<'a> {
         &*repos.audits,
         &*repos.releases,
         PersonaService::new(&*repos.persona, &*repos.tasks),
+        &*repos.skills,
     )
 }
 
@@ -717,6 +774,8 @@ struct Repos<'a> {
     evaluations: std::sync::MutexGuard<'a, OwnedEvaluationRepository>,
     audits: std::sync::MutexGuard<'a, OwnedAuditRepository>,
     releases: std::sync::MutexGuard<'a, OwnedReleaseRepository>,
+    /// 技能仓储：技能提案发布时要用。
+    skills: std::sync::MutexGuard<'a, OwnedSkillRepository>,
 }
 
 fn lock(state: &AppState) -> Result<Repos<'_>, String> {
@@ -729,6 +788,10 @@ fn lock(state: &AppState) -> Result<Repos<'_>, String> {
         .lock()
         .map_err(|_| "人格仓储不可用".to_string())?;
     let tasks = state.tasks.lock().map_err(|_| "任务仓储不可用".to_string())?;
+    let skills = state
+        .skills
+        .lock()
+        .map_err(|_| "技能仓储不可用".to_string())?;
     let artifacts = state
         .artifacts
         .lock()
@@ -755,6 +818,7 @@ fn lock(state: &AppState) -> Result<Repos<'_>, String> {
         .map_err(|_| "发布仓储不可用".to_string())?;
 
     Ok(Repos {
+        skills,
         conversations,
         artifacts,
         persona,

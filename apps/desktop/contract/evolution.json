@@ -16,7 +16,9 @@
     "rollbackRelease": "rollback_governance_release",
     "checkDrift": "check_persona_drift",
     "listAuditEvents": "list_governance_audit_events",
-    "overview": "governance_overview"
+    "overview": "governance_overview",
+    "proposeSkillFromTask": "propose_skill_from_task",
+    "publishSkillProposal": "publish_skill_proposal"
   },
   "feedbackCategories": [
     "fact",
@@ -38,7 +40,13 @@
     "usage_metric",
     "self_reflection"
   ],
-  "feedbackOwners": ["knowledge", "persona", "skill_template", "governance", "session"],
+  "feedbackOwners": [
+    "knowledge",
+    "persona",
+    "skill_template",
+    "governance",
+    "session"
+  ],
   "proposalStatuses": [
     "draft",
     "pending_approval",
@@ -47,6 +55,14 @@
     "published",
     "rolled_back"
   ],
-  "proposalOperations": ["set", "append", "remove"],
-  "driftTiers": ["normal", "watch", "out_of_bounds"]
+  "proposalOperations": [
+    "set",
+    "append",
+    "remove"
+  ],
+  "driftTiers": [
+    "normal",
+    "watch",
+    "out_of_bounds"
+  ]
 }

@@ -15,7 +15,7 @@ use vp_domain::ports::{PersonRepository, VPerson};
 use vp_storage::repository::{
     SqliteAuditRepository, SqliteEvaluationRepository, SqliteFeedbackRepository,
     SqlitePersonRepository, SqlitePersonaRepository, SqliteProposalRepository,
-    SqliteReleaseRepository, SqliteTaskRepository,
+    SqliteReleaseRepository, SqliteSkillRepository, SqliteTaskRepository,
 };
 use vp_storage::sqlite::{apply_migrations, open_database};
 
@@ -49,6 +49,7 @@ macro_rules! 治理服务 {
         let evaluation_repo = SqliteEvaluationRepository::new(&$conn);
         let audit_repo = SqliteAuditRepository::new(&$conn);
         let release_repo = SqliteReleaseRepository::new(&$conn);
+        let skill_repo = SqliteSkillRepository::new(&$conn);
 
         let $名 = GovernanceService::new(
             &feedback_repo,
@@ -57,6 +58,7 @@ macro_rules! 治理服务 {
             &audit_repo,
             &release_repo,
             $persona,
+            &skill_repo,
         );
     };
 }

@@ -395,7 +395,8 @@ impl ChangeProposal {
 /// 从字段路径推出资产范围。
 fn 资产范围(target: &str) -> String {
     let path = target.trim().to_ascii_lowercase();
-    for 资产 in ["identity", "tone", "stance", "taste"] {
+    // 「skill.workflow」这类目标算技能提案——沉淀链路要用它。
+    for 资产 in ["identity", "tone", "stance", "taste", "skill"] {
         if path.starts_with(&format!("{资产}.")) {
             return 资产.to_string();
         }
