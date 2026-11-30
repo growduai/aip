@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use vp_domain::ports::SettingsRepository;
 use vp_provider::adapter::ModelAdapter;
 use vp_provider::embedding::{EmbeddingAdapter, LocalEmbedding, MiniMaxEmbedding};
-use vp_provider::minimax::{MiniMaxProvider, MINIMAX_DEFAULT_MODEL_ID};
+use vp_provider::minimax::{协议形状, MiniMaxProvider, MINIMAX_DEFAULT_MODEL_ID};
 use vp_provider::MockProvider;
 use vp_storage::repository::OwnedSettingsRepository;
 
@@ -41,6 +41,11 @@ pub const 嵌入端点变量: &str = "MINIMAX_EMBEDDING_BASE_URL";
 
 /// 嵌入模型环境变量。
 pub const 嵌入模型变量: &str = "MINIMAX_EMBEDDING_MODEL";
+
+/// 协议形状环境变量。
+///
+/// 猜错形状会 404，所以留一个显式的开关。
+pub const 形状变量: &str = "MINIMAX_API_SHAPE";
 
 /// 环境取值快照。
 #[derive(Debug, Clone, Default)]
@@ -107,10 +112,28 @@ pub fn 选文本供应方从(
 
     let 模型 = 选模型(settings, 环境);
 
-    match MiniMaxProvider::new(端点, 密钥, 模型) {
+    let 形状 = 选形状(&端点, 环境);
+    match MiniMaxProvider::with_shape(端点, 密钥, 模型, 形状) {
         Ok(供应方) => Box::new(供应方),
         // 端点不合法之类的情况：退回本地，别让应用起不来。
         Err(_) => Box::new(MockProvider::new()),
+    }
+}
+
+/// 选协议形状。
+///
+/// 公开平台（`api.minimax.*`）讲 OpenAI 形状，agent 网关讲 Anthropic 形状。
+/// 端点能看出来就按端点来；看不出来（自定义端点）就用环境变量指定。
+pub fn 选形状(端点: &str, 环境: &环境取值) -> 协议形状 {
+    match 环境.读(形状变量).map(|值| 值.trim()) {
+        Some("openai") => return 协议形状::OpenAi,
+        Some("anthropic") => return 协议形状::Anthropic,
+        _ => {}
+    }
+    if 端点.contains("api.minimax") {
+        协议形状::OpenAi
+    } else {
+        协议形状::Anthropic
     }
 }
 
@@ -120,10 +143,7 @@ pub fn 选文本供应方从(
 /// Anthropic 形状，嵌入走开放平台的 `/v1/embeddings`——网关没有
 /// 嵌入路由。配了嵌入端点就用真的，没配就用本机确定性向量。
 pub fn 选嵌入模型(环境: &环境取值) -> Box<dyn EmbeddingAdapter> {
-    let 端点 = 环境
-        .读(嵌入端点变量)
-        .map(|值| 值.to_string())
-        .filter(|值| !值.trim().is_empty());
+    let 端点 = 选嵌入端点(环境);
     let 密钥 = 环境
         .读(密钥变量)
         .map(|值| 值.to_string())
@@ -137,6 +157,26 @@ pub fn 选嵌入模型(环境: &环境取值) -> Box<dyn EmbeddingAdapter> {
     }
 
     Box::new(LocalEmbedding::new())
+}
+
+/// 选嵌入端点。
+///
+/// 公开平台的嵌入端点是 `{基址}/embeddings`，可以直接派生。
+/// **agent 网关没有嵌入路由**，所以网关不派生——派生出来的只会 503。
+pub fn 选嵌入端点(环境: &环境取值) -> Option<String> {
+    if let Some(端点) = 环境
+        .读(嵌入端点变量)
+        .map(|值| 值.to_string())
+        .filter(|值| !值.trim().is_empty())
+    {
+        return Some(端点);
+    }
+    let 基址 = 环境.读(端点变量)?;
+    if 基址.contains("api.minimax") {
+        Some(format!("{}/embeddings", 基址.trim_end_matches('/')))
+    } else {
+        None
+    }
 }
 
 /// 选模型标识。

@@ -210,3 +210,123 @@ fn 选中的供应方标识会进诊断() {
         "诊断输出里不能有密钥"
     );
 }
+
+// ---- 协议形状：公开平台与 agent 网关不是一回事 ----
+
+use v_people_desktop_lib::provider::{选嵌入端点, 选形状};
+use vp_provider::minimax::协议形状;
+
+#[test]
+fn 公开平台端点走openai形状() {
+    let 环境 = 环境取值::default();
+
+    assert_eq!(
+        选形状("https://api.minimax.io/v1", &环境),
+        协议形状::OpenAi,
+        "公开平台讲 OpenAI 形状"
+    );
+    assert_eq!(
+        选形状("https://api.minimaxi.com/v1", &环境),
+        协议形状::OpenAi,
+        "国内站也是 OpenAI 形状"
+    );
+}
+
+#[test]
+fn agent网关端点走anthropic形状() {
+    let 环境 = 环境取值::default();
+
+    assert_eq!(
+        选形状("https://agent.minimax.cn/mavis/api/v1/llm/v1", &环境),
+        协议形状::Anthropic,
+        "agent 网关讲 Anthropic 形状"
+    );
+}
+
+#[test]
+fn 形状可以用环境变量显式指定() {
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_API_SHAPE", "openai");
+
+    assert_eq!(
+        选形状("https://custom.invalid/v1", &环境),
+        协议形状::OpenAi,
+        "显式指定说了算"
+    );
+
+    环境.设("MINIMAX_API_SHAPE", "anthropic");
+    assert_eq!(
+        选形状("https://api.minimax.io/v1", &环境),
+        协议形状::Anthropic,
+        "显式指定能覆盖端点的推断"
+    );
+}
+
+#[test]
+fn 公开平台的嵌入端点能自动派生() {
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_BASE_URL", "https://api.minimax.io/v1");
+
+    assert_eq!(
+        选嵌入端点(&环境).as_deref(),
+        Some("https://api.minimax.io/v1/embeddings"),
+        "公开平台的嵌入端点是基址加 /embeddings"
+    );
+}
+
+#[test]
+fn agent网关不派生嵌入端点() {
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_BASE_URL", "https://agent.minimax.cn/mavis/api/v1/llm/v1");
+
+    assert_eq!(
+        选嵌入端点(&环境),
+        None,
+        "网关没有嵌入路由，派生出来的只会 503"
+    );
+}
+
+#[test]
+fn 显式给的嵌入端点说了算() {
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_BASE_URL", "https://api.minimax.io/v1");
+    环境.设("MINIMAX_EMBEDDING_BASE_URL", "https://别的机器/v1/embeddings");
+
+    assert_eq!(
+        选嵌入端点(&环境).as_deref(),
+        Some("https://别的机器/v1/embeddings"),
+        "显式指定的端点不被派生覆盖"
+    );
+}
+
+#[test]
+fn openai形状的回答也会进对话() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let mut state = common::状态(root.path());
+
+    // 假服务器回 OpenAI 形状的响应。
+    let (地址, _句柄) = 假供应方(
+        r#"{"model":"MiniMax-M3.1-Flash",
+             "choices":[{"index":0,"message":{"role":"assistant","content":"公开平台形状的回答"},"finish_reason":"stop"}],
+             "usage":{"prompt_tokens":8,"completion_tokens":4}}"#,
+    );
+    state.text_provider = Box::new(
+        MiniMaxProvider::with_shape(
+            &地址,
+            "sk-test",
+            "MiniMax-M3.1-Flash",
+            协议形状::OpenAi,
+        )
+        .expect("建供应方"),
+    );
+
+    let conversation = create_conversation_of(&state, None).expect("开一段对话");
+    let 结局 = send_message_of(&state, conversation.conversation_id.clone(), "讲讲逻辑解码".into())
+        .expect("发消息应当成功");
+
+    let 文本 = format!("{:?}", 结局.assistant_message);
+    assert!(
+        文本.contains("公开平台形状的回答"),
+        "回复要来自 OpenAI 形状的供应方：{文本}"
+    );
+}
