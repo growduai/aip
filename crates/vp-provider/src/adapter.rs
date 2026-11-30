@@ -93,7 +93,10 @@ pub struct ModelDescriptor {
 ///
 /// 适配器只做一件事：按请求生成内容。
 /// 它不定义人格，也不决定该检索什么、该怎么写。
-pub trait ModelAdapter: Send + Sync {
+///
+/// 要求 `Debug`：供应方会被打印进诊断信息，而密钥必须被遮住——
+/// 实现者自己决定打印什么（`vp_provider::minimax` 就遮了）。
+pub trait ModelAdapter: Send + Sync + std::fmt::Debug {
     /// 供应方标识。
     fn provider_id(&self) -> &str;
 

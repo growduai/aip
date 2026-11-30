@@ -7,11 +7,13 @@
 //! 本层不依赖任何具体供应商的实现细节：调用方只认 `ModelAdapter` 接口。
 
 pub mod adapter;
+pub mod minimax;
 pub mod mock;
 
 pub use adapter::{
     GenerationRequest, GenerationResponse, ModelAdapter, ModelDescriptor, ProviderError, Usage,
 };
+pub use minimax::{MiniMaxProvider, MINIMAX_DEFAULT_MODEL_ID, MINIMAX_PROVIDER_ID};
 pub use mock::{
     MockProvider, MOCK_AUDIO_MODEL_ID, MOCK_IMAGE_MODEL_ID, MOCK_MODEL_ID, MOCK_MODEL_VERSION,
     MOCK_PROVIDER_ID, MOCK_VIDEO_MODEL_ID,
