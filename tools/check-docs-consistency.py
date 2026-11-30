@@ -1602,6 +1602,42 @@ def check_tool_catalog_contract(root: Path, files: dict[str, str], rep: Report) 
     rep.check("调用的工具存在" in ui, "ui.md: 写了发布要验工具存在")
 
 
+def check_skill_detail_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """技能详情：左栏点一下，右栏就说得清这个技能的契约与版本历史。
+
+    依据 `ui.md` §4.1.3。
+
+    盯三件事：
+
+    - **左栏的技能得点**：不能只能看见名字
+    - **详情说清契约**：输入、输出、权限、服务什么、走过哪些版本
+    - **版本历史里看得见工作流**：这一步调了哪个工具
+    """
+    print("\n[37] 技能详情（左栏点得动，契约看得见）")
+    ui = files.get(UI, "")
+
+    主界面 = root / "apps" / "desktop" / "src" / "pages" / "main" / "MainPage.tsx"
+    if 主界面.exists():
+        内容 = 主界面.read_text(encoding="utf-8")
+        rep.check("选中技能" in 内容, "代码: 主界面记着选中的技能")
+        rep.check("listSkillVersions" in 内容, "代码: 选中技能才去查版本历史")
+        rep.check("SkillDetail" in 内容, "代码: 详情面板用的是技能详情")
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/main/MainPage.tsx")
+
+    详情 = root / "apps" / "desktop" / "src" / "pages" / "main" / "SkillDetail.tsx"
+    if 详情.exists():
+        内容 = 详情.read_text(encoding="utf-8")
+        for 要素 in ["输入契约", "输出契约", "权限", "版本历史"]:
+            rep.check(要素 in 内容, f"代码: 技能详情里有「{要素}」")
+        rep.check("tool" in 内容, "代码: 版本历史里看得见调了哪个工具")
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/main/SkillDetail.tsx")
+
+    rep.check("详情面板·技能详情" in ui, "ui.md: 写了技能详情")
+    rep.check("输入契约" in ui and "版本历史" in ui, "ui.md: 写了契约与版本历史")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1654,6 +1690,7 @@ def main() -> int:
         check_main_screen_contract(root, files, rep)
         check_skill_precipitation_contract(root, files, rep)
         check_tool_catalog_contract(root, files, rep)
+        check_skill_detail_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

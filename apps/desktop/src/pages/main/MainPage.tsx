@@ -8,10 +8,12 @@ import { getHomeOverview, type HomeOverview } from '../../services/home';
 import { fetchInstanceInfo } from '../../services/instance';
 import { fetchMemories } from '../../services/memory';
 import { fetchPersona, type PersonaDetail } from '../../services/persona';
-import { listSkills, type SkillView } from '../../services/skill';
+import { listSkillVersions, listSkills, type SkillView } from '../../services/skill';
 import { fetchTasks } from '../../services/task';
 import type { Task } from '../../services/model';
+import type { SkillVersion } from '../../services/model';
 import { MessageFeedback } from '../chat/MessageFeedback';
+import { SkillDetail } from './SkillDetail';
 import { useChat } from '../chat/useChat';
 
 /**
@@ -42,6 +44,9 @@ export function MainPage() {
   const [运行状态, set运行状态] = useState('读取中');
   const [提示, set提示] = useState('');
   const [沉淀提示, set沉淀提示] = useState('');
+  /** 选中的技能：null 表示没选，右栏显示「它是谁」。 */
+  const [选中技能, set选中技能] = useState<string | null>(null);
+  const [版本列表, set版本列表] = useState<SkillVersion[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -92,6 +97,30 @@ export function MainPage() {
     };
   }, []);
 
+  // 选中技能才去读它的版本历史——没人点的时候不查。
+  useEffect(() => {
+    if (选中技能 === null) {
+      set版本列表([]);
+      return;
+    }
+    let active = true;
+    void (async () => {
+      try {
+        const 版本 = await listSkillVersions(选中技能);
+        if (active) {
+          set版本列表(版本);
+        }
+      } catch (错误) {
+        if (active) {
+          set提示(`读取技能版本失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [选中技能]);
+
   const 上下文 = chat.detail?.context ?? null;
 
   /**
@@ -135,8 +164,16 @@ export function MainPage() {
             <ul className="main-skill-list">
               {技能.map((一项) => (
                 <li key={一项.skill_id}>
-                  <span className="main-skill-name">{一项.display_name}</span>
-                  <span className="main-skill-version">{一项.versions[0] ?? 'v1'}</span>
+                  <button
+                    type="button"
+                    aria-pressed={选中技能 === 一项.skill_id}
+                    onClick={() =>
+                      set选中技能(选中技能 === 一项.skill_id ? null : 一项.skill_id)
+                    }
+                  >
+                    <span className="main-skill-name">{一项.display_name}</span>
+                    <span className="main-skill-version">{一项.versions[0] ?? 'v1'}</span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -217,6 +254,13 @@ export function MainPage() {
         <section className="page-region" aria-label="详情面板">
           <h2 className="page-region-title">详情面板</h2>
 
+          {选中技能 !== null ? (
+            <SkillDetail
+              技能={技能.find((一项) => 一项.skill_id === 选中技能) ?? 技能[0]}
+              版本列表={版本列表}
+            />
+          ) : (
+            <>
           <h3 className="page-region-subtitle">它是谁</h3>
           <dl className="main-detail">
             <dt>名字</dt>
@@ -304,6 +348,8 @@ export function MainPage() {
               {沉淀提示 !== '' ? <p className="main-hint">{沉淀提示}</p> : null}
             </>
           ) : null}
+            </>
+          )}
         </section>
       </div>
     </div>

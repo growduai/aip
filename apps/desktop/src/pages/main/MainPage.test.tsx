@@ -14,7 +14,7 @@ import { getHomeOverview } from '../../services/home';
 import { fetchInstanceInfo } from '../../services/instance';
 import { fetchMemories } from '../../services/memory';
 import { fetchPersona } from '../../services/persona';
-import { listSkills } from '../../services/skill';
+import { listSkillVersions, listSkills } from '../../services/skill';
 import { fetchTaskDetail, fetchTasks } from '../../services/task';
 import { MainPage } from './MainPage';
 
@@ -56,7 +56,7 @@ vi.mock('../../services/persona', async (importOriginal) => {
 
 vi.mock('../../services/skill', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/skill')>();
-  return { ...actual, listSkills: vi.fn() };
+  return { ...actual, listSkills: vi.fn(), listSkillVersions: vi.fn() };
 });
 
 vi.mock('../../services/task', async (importOriginal) => {
@@ -76,6 +76,7 @@ const memoriesMock = vi.mocked(fetchMemories);
 const overviewMock = vi.mocked(getHomeOverview);
 const instanceMock = vi.mocked(fetchInstanceInfo);
 const proposeMock = vi.mocked(proposeSkillFromTask);
+const versionsMock = vi.mocked(listSkillVersions);
 
 /** 一段会话。 */
 const 会话 = {
@@ -123,6 +124,7 @@ describe('主界面', () => {
     overviewMock.mockReset();
     instanceMock.mockReset();
     proposeMock.mockReset();
+    versionsMock.mockReset();
 
     conversationsMock.mockResolvedValue([会话]);
     createMock.mockResolvedValue(会话);
@@ -154,6 +156,22 @@ describe('主界面', () => {
       activities: [],
     });
     instanceMock.mockResolvedValue(null);
+    versionsMock.mockResolvedValue([
+      {
+        skill_version_id: 's-1-v1.0.0',
+        skill_id: 's-1',
+        version: '1.0.0',
+        workflow: JSON.stringify({
+          task_types: ['chat'],
+          steps: [
+            { name: '检索知识', tool: 'knowledge.search', input: '{request}' },
+            { name: '生成回答', tool: 'expression.generate', input: '{request}' },
+          ],
+        }),
+        enabled: true,
+        created_at: '2026-11-30T00:00:00Z',
+      },
+    ]);
     detailMock.mockResolvedValue({
       task: 任务,
       steps: [],
@@ -239,6 +257,31 @@ describe('主界面', () => {
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
 
     await waitFor(() => expect(sendMock).toHaveBeenCalledWith('c-1', '读一遍这个仓库'));
+  });
+
+  it('点技能能在详情面板看到契约与版本历史', async () => {
+    渲染主界面();
+
+    const 技能按钮 = await screen.findByRole('button', { name: /知识问答/ });
+    await userEvent.click(技能按钮);
+
+    expect(await screen.findByText('输入契约')).toBeInTheDocument();
+    expect(screen.getByText('输出契约')).toBeInTheDocument();
+    expect(screen.getByText('权限')).toBeInTheDocument();
+    expect(screen.getByText('版本历史')).toBeInTheDocument();
+    // 版本历史里要看得见这一步调了哪个工具。
+    expect(screen.getByText(/检索知识/)).toBeInTheDocument();
+    expect(screen.getByText(/knowledge.search/)).toBeInTheDocument();
+  });
+
+  it('选中技能后详情面板不再显示它是谁', async () => {
+    渲染主界面();
+
+    const 技能按钮 = await screen.findByRole('button', { name: /知识问答/ });
+    await userEvent.click(技能按钮);
+
+    expect(await screen.findByText('输入契约')).toBeInTheDocument();
+    expect(screen.queryByText('关键数据')).toBeNull();
   });
 
   it('能把这次的做法固化成技能提案', async () => {
