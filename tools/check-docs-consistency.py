@@ -946,6 +946,76 @@ def check_v1_delivery_contract(root: Path, files: dict[str, str], rep: Report) -
             rep.check("未完成" in 行, f"README: 「{项}」写明未完成")
 
 
+def check_real_provider_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """真实供应方与向量检索：代码里真做了，文档里也写清了。
+
+    依据 `kernel.md` §2.7.6 的第二阶段（Embedding、向量检索、混合检索）
+    与 §13.3 的模型供应方能力。
+
+    两头都要查：代码里得有适配器与向量仓储，文档里得写清楚怎么接、
+    以及本机默认的嵌入**不是语义向量**——不写清楚就成了夸大。
+    """
+    print("\n[24] 真实供应方与向量检索（代码里有、文档里写着）")
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+
+    for phrase in ["MINIMAX_API_KEY", "RRF", "词袋"]:
+        rep.check(phrase in readme, f"README: 写了「{phrase}」")
+    rep.check(
+        "MINIMAX_EMBEDDING_BASE_URL" in guide,
+        "手册: 写了嵌入端点怎么接",
+    )
+    rep.check(
+        "minimax_live" in guide,
+        "手册: 写了怎么查连通性",
+    )
+
+    # 代码里真的要有这两个适配器。
+    供应商 = root / "crates" / "vp-provider" / "src" / "minimax.rs"
+    if 供应商.exists():
+        内容 = 供应商.read_text(encoding="utf-8")
+        rep.check(
+            "pub struct MiniMaxProvider" in 内容,
+            "代码: 有 MiniMax 对话适配器",
+        )
+        rep.check("/messages" in 内容, "代码: 对话走 Anthropic 形状的 /messages")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-provider/src/minimax.rs")
+
+    嵌入 = root / "crates" / "vp-provider" / "src" / "embedding.rs"
+    if 嵌入.exists():
+        内容 = 嵌入.read_text(encoding="utf-8")
+        rep.check(
+            "pub struct MiniMaxEmbedding" in 内容,
+            "代码: 有 MiniMax 嵌入适配器",
+        )
+        rep.check(
+            "pub struct LocalEmbedding" in 内容,
+            "代码: 有本机确定性嵌入兜底",
+        )
+        rep.check("texts" in 内容, "代码: 嵌入请求用 MiniMax 的 texts 形状")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-provider/src/embedding.rs")
+
+    # 向量仓储与混合检索。
+    向量仓储 = root / "crates" / "vp-storage" / "src" / "repository" / "embedding.rs"
+    if 向量仓储.exists():
+        内容 = 向量仓储.read_text(encoding="utf-8")
+        rep.check(
+            "fn search_by_vector" in 内容,
+            "代码: 存储层能按向量检索",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/repository/embedding.rs")
+
+    知识服务 = root / "crates" / "vp-application" / "src" / "services" / "knowledge.rs"
+    if 知识服务.exists():
+        内容 = 知识服务.read_text(encoding="utf-8")
+        rep.check("fn 融合(" in 内容, "代码: 应用层把两路结果融合")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/knowledge.rs")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -985,6 +1055,7 @@ def main() -> int:
         check_builtin_skills_contract(root, files, rep)
         check_source_encoding(root, rep)
         check_v1_delivery_contract(root, files, rep)
+        check_real_provider_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

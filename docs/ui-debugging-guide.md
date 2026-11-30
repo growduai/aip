@@ -345,6 +345,48 @@ Windows 要代码签名证书，在 `tauri.conf.json` 的
 没配证书也能出包，只是没签名——用户装的时候会看到
 「无法验证开发者」。发行前必须补上。
 
+### 3.4 接上真实模型供应方
+
+默认跑的是本地 mock 供应方：不联网、不花钱、结果可复现。接上真的只要
+端点与密钥。
+
+```bash
+# 对话：Anthropic 兼容形状
+export MINIMAX_API_KEY="…"
+export MINIMAX_BASE_URL="https://agent.minimax.cn/mavis/api/v1/llm/v1"
+export MINIMAX_MODEL="MiniMax-M3.1-Flash"
+
+# 嵌入（向量检索用）：开放平台的 /v1/embeddings
+export MINIMAX_EMBEDDING_BASE_URL="https://api.minimax.io/v1/embeddings"
+export MINIMAX_EMBEDDING_MODEL="embo-01"
+```
+
+**密钥只从环境变量读。** 设置页里的供应方配置存的是引用
+（`api_key_ref = "env:MINIMAX_API_KEY"`），不是密钥本身；明文密钥混进
+`config` 会被校验挡下。配置里写了引用就以引用为准，解析不出来就退回
+本地 mock。
+
+**对话端点与嵌入端点不是一回事。** 对话那面讲 Anthropic 形状
+（`POST {base_url}/messages`）；嵌入那面讲 MiniMax 自己的形状
+（`POST {url}`，请求体是 `texts` + `type`，响应是 `vectors`——**不是**
+OpenAI 的 `input` / `data[].embedding`）。公开平台的对话 API 是 OpenAI
+形状（`/v1/chat/completions`），那一面还没接。
+
+**查连通性**：
+
+```bash
+cargo run -p vp-provider --example minimax_live
+```
+
+它会真的发一次请求，把回答与 token 用量打出来。这个例子不进测试套件：
+要网络、要凭据，进了 CI 就是 flaky 的来源。测试套件里跑的是本机假
+服务器版本。
+
+**向量检索**：导入知识时会顺带算向量；检索时关键词（BM25）与向量
+（余弦）两路的名次用 RRF 融合——两路的分不是一个量纲，只看名次不看
+分数。没配嵌入端点时用本机确定性词袋向量：能分出用词重叠，
+**分不出同义不同词**。设置页的「重新索引」会连向量一起重建。
+
 ## 4. 只跑前端：能做什么，不能做什么
 
 有时改样式只想快速看一眼效果，不想等 Rust 编译。这时：
