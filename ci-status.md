@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`47d6c2545a985e5108c743d465b985b2e98d8554`
+- 提交：`83f8aedcb2f367d6b17e535d26b389a37b50ee93`
 - 分支：`main`
-- 运行：46398765276（第 1 次尝试）
-- 时间：2026-11-30T10:20:33Z
+- 运行：46423097396（第 1 次尝试）
+- 时间：2026-11-30T12:56:45Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -395,16 +395,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 234[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 222[2mms[22m[39m
  [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
  [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
  [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
 [2m      Tests [22m [1m[32m230 passed[39m[22m[90m (230)[39m
-[2m   Start at [22m 10:18:53
-[2m   Duration [22m 27.77s[2m (transform 752ms, setup 1.22s, collect 2.68s, tests 8.47s, environment 9.35s, prepare 2.45s)[22m
+[2m   Start at [22m 12:54:40
+[2m   Duration [22m 27.30s[2m (transform 863ms, setup 1.21s, collect 2.71s, tests 8.06s, environment 9.37s, prepare 2.44s)[22m
 
 ```
 
