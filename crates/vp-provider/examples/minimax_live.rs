@@ -13,7 +13,7 @@
 
 use vp_domain::artifact::Modality;
 use vp_provider::adapter::{GenerationRequest, ModelAdapter};
-use vp_provider::minimax::{MiniMaxProvider, MINIMAX_DEFAULT_MODEL_ID};
+use vp_provider::minimax::{协议形状, MiniMaxProvider, MINIMAX_DEFAULT_MODEL_ID};
 
 fn main() {
     let 密钥 = match std::env::var("MINIMAX_API_KEY") {
@@ -30,10 +30,23 @@ fn main() {
     let 提示 = std::env::var("MINIMAX_PROMPT")
         .unwrap_or_else(|_| "用一句话说明什么是 SQLite 的 WAL 模式。".to_string());
 
-    let 供应方 = MiniMaxProvider::new(&基址, &密钥, &模型).expect("建供应方");
+    // 协议形状：公开平台讲 OpenAI 形状，agent 网关讲 Anthropic 形状。
+    // 端点能看出来就按端点来；也可以用 MINIMAX_API_SHAPE 显式指定。
+    let 形状 = match std::env::var("MINIMAX_API_SHAPE")
+        .unwrap_or_default()
+        .trim()
+    {
+        "openai" => 协议形状::OpenAi,
+        "anthropic" => 协议形状::Anthropic,
+        _ if 基址.contains("api.minimax") => 协议形状::OpenAi,
+        _ => 协议形状::Anthropic,
+    };
+
+    let 供应方 = MiniMaxProvider::with_shape(&基址, &密钥, &模型, 形状).expect("建供应方");
     println!("供应方：{}", 供应方.provider_id());
-    println!("端点：{基址}");
+    println!("端点：{基址}{}", 形状.路径());
     println!("模型：{模型}");
+    println!("形状：{形状:?}");
 
     let 请求 = GenerationRequest {
         provider_id: 供应方.provider_id().to_string(),

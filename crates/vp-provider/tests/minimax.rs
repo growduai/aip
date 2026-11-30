@@ -11,7 +11,7 @@ use std::thread;
 
 use vp_domain::artifact::Modality;
 use vp_provider::adapter::{GenerationRequest, ModelAdapter, ProviderError};
-use vp_provider::minimax::MiniMaxProvider;
+use vp_provider::minimax::{协议形状, MiniMaxProvider};
 
 /// 起一个假服务器：收到请求后回一句固定的话。
 ///
@@ -179,4 +179,81 @@ fn 空输入在发请求前就被挡下() {
     let 错误 = 供应方.generate(&请求).expect_err("空输入应当被挡下");
 
     assert!(matches!(错误, ProviderError::InvalidRequest(_)));
+}
+
+// ---- OpenAI 兼容形状（MiniMax 开放平台那一面）----
+
+#[test]
+fn openai形状走chat_completions路径() {
+    let (地址, 句柄) = 假服务器(
+        "HTTP/1.1 200 OK",
+        r#"{"model":"MiniMax-M3.1-Flash",
+             "choices":[{"index":0,"message":{"role":"assistant","content":"公开平台的回答"},"finish_reason":"stop"}],
+             "usage":{"prompt_tokens":11,"completion_tokens":5,"total_tokens":16}}"#,
+    );
+    let 供应方 = MiniMaxProvider::with_shape(
+        &地址,
+        "sk-test",
+        "MiniMax-M3.1-Flash",
+        协议形状::OpenAi,
+    )
+    .expect("建供应方");
+
+    let 回应 = 供应方.generate(&请求(Modality::Text)).expect("生成应当成功");
+
+    assert_eq!(回应.content, "公开平台的回答");
+    let 用量 = 回应.usage.expect("用量应当有");
+    assert_eq!(用量.input_tokens, 11, "prompt_tokens 映射成输入用量");
+    assert_eq!(用量.output_tokens, 5, "completion_tokens 映射成输出用量");
+    assert_eq!(回应.model_version.as_deref(), Some("MiniMax-M3.1-Flash"));
+
+    let 收到的 = 句柄.join().expect("假服务器线程结束");
+    assert!(
+        收到的.contains("POST /chat/completions"),
+        "OpenAI 形状要打 chat/completions：{收到的}"
+    );
+}
+
+#[test]
+fn openai形状的系统提示是一条system消息() {
+    let (地址, 句柄) = 假服务器(
+        "HTTP/1.1 200 OK",
+        r#"{"choices":[{"message":{"content":"好"}}]}"#,
+    );
+    let 供应方 = MiniMaxProvider::with_shape(&地址, "sk-test", "m", 协议形状::OpenAi)
+        .expect("建供应方");
+
+    供应方.generate(&请求(Modality::Text)).expect("生成应当成功");
+
+    let 收到的 = 句柄.join().expect("假服务器线程结束");
+    let 体 = serde_json::from_str::<serde_json::Value>(请求正文(&收到的)).expect("请求体是 JSON");
+    let 消息 = 体["messages"].as_array().expect("messages 是数组");
+    assert_eq!(消息[0]["role"], "system", "系统提示是第一条 system 消息");
+    assert_eq!(消息[0]["content"], "你是技术型数字人");
+    assert_eq!(消息[1]["role"], "user");
+    assert!(消息[1]["content"].as_str().unwrap_or("").contains("WAL"));
+}
+
+#[test]
+fn openai形状里的业务错误不能当成功() {
+    let (地址, 句柄) = 假服务器(
+        "HTTP/1.1 200 OK",
+        r#"{"choices":[],"base_resp":{"status_code":1004,"status_msg":"login fail"}}"#,
+    );
+    let 供应方 = MiniMaxProvider::with_shape(&地址, "sk-test", "m", 协议形状::OpenAi)
+        .expect("建供应方");
+
+    let 错误 = 供应方
+        .generate(&请求(Modality::Text))
+        .expect_err("业务错误应当报错");
+
+    let 文本 = 错误.to_string();
+    assert!(文本.contains("1004"), "要把业务错误码带出来：{文本}");
+    let _ = 句柄.join();
+}
+
+#[test]
+fn 两种形状的路径不一样() {
+    assert_eq!(协议形状::Anthropic.路径(), "/messages");
+    assert_eq!(协议形状::OpenAi.路径(), "/chat/completions");
 }
