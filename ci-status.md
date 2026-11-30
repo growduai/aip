@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`37a8b4fca2f44581d04de722450560bd675180ca`
+- 提交：`46ccafcead83159b05cc6826d7a0b4bdabbd6741`
 - 分支：`main`
-- 运行：46465787791（第 1 次尝试）
-- 时间：2026-11-30T16:48:57Z
+- 运行：46467747157（第 1 次尝试）
+- 时间：2026-11-30T16:59:00Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,18 +13,6 @@
 
 ## docs-guard.log
 ```
-
-[26] 凭据文件（桌面用户配一次就长期用）
-  PASS  手册: 写了「credentials.toml」
-  PASS  手册: 写了「chmod 600」
-  PASS  README: 讲了凭据文件
-  PASS  代码: 凭据文件能读出 api_key
-  PASS  代码: 凭据文件是 TOML
-  PASS  代码: 凭据文件不在实例目录里
-
-[27] 站点与凭据（key 与站点要对上）
-  PASS  README: 写了「api.minimaxi.com」
-  PASS  README: 写了「api.minimax.io」
   PASS  手册: 写了站点不对时的报错
   PASS  手册: 写了余额不足时的报错
   PASS  手册: 写了活体验证怎么跑
@@ -132,13 +120,25 @@
   PASS  kernel.md: 写了内置工具目录
   PASS  ui.md: 写了发布要验工具存在
 
-OK: 328 项检查全部通过
+[37] 技能详情（左栏点得动，契约看得见）
+  PASS  代码: 主界面记着选中的技能
+  PASS  代码: 选中技能才去查版本历史
+  PASS  代码: 详情面板用的是技能详情
+  PASS  代码: 技能详情里有「输入契约」
+  PASS  代码: 技能详情里有「输出契约」
+  PASS  代码: 技能详情里有「权限」
+  PASS  代码: 技能详情里有「版本历史」
+  PASS  代码: 版本历史里看得见调了哪个工具
+  PASS  ui.md: 写了技能详情
+  PASS  ui.md: 写了契约与版本历史
+
+OK: 338 项检查全部通过
 ```
 
 ## rust-test.log
 ```
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
 
 [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/vp-task-runtime/719505b67e900586/out/vp_task_runtime-719505b67e900586)
 
@@ -275,13 +275,13 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 [36mvite v6.4.6 [32mbuilding for production...[36m[39m
 transforming...
-[32m✓[39m 93 modules transformed.
+[32m✓[39m 94 modules transformed.
 rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-Bq9epdF6.css  [39m[1m[2m 26.91 kB[22m[1m[22m[2m │ gzip:   4.45 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-DveKrvrL.js   [39m[1m[2m355.59 kB[22m[1m[22m[2m │ gzip: 107.87 kB[22m
-[32m✓ built in 2.10s[39m
+[2mdist/[22m[2massets/[22m[36mindex-BfKju1iS.js   [39m[1m[2m357.92 kB[22m[1m[22m[2m │ gzip: 108.42 kB[22m
+[32m✓ built in 1.69s[39m
 ```
 
 ## vitest.log
@@ -395,16 +395,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 295[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 225[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
-[2m      Tests [22m [1m[32m234 passed[39m[22m[90m (234)[39m
-[2m   Start at [22m 16:47:07
-[2m   Duration [22m 35.74s[2m (transform 908ms, setup 1.58s, collect 3.37s, tests 11.68s, environment 11.60s, prepare 3.20s)[22m
+[2m      Tests [22m [1m[32m236 passed[39m[22m[90m (236)[39m
+[2m   Start at [22m 16:57:24
+[2m   Duration [22m 28.15s[2m (transform 859ms, setup 1.21s, collect 2.81s, tests 9.11s, environment 9.15s, prepare 2.42s)[22m
 
 ```
 
