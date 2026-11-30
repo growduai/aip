@@ -75,6 +75,7 @@ fn 发一条消息会记下这一轮的两条消息() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: _dir.path().join("assets"),
     };
     let service = ChatService::new(&env);
@@ -122,6 +123,7 @@ fn 第一条消息会定下会话标题() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: _dir.path().join("assets"),
     };
     let service = ChatService::new(&env);
@@ -161,6 +163,7 @@ fn 对话会建出任务并冻结执行上下文() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: _dir.path().join("assets"),
     };
     let service = ChatService::new(&env);
@@ -252,6 +255,7 @@ fn 引用到的知识会跟着回答一起记下() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: dir.path().join("assets"),
     };
     let service = ChatService::new(&env);
@@ -294,6 +298,7 @@ fn 对不存在的会话发消息会报错() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: _dir.path().join("assets"),
     };
     let service = ChatService::new(&env);
@@ -323,6 +328,7 @@ fn 空消息会被拒绝() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: _dir.path().join("assets"),
     };
     let service = ChatService::new(&env);

@@ -49,8 +49,16 @@ pub struct ExecutionEnv<'a> {
     pub knowledge: &'a dyn KnowledgeRepository,
     /// 知识检索仓储。
     pub knowledge_search: &'a dyn KnowledgeSearchRepository,
-    /// 模型供应方。
+    /// 多模态供应方：图像、语音、视频走它。
+    ///
+    /// 真实供应方（MiniMax）只出文本，图像/语音/视频还是本地适配器。
+    /// 分成两个供应方，产物溯源里的「用了哪个供应方」才不是假的
+    /// （`kernel.md` §2.3.3）。
     pub provider: &'a dyn ModelAdapter,
+    /// 文本模态的模型供应方。
+    ///
+    /// 配了真实供应方就用真的，没配就用本地 mock。
+    pub text_provider: &'a dyn ModelAdapter,
     /// 产物落盘的资产目录。
     pub assets_dir: PathBuf,
 }
@@ -60,14 +68,16 @@ impl ExecutionEnv<'_> {
     ///
     /// 取供应方自己报的第一款模型：模型标识要来自供应方，
     /// 不能由调用方随口填一个。
+    ///
+    /// 这里取的是**文本**供应方：对话与创作走的是文本模态。
     pub fn capability(&self) -> Capability {
-        let models = self.provider.models();
+        let models = self.text_provider.models();
         let model = models.first();
         Capability {
-            provider_id: self.provider.provider_id().to_string(),
+            provider_id: self.text_provider.provider_id().to_string(),
             model_id: model
                 .map(|m| m.model_id.clone())
-                .unwrap_or_else(|| self.provider.provider_id().to_string()),
+                .unwrap_or_else(|| self.text_provider.provider_id().to_string()),
             model_version: model.and_then(|m| m.model_version.clone()),
         }
     }

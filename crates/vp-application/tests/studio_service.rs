@@ -70,6 +70,7 @@ fn 创作任务能建出来并跑完() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -105,6 +106,7 @@ fn 创作完会有产物落盘并带上溯源() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -155,6 +157,7 @@ fn 我的作品能列出产物() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -209,6 +212,7 @@ fn 知识快照会记下当时的条目() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -254,6 +258,7 @@ fn 空的创作要求会被拒绝() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -283,6 +288,7 @@ fn 跑不存在的任务会报错() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);

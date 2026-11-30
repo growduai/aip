@@ -252,6 +252,7 @@ fn 跑任务时技能版本会绑进执行上下文() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = StudioService::new(&env).with_skills(&skill_repo);

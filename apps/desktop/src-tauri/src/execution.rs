@@ -93,6 +93,7 @@ pub(crate) fn 组装环境<'a>(
         knowledge: &*仓储.knowledge,
         knowledge_search: &*仓储.knowledge_search,
         provider: &state.provider,
+        text_provider: &*state.text_provider,
         assets_dir: state.assets_dir.clone(),
     }
 }

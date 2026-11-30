@@ -1,0 +1,212 @@
+//! 桌面端供应方选择的集成测试。
+//!
+//! 选哪个供应方，直接决定产物溯源里「用了哪个供应方」是不是真的
+//! （`kernel.md` §2.3.3），所以这几条要钉死：
+//!
+//! - 没有凭据 → 本地 mock，不联网
+//! - 环境变量里有 → 真供应方
+//! - 设置里的密钥引用 → 按引用读环境变量
+//! - 密钥引用认不出来 → 退回本地，不拿猜的密钥去调远程
+
+mod common;
+
+use v_people_desktop_lib::chat::{create_conversation_of, send_message_of};
+use v_people_desktop_lib::provider::{环境取值, 选文本供应方从, MINIMAX_PROVIDER_ID};
+use vp_domain::ports::SettingsRepository;
+use vp_domain::settings::{ProviderConfig, ProviderKind};
+
+/// 一个带迁移的设置仓储。
+fn 空仓储(root: &std::path::Path) -> vp_storage::repository::OwnedSettingsRepository {
+    let 路径 = root.join("data").join("vpeople.sqlite");
+    let conn = vp_storage::sqlite::open_database(&路径).expect("打开数据库");
+    vp_storage::sqlite::apply_migrations(&conn).expect("执行迁移");
+    drop(conn);
+    vp_storage::repository::OwnedSettingsRepository::open(&路径).expect("开设置仓储")
+}
+
+/// 配一个 minimax 供应方。
+fn 配供应方(
+    仓储: &vp_storage::repository::OwnedSettingsRepository,
+    endpoint: Option<&str>,
+    api_key_ref: Option<&str>,
+    enabled: bool,
+) {
+    let 配置 = ProviderConfig::new(MINIMAX_PROVIDER_ID, "MiniMax", ProviderKind::Llm)
+        .expect("供应方配置应当合法");
+    let mut 配置 = 配置;
+    配置.endpoint = endpoint.map(|值| 值.to_string());
+    配置.api_key_ref = api_key_ref.map(|值| 值.to_string());
+    配置.enabled = enabled;
+    仓储.save_provider(&配置).expect("保存供应方配置");
+}
+
+#[test]
+fn 没有凭据时用本地mock() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    let 环境 = 环境取值::default();
+
+    let 供应方 = 选文本供应方从(&仓储, &环境);
+
+    assert_eq!(供应方.provider_id(), "local", "没凭据就用本地 mock");
+}
+
+#[test]
+fn 环境变量里有凭据就用真供应方() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_API_KEY", "sk-测试");
+    环境.设("MINIMAX_BASE_URL", "https://example.invalid/v1");
+
+    let 供应方 = 选文本供应方从(&仓储, &环境);
+
+    assert_eq!(供应方.provider_id(), "minimax", "有凭据就用真的");
+}
+
+#[test]
+fn 只有密钥没有端点时退回本地() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_API_KEY", "sk-测试");
+
+    let 供应方 = 选文本供应方从(&仓储, &环境);
+
+    assert_eq!(
+        供应方.provider_id(),
+        "local",
+        "没端点就没有可去的地址，退回本地"
+    );
+}
+
+#[test]
+fn 设置里的密钥引用按环境变量取值() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    配供应方(
+        &仓储,
+        Some("https://example.invalid/v1"),
+        Some("env:VP_PROVIDER_KEY"),
+        true,
+    );
+    let mut 环境 = 环境取值::default();
+    环境.设("VP_PROVIDER_KEY", "sk-来自环境");
+
+    let 供应方 = 选文本供应方从(&仓储, &环境);
+
+    assert_eq!(供应方.provider_id(), "minimax", "引用能解析就该用真的");
+}
+
+#[test]
+fn 认不出的密钥引用退回本地() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    配供应方(
+        &仓储,
+        Some("https://example.invalid/v1"),
+        Some("keychain:minimax"),
+        true,
+    );
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_API_KEY", "sk-别的变量");
+
+    let 供应方 = 选文本供应方从(&仓储, &环境);
+
+    assert_eq!(
+        供应方.provider_id(),
+        "local",
+        "钥匙串还没实现，不能拿别的变量的密钥凑数"
+    );
+}
+
+#[test]
+fn 停用的供应方不启用() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    配供应方(
+        &仓储,
+        Some("https://example.invalid/v1"),
+        Some("env:VP_PROVIDER_KEY"),
+        false,
+    );
+    let mut 环境 = 环境取值::default();
+    环境.设("VP_PROVIDER_KEY", "sk-来自环境");
+
+    let 供应方 = 选文本供应方从(&仓储, &环境);
+
+    assert_eq!(供应方.provider_id(), "local", "停用的供应方不该被选中");
+}
+
+// ---- 真实供应方走完整对话链路 ----
+
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::thread;
+
+use vp_provider::minimax::MiniMaxProvider;
+
+/// 起一个假供应方服务器：回一句固定的话。
+fn 假供应方(回复: &'static str) -> (String, thread::JoinHandle<()>) {
+    let 监听 = TcpListener::bind("127.0.0.1:0").expect("绑定端口");
+    let 地址 = format!("http://{}", 监听.local_addr().expect("读地址"));
+    let 句柄 = thread::spawn(move || {
+        for _ in 0..4 {
+            let (mut 流, _) = match 监听.accept() {
+                Ok(连接) => 连接,
+                Err(_) => break,
+            };
+            let mut 缓冲 = [0u8; 8192];
+            let _ = 流.read(&mut 缓冲);
+            let 响应 = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{回复}",
+                回复.len()
+            );
+            let _ = 流.write_all(响应.as_bytes());
+            let _ = 流.flush();
+        }
+    });
+    (地址, 句柄)
+}
+
+#[test]
+fn 真实供应方的回答会进对话与产物() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let mut state = common::状态(root.path());
+
+    // 把文本供应方换成指向假服务器的「真」供应方。
+    let (地址, _句柄) = 假供应方(
+        r#"{"content":[{"type":"text","text":"这是真供应方的回答"}],"model":"MiniMax-M3.1-Flash",
+             "usage":{"input_tokens":5,"output_tokens":9}}"#,
+    );
+    state.text_provider = Box::new(
+        MiniMaxProvider::new(&地址, "sk-test", "MiniMax-M3.1-Flash").expect("建供应方"),
+    );
+
+    let conversation = create_conversation_of(&state, None).expect("开一段对话");
+    let 结局 = send_message_of(&state, conversation.conversation_id.clone(), "讲讲逻辑解码".into())
+        .expect("发消息应当成功");
+
+    let 文本 = format!("{:?}", 结局.assistant_message);
+    assert!(
+        文本.contains("这是真供应方的回答"),
+        "回复要来自真实供应方：{文本}"
+    );
+}
+
+#[test]
+fn 选中的供应方标识会进诊断() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_API_KEY", "sk-测试");
+    环境.设("MINIMAX_BASE_URL", "https://example.invalid/v1");
+
+    let 供应方 = 选文本供应方从(&仓储, &环境);
+
+    assert_eq!(供应方.provider_id(), MINIMAX_PROVIDER_ID);
+    assert!(
+        !format!("{供应方:?}").contains("sk-测试"),
+        "诊断输出里不能有密钥"
+    );
+}

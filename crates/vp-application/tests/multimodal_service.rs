@@ -136,6 +136,7 @@ fn 一次表达产出多个模态的产物() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -179,6 +180,7 @@ fn 所有产物共享同一份内容中间层() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -226,6 +228,7 @@ fn 内容中间层落盘了() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -273,6 +276,7 @@ fn 溯源记着人格版本与知识快照() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -317,6 +321,7 @@ fn 语音产物是真的wav() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -360,6 +365,7 @@ fn 图像产物是真的png() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -412,6 +418,7 @@ fn 授权过期时不出活() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -450,6 +457,7 @@ fn 命中禁止范围时不出活() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -488,6 +496,7 @@ fn 空要求不表达() {
         knowledge: &knowledge_repo,
         knowledge_search: &search_repo,
         provider: &provider,
+        text_provider: &provider,
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);

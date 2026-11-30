@@ -165,7 +165,7 @@ impl<'a> ChatService<'a> {
         let runtime = vp_agent_runtime::AgentRuntime::new(self.env.persona, self.env.tasks, &planner)
             .with_tool(Box::new(知识检索工具::new(self.env.knowledge_search)))
             .with_tool(Box::new(生成工具::new(
-                self.env.provider,
+                self.env.text_provider,
                 self.env.artifacts,
                 &self.env.assets_dir,
             )));

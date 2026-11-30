@@ -14,6 +14,7 @@ pub mod home;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
+pub mod provider;
 pub mod settings;
 pub mod setup;
 pub mod skill;
@@ -24,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use tauri::Manager;
+use vp_provider::adapter::ModelAdapter;
 use vp_provider::MockProvider;
 use vp_storage::bootstrap::{database_path, ensure_instance, InstanceInfo};
 use vp_storage::instance_lock::InstanceLock;
@@ -83,7 +85,15 @@ pub struct AppState {
     ///
     /// P3 用本地 mock 供应方：它不联网、不花钱、结果可复现，
     /// 让整条任务链路能在这台机器上跑通（`kernel.md` §13.4）。
+    ///
+    /// 它负责图像、语音、视频这些模态——真实供应方只出文本。
     pub provider: MockProvider,
+    /// 文本模态的供应方。
+    ///
+    /// 配了真实供应方（`provider::选文本供应方`）就用真的，
+    /// 没配就还是本地 mock。分开两个供应方，产物溯源里的
+    /// 「用了哪个供应方」才不是假的（`kernel.md` §2.3.3）。
+    pub text_provider: Box<dyn ModelAdapter>,
     /// 产物落盘目录。
     pub assets_dir: PathBuf,
     /// 导出目录：作品从这里被拷出去，原件不动。
@@ -126,6 +136,7 @@ impl AppState {
         // 首次启动种下内置技能：新实例开箱就有能跑的技能链路
         // （V1.2 §13 清单第 10 项「至少两个可用 Skill」）。
         let skills = OwnedSkillRepository::open(&db_path)?;
+        let settings = OwnedSettingsRepository::open(&db_path)?;
         skill::种下内置技能(&skills).map_err(StorageError::InvalidData)?;
 
         Ok(Self {
@@ -145,10 +156,11 @@ impl AppState {
             audits: Mutex::new(OwnedAuditRepository::open(&db_path)?),
             releases: Mutex::new(OwnedReleaseRepository::open(&db_path)?),
             provider: MockProvider::new(),
+            text_provider: provider::选文本供应方(&settings),
             assets_dir: 产物目录(root),
             exports_dir: root.join("data").join("exports"),
             skills: Mutex::new(skills),
-            settings: Mutex::new(OwnedSettingsRepository::open(&db_path)?),
+            settings: Mutex::new(settings),
             identity_assets: Mutex::new(FileIdentityAssetRepository::new(资产根目录(root))),
         })
     }
