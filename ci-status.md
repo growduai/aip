@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`05a4d13328778815e7a93a1054a43d586e8ea92f`
+- 提交：`c1820133204588cbf879052390c838127562ca30`
 - 分支：`main`
-- 运行：46366623992（第 1 次尝试）
-- 时间：2026-11-30T06:30:44Z
+- 运行：46373870468（第 1 次尝试）
+- 时间：2026-11-30T07:30:30Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,20 +13,6 @@
 
 ## docs-guard.log
 ```
-  PASS  README: 里程碑列表里有 P6 前置
-
-[15] 执行上下文契约（用户可调的执行上下文）
-  PASS  kernel: 执行上下文里有 persona_release_id
-  PASS  kernel: 执行上下文里有 knowledge_scope
-  PASS  kernel: 执行上下文里有 memory_scope
-  PASS  kernel: 执行上下文里有 model_profile_id
-  PASS  kernel: 执行上下文写明「没选范围就是什么都不限」
-  PASS  kernel: 执行上下文写明「选项跟着任务走」
-  PASS  kernel: 执行上下文写明「模型档案必须属于实际在跑的那个供应方」
-  PASS  ui.md: 要求用户能看见并调整执行上下文
-  PASS  kernel: 有执行上下文的可选部分一节
-  PASS  README: 写了执行上下文这件事
-
 [16] 首页契约（工作台要展示什么）
   PASS  ui.md: 首页要求里有「展示数字人身份」
   PASS  ui.md: 首页要求里有「展示数字人运行状态」
@@ -132,7 +118,21 @@
   PASS  代码: 「自动化测试、安装说明和用户手册」有 环境准备（docs/ui-debugging-guide.md）
   PASS  代码: 「自动化测试、安装说明和用户手册」有 "test"（apps/desktop/package.json）
 
-OK: 210 项检查全部通过
+[24] 真实供应方与向量检索（代码里有、文档里写着）
+  PASS  README: 写了「MINIMAX_API_KEY」
+  PASS  README: 写了「RRF」
+  PASS  README: 写了「词袋」
+  PASS  手册: 写了嵌入端点怎么接
+  PASS  手册: 写了怎么查连通性
+  PASS  代码: 有 MiniMax 对话适配器
+  PASS  代码: 对话走 Anthropic 形状的 /messages
+  PASS  代码: 有 MiniMax 嵌入适配器
+  PASS  代码: 有本机确定性嵌入兜底
+  PASS  代码: 嵌入请求用 MiniMax 的 texts 形状
+  PASS  代码: 存储层能按向量检索
+  PASS  代码: 应用层把两路结果融合
+
+OK: 222 项检查全部通过
 ```
 
 ## rust-test.log
@@ -150,14 +150,14 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 9 tests
 test 保存步骤会推进当前步骤并落库 ... ok
-test 保存步骤要求步骤属于该任务 ... ok
 test 创建任务会落库 ... ok
-test 取消任务会记下取消状态 ... ok
+test 保存步骤要求步骤属于该任务 ... ok
 test 推进状态会落库 ... ok
+test 取消任务会记下取消状态 ... ok
 test 暂停任务会记下暂停状态 ... ok
 test 运行时错误能透出仓储失败 ... ok
-test 非法转移不改变状态也不落库 ... ok
 test 重试任务会计上重试次数 ... ok
+test 非法转移不改变状态也不落库 ... ok
 
 test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -169,9 +169,9 @@ test 完成的步骤之后从下一步继续 ... ok
 test 已结束的任务不需要恢复 ... ok
 test 待执行的步骤从该步继续 ... ok
 test 执行中且有幂等键的步骤要重试 ... ok
+test 执行中且没有幂等键的步骤要人工处理 ... ok
 test 扫描只找可恢复的任务 ... ok
 test 扫描只看当前数字人的任务 ... ok
-test 执行中且没有幂等键的步骤要人工处理 ... ok
 test 扫描给出每个任务的恢复决策 ... ok
 test 找不到当前步骤时退回最后一步 ... ok
 test 没有步骤时从当前步骤继续 ... ok
@@ -280,8 +280,8 @@ rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-CG-psGT0.css  [39m[1m[2m 26.74 kB[22m[1m[22m[2m │ gzip:   4.43 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-DhExLfMp.js   [39m[1m[2m348.41 kB[22m[1m[22m[2m │ gzip: 105.81 kB[22m
-[32m✓ built in 2.17s[39m
+[2mdist/[22m[2massets/[22m[36mindex-B_ueFXnr.js   [39m[1m[2m348.52 kB[22m[1m[22m[2m │ gzip: 105.84 kB[22m
+[32m✓ built in 1.61s[39m
 ```
 
 ## vitest.log
@@ -395,16 +395,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 300[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 221[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
-[2m      Tests [22m [1m[32m227 passed[39m[22m[90m (227)[39m
-[2m   Start at [22m 06:29:15
-[2m   Duration [22m 36.78s[2m (transform 1.04s, setup 1.59s, collect 3.52s, tests 11.71s, environment 12.35s, prepare 3.14s)[22m
+[2m      Tests [22m [1m[32m228 passed[39m[22m[90m (228)[39m
+[2m   Start at [22m 07:27:48
+[2m   Duration [22m 27.07s[2m (transform 691ms, setup 1.20s, collect 2.66s, tests 8.05s, environment 9.22s, prepare 2.43s)[22m
 
 ```
 
