@@ -130,8 +130,38 @@ fn http200里的业务错误不能当成功() {
 }
 
 #[test]
-fn 向量个数对不上要报错() {
+fn 向量是null时也要把业务错误带出来() {
+    // 平台报错时 vectors 是 **null**，不是空数组。解析先失败就把
+    // 「余额不足」盖成了「响应解析失败」——真出问题时看不懂。
     let (地址, 句柄) = 假服务器(
+        "HTTP/1.1 200 OK",
+        r#"{"vectors":null,"base_resp":{"status_code":1008,"status_msg":"insufficient balance"}}"#,
+    );
+    let 嵌入 = MiniMaxEmbedding::new(&地址, "sk-test", "embo-01").expect("建嵌入适配器");
+
+    let 错误 = 嵌入
+        .embed(&["文本".to_string()], 嵌入用途::入库)
+        .expect_err("业务错误应当报错");
+
+    let 文本 = 错误.to_string();
+    assert!(
+        !文本.contains("响应解析失败"),
+        "不能把业务错误盖成解析失败：{文本}"
+    );
+    assert!(
+        文本.contains("供应方报错"),
+        "要按业务错误报出来：{文本}"
+    );
+    assert!(文本.contains("1008"), "要把业务错误码带出来：{文本}");
+    assert!(
+        文本.contains("insufficient balance"),
+        "要把原因带出来：{文本}"
+    );
+    let _ = 句柄.join();
+}
+
+#[test]
+fn 向量个数对不上要报错() {    let (地址, 句柄) = 假服务器(
         "HTTP/1.1 200 OK",
         r#"{"vectors":[[0.1]],"base_resp":{"status_code":0,"status_msg":""}}"#,
     );

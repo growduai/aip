@@ -994,6 +994,11 @@ def check_real_provider_contract(root: Path, files: dict[str, str], rep: Report)
             "代码: 有本机确定性嵌入兜底",
         )
         rep.check("texts" in 内容, "代码: 嵌入请求用 MiniMax 的 texts 形状")
+        rep.check(
+            "Option<Vec<Vec<f32>>>" in 内容,
+            "代码: 嵌入出错时 vectors 为 null 也读得出来",
+            "平台报错时 vectors 是 null，解析先失败就把原因盖住了",
+        )
     else:
         rep.check(False, "代码: 存在 crates/vp-provider/src/embedding.rs")
 

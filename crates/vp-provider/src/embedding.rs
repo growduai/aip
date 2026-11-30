@@ -179,16 +179,18 @@ impl MiniMaxEmbedding {
             )));
         }
 
-        if 解析.vectors.len() != texts.len() {
+        let 向量 = 解析
+            .vectors
+            .ok_or_else(|| ProviderError::Failed("供应方没有返回向量".into()))?;
+        if 向量.len() != texts.len() {
             return Err(ProviderError::Failed(format!(
                 "返回的向量个数（{}）与文本个数（{}）对不上",
-                解析.vectors.len(),
+                向量.len(),
                 texts.len()
             )));
         }
 
-        Ok(解析.vectors)
-    }
+        Ok(向量)    }
 }
 
 impl EmbeddingAdapter for MiniMaxEmbedding {
@@ -223,8 +225,12 @@ struct 请求体 {
 /// 响应体。
 #[derive(Debug, Default, Deserialize)]
 struct 响应体 {
+    /// 向量。
+    ///
+    /// **平台报错时这个字段是 `null`**，不是空数组。所以它得能空——
+    /// 否则解析先失败，「余额不足」就被盖成「响应解析失败」。
     #[serde(default)]
-    vectors: Vec<Vec<f32>>,
+    vectors: Option<Vec<Vec<f32>>>,
     #[serde(default)]
     base_resp: 基础响应,
 }

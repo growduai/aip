@@ -467,7 +467,7 @@ cargo run -p v-people-desktop --example vpeople_live
 |---|---|
 | `invalid api key (2049)` | key 与站点不对上（国内站的 key 打了国际站） |
 | `HTTP 402 insufficient_balance_error (1008)` | key 是好的，**账户余额不足**——去平台充值 |
-| `HTTP 200` 但正文里 `base_resp.status_code = 1008` | 同上，但走的是嵌入接口：**出错也返回 200**，只看 HTTP 状态码会把失败当成功 |
+| `HTTP 200` 但正文里 `base_resp.status_code = 1008` | 同上，但走的是嵌入接口：**出错也返回 200**，只看 HTTP 状态码会把失败当成功。平台这时 `vectors` 是 `null`，本项目照旧把业务错误带出来——报的是「供应方报错（1008）：insufficient balance」，不是「响应解析失败」 |
 | `HTTP 429 rate_limit_error (2056)` | **Token Plan 用量上限**——升级套餐或买积分 |
 
 **嵌入的实测结论**（2026-11-30 真平台）：
