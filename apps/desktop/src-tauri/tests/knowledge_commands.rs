@@ -10,11 +10,14 @@ use v_people_desktop_lib::knowledge::{
     reindex_knowledge_of, review_knowledge_of, search_knowledge_of, ImportKnowledgeFileRequest,
     ImportKnowledgeRequest,
 };
+mod common;
+
 use v_people_desktop_lib::AppState;
 use vp_domain::knowledge::{KnowledgeLifecycle, VerificationStatus};
 
 fn 状态(root: &std::path::Path) -> AppState {
-    AppState::open(root, "v-people").expect("初始化实例")
+    // 测试固定用本地供应方：真去调远程接口，余额不足就红，余额够就飘。
+    common::本地化(AppState::open(root, "v-people").expect("初始化实例"))
 }
 
 fn 导入请求() -> ImportKnowledgeRequest {

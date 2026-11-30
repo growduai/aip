@@ -11,24 +11,32 @@ use std::path::Path;
 use v_people_desktop_lib::persona::{publish_persona_of, save_persona_draft_of};
 use v_people_desktop_lib::AppState;
 use vp_domain::persona::{Identity, PersonaContract, Stance, Taste, Tone};
-use vp_provider::MockProvider;
+use vp_provider::{LocalEmbedding, MockProvider};
+
+/// 把状态里的供应方与嵌入模型固定成本地的。
+///
+/// **测试不该被开发者本机的凭据文件带着跑**：真去调远程接口，
+/// 余额不足就红，余额够就飘。各测试文件自建状态时也要过这一道。
+pub fn 本地化(mut state: AppState) -> AppState {
+    state.text_provider = Box::new(MockProvider::new());
+    state.embedding = Box::new(LocalEmbedding::new());
+    state
+}
 
 /// 建一个带数字人与已发布人格的实例状态。
 pub fn 状态(root: &Path) -> AppState {
-    let mut state = AppState::open(root, "v-people").expect("初始化实例");
-    // **强制用本地 mock。** 供应方的选择会读开发者本机的凭据文件，
-    // 不覆盖的话，测试会真去调远程接口——余额不足就红，余额够就飘。
-    // 测试要可复现，不能跟着本机的配置走。
-    state.text_provider = Box::new(MockProvider::new());
+    let state = AppState::open(root, "v-people").expect("初始化实例");
+    // **强制用本地 mock。** 供应方与嵌入模型的选择都会读开发者本机的
+    // 凭据文件，不覆盖的话，测试会真去调远程接口——余额不足就红，
+    // 余额够就飘。测试要可复现，不能跟着本机的配置走。
+    let state = 本地化(state);
     发布人格(&state);
     state
 }
 
 /// 建一个还没有发布任何人格的实例状态。
 pub fn 无人格状态(root: &Path) -> AppState {
-    let mut state = AppState::open(root, "v-people").expect("初始化实例");
-    state.text_provider = Box::new(MockProvider::new());
-    state
+    本地化(AppState::open(root, "v-people").expect("初始化实例"))
 }
 
 /// 发布一版人格。

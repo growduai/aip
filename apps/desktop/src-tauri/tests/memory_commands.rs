@@ -8,12 +8,15 @@ use v_people_desktop_lib::memory::{
     merge_memory_of, propose_memory_of, reject_memory_of, revise_memory_of,
     ProposeMemoryRequest,
 };
+mod common;
+
 use v_people_desktop_lib::AppState;
 use vp_domain::memory::{MemoryKind, MemoryStatus};
 use vp_memory_runtime::MemoryTriage;
 
 fn 状态(root: &std::path::Path) -> AppState {
-    AppState::open(root, "v-people").expect("初始化实例")
+    // 测试固定用本地供应方：真去调远程接口，余额不足就红，余额够就飘。
+    common::本地化(AppState::open(root, "v-people").expect("初始化实例"))
 }
 
 fn 候选请求() -> ProposeMemoryRequest {

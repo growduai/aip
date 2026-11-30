@@ -11,7 +11,7 @@
 //! 测试套件里跑的是本机假服务器版本（`crates/vp-provider/tests/minimax.rs`）。
 
 use v_people_desktop_lib::credentials::{读凭据, 默认路径};
-use v_people_desktop_lib::provider::{解析供应方参数, 环境取值};
+use v_people_desktop_lib::provider::{选嵌入模型, 解析供应方参数, 环境取值};
 use vp_domain::artifact::Modality;
 use vp_provider::adapter::GenerationRequest;
 
@@ -52,6 +52,23 @@ fn main() {
         modality: Modality::Text,
         parameters: Default::default(),
     };
+
+    // 嵌入也验一下：向量检索靠它。维度与模型名都从响应里读，不写死。
+    let 嵌入 = 选嵌入模型(&环境, &凭据);
+    match 嵌入.embed(&["逻辑解码把字节流还原成源程序".to_string()], vp_provider::embedding::嵌入用途::查询) {
+        Ok(向量) => {
+            let v = &向量[0];
+            let 模长 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+            println!(
+                "嵌入：供应方 {} 模型 {}，维度 {}，模长 {:.4}",
+                嵌入.provider_id(),
+                嵌入.model_id(),
+                v.len(),
+                模长
+            );
+        }
+        Err(错误) => eprintln!("嵌入失败：{错误}"),
+    }
 
     match 供应方.generate(&请求) {
         Ok(回应) => {

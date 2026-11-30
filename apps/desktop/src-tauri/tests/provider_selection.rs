@@ -383,3 +383,22 @@ fn 认不出的引用一律不认() {
     assert!(v_people_desktop_lib::provider::解析密钥("明文密钥", &环境).is_none());
     assert!(v_people_desktop_lib::provider::解析密钥("keychain:", &环境).is_none());
 }
+
+#[test]
+fn 嵌入的密钥也要能从凭据文件取() {
+    // 忘了从凭据文件取密钥，配置了嵌入端点也会悄悄退回本地向量：
+    // 看着「能用」，其实语义检索根本没生效。
+    let mut 文件凭据 = 凭据::default();
+    文件凭据.minimax.api_key = Some("sk-来自文件".into());
+    文件凭据.minimax.embedding.base_url = Some("https://api.minimaxi.com/v1/embeddings".into());
+    文件凭据.minimax.embedding.model = Some("embo-01".into());
+
+    let 嵌入 = v_people_desktop_lib::provider::选嵌入模型(&环境取值::default(), &文件凭据);
+
+    assert_eq!(
+        嵌入.provider_id(),
+        "minimax",
+        "凭据文件里有密钥就该用真的嵌入模型"
+    );
+    assert_eq!(嵌入.model_id(), "embo-01");
+}
