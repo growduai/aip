@@ -194,7 +194,14 @@ impl MiniMaxProvider {
             .collect::<Vec<_>>()
             .join("");
         if 内容.trim().is_empty() {
-            return Err(ProviderError::Failed("供应方返回了空内容".into()));
+            // Anthropic 形状里思考段是 type=thinking，同样占 max_tokens。
+            let 思考长度: usize = 解析
+                .content
+                .iter()
+                .filter(|段| 段.kind == "thinking")
+                .map(|段| 段.text.len())
+                .sum();
+            return Err(ProviderError::Failed(空内容的说法(None, 思考长度, &正文)));
         }
 
         Ok(GenerationResponse {
@@ -231,7 +238,15 @@ impl MiniMaxProvider {
             .map(|选| 选.message.content.clone())
             .unwrap_or_default();
         if 内容.trim().is_empty() {
-            return Err(ProviderError::Failed("供应方返回了空内容".into()));
+            return Err(ProviderError::Failed(空内容的说法(
+                解析.choices.first().and_then(|选| 选.finish_reason.as_deref()),
+                解析
+                    .choices
+                    .first()
+                    .map(|选| 选.message.reasoning_content.len())
+                    .unwrap_or(0),
+                &正文,
+            )));
         }
 
         Ok(GenerationResponse {
@@ -289,14 +304,41 @@ fn 拼输入(request: &GenerationRequest) -> String {
 }
 
 /// 最大长度与温度。
+/// 取参数：长度上限与温度。
+///
+/// **长度上限要给思考留出余量**：MiniMax-M3.1-Flash 是思考型模型，
+/// 思考过程（`reasoning_content`）算在 `max_tokens` 里。给 2048 时，
+/// 稍复杂的问题就会把预算全花在思考上，正文被截断成空
+/// （`finish_reason=length`），供应方看起来像「什么都没说」。
+/// 实测：同样一题 2048 截断、8192 能答完（思考 ~2500 + 正文 ~600）。
 fn 取参数(request: &GenerationRequest) -> (u64, Option<f64>) {
     let 参数 = &request.parameters;
     let 最大长度 = 参数
         .get("max_tokens")
         .and_then(|值| 值.parse::<u64>().ok())
-        .unwrap_or(2048);
+        .unwrap_or(8192);
     let 温度 = 参数.get("temperature").and_then(|值| 值.parse::<f64>().ok());
     (最大长度, 温度)
+}
+
+/// 空内容时给一句能据此行动的话，而不是「空内容」三个字。
+///
+/// 思考型模型被 max_tokens 截断是最常见的一种：正文空，但思考过程很长。
+/// 这种情况要直说「调大 max_tokens」，否则排查的人只能盯着空错误发呆。
+fn 空内容的说法(finish_reason: Option<&str>, 思考长度: usize, 原文: &str) -> String {
+    let 结束 = finish_reason.unwrap_or("（供应方没给）");
+    let 原因 = if 思考长度 > 0 {
+        format!(
+            "模型把长度预算花在思考过程上就截断了（思考 {思考长度} 字），没来得及给最终答案；\
+             调大 max_tokens 再试"
+        )
+    } else {
+        "供应方没给出正文".to_string()
+    };
+    format!(
+        "供应方返回了空内容（finish_reason={结束}）：{原因}。原文前 800 字：{}",
+        原文.chars().take(800).collect::<String>()
+    )
 }
 
 /// Anthropic 形状的请求体。
@@ -423,6 +465,9 @@ struct OpenAi响应 {
 #[derive(Debug, Deserialize)]
 struct OpenAi选项 {
     message: OpenAi消息体,
+    /// 为什么停：`stop` 正常、`length` 被 max_tokens 截断。
+    #[serde(default)]
+    finish_reason: Option<String>,
 }
 
 /// 候选里的消息。
@@ -430,6 +475,10 @@ struct OpenAi选项 {
 struct OpenAi消息体 {
     #[serde(default)]
     content: String,
+    /// 思考型模型（MiniMax-M3.1-Flash 等）把思考过程放这里，
+    /// 它算在 max_tokens 里，但不算正文。
+    #[serde(default)]
+    reasoning_content: String,
 }
 
 /// OpenAI 形状的用量。

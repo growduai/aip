@@ -257,3 +257,64 @@ fn 两种形状的路径不一样() {
     assert_eq!(协议形状::Anthropic.路径(), "/messages");
     assert_eq!(协议形状::OpenAi.路径(), "/chat/completions");
 }
+
+/// 思考型模型把长度预算花光时，正文会空掉。
+///
+/// MiniMax-M3.1-Flash 是思考型模型：`reasoning_content` 算在 `max_tokens` 里。
+/// 预算不够时它思考到一半就被截断，正文一个字都没有，`finish_reason` 是
+/// `length`。这时候供应方看起来像「什么都没说」——错误信息必须说清是被
+/// 截断、并且给出下一步该做什么（调大 max_tokens）。
+#[test]
+fn openai形状思考被截断时报得清楚() {
+    let (地址, 句柄) = 假服务器(
+        "HTTP/1.1 200 OK",
+        r#"{"model":"MiniMax-M3.1-Flash",
+             "choices":[{"index":0,"message":{"role":"assistant","reasoning_content":"想了一长串……"},
+                         "finish_reason":"length"}],
+             "usage":{"prompt_tokens":338,"completion_tokens":2048,
+                      "completion_tokens_details":{"reasoning_tokens":2047}}}"#,
+    );
+    let 供应方 = MiniMaxProvider::with_shape(&地址, "sk-test", "m", 协议形状::OpenAi)
+        .expect("建供应方");
+
+    let 错误 = 供应方
+        .generate(&请求(Modality::Text))
+        .expect_err("正文空了应当报错");
+
+    let 文本 = 错误.to_string();
+    assert!(文本.contains("空内容"), "要说明是空内容：{文本}");
+    assert!(
+        文本.contains("length"),
+        "要带上 finish_reason，说明是被截断而不是模型没话说：{文本}"
+    );
+    assert!(
+        文本.contains("max_tokens"),
+        "要给出下一步：调大 max_tokens：{文本}"
+    );
+    let _ = 句柄.join();
+}
+
+/// 默认的长度上限要给思考留出余量。
+///
+/// 现场实测（2026-11-30，真实 MiniMax-M3.1-Flash）：同一道稍复杂的问题，
+/// 2048 会思考到一半被截断、正文为空；8192 能答完（思考约 2500 + 正文约 600）。
+/// 默认值给小了，真实对话链路就用不了。
+#[test]
+fn 默认长度上限给思考留出余量() {
+    let (地址, 句柄) = 假服务器(
+        "HTTP/1.1 200 OK",
+        r#"{"choices":[{"message":{"content":"好"}}]}"#,
+    );
+    let 供应方 = MiniMaxProvider::with_shape(&地址, "sk-test", "m", 协议形状::OpenAi)
+        .expect("建供应方");
+
+    供应方.generate(&请求(Modality::Text)).expect("生成应当成功");
+
+    let 收到的 = 句柄.join().expect("假服务器线程结束");
+    let 体 = serde_json::from_str::<serde_json::Value>(请求正文(&收到的)).expect("请求体是 JSON");
+    let 上限 = 体["max_tokens"].as_u64().expect("要带上长度上限");
+    assert!(
+        上限 >= 8192,
+        "默认上限要给思考留余量，2048 会被思考吃光：{上限}"
+    );
+}
