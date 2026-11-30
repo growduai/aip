@@ -36,8 +36,17 @@ const 池下限: usize = 20;
 const 池上限: usize = 100;
 
 /// 召回池的大小。
-fn 召回池(limit: usize) -> usize {
-    limit.saturating_mul(3).clamp(池下限, 池上限)
+///
+/// **有重排器时才多取**：重排要在比要返回的条数更多的候选里挑，
+/// 否则池子跟结果一样大，重排就是个摆设。
+///
+/// 没有重排器时不多取——默认路径的行为跟以前一模一样。
+fn 召回池(limit: usize, 有重排: bool) -> usize {
+    if 有重排 {
+        limit.saturating_mul(3).clamp(池下限, 池上限)
+    } else {
+        limit
+    }
 }
 
 /// 混合检索：关键词 + 向量（+ 重排）。
@@ -52,7 +61,7 @@ pub fn 混合检索(
     query: &SearchQuery,
 ) -> Result<Vec<SearchHit>, RepositoryError> {
     // 召回的池子要比要返回的多：重排要在更大的候选里挑。
-    let 池 = 召回池(query.limit);
+    let 池 = 召回池(query.limit, rerank.is_some());
     let 召回查询 = query.clone().with_limit(池);
 
     let 关键词 = search.search(&召回查询)?;
@@ -194,4 +203,28 @@ fn 重排(命中: Vec<SearchHit>, 重排器: &dyn RerankAdapter, 查询: &str) -
             命中
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 没有重排器时不多召回() {
+        assert_eq!(
+            召回池(10, false),
+            10,
+            "没重排器就按原来的条数召回，默认行为不能变"
+        );
+    }
+
+    #[test]
+    fn 有重排器时召回池更大() {
+        assert!(
+            召回池(10, true) > 10,
+            "重排要有得挑，池子得比结果大"
+        );
+        assert_eq!(召回池(1, true), 池下限, "至少这么多");
+        assert_eq!(召回池(1000, true), 池上限, "最多这么多");
+    }
 }
