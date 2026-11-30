@@ -98,10 +98,13 @@ push / PR → main
   这一步 `continue-on-error`，不会让流水线变红，差异条数记进汇总报告。
 - 两份日志一起上传（artifact 名 `lint-log`）。
 
-> 为什么 fmt 不设门禁：仓库现在的写法是手写的，**跟 rustfmt 有 625 处出入**
+> 为什么 fmt 不设门禁：仓库现在的写法是手写的，**跟 rustfmt 有 633 处出入**
 > （中文标识符按字宽算，rustfmt 按显示宽度算，两边对不齐；调 `max_width` 试过，
 > 50–200 都没有能一次对上的值）。硬卡 fmt 会让流水线当场变红，收益不抵代价。
-> 什么时候把这 625 处重排掉、正式设门禁，单独排一次。
+> 什么时候把这 633 处重排掉、正式设门禁，单独排一次。
+>
+> 这个数是 CI 上的实测值（rustfmt 1.100）：每次运行的报告里都会带上当次的差异条数。
+> 换工具链版本这个数会变，所以别把它当常量——以报告里的为准。
 
 ### audit —— 依赖漏洞审计
 
@@ -209,7 +212,7 @@ npm run desktop:build -- --ci --bundles deb
 2. **只跑 ubuntu-latest。** 这是个 Tauri 桌面应用，主力用户在 Windows 上，
    但流水线里没有任何 Windows / macOS 矩阵。前端测试跑在 jsdom 上，碰不到真实
    WebView 的差异。
-3. **rustfmt 没有门禁。** 仓库当前写法与 rustfmt 有 625 处出入，lint job 只报告不拦截。
+3. **rustfmt 没有门禁。** 仓库当前写法与 rustfmt 有 633 处出入（CI 实测），lint job 只报告不拦截。
    clippy 是门禁，fmt 不是。
 4. **没有覆盖率统计。** 1210 个 Rust 用例不少，但没人知道哪块没盖到。
 5. **守卫脚本自己没有测试。** `tools/check-docs-consistency.py` 有 1400 多行 Python，
