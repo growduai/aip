@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`a1b923a17ce17512b224db16885e01b090704288`
+- 提交：`fd09c86728450fc1a035f58de9da0702fcaa22df`
 - 分支：`main`
-- 运行：46378485022（第 1 次尝试）
-- 时间：2026-11-30T08:05:47Z
+- 运行：46387773699（第 1 次尝试）
+- 时间：2026-11-30T09:10:52Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,43 +13,6 @@
 
 ## docs-guard.log
 ```
-  PASS  kernel: P6 交付里有「首次启动向导」
-  PASS  V1.2: 交付清单勾上了首次启动向导与单实例初始化
-  PASS  README: 专节里讲了「实例锁」
-  PASS  README: 专节里讲了「首次启动向导」
-  PASS  README: 专节里讲了「instance.lock」
-  PASS  手册: 讲了「instance.lock」
-  PASS  手册: 讲了「首次启动向导」
-  PASS  代码: 锁文件名就是 instance.lock
-
-[19] P6 升级契约（迁移失败要有恢复路径）
-  PASS  kernel: P6 交付里有「升级机制」
-  PASS  kernel: P6 交付里写了迁移失败的「恢复路径」
-  PASS  V1.2: 保留了「迁移失败时保留原数据库并提供恢复路径」
-  PASS  V1.2: 保留了「检查应用与数据库 schema 兼容性」
-  PASS  README: 讲了 schema 兼容性检查
-  PASS  手册: 讲了迁移失败怎么办
-
-[20] 顶栏入口契约（备份能点，帮助说清真实原因）
-  PASS  README: 讲了顶栏的一键备份
-  PASS  手册: 讲了顶栏的一键备份
-  PASS  手册: 不再说顶栏备份入口是禁用的
-  PASS  手册: 写明帮助入口的真实原因
-
-[21] 内置技能契约（新实例开箱就有技能）
-  PASS  V1.2: 交付清单勾上了「Agent Runtime 与至少两个可用 Skill」
-  PASS  README: 讲了内置技能
-  PASS  手册: 讲了内置技能
-  PASS  代码: 桌面壳会种下内置技能
-  PASS  代码: 有内置技能 knowledge-qa
-  PASS  代码: 有内置技能 tech-article
-
-[22] 源码编码（前端与脚本不能有替换字符）
-  PASS  源码: 没有替换字符
-
-[23] V1.0 交付清单（勾上的项代码里要有实现）
-  PASS  README: 「macOS 桌面安装包（首发平台）」写明未完成
-  PASS  README: 「v-people 桌面应用源代码和可构建工程」标成已完成
   PASS  代码: 「v-people 桌面应用源代码和可构建工程」有 name = "v-people-desktop"（apps/desktop/src-tauri/Cargo.toml）
   PASS  代码: 「v-people 桌面应用源代码和可构建工程」有 "productName"（apps/desktop/src-tauri/tauri.conf.json）
   PASS  README: 「首次启动向导和单实例初始化」标成已完成
@@ -132,13 +95,50 @@
   PASS  代码: 凭据文件是 TOML
   PASS  代码: 凭据文件不在实例目录里
 
-OK: 237 项检查全部通过
+[27] 站点与凭据（key 与站点要对上）
+  PASS  README: 写了「api.minimaxi.com」
+  PASS  README: 写了「api.minimax.io」
+  PASS  手册: 写了站点不对时的报错
+  PASS  手册: 写了余额不足时的报错
+  PASS  手册: 写了活体验证怎么跑
+  PASS  代码: 活体验证工具读凭据文件
+  PASS  代码: 活体验证与应用走同一条解析路
+  PASS  代码: 测试夹具用本地 mock
+  PASS  代码: 测试夹具覆盖了选出来的供应方
+
+[28] 备份包格式与恢复校验
+  PASS  手册: 写了「checksums.sha256」
+  PASS  手册: 写了「manifest.json」
+  PASS  手册: 写了备份包的结构（vpeople-backup.zip）
+  PASS  README: 说了备份包的格式
+  PASS  代码: 备份包里写校验和清单
+  PASS  代码: 恢复前核对校验和
+  PASS  代码: 恢复后检查产物引用的文件
+
+[29] 运维卫生（日志轮转与目录权限）
+  PASS  README: 说了日志会轮转
+  PASS  README: 说了目录权限
+  PASS  手册: 说了日志会轮转
+  PASS  手册: 说了目录权限
+  PASS  代码: 日志有单文件大小上限
+  PASS  代码: 日志有保留份数上限
+  PASS  代码: 日志会轮转
+  PASS  代码: 实例目录会收紧权限
+
+[30] 密钥存钥匙串（§11 的首选方案）
+  PASS  README: 写了钥匙串引用
+  PASS  手册: 写了怎么把密钥存进钥匙串
+  PASS  手册: 写了引用怎么写
+  PASS  代码: 能从钥匙串读密钥
+  PASS  代码: 用 security 命令行读钥匙串
+
+OK: 266 项检查全部通过
 ```
 
 ## rust-test.log
 ```
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 
 [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/vp-task-runtime/719505b67e900586/out/vp_task_runtime-719505b67e900586)
 
@@ -154,8 +154,8 @@ test 保存步骤要求步骤属于该任务 ... ok
 test 创建任务会落库 ... ok
 test 取消任务会记下取消状态 ... ok
 test 推进状态会落库 ... ok
-test 运行时错误能透出仓储失败 ... ok
 test 暂停任务会记下暂停状态 ... ok
+test 运行时错误能透出仓储失败 ... ok
 test 重试任务会计上重试次数 ... ok
 test 非法转移不改变状态也不落库 ... ok
 
@@ -279,9 +279,9 @@ transforming...
 rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
-[2mdist/[22m[2massets/[22m[35mindex-CG-psGT0.css  [39m[1m[2m 26.74 kB[22m[1m[22m[2m │ gzip:   4.43 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-B_ueFXnr.js   [39m[1m[2m348.52 kB[22m[1m[22m[2m │ gzip: 105.84 kB[22m
-[32m✓ built in 2.03s[39m
+[2mdist/[22m[2massets/[22m[35mindex-Bq9epdF6.css  [39m[1m[2m 26.91 kB[22m[1m[22m[2m │ gzip:   4.45 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-DEMZoFIj.js   [39m[1m[2m349.04 kB[22m[1m[22m[2m │ gzip: 105.99 kB[22m
+[32m✓ built in 1.36s[39m
 ```
 
 ## vitest.log
@@ -395,16 +395,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 263[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 154[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
-[2m      Tests [22m [1m[32m228 passed[39m[22m[90m (228)[39m
-[2m   Start at [22m 08:03:49
-[2m   Duration [22m 32.95s[2m (transform 933ms, setup 1.49s, collect 3.18s, tests 11.25s, environment 10.06s, prepare 3.08s)[22m
+[2m      Tests [22m [1m[32m230 passed[39m[22m[90m (230)[39m
+[2m   Start at [22m 09:08:50
+[2m   Duration [22m 19.99s[2m (transform 564ms, setup 815ms, collect 1.96s, tests 6.12s, environment 6.54s, prepare 1.74s)[22m
 
 ```
 
