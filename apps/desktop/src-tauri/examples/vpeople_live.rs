@@ -144,7 +144,7 @@ fn main() {
                     "  · {}（分数 {:.4}）{}",
                     一条.title,
                     一条.score,
-                    &一条.content.chars().take(28).collect::<String>()
+                    一条.content.chars().take(28).collect::<String>()
                 );
             }
             if 命中.is_empty() {
