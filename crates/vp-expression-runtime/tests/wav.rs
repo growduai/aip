@@ -114,8 +114,10 @@ fn 解析(字节: &[u8]) -> Wav<'_> {
     );
 
     let 采样 = 字节[文件头长度..]
-        .chunks_exact(2)
-        .map(|两字节| i16::from_le_bytes([两字节[0], 两字节[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|两字节| i16::from_le_bytes(*两字节))
         .collect();
 
     Wav {

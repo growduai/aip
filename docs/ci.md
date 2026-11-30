@@ -91,6 +91,9 @@ push / PR → main
 - 工具链 `stable`，额外装 `clippy`、`rustfmt` 两个组件。
 - **clippy 当门禁**：`cargo clippy --workspace --all-targets --locked -- -D warnings`，
   有告警直接红。仓库 13 个 crate 当前全部干净。
+  这道门禁第一次跑就抓出 7 处告警（clippy 1.100 新增的 `chunks_exact_to_as_chunks`
+  等），已经修掉了——所以**本地 clippy 版本要比 CI 老**也能过门禁：
+  本机 1.91 干净，CI 的 1.100 会红。改代码前先 `rustup update stable`。
 - **rustfmt 只报告不拦截**：`cargo fmt --all --check` 的差异写进 `rustfmt.log`，
   这一步 `continue-on-error`，不会让流水线变红，差异条数记进汇总报告。
 - 两份日志一起上传（artifact 名 `lint-log`）。
@@ -230,5 +233,9 @@ npm run desktop:build -- --ci --bundles deb
   两个 artifact 里同名文件会互相覆盖。
 - **忽略名单要写原因**：`.cargo/audit.toml` 里每一条都得写清楚为什么先放着，
   否则过几个月没人知道还能不能拖。
+- **`unused dependency` 警告别急着删**：每个 crate 都声明了 `vp-common`，
+  `crates/vp-application/tests/workspace_layout.rs` 的守卫要求这些依赖关系存在
+  （对应 `kernel.md` §8.1）。`vp-common` 现在还是空壳，所以 cargo 会说它没用——
+  这是预期的，别为了消警告把依赖删了，守卫会红。
 - **改完跑一遍守卫**：`python3 tools/check-docs-consistency.py --cross`。
   守卫会检查文档里的相对链接目标和源码标记，改了文档结构容易撞上。

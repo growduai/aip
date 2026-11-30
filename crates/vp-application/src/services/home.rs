@@ -158,7 +158,7 @@ impl<'a> HomeService<'a> {
         // 成长评分取最近一次有分数的评测：没评测过就老实没有。
         let mut 有分数的评测: Vec<&vp_domain::governance::Evaluation> =
             评测列表.iter().filter(|评测| 评测.score.is_some()).collect();
-        有分数的评测.sort_by(|左, 右| 右.created_at.cmp(&左.created_at));
+        有分数的评测.sort_by_key(|评测| std::cmp::Reverse(评测.created_at));
         let 成长评分 = 有分数的评测.first().and_then(|评测| 评测.score);
 
         Ok(HomeOverview {

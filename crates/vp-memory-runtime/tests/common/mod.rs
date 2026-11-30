@@ -77,7 +77,7 @@ impl MemoryRepository for 假记忆仓储 {
             })
             .cloned()
             .collect();
-        items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        items.sort_by_key(|项| std::cmp::Reverse(项.updated_at));
         if let Some(limit) = filter.limit {
             items.truncate(limit);
         }

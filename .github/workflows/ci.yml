@@ -214,8 +214,11 @@ jobs:
           cargo clippy --workspace --all-targets --locked -- -D warnings 2>&1 | tee clippy.log
 
       # 差异照样记下来，但不拦流水线。
+      # if: always() 是因为 clippy 挂了也得把 rustfmt 的差异记下来，
+      # 否则报告里这一栏永远是 skipped。
       - name: cargo fmt（只报告，不拦截）
         id: fmt
+        if: always()
         continue-on-error: true
         run: |
           set -o pipefail

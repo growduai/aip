@@ -128,7 +128,7 @@ impl PersonaRepository for 假人格仓储 {
             .filter(|release| release.person_id == person_id)
             .cloned()
             .collect();
-        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items.sort_by_key(|项| std::cmp::Reverse(项.created_at));
         Ok(items)
     }
 }
