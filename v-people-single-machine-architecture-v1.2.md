@@ -574,22 +574,29 @@ vpeople-backup.zip
 V1.0 是否完成，以以下实际软件产物为准：
 
 - [ ] macOS 桌面安装包（首发平台）
-- [ ] v-people 桌面应用源代码和可构建工程
+- [x] v-people 桌面应用源代码和可构建工程
 - [x] 首次启动向导和单实例初始化
-- [ ] SQLite schema 与 migration
-- [ ] 本地文件资产管理模块
-- [ ] Persona 编辑、版本发布和回滚
-- [ ] Chat 与本地会话历史
-- [ ] 文档导入、知识检索和来源展示
-- [ ] 长期记忆查看、确认、修订和删除
+- [x] SQLite schema 与 migration
+- [x] 本地文件资产管理模块
+- [x] Persona 编辑、版本发布和回滚
+- [x] Chat 与本地会话历史
+- [x] 文档导入、知识检索和来源展示
+- [x] 长期记忆查看、确认、修订和删除
 - [x] Agent Runtime 与至少两个可用 Skill
-- [ ] 任务列表、进度、取消、重试和恢复
-- [ ] Artifact 管理和 Provenance
-- [ ] Feedback Event 与 Change Proposal
-- [ ] 基础评测和人工审批
-- [ ] Provider 配置和隐私控制
+- [x] 任务列表、进度、取消、重试和恢复
+- [x] Artifact 管理和 Provenance
+- [x] Feedback Event 与 Change Proposal
+- [x] 基础评测和人工审批
+- [x] Provider 配置和隐私控制
 - [x] 完整备份、恢复和迁移
 - [x] 自动化测试、安装说明和用户手册
+
+> **macOS 桌面安装包是唯一没完成的一项。** 打包配置
+> （`apps/desktop/src-tauri/tauri.conf.json` 的 bundle targets）与签名说明
+> （`docs/ui-debugging-guide.md` §3.3）都就绪，但没有真正打出过安装包：
+> 签名与公证要证书，仓库里放不了。
+>
+> 其余 16 项已逐项核验，验收方式与证据见 README 的「V1.0 交付清单验收」。
 
 首发建议先完成 macOS；Windows/Linux 在桌面壳和文件系统适配稳定后再发布。若产品实际目标平台不同，应在开发启动前调整首发平台。
 

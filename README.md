@@ -285,6 +285,32 @@ tools/                    文档一致性校验脚本
 - 记忆事件类型固定六种（数据库 CHECK 约束），「判定为不冲突」这类裁决
   暂不落库，前端在会话内记住已忽略的冲突对。
 
+## V1.0 交付清单验收
+
+V1.0 是否完成，以 `v-people-single-machine-architecture-v1.2.md` §13 的清单为准。
+下面逐项写明**验的是什么**与**证据在哪儿**——清单不是许愿池，勾上的项
+在代码里都找得到对应的东西（文档守卫 [23] 逐项查）。
+
+| 清单项 | 状态 | 验收方式与证据 |
+|---|---|---|
+| v-people 桌面应用源代码和可构建工程 | 已完成 | `cargo build --workspace`、`npm run build`（`tsc --noEmit` + `vite build`）通过；`apps/desktop/src-tauri/tauri.conf.json` 的 bundle 配置齐全 |
+| SQLite schema 与 migration | 已完成 | `migrations/001_initial.sql`（31 张表）+ `002_task_execution_options.sql`；`crates/vp-storage/tests/schema.rs` 断言表名与裁定清单逐名一致、恰好 31 张；迁移的幂等、失败回滚、不留半截表都有测试 |
+| 本地文件资产管理模块 | 已完成 | 资产目录 `data/assets/{imports,knowledge,voices,visuals,images,audio,video,artifacts}`；`FileIdentityAssetRepository` 与 `tests/identity_asset.rs`；命令 `list_identity_assets`、`export_artifact`、`import_knowledge_file` |
+| Persona 编辑、版本发布和回滚 | 已完成 | 命令 `save_persona_draft`、`publish_persona`、`rollback_persona`、`list_persona_versions`、`compare_persona_versions`；桌面 9 例 + `persona_service` |
+| Chat 与本地会话历史 | 已完成 | 命令 `create_conversation`、`list_conversations`、`list_messages`、`send_message`；表 `conversations`/`messages`；桌面 11 例 + `chat_service` |
+| 文档导入、知识检索和来源展示 | 已完成 | 命令 `import_knowledge`、`import_knowledge_file`、`search_knowledge`、`review_knowledge`、`reindex_knowledge`、`delete_knowledge`；表 `knowledge_items`/`knowledge_chunks`/`knowledge_sources` 与 FTS5 索引；桌面 13 例 |
+| 长期记忆查看、确认、修订和删除 | 已完成 | 命令 `list_memories`、`propose_memory`、`confirm_memory`、`reject_memory`、`revise_memory`、`expire_memory`、`merge_memory`、`list_memory_events`/`list_memory_sources`；**「删除」= 过期**：kernel 的记忆生命周期里没有物理删除态 |
+| 任务列表、进度、取消、重试和恢复 | 已完成 | 命令 `list_tasks`、`get_task_detail`、`pause_task`、`resume_task`、`cancel_task`、`retry_task`、`recover_tasks`、`delete_task`；12 态状态机；桌面 13 例 |
+| Artifact 管理和 Provenance | 已完成 | 命令 `list_artifacts`、`get_artifact_provenance`、`read_artifact_content`、`export_artifact`；表 `artifacts`/`provenance`；桌面 17 例 |
+| Feedback Event 与 Change Proposal | 已完成 | 命令 `record_governance_feedback`、`submit_answer_feedback`、`submit_artifact_feedback`、`generate_proposal_from_feedback`、`create_governance_proposal`、`list_governance_proposals`；表 `feedback_events`/`change_proposals`；桌面 16 例 |
+| 基础评测和人工审批 | 已完成（只覆盖文本） | 命令 `submit_proposal_evaluation`、`list_governance_evaluations`、`approve_governance_proposal`、`publish_governance_proposal`、`rollback_governance_release`、`list_governance_audit_events`；八个评测集。**边界**：多模态一致、事实准确、来源可溯在本机标「不适用」 |
+| Provider 配置和隐私控制 | 已完成 | 命令 `list_provider_configs`、`save_provider_config`、`list_model_profiles`、`save_model_profile`、`get_capability_config`、`set_capability_switch`；L0/L1 恒开不可关，L2 语义核验默认关闭 |
+| 首次启动向导和单实例初始化 | 已完成 | 实例锁 `crates/vp-storage/src/instance_lock.rs`；向导 `crates/vp-storage/src/setup.rs` 与前端 `SetupWizard.tsx` |
+| Agent Runtime 与至少两个可用 Skill | 已完成 | 三个内置技能开箱即有（`种下内置技能`）；技能链路 `SkillService::挑技能` 按工作流挑 |
+| 完整备份、恢复和迁移 | 已完成 | `crates/vp-storage/src/backup.rs`（一致快照 + 待恢复区）与 `migrate.rs`；恢复前查 schema 兼容性，迁移失败给出恢复路径 |
+| 自动化测试、安装说明和用户手册 | 已完成 | 115 个测试二进制、1111 个用例全绿；`docs/ui-debugging-guide.md` 覆盖环境准备、启动、打包与排障 |
+| macOS 桌面安装包（首发平台） | **未完成** | 打包配置与手册 §3.3 就绪，但**没产出过安装包**：签名与公证要证书，仓库里放不了 |
+
 ## 环境要求
 
 Rust 1.90+、Node.js 20+（开发实测 25.7）、npm 10+。
