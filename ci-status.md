@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`46ccafcead83159b05cc6826d7a0b4bdabbd6741`
+- 提交：`f57428585c8a40eaa4638df5c8cb8c93b29efbde`
 - 分支：`main`
-- 运行：46467747157（第 1 次尝试）
-- 时间：2026-11-30T16:59:00Z
+- 运行：46469833054（第 1 次尝试）
+- 时间：2026-11-30T17:10:33Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,13 +13,6 @@
 
 ## docs-guard.log
 ```
-  PASS  手册: 写了站点不对时的报错
-  PASS  手册: 写了余额不足时的报错
-  PASS  手册: 写了活体验证怎么跑
-  PASS  代码: 活体验证工具读凭据文件
-  PASS  代码: 活体验证与应用走同一条解析路
-  PASS  代码: 测试夹具用本地 mock
-  PASS  代码: 测试夹具覆盖了选出来的供应方
 
 [28] 备份包格式与恢复校验
   PASS  手册: 写了「checksums.sha256」
@@ -132,13 +125,20 @@
   PASS  ui.md: 写了技能详情
   PASS  ui.md: 写了契约与版本历史
 
-OK: 338 项检查全部通过
+[38] 沉淀的技能默认停用（不抢正常对话）
+  PASS  代码: 沉淀出来的技能默认停用
+  PASS  代码: 主界面把停用的技能也列出来
+  PASS  代码: 技能详情说得清启用还是停用
+  PASS  kernel.md: 写了沉淀的技能默认停用
+  PASS  ui.md: 写了停用的技能怎么显示
+
+OK: 343 项检查全部通过
 ```
 
 ## rust-test.log
 ```
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 
 [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/vp-task-runtime/719505b67e900586/out/vp_task_runtime-719505b67e900586)
 
@@ -280,8 +280,8 @@ rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-Bq9epdF6.css  [39m[1m[2m 26.91 kB[22m[1m[22m[2m │ gzip:   4.45 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-BfKju1iS.js   [39m[1m[2m357.92 kB[22m[1m[22m[2m │ gzip: 108.42 kB[22m
-[32m✓ built in 1.69s[39m
+[2mdist/[22m[2massets/[22m[36mindex-CiZyZDtn.js   [39m[1m[2m358.14 kB[22m[1m[22m[2m │ gzip: 108.47 kB[22m
+[32m✓ built in 1.64s[39m
 ```
 
 ## vitest.log
@@ -395,16 +395,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 225[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 221[2mms[22m[39m
  [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
  [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
  [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
-[2m      Tests [22m [1m[32m236 passed[39m[22m[90m (236)[39m
-[2m   Start at [22m 16:57:24
-[2m   Duration [22m 28.15s[2m (transform 859ms, setup 1.21s, collect 2.81s, tests 9.11s, environment 9.15s, prepare 2.42s)[22m
+[2m      Tests [22m [1m[32m237 passed[39m[22m[90m (237)[39m
+[2m   Start at [22m 17:08:19
+[2m   Duration [22m 26.18s[2m (transform 815ms, setup 1.04s, collect 2.70s, tests 9.00s, environment 7.86s, prepare 2.40s)[22m
 
 ```
 
