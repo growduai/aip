@@ -12,6 +12,7 @@ use vp_domain::knowledge::SearchQuery;
 use vp_domain::ports::{ArtifactRepository, EmbeddingRepository, KnowledgeSearchRepository};
 use vp_expression_runtime::{AssetBundle, ExpressionRequest, ExpressionRuntime};
 use vp_provider::embedding::EmbeddingAdapter;
+use vp_provider::rerank::RerankAdapter;
 use vp_provider::ModelAdapter;
 
 /// 知识检索工具。
@@ -24,6 +25,8 @@ pub struct 知识检索工具<'a> {
     embeddings: Option<&'a dyn EmbeddingRepository>,
     /// 嵌入模型。没挂上就没有向量。
     embedding: Option<&'a dyn EmbeddingAdapter>,
+    /// 重排器。没挂上就没有精排。
+    rerank: Option<&'a dyn RerankAdapter>,
 }
 
 impl<'a> 知识检索工具<'a> {
@@ -32,6 +35,7 @@ impl<'a> 知识检索工具<'a> {
             search,
             embeddings: None,
             embedding: None,
+            rerank: None,
         }
     }
 
@@ -46,6 +50,15 @@ impl<'a> 知识检索工具<'a> {
     ) -> Self {
         self.embeddings = Some(embeddings);
         self.embedding = Some(embedding);
+        self
+    }
+
+    /// 挂上重排器。
+    ///
+    /// 对话里的检索要跟知识页的检索**一样**：知识页精排了，聊天里
+    /// 没精排，同一个问题两个地方给的答案就不一样。
+    pub fn with_rerank(mut self, rerank: &'a dyn RerankAdapter) -> Self {
+        self.rerank = Some(rerank);
         self
     }
 }
@@ -71,6 +84,7 @@ impl Tool<'_> for 知识检索工具<'_> {
             self.search,
             self.embeddings,
             self.embedding,
+            self.rerank,
             &query,
         )
         .map_err(|e| ToolError::Failed {

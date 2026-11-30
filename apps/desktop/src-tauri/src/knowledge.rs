@@ -123,8 +123,7 @@ pub fn list_knowledge(state: State<'_, AppState>) -> Result<Vec<KnowledgeItem>, 
 /// 列出当前数字人的全部知识条目。
 pub fn list_knowledge_of(state: &AppState) -> Result<Vec<KnowledgeItem>, String> {
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
-        .with_embeddings(&*repos.embeddings, &*state.embedding);
+    let service = 知识服务(&repos, state);
     let person_id = state.instance.person_id.clone();
 
     service
@@ -147,8 +146,7 @@ pub fn import_knowledge_of(
     request: ImportKnowledgeRequest,
 ) -> Result<ImportKnowledgeOutcome, String> {
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
-        .with_embeddings(&*repos.embeddings, &*state.embedding);
+    let service = 知识服务(&repos, state);
     let person_id = state.instance.person_id.clone();
 
     let outcome = service
@@ -210,8 +208,7 @@ pub fn import_knowledge_file_of(
         .unwrap_or_else(|| format!("file://{}", 资产路径.display()));
 
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
-        .with_embeddings(&*repos.embeddings, &*state.embedding);
+    let service = 知识服务(&repos, state);
     let person_id = state.instance.person_id.clone();
 
     let 结局 = service
@@ -311,8 +308,7 @@ pub fn search_knowledge_of(
     limit: Option<usize>,
 ) -> Result<Vec<SearchHit>, String> {
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
-        .with_embeddings(&*repos.embeddings, &*state.embedding);
+    let service = 知识服务(&repos, state);
     let person_id = state.instance.person_id.clone();
 
     service
@@ -332,8 +328,7 @@ pub fn delete_knowledge(
 /// 删除知识条目。
 pub fn delete_knowledge_of(state: &AppState, knowledge_id: String) -> Result<(), String> {
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
-        .with_embeddings(&*repos.embeddings, &*state.embedding);
+    let service = 知识服务(&repos, state);
     service.remove(&knowledge_id).map_err(to_string)
 }
 
@@ -356,8 +351,7 @@ pub fn review_knowledge_of(
     editor_id: Option<String>,
 ) -> Result<KnowledgeItem, String> {
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
-        .with_embeddings(&*repos.embeddings, &*state.embedding);
+    let service = 知识服务(&repos, state);
     let editor = editor_id.unwrap_or_else(|| "user".to_string());
     service
         .human_review(&knowledge_id, approved, &editor)
@@ -373,13 +367,24 @@ pub fn reindex_knowledge(state: State<'_, AppState>) -> Result<(), String> {
 /// 重建全文索引。
 pub fn reindex_knowledge_of(state: &AppState) -> Result<(), String> {
     let repos = lock(state)?;
-    let service = KnowledgeService::new(&*repos.knowledge, &*repos.knowledge_search)
-        .with_embeddings(&*repos.embeddings, &*state.embedding);
+    let service = 知识服务(&repos, state);
     let person_id = state.instance.person_id.clone();
     service.reindex(&person_id).map_err(to_string)?;
     // 全文索引重建了，向量也得跟着重建：换了嵌入模型或维度就变了。
     service.重建向量(&person_id).map_err(to_string)?;
     Ok(())
+}
+
+/// 造一个知识服务：挂上向量那路，重排器有就挂上。
+///
+/// 没有重排器也没关系：没重排的检索照样能用，只是顺序还是融合后的名次。
+fn 知识服务<'a>(仓储: &'a Repos<'a>, state: &'a AppState) -> KnowledgeService<'a> {
+    let 服务 = KnowledgeService::new(&*仓储.knowledge, &*仓储.knowledge_search)
+        .with_embeddings(&*仓储.embeddings, &*state.embedding);
+    match state.rerank.as_deref() {
+        Some(重排) => 服务.with_rerank(重排),
+        None => 服务,
+    }
 }
 
 /// 锁住知识与检索仓储。

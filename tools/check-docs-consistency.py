@@ -1299,6 +1299,63 @@ def check_vector_retrieval_contract(root: Path, files: dict[str, str], rep: Repo
         rep.check(False, "代码: 存在 crates/vp-storage/src/repository/embedding.rs")
 
 
+def check_rerank_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """重排：接进检索了、默认不开、坏了不致命。
+
+    依据 `kernel.md` §2.7.6 第二阶段的最后一项（Rerank）。
+
+    盯三件事：
+    - **MiniMax 没有重排端点**：文档得说清用的是对话模型，不能让人
+      以为有个专门的精排接口
+    - **默认不开**：重排要调模型，每次检索多一次调用
+    - **坏了不致命**：重排器报错就退回融合后的顺序
+    """
+    print("\n[32] 重排（接进检索了、默认不开、坏了不致命）")
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+
+    rep.check("MINIMAX_RERANK" in readme, "README: 写了怎么开重排")
+    rep.check("MINIMAX_RERANK" in guide, "手册: 写了怎么开重排")
+    rep.check(
+        "没有重排端点" in guide,
+        "手册: 说了 MiniMax 没有重排端点",
+        "不说清楚就让人以为有个专门的精排接口",
+    )
+
+    # 适配器：接口 + 两个实现（远程与本机）。
+    重排 = root / "crates" / "vp-provider" / "src" / "rerank.rs"
+    if 重排.exists():
+        内容 = 重排.read_text(encoding="utf-8")
+        rep.check("pub trait RerankAdapter" in 内容, "代码: 有重排适配器接口")
+        rep.check("pub struct MiniMaxRerank" in 内容, "代码: 有用对话模型重排的实现")
+        rep.check("pub struct LocalRerank" in 内容, "代码: 有本机确定性重排的实现")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-provider/src/rerank.rs")
+
+    # 应用层：召回池 + 重排 + 坏了不致命。
+    检索 = root / "crates" / "vp-application" / "src" / "services" / "retrieval.rs"
+    if 检索.exists():
+        内容 = 检索.read_text(encoding="utf-8")
+        rep.check("fn 重排(" in 内容, "代码: 应用层有重排这一步")
+        rep.check("fn 召回池(" in 内容, "代码: 召回池比返回条数大")
+        rep.check(
+            "Err(_) => return 命中" in 内容,
+            "代码: 重排坏了就退回原来的顺序",
+            "精排失败不该把检索带坏",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/retrieval.rs")
+
+    # 桌面壳：重排有开关，默认不选。
+    壳 = root / "apps" / "desktop" / "src-tauri" / "src" / "provider.rs"
+    if 壳.exists():
+        内容 = 壳.read_text(encoding="utf-8")
+        rep.check("pub fn 选重排器(" in 内容, "代码: 桌面壳会选重排器")
+        rep.check("重排开关变量" in 内容, "代码: 重排有开关")
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/provider.rs")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1346,6 +1403,7 @@ def main() -> int:
         check_ops_hygiene_contract(root, files, rep)
         check_keychain_contract(root, files, rep)
         check_vector_retrieval_contract(root, files, rep)
+        check_rerank_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

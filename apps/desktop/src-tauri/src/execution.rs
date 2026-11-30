@@ -101,6 +101,7 @@ pub(crate) fn 组装环境<'a>(
         text_provider: &*state.text_provider,
         embeddings: Some(&*仓储.embeddings),
         embedding: Some(&*state.embedding),
+        rerank: state.rerank.as_deref(),
         assets_dir: state.assets_dir.clone(),
     }
 }

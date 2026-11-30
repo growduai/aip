@@ -76,6 +76,7 @@ fn 创作任务能建出来并跑完() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        rerank: None,
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -117,6 +118,7 @@ fn 创作完会有产物落盘并带上溯源() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        rerank: None,
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -173,6 +175,7 @@ fn 我的作品能列出产物() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        rerank: None,
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -233,6 +236,7 @@ fn 知识快照会记下当时的条目() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        rerank: None,
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -284,6 +288,7 @@ fn 空的创作要求会被拒绝() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        rerank: None,
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -319,6 +324,7 @@ fn 跑不存在的任务会报错() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        rerank: None,
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);

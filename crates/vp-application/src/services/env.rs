@@ -13,6 +13,7 @@ use vp_domain::ports::{
 };
 use vp_persona_runtime::runtime::PersonaRuntime;
 use vp_provider::embedding::EmbeddingAdapter;
+use vp_provider::rerank::RerankAdapter;
 use vp_provider::ModelAdapter;
 
 /// 提示模板版本。
@@ -64,6 +65,8 @@ pub struct ExecutionEnv<'a> {
     pub embeddings: Option<&'a dyn EmbeddingRepository>,
     /// 嵌入模型：把文本变成向量。
     pub embedding: Option<&'a dyn EmbeddingAdapter>,
+    /// 重排器：把召回的候选重新排一遍。没挂上就没有精排。
+    pub rerank: Option<&'a dyn RerankAdapter>,
     /// 产物落盘的资产目录。
     pub assets_dir: PathBuf,
 }
@@ -74,11 +77,14 @@ impl ExecutionEnv<'_> {
     /// 环境里挂着向量那路就一起挂上——对话与创作里的检索要跟知识页
     /// 的检索**一样**：否则同一个问题，知识页查得到、聊天里查不到。
     pub fn 知识检索工具(&self) -> crate::services::tools::知识检索工具<'_> {
-        let 工具 = crate::services::tools::知识检索工具::new(self.knowledge_search);
-        match (self.embeddings, self.embedding) {
-            (Some(仓储), Some(模型)) => 工具.with_embeddings(仓储, 模型),
-            _ => 工具,
+        let mut 工具 = crate::services::tools::知识检索工具::new(self.knowledge_search);
+        if let (Some(仓储), Some(模型)) = (self.embeddings, self.embedding) {
+            工具 = 工具.with_embeddings(仓储, 模型);
         }
+        if let Some(重排) = self.rerank {
+            工具 = 工具.with_rerank(重排);
+        }
+        工具
     }
 
     /// 当前供应方与模型的标识。

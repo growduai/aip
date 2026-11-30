@@ -402,3 +402,85 @@ fn 嵌入的密钥也要能从凭据文件取() {
     );
     assert_eq!(嵌入.model_id(), "embo-01");
 }
+
+// ---- 重排器：默认不开，开了才选 ----
+
+#[test]
+fn 没开开关就没有重排器() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_API_KEY", "sk-测试");
+    环境.设("MINIMAX_BASE_URL", "https://example.invalid/v1");
+
+    let 重排 = v_people_desktop_lib::provider::选重排器(&仓储, &环境, &凭据::default());
+
+    assert!(
+        重排.is_none(),
+        "重排要调模型，默认不开：不能每次检索都白掏一次钱"
+    );
+}
+
+#[test]
+fn 开了开关且有凭据就有重排器() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_API_KEY", "sk-测试");
+    环境.设("MINIMAX_BASE_URL", "https://example.invalid/v1");
+    环境.设("MINIMAX_RERANK", "1");
+
+    let 重排 = v_people_desktop_lib::provider::选重排器(&仓储, &环境, &凭据::default())
+        .expect("开了开关就该有重排器");
+
+    assert_eq!(重排.provider_id(), MINIMAX_PROVIDER_ID, "用的是同一家的供应方");
+    assert_eq!(重排.model_id(), "MiniMax-M3.1-Flash", "默认用文本模型重排");
+}
+
+#[test]
+fn 设了重排模型就用那个模型() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_API_KEY", "sk-测试");
+    环境.设("MINIMAX_BASE_URL", "https://example.invalid/v1");
+    环境.设("MINIMAX_RERANK_MODEL", "MiniMax-M3");
+
+    let 重排 = v_people_desktop_lib::provider::选重排器(&仓储, &环境, &凭据::default())
+        .expect("设了重排模型就等于开了");
+
+    assert_eq!(重排.model_id(), "MiniMax-M3", "用指定的模型重排");
+}
+
+#[test]
+fn 开了开关但没凭据就没有重排器() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_RERANK", "1");
+
+    let 重排 = v_people_desktop_lib::provider::选重排器(&仓储, &环境, &凭据::default());
+
+    assert!(
+        重排.is_none(),
+        "没有端点与密钥就不重排：不能拿猜的密钥去调远程"
+    );
+}
+
+#[test]
+fn 重排器的诊断输出里不能有密钥() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_API_KEY", "sk-不能漏出去");
+    环境.设("MINIMAX_BASE_URL", "https://example.invalid/v1");
+    环境.设("MINIMAX_RERANK", "1");
+
+    let 重排 = v_people_desktop_lib::provider::选重排器(&仓储, &环境, &凭据::default())
+        .expect("开了开关就该有重排器");
+
+    assert!(
+        !format!("{重排:?}").contains("sk-不能漏出去"),
+        "诊断输出里不能有密钥"
+    );
+}

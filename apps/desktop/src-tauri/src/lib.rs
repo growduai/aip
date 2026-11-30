@@ -28,6 +28,7 @@ use std::sync::Mutex;
 use tauri::Manager;
 use vp_provider::adapter::ModelAdapter;
 use vp_provider::embedding::EmbeddingAdapter;
+use vp_provider::rerank::RerankAdapter;
 use vp_provider::MockProvider;
 use vp_storage::bootstrap::{database_path, ensure_instance, InstanceInfo};
 use vp_storage::instance_lock::InstanceLock;
@@ -109,6 +110,12 @@ pub struct AppState {
     /// 没配就还是本地 mock。分开两个供应方，产物溯源里的
     /// 「用了哪个供应方」才不是假的（`kernel.md` §2.3.3）。
     pub text_provider: Box<dyn ModelAdapter>,
+    /// 重排器：把召回的候选重新排一遍。
+    ///
+    /// **默认没有**：重排要调模型，每次检索多一次调用。
+    /// 设了 `MINIMAX_RERANK=1` 或 `MINIMAX_RERANK_MODEL` 才有
+    /// （`provider::选重排器`）。
+    pub rerank: Option<Box<dyn RerankAdapter>>,
     /// 产物落盘目录。
     pub assets_dir: PathBuf,
     /// 导出目录：作品从这里被拷出去，原件不动。
@@ -187,6 +194,7 @@ impl AppState {
             provider: MockProvider::new(),
             text_provider: provider::选文本供应方从(&settings, &环境, &凭据),
             embedding: provider::选嵌入模型(&环境, &凭据),
+            rerank: provider::选重排器(&settings, &环境, &凭据),
             assets_dir: 产物目录(root),
             exports_dir: root.join("data").join("exports"),
             skills: Mutex::new(skills),

@@ -13,6 +13,7 @@ use vp_domain::ports::{
     EmbeddingRepository, KnowledgeRepository, KnowledgeSearchRepository, RepositoryError,
 };
 use vp_provider::embedding::{EmbeddingAdapter, 嵌入用途};
+use vp_provider::rerank::RerankAdapter;
 use vp_knowledge_runtime::parser::{parse_bytes, DocumentFormat, ParseError};
 use vp_knowledge_runtime::{
     ImportOutcome, ImportRequest, KnowledgeError as RuntimeError, KnowledgeRuntime,
@@ -87,6 +88,8 @@ pub struct KnowledgeService<'a> {
     embeddings: Option<&'a dyn EmbeddingRepository>,
     /// 嵌入模型。没挂上就没有向量。
     embedding: Option<&'a dyn EmbeddingAdapter>,
+    /// 重排器。没挂上就没有精排，顺序还是融合后的名次。
+    rerank: Option<&'a dyn RerankAdapter>,
 }
 
 impl<'a> KnowledgeService<'a> {
@@ -99,7 +102,17 @@ impl<'a> KnowledgeService<'a> {
             search,
             embeddings: None,
             embedding: None,
+            rerank: None,
         }
+    }
+
+    /// 挂上重排器。
+    ///
+    /// 检索从「两路融合」变成「两路融合 + 一次精排」。挂不上就还是
+    /// 融合后的顺序——重排是可选的，不该变成检索的必要条件。
+    pub fn with_rerank(mut self, rerank: &'a dyn RerankAdapter) -> Self {
+        self.rerank = Some(rerank);
+        self
     }
 
     /// 挂上向量仓储与嵌入模型。
@@ -190,6 +203,7 @@ impl<'a> KnowledgeService<'a> {
             self.search,
             self.embeddings,
             self.embedding,
+            self.rerank,
             &查询,
         )?)
     }

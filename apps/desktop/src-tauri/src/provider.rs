@@ -21,6 +21,7 @@ use vp_domain::ports::SettingsRepository;
 use vp_provider::adapter::ModelAdapter;
 use vp_provider::embedding::{EmbeddingAdapter, LocalEmbedding, MiniMaxEmbedding};
 use vp_provider::minimax::{协议形状, MiniMaxProvider, MINIMAX_DEFAULT_MODEL_ID};
+use vp_provider::rerank::{MiniMaxRerank, RerankAdapter};
 use vp_provider::MockProvider;
 use vp_storage::repository::OwnedSettingsRepository;
 
@@ -48,6 +49,16 @@ pub const 嵌入模型变量: &str = "MINIMAX_EMBEDDING_MODEL";
 ///
 /// 猜错形状会 404，所以留一个显式的开关。
 pub const 形状变量: &str = "MINIMAX_API_SHAPE";
+
+/// 重排开关环境变量。
+///
+/// 重排要调模型，每次检索多一次调用——默认不开。
+pub const 重排开关变量: &str = "MINIMAX_RERANK";
+
+/// 重排模型环境变量。
+///
+/// 设了就等于开了重排，并且用这个模型重排。
+pub const 重排模型变量: &str = "MINIMAX_RERANK_MODEL";
 
 /// 环境取值快照。
 #[derive(Debug, Clone, Default)]
@@ -218,6 +229,53 @@ pub fn 选嵌入模型(环境: &环境取值, 凭据: &凭据) -> Box<dyn Embedd
     }
 
     Box::new(LocalEmbedding::new())
+}
+
+/// 选重排器。
+///
+/// **重排要调模型**，每次检索多一次调用：默认不开。
+/// 设了 `MINIMAX_RERANK=1` 就用文本模型重排；设了
+/// `MINIMAX_RERANK_MODEL` 就用那个模型重排（同时也等于开了）。
+///
+/// 拿不到端点或密钥就不重排：宁可少排一次，也不要拿猜的密钥去调远程。
+///
+/// **为什么用对话模型重排**：MiniMax 开放平台没有重排端点
+/// （只有对话、视频、图像、语音、音乐与文件管理），拿对话模型
+/// 当重排器是眼下唯一能接上真实供应方的路子。
+pub fn 选重排器(
+    settings: &OwnedSettingsRepository,
+    环境: &环境取值,
+    凭据: &凭据,
+) -> Option<Box<dyn RerankAdapter>> {
+    let 指定模型 = 环境
+        .读(重排模型变量)
+        .map(|值| 值.trim().to_string())
+        .filter(|值| !值.is_empty());
+    let 开关 = 环境
+        .读(重排开关变量)
+        .map(|值| {
+            matches!(
+                值.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "on" | "yes"
+            )
+        })
+        .unwrap_or(false);
+    // 没开就别建：重排不是检索的必要条件。
+    if 指定模型.is_none() && !开关 {
+        return None;
+    }
+
+    let 配置 = settings
+        .load_provider(MINIMAX_PROVIDER_ID)
+        .ok()
+        .flatten()
+        .filter(|配置| 配置.enabled);
+    let 参数 = 解析供应方参数(配置.as_ref(), 环境, 凭据)?;
+
+    let 重排模型 = 指定模型.unwrap_or_else(|| 选模型(settings, 环境, 凭据));
+    let 形状 = 选形状(&参数.端点, 环境);
+    let 供应方 = MiniMaxProvider::with_shape(参数.端点, 参数.密钥, 重排模型, 形状).ok()?;
+    Some(Box::new(MiniMaxRerank::new(Box::new(供应方))))
 }
 
 /// 选嵌入端点。
