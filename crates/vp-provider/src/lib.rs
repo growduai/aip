@@ -10,12 +10,14 @@ pub mod adapter;
 pub mod embedding;
 pub mod minimax;
 pub mod mock;
+pub mod rerank;
 
 pub use adapter::{
     GenerationRequest, GenerationResponse, ModelAdapter, ModelDescriptor, ProviderError, Usage,
 };
 pub use embedding::{EmbeddingAdapter, LocalEmbedding, MiniMaxEmbedding, 嵌入用途};
 pub use minimax::{MiniMaxProvider, MINIMAX_DEFAULT_MODEL_ID, MINIMAX_PROVIDER_ID};
+pub use rerank::{LocalRerank, MiniMaxRerank, RerankAdapter};
 pub use mock::{
     MockProvider, MOCK_AUDIO_MODEL_ID, MOCK_IMAGE_MODEL_ID, MOCK_MODEL_ID, MOCK_MODEL_VERSION,
     MOCK_PROVIDER_ID, MOCK_VIDEO_MODEL_ID,

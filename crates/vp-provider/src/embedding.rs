@@ -333,7 +333,9 @@ impl LocalEmbedding {
 ///
 /// 中文按字与相邻二字组切，英文与数字按空白切的小写词。
 /// 二字组让「解码」「逻辑解码」这种同义不同形的说法有一点重合。
-fn 词元(文本: &str) -> Vec<String> {
+///
+/// 重排那一路也用这个切法：两路对「词」的理解要一致。
+pub(crate) fn 词元(文本: &str) -> Vec<String> {
     let mut 结果 = Vec::new();
     let 字: Vec<char> = 文本.chars().filter(|c| !c.is_whitespace()).collect();
 
