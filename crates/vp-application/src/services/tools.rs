@@ -9,8 +9,9 @@ use std::path::PathBuf;
 use vp_agent_runtime::{Tool, ToolContext, ToolError, ToolOutput};
 use vp_domain::artifact::KnowledgeClaimRef;
 use vp_domain::knowledge::SearchQuery;
-use vp_domain::ports::{ArtifactRepository, KnowledgeSearchRepository};
+use vp_domain::ports::{ArtifactRepository, EmbeddingRepository, KnowledgeSearchRepository};
 use vp_expression_runtime::{AssetBundle, ExpressionRequest, ExpressionRuntime};
+use vp_provider::embedding::EmbeddingAdapter;
 use vp_provider::ModelAdapter;
 
 /// 知识检索工具。
@@ -19,11 +20,33 @@ use vp_provider::ModelAdapter;
 /// 所以它带幂等键，恢复时可以放心重来。
 pub struct 知识检索工具<'a> {
     search: &'a dyn KnowledgeSearchRepository,
+    /// 向量仓储。没挂上就只走关键词那路。
+    embeddings: Option<&'a dyn EmbeddingRepository>,
+    /// 嵌入模型。没挂上就没有向量。
+    embedding: Option<&'a dyn EmbeddingAdapter>,
 }
 
 impl<'a> 知识检索工具<'a> {
     pub fn new(search: &'a dyn KnowledgeSearchRepository) -> Self {
-        Self { search }
+        Self {
+            search,
+            embeddings: None,
+            embedding: None,
+        }
+    }
+
+    /// 挂上向量那路。
+    ///
+    /// 对话与创作里的检索要跟知识页的检索**一样**：
+    /// 否则同一个问题，知识页查得到、聊天里查不到。
+    pub fn with_embeddings(
+        mut self,
+        embeddings: &'a dyn EmbeddingRepository,
+        embedding: &'a dyn EmbeddingAdapter,
+    ) -> Self {
+        self.embeddings = Some(embeddings);
+        self.embedding = Some(embedding);
+        self
     }
 }
 
@@ -44,13 +67,16 @@ impl Tool<'_> for 知识检索工具<'_> {
         // 知识范围：用户选了就只检索这些分类，没选就什么都不限。
         let query = SearchQuery::for_retrieval(&context.request.person_id, input)
             .with_knowledge_types(context.request.knowledge_scope.clone());
-        let hits = self
-            .search
-            .search(&query)
-            .map_err(|e| ToolError::Failed {
-                name: "knowledge.search".to_string(),
-                reason: e.to_string(),
-            })?;
+        let hits = crate::services::retrieval::混合检索(
+            self.search,
+            self.embeddings,
+            self.embedding,
+            &query,
+        )
+        .map_err(|e| ToolError::Failed {
+            name: "knowledge.search".to_string(),
+            reason: e.to_string(),
+        })?;
 
         let mut 片段: Vec<String> = Vec::new();
         let mut 引用: Vec<KnowledgeClaimRef> = Vec::new();

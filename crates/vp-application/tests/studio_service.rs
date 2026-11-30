@@ -53,6 +53,9 @@ macro_rules! 实例 {
 fn 创作任务能建出来并跑完() {
     let (_dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -71,6 +74,8 @@ fn 创作任务能建出来并跑完() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -89,6 +94,9 @@ fn 创作任务能建出来并跑完() {
 fn 创作完会有产物落盘并带上溯源() {
     let (_dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -107,6 +115,8 @@ fn 创作完会有产物落盘并带上溯源() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -140,6 +150,9 @@ fn 创作完会有产物落盘并带上溯源() {
 fn 我的作品能列出产物() {
     let (_dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -158,6 +171,8 @@ fn 我的作品能列出产物() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -178,6 +193,9 @@ fn 我的作品能列出产物() {
 fn 知识快照会记下当时的条目() {
     let (_dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -213,6 +231,8 @@ fn 知识快照会记下当时的条目() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -241,6 +261,9 @@ fn 知识快照会记下当时的条目() {
 fn 空的创作要求会被拒绝() {
     let (_dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -259,6 +282,8 @@ fn 空的创作要求会被拒绝() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);
@@ -271,6 +296,9 @@ fn 空的创作要求会被拒绝() {
 fn 跑不存在的任务会报错() {
     let (_dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -289,6 +317,8 @@ fn 跑不存在的任务会报错() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: _dir.path().join("assets"),
     };
     let service = StudioService::new(&env);

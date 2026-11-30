@@ -397,11 +397,14 @@ pub trait EmbeddingRepository {
     ///
     /// 只有维度与查询向量一致的向量参与比较：换了嵌入模型维度就变了，
     /// 混在一起比出来的数没有意义。
+    ///
+    /// **过滤条件与关键词那路一致**（生命周期、核验状态、知识分类）：
+    /// 用户选了「只检索技术笔记」，向量那路也得照办——
+    /// 两路过滤口径不一样，混出来的结果就没法看了。
     fn search_by_vector(
         &self,
-        person_id: &str,
-        query: &[f32],
-        limit: usize,
+        query: &SearchQuery,
+        vector: &[f32],
     ) -> Result<Vec<SearchHit>, RepositoryError>;
 
     /// 删掉某个条目的全部向量。

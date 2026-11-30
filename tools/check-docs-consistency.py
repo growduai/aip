@@ -1008,10 +1008,16 @@ def check_real_provider_contract(root: Path, files: dict[str, str], rep: Report)
     else:
         rep.check(False, "代码: 存在 crates/vp-storage/src/repository/embedding.rs")
 
+    # 应用层的知识检索必须走共用的混合检索。融合本身在 retrieval.rs 里，
+    # knowledge.rs 委托过去——查它有没有委托，比查函数在哪更贴近契约。
     知识服务 = root / "crates" / "vp-application" / "src" / "services" / "knowledge.rs"
     if 知识服务.exists():
         内容 = 知识服务.read_text(encoding="utf-8")
-        rep.check("fn 融合(" in 内容, "代码: 应用层把两路结果融合")
+        rep.check(
+            "retrieval::混合检索" in 内容,
+            "代码: 知识检索走共用的混合检索",
+            "绕开混合检索就等于只用关键词那路",
+        )
     else:
         rep.check(False, "代码: 存在 crates/vp-application/src/services/knowledge.rs")
 

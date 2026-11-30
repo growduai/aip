@@ -11,6 +11,11 @@ use vp_domain::ports::{EmbeddingRepository, KnowledgeRepository, PersonRepositor
 use vp_storage::repository::{SqliteEmbeddingRepository, SqliteKnowledgeRepository, SqlitePersonRepository};
 use vp_storage::sqlite::{apply_migrations, open_database};
 
+/// 造一条检索查询。
+fn 查询(person_id: &str) -> vp_domain::knowledge::SearchQuery {
+    vp_domain::knowledge::SearchQuery::for_retrieval(person_id, "测试")
+}
+
 fn 数据库() -> (tempfile::TempDir, rusqlite::Connection) {
     let dir = tempfile::tempdir().expect("创建临时目录");
     let conn = open_database(&dir.path().join("vpeople.sqlite")).expect("打开数据库");
@@ -94,7 +99,7 @@ fn 向量存下来能按相似度检索到() {
         .expect("保存向量");
 
     let 命中 = 向量仓储
-        .search_by_vector("v-people-growdu", &[0.9, 0.1], 10)
+        .search_by_vector(&查询("v-people-growdu"), &[0.9, 0.1])
         .expect("向量检索应当成功");
 
     assert_eq!(命中.len(), 2, "两条切片都该被检索到");
@@ -129,7 +134,7 @@ fn 维度对不上的向量不参与比较() {
 
     // 换了嵌入模型，维度就变了：老的向量不能和新查询混着比。
     let 命中 = 向量仓储
-        .search_by_vector("v-people-growdu", &[1.0, 0.0, 0.0], 10)
+        .search_by_vector(&查询("v-people-growdu"), &[1.0, 0.0, 0.0])
         .expect("向量检索应当成功");
 
     assert!(命中.is_empty(), "维度不一样就没有可比的结果");
@@ -154,7 +159,7 @@ fn 反方向的向量不算命中() {
         .expect("保存向量");
 
     let 命中 = 向量仓储
-        .search_by_vector("v-people-growdu", &[-1.0, 0.0], 10)
+        .search_by_vector(&查询("v-people-growdu"), &[-1.0, 0.0])
         .expect("向量检索应当成功");
 
     assert!(命中.is_empty(), "方向相反的片段不是「意思相近」");
@@ -181,7 +186,7 @@ fn 删掉条目会清掉它的向量() {
     向量仓储.delete_embeddings("k-1").expect("删向量");
 
     let 命中 = 向量仓储
-        .search_by_vector("v-people-growdu", &[1.0, 0.0], 10)
+        .search_by_vector(&查询("v-people-growdu"), &[1.0, 0.0])
         .expect("向量检索应当成功");
     assert!(命中.is_empty(), "删掉了就不该再命中");
 }
@@ -205,7 +210,7 @@ fn 别人的数字人不被检索到() {
         .expect("保存向量");
 
     let 命中 = 向量仓储
-        .search_by_vector("另一个人", &[1.0, 0.0], 10)
+        .search_by_vector(&查询("另一个人"), &[1.0, 0.0])
         .expect("向量检索应当成功");
     assert!(命中.is_empty(), "知识是按数字人分的");
 }
@@ -226,4 +231,40 @@ fn 切片不存在时保存向量会报错() {
     ));
 
     assert!(结果.is_err(), "没有这条切片就不能挂向量");
+}
+
+#[test]
+fn 向量检索也要按知识分类过滤() {
+    let (_dir, conn) = 数据库();
+    建人(&conn);
+    建条目与切片(&conn, "k-1");
+    let 向量仓储 = SqliteEmbeddingRepository::new(&conn);
+
+    向量仓储
+        .save_embedding(&EmbeddingRecord::new(
+            "k-1-c0",
+            "k-1",
+            "v-people-growdu",
+            "local",
+            "local-bag",
+            vec![1.0, 0.0],
+        ))
+        .expect("保存向量");
+
+    // 选了别的分类，就不该命中——两路过滤口径必须一样。
+    let mut 查询 = vp_domain::knowledge::SearchQuery::for_retrieval("v-people-growdu", "测试");
+    查询.knowledge_types = vec!["别的分类".into()];
+
+    let 命中 = 向量仓储
+        .search_by_vector(&查询, &[1.0, 0.0])
+        .expect("向量检索应当成功");
+    assert!(命中.is_empty(), "分类对不上就不该命中：{命中:?}");
+
+    // 分类对得上，就该命中。
+    let mut 查询 = vp_domain::knowledge::SearchQuery::for_retrieval("v-people-growdu", "测试");
+    查询.knowledge_types = vec!["技术笔记".into()];
+    let 命中 = 向量仓储
+        .search_by_vector(&查询, &[1.0, 0.0])
+        .expect("向量检索应当成功");
+    assert_eq!(命中.len(), 1, "分类对得上就该命中");
 }

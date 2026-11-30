@@ -117,6 +117,9 @@ fn 装身份资产(仓储: &FileIdentityAssetRepository) {
 fn 一次表达产出多个模态的产物() {
     let (dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -137,6 +140,8 @@ fn 一次表达产出多个模态的产物() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -161,6 +166,9 @@ fn 一次表达产出多个模态的产物() {
 fn 所有产物共享同一份内容中间层() {
     let (dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -181,6 +189,8 @@ fn 所有产物共享同一份内容中间层() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -209,6 +219,9 @@ fn 所有产物共享同一份内容中间层() {
 fn 内容中间层落盘了() {
     let (dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -229,6 +242,8 @@ fn 内容中间层落盘了() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -257,6 +272,9 @@ fn 内容中间层落盘了() {
 fn 溯源记着人格版本与知识快照() {
     let (dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -277,6 +295,8 @@ fn 溯源记着人格版本与知识快照() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -302,6 +322,9 @@ fn 溯源记着人格版本与知识快照() {
 fn 语音产物是真的wav() {
     let (dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -322,6 +345,8 @@ fn 语音产物是真的wav() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -346,6 +371,9 @@ fn 语音产物是真的wav() {
 fn 图像产物是真的png() {
     let (dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -366,6 +394,8 @@ fn 图像产物是真的png() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -393,6 +423,9 @@ fn 图像产物是真的png() {
 fn 授权过期时不出活() {
     let (dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -419,6 +452,8 @@ fn 授权过期时不出活() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -438,6 +473,9 @@ fn 授权过期时不出活() {
 fn 命中禁止范围时不出活() {
     let (dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -458,6 +496,8 @@ fn 命中禁止范围时不出活() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
@@ -477,6 +517,9 @@ fn 命中禁止范围时不出活() {
 fn 空要求不表达() {
     let (dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -497,6 +540,8 @@ fn 空要求不表达() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);

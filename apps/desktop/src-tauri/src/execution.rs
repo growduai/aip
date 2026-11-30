@@ -11,7 +11,8 @@ use std::sync::MutexGuard;
 use vp_application::services::env::ExecutionEnv;
 use vp_persona_runtime::runtime::PersonaRuntime;
 use vp_storage::repository::{
-    OwnedArtifactRepository, OwnedConversationRepository, OwnedKnowledgeRepository,
+    OwnedArtifactRepository, OwnedConversationRepository, OwnedEmbeddingRepository,
+    OwnedKnowledgeRepository,
     OwnedKnowledgeSearchRepository, OwnedMemoryRepository, OwnedPersonaRepository,
     OwnedSettingsRepository, OwnedSkillRepository, OwnedTaskRepository,
 };
@@ -35,6 +36,8 @@ pub(crate) struct 执行仓储<'a> {
     pub memory: MutexGuard<'a, OwnedMemoryRepository>,
     /// 配置仓储：模型档案要用。
     pub settings: MutexGuard<'a, OwnedSettingsRepository>,
+    /// 向量仓储：检索的向量那路要用。
+    pub embeddings: MutexGuard<'a, OwnedEmbeddingRepository>,
 }
 
 /// 锁住执行要用的全部仓储。
@@ -57,6 +60,7 @@ pub(crate) fn 锁执行仓储(state: &AppState) -> Result<执行仓储<'_>, Stri
     let skills = state.skills.lock().map_err(|_| "技能仓储不可用".to_string())?;
     let memory = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
     let settings = state.settings.lock().map_err(|_| "配置仓储不可用".to_string())?;
+    let embeddings = state.embeddings.lock().map_err(|_| "向量仓储不可用".to_string())?;
 
     Ok(执行仓储 {
         persona,
@@ -68,6 +72,7 @@ pub(crate) fn 锁执行仓储(state: &AppState) -> Result<执行仓储<'_>, Stri
         skills,
         memory,
         settings,
+        embeddings,
     })
 }
 
@@ -94,6 +99,8 @@ pub(crate) fn 组装环境<'a>(
         knowledge_search: &*仓储.knowledge_search,
         provider: &state.provider,
         text_provider: &*state.text_provider,
+        embeddings: Some(&*仓储.embeddings),
+        embedding: Some(&*state.embedding),
         assets_dir: state.assets_dir.clone(),
     }
 }

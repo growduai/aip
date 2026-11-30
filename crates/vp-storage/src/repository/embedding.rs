@@ -7,7 +7,7 @@
 //! 本机知识量也不大，把向量读上来算一遍更直白。
 
 use rusqlite::Connection;
-use vp_domain::knowledge::{EmbeddingRecord, SearchHit, 余弦相似度};
+use vp_domain::knowledge::{EmbeddingRecord, SearchHit, SearchQuery, 余弦相似度};
 use vp_domain::ports::{EmbeddingRepository, RepositoryError};
 
 /// SQLite 知识向量仓储。
@@ -52,34 +52,57 @@ impl EmbeddingRepository for SqliteEmbeddingRepository<'_> {
 
     fn search_by_vector(
         &self,
-        person_id: &str,
-        query: &[f32],
-        limit: usize,
+        query: &SearchQuery,
+        vector: &[f32],
     ) -> Result<Vec<SearchHit>, RepositoryError> {
-        if query.is_empty() || limit == 0 {
+        if vector.is_empty() || query.limit == 0 {
             return Ok(Vec::new());
         }
 
-        let mut stmt = self
-            .conn
-            .prepare(
-                "SELECT c.chunk_id, c.knowledge_id, i.title, c.content, c.seq,
-                        i.source_uri, i.source_locator, i.source_sha256, i.type, c.embedding
-                 FROM knowledge_chunks c
-                 JOIN knowledge_items i ON i.knowledge_id = c.knowledge_id
-                 WHERE i.person_id = ?1 AND c.embedding IS NOT NULL AND c.embedding_dim = ?2",
-            )
-            .map_err(storage_err)?;
+        // 过滤条件与关键词那路一致：生命周期、核验状态、知识分类。
+        let mut sql = String::from(
+            "SELECT c.chunk_id, c.knowledge_id, i.title, c.content, c.seq,
+                    i.source_uri, i.source_locator, i.source_sha256, i.type, c.embedding
+             FROM knowledge_chunks c
+             JOIN knowledge_items i ON i.knowledge_id = c.knowledge_id
+             WHERE i.person_id = ?1 AND c.embedding IS NOT NULL AND c.embedding_dim = ?2",
+        );
+        let mut 参数: Vec<rusqlite::types::Value> = vec![
+            rusqlite::types::Value::Text(query.person_id.clone()),
+            rusqlite::types::Value::Integer(vector.len() as i64),
+        ];
 
+        if let Some(生命周期) = query.lifecycle {
+            sql.push_str(" AND i.lifecycle = ?");
+            参数.push(rusqlite::types::Value::Text(生命周期.as_str().to_string()));
+        }
+        if let Some(状态) = query.verification_status {
+            sql.push_str(" AND i.verification_status = ?");
+            参数.push(rusqlite::types::Value::Text(状态.as_str().to_string()));
+        }
+        if !query.knowledge_types.is_empty() {
+            let 占位 = query
+                .knowledge_types
+                .iter()
+                .map(|_| "?".to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            sql.push_str(&format!(" AND i.type IN ({占位})"));
+            for 分类 in &query.knowledge_types {
+                参数.push(rusqlite::types::Value::Text(分类.clone()));
+            }
+        }
+
+        let mut stmt = self.conn.prepare(&sql).map_err(storage_err)?;
         let mut 行 = stmt
-            .query(rusqlite::params![person_id, query.len() as i64])
+            .query(rusqlite::params_from_iter(参数.iter()))
             .map_err(storage_err)?;
 
         let mut 结果: Vec<(f64, SearchHit)> = Vec::new();
         while let Some(row) = 行.next().map_err(storage_err)? {
             let 字节: Vec<u8> = row.get(9).map_err(storage_err)?;
             let 向量 = 解包(&字节);
-            let 相似度 = 余弦相似度(query, &向量);
+            let 相似度 = 余弦相似度(vector, &向量);
             // 负分不算命中：方向相反的片段不是「意思相近」。
             if 相似度 <= 0.0 {
                 continue;
@@ -95,7 +118,7 @@ impl EmbeddingRepository for SqliteEmbeddingRepository<'_> {
                 .partial_cmp(&左.0)
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
-        结果.truncate(limit);
+        结果.truncate(query.limit);
         Ok(结果.into_iter().map(|(_, 命中)| 命中).collect())
     }
 

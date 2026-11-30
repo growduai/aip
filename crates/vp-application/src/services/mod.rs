@@ -9,6 +9,7 @@ pub mod knowledge;
 pub mod memory;
 pub mod multimodal;
 pub mod persona;
+pub mod retrieval;
 pub mod settings;
 pub mod skill;
 pub mod studio;

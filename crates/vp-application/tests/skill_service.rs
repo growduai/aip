@@ -225,6 +225,9 @@ fn 跑任务时技能版本会绑进执行上下文() {
 
     let (dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
@@ -253,6 +256,8 @@ fn 跑任务时技能版本会绑进执行上下文() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: dir.path().join("assets"),
     };
     let 服务 = StudioService::new(&env).with_skills(&skill_repo);

@@ -194,8 +194,9 @@ fn 建向量时切片存的是内容不是标题() {
     assert_eq!(数量, 1, "一条切片一个向量");
 
     // 查向量表：挂的是切片的内容。
+    let 查询 = vp_domain::knowledge::SearchQuery::for_retrieval("v-people-growdu", "测试");
     let 命中 = 向量仓储
-        .search_by_vector("v-people-growdu", &[1.0, 0.0], 10)
+        .search_by_vector(&查询, &[1.0, 0.0])
         .expect("向量检索应当成功");
     assert!(!命中.is_empty(), "刚建的向量应当能查到");
 }

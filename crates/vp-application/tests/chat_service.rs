@@ -58,6 +58,9 @@ macro_rules! 实例 {
 fn 发一条消息会记下这一轮的两条消息() {
     let (_dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = PersonaRuntime::new(&persona_repo);
@@ -76,6 +79,8 @@ fn 发一条消息会记下这一轮的两条消息() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: _dir.path().join("assets"),
     };
     let service = ChatService::new(&env);
@@ -106,6 +111,9 @@ fn 发一条消息会记下这一轮的两条消息() {
 fn 第一条消息会定下会话标题() {
     let (_dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = PersonaRuntime::new(&persona_repo);
@@ -124,6 +132,8 @@ fn 第一条消息会定下会话标题() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: _dir.path().join("assets"),
     };
     let service = ChatService::new(&env);
@@ -146,6 +156,9 @@ fn 第一条消息会定下会话标题() {
 fn 对话会建出任务并冻结执行上下文() {
     let (_dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = PersonaRuntime::new(&persona_repo);
@@ -164,6 +177,8 @@ fn 对话会建出任务并冻结执行上下文() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: _dir.path().join("assets"),
     };
     let service = ChatService::new(&env);
@@ -242,6 +257,9 @@ fn 引用到的知识会跟着回答一起记下() {
         .expect("保存人格发布版本");
 
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
     let persona = PersonaRuntime::new(&persona_repo);
     let task_repo = SqliteTaskRepository::new(&conn);
     let artifact_repo = SqliteArtifactRepository::new(&conn);
@@ -256,6 +274,8 @@ fn 引用到的知识会跟着回答一起记下() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: dir.path().join("assets"),
     };
     let service = ChatService::new(&env);
@@ -281,6 +301,9 @@ fn 引用到的知识会跟着回答一起记下() {
 fn 对不存在的会话发消息会报错() {
     let (_dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = PersonaRuntime::new(&persona_repo);
@@ -299,6 +322,8 @@ fn 对不存在的会话发消息会报错() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: _dir.path().join("assets"),
     };
     let service = ChatService::new(&env);
@@ -311,6 +336,9 @@ fn 对不存在的会话发消息会报错() {
 fn 空消息会被拒绝() {
     let (_dir, conn) = 实例!();
     let provider = MockProvider::new();
+    // 向量那路也挂上：对话里的检索要走混合排序。
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let persona = PersonaRuntime::new(&persona_repo);
@@ -329,6 +357,8 @@ fn 空消息会被拒绝() {
         knowledge_search: &search_repo,
         provider: &provider,
         text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
         assets_dir: _dir.path().join("assets"),
     };
     let service = ChatService::new(&env);

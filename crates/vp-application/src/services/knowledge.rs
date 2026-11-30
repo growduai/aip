@@ -3,11 +3,11 @@
 //! 应用层通过仓储接口协调知识的导入、检索与治理，
 //! 并**不直接依赖具体存储实现**（`kernel.md` §8.1 约束 3）。
 
-use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use vp_domain::knowledge::{
-    EmbeddingRecord, KnowledgeFilter, KnowledgeItem, KnowledgeItemError, SearchHit, Sensitivity,
+    EmbeddingRecord, KnowledgeFilter, KnowledgeItem, KnowledgeItemError, SearchHit, SearchQuery,
+    Sensitivity,
 };
 use vp_domain::ports::{
     EmbeddingRepository, KnowledgeRepository, KnowledgeSearchRepository, RepositoryError,
@@ -185,23 +185,13 @@ impl<'a> KnowledgeService<'a> {
         text: &str,
         limit: usize,
     ) -> Result<Vec<SearchHit>, KnowledgeError> {
-        let 关键词 = self.runtime().retrieve(person_id, text, limit)?;
-
-        let (Some(仓储), Some(模型)) = (self.embeddings, self.embedding) else {
-            return Ok(关键词);
-        };
-
-        // 嵌入模型挂了不该让检索整个失败：退回关键词那条路。
-        let 查询向量 = match 模型.embed(&[text.to_string()], 嵌入用途::查询) {
-            Ok(向量) => 向量.into_iter().next().unwrap_or_default(),
-            Err(_) => return Ok(关键词),
-        };
-        if 查询向量.is_empty() {
-            return Ok(关键词);
-        }
-
-        let 向量命中 = 仓储.search_by_vector(person_id, &查询向量, limit)?;
-        Ok(融合(关键词, 向量命中, limit))
+        let 查询 = SearchQuery::for_retrieval(person_id, text).with_limit(limit);
+        Ok(crate::services::retrieval::混合检索(
+            self.search,
+            self.embeddings,
+            self.embedding,
+            &查询,
+        )?)
     }
 
     /// 给一个条目的切片算向量并存起来。
@@ -300,46 +290,3 @@ fn 文件名标题(文件名: &str) -> String {
     }
 }
 
-/// 融合两路命中。
-///
-/// **倒数排名融合（RRF）**：只看名次不看分数。
-/// 关键词的 BM25 分与向量的余弦相似度不是一个量纲（一个无上界、
-/// 一个在 -1 到 1 之间），直接相加没有意义；名次却可以比。
-/// 常数 60 是文献里的常用值：名次靠后的加分被压得足够扁，
-/// 但不为零——两路都排前面的片段要能赢过只有一路排前面的。
-fn 融合(关键词: Vec<SearchHit>, 向量: Vec<SearchHit>, limit: usize) -> Vec<SearchHit> {
-    const 常数: f64 = 60.0;
-
-    // 只有一路有结果时，不融合：直接按原来的分返回。
-    if 关键词.is_empty() || 向量.is_empty() {
-        let mut 结果 = if 关键词.is_empty() { 向量 } else { 关键词 };
-        结果.truncate(limit);
-        return 结果;
-    }
-
-    let mut 分数: BTreeMap<String, (f64, SearchHit)> = BTreeMap::new();
-    for (名次, 命中) in 关键词.iter().enumerate() {
-        let 项 = 分数
-            .entry(命中.chunk_id.clone())
-            .or_insert_with(|| (0.0, 命中.clone()));
-        项.0 += 1.0 / (常数 + 名次 as f64 + 1.0);
-    }
-    for (名次, 命中) in 向量.iter().enumerate() {
-        let 项 = 分数
-            .entry(命中.chunk_id.clone())
-            .or_insert_with(|| (0.0, 命中.clone()));
-        项.0 += 1.0 / (常数 + 名次 as f64 + 1.0);
-    }
-
-    let mut 结果: Vec<SearchHit> = 分数
-        .into_values()
-        .map(|(分, mut 命中)| {
-            // score 记的是融合后的排名分：BM25 分与余弦相似度不能混着给。
-            命中.score = 分;
-            命中
-        })
-        .collect();
-    结果.sort_by(|左, 右| 右.score.partial_cmp(&左.score).unwrap_or(std::cmp::Ordering::Equal));
-    结果.truncate(limit);
-    结果
-}

@@ -11,7 +11,7 @@ use vp_domain::task::{Task, TaskExecutionOptions};
 use crate::services::chat::new_id;
 use crate::services::env::{ExecutionEnv, 创作模板版本, 隐私策略版本};
 use crate::services::settings::SettingsService;
-use crate::services::tools::{生成工具, 知识检索工具};
+use crate::services::tools::生成工具;
 
 /// 创作编排错误。
 #[derive(Debug, thiserror::Error)]
@@ -154,7 +154,7 @@ impl<'a> StudioService<'a> {
         let request = self.build_request(&task, &input)?;
         let planner = self.env.planner();
         let runtime = vp_agent_runtime::AgentRuntime::new(self.env.persona, self.env.tasks, &planner)
-            .with_tool(Box::new(知识检索工具::new(self.env.knowledge_search)))
+            .with_tool(Box::new(self.env.知识检索工具()))
             .with_tool(Box::new(生成工具::new(
                 self.env.text_provider,
                 self.env.artifacts,

@@ -489,11 +489,10 @@ impl EmbeddingRepository for OwnedEmbeddingRepository {
 
     fn search_by_vector(
         &self,
-        person_id: &str,
-        query: &[f32],
-        limit: usize,
+        query: &SearchQuery,
+        vector: &[f32],
     ) -> Result<Vec<SearchHit>, RepositoryError> {
-        SqliteEmbeddingRepository::new(&self.conn).search_by_vector(person_id, query, limit)
+        SqliteEmbeddingRepository::new(&self.conn).search_by_vector(query, vector)
     }
 
     fn delete_embeddings(&self, knowledge_id: &str) -> Result<(), RepositoryError> {
