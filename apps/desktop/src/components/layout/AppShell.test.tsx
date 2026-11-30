@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAVIGATION } from '../../app/navigation';
 import { createBackup, fetchRestoreResult } from '../../services/backup';
 import { fetchInstanceInfo } from '../../services/instance';
+import { publishPersona, savePersonaDraft } from '../../services/persona';
 import { completeSetup, fetchSetupStatus, renamePerson } from '../../services/setup';
 import { fetchArtifacts } from '../../services/studio';
 import { AppShell } from './AppShell';
@@ -37,6 +38,15 @@ vi.mock('../../services/setup', async (importOriginal) => {
   };
 });
 
+vi.mock('../../services/persona', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/persona')>();
+  return {
+    ...actual,
+    savePersonaDraft: vi.fn(),
+    publishPersona: vi.fn(),
+  };
+});
+
 vi.mock('../../services/studio', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/studio')>();
   return {
@@ -55,6 +65,8 @@ const artifactsMock = vi.mocked(fetchArtifacts);
 const createBackupMock = vi.mocked(createBackup);
 const completeMock = vi.mocked(completeSetup);
 const renameMock = vi.mocked(renamePerson);
+const draftMock = vi.mocked(savePersonaDraft);
+const publishMock = vi.mocked(publishPersona);
 
 describe('应用外壳', () => {
   beforeEach(() => {
@@ -368,6 +380,28 @@ describe('应用外壳', () => {
       schema_version: 2,
     });
     completeMock.mockResolvedValue(undefined);
+    draftMock.mockResolvedValue({
+      release_id: 'release-1',
+      person_id: 'v-people-1',
+      status: 'draft',
+      previous_release_id: null,
+      anchor_snapshot: null,
+      evaluation_id: null,
+      approved_by: null,
+      created_at: '2026-11-30T00:00:00Z',
+      published_at: null,
+    });
+    publishMock.mockResolvedValue({
+      release_id: 'release-1',
+      person_id: 'v-people-1',
+      status: 'released',
+      previous_release_id: null,
+      anchor_snapshot: null,
+      evaluation_id: 'setup',
+      approved_by: 'human:owner',
+      created_at: '2026-11-30T00:00:00Z',
+      published_at: '2026-11-30T00:00:01Z',
+    });
 
     render(
       <MemoryRouter>
@@ -383,6 +417,11 @@ describe('应用外壳', () => {
     await userEvent.clear(输入框);
     await userEvent.type(输入框, 'Growdu');
 
+    await userEvent.click(screen.getByRole('button', { name: '下一步' }));
+
+    // 向导还要定人格才能走完：填上定位与红线。
+    await userEvent.type(await screen.findByLabelText('角色定位'), '技术型数字人');
+    await userEvent.type(screen.getByLabelText('核心边界（红线）'), '没有来源就不下结论');
     await userEvent.click(screen.getByRole('button', { name: '下一步' }));
     await userEvent.click(screen.getByRole('button', { name: '开始使用' }));
 

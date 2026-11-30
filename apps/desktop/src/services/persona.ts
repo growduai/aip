@@ -98,6 +98,56 @@ export interface FieldChange {
   right: string;
 }
 
+/** 人格契约的 schema 版本。与 `vp_domain::persona::SUPPORTED_SCHEMA_VERSION` 对齐。 */
+export const PERSONA_SCHEMA_VERSION = '1.0';
+
+/**
+ * 造一份空的人格契约。
+ *
+ * 四类资产都要在：**发布要求四类齐全**，少一类就发布不了。
+ * 空着也是一种资产——先有骨架，再往里填。
+ */
+export function 空契约(personId: string): PersonaContract {
+  return {
+    schema_version: PERSONA_SCHEMA_VERSION,
+    person_id: personId,
+    identity: {
+      display_name: '',
+      positioning: '',
+      background: null,
+      audience: [],
+      redlines: [],
+    },
+    tone: {
+      language: '',
+      style: [],
+      preferences: [],
+      forbidden_phrases: [],
+      vocabulary: {},
+      output_format: null,
+    },
+    stance: {
+      traits: [],
+      temperament: [],
+      values: [],
+      principles: [],
+      decision_rules: [],
+      allowed_behaviors: [],
+      forbidden_behaviors: [],
+      uncertainty_policy: null,
+      safety_constraints: [],
+    },
+    taste: {
+      topics: [],
+      formats: [],
+      aesthetic: [],
+      preferred_models: [],
+      preferred_tools: [],
+      modality_preferences: {},
+    },
+  };
+}
+
 /** 读取当前人格。浏览器预览下没有实例，返回 `null`。 */
 export async function fetchPersona(): Promise<PersonaDetail | null> {
   return await invoke<PersonaDetail>(contract.commands.getPersona);

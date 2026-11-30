@@ -51,8 +51,10 @@
 
 1. 字段**复用** `apps/desktop/src/app/personaFields.ts` 的字段规格（标签与变更等级已与
    `ui.md` §4.3.3 对齐），不另造一套表单——另造一套必然与详情页的那套漂移
-2. 只收 L4（直接配置）级别的字段；L1/L2 级的（立场、禁忌、偏好模型）留空，由后续
-   演进补。首装要的是「能开始用」，不是「配齐」
+2. 只收**契约校验要求的那几项**：`identity.display_name`（第 2 步已收）、
+   `identity.positioning`、`tone.language`、`identity.redlines`（至少一条）。
+   其余字段留空——首装要的是「能开始用」，不是「配齐」。
+   （`PersonaContract::validate` 就要求这四样非空，其余不要求。）
 3. 提交后依次调用：
    - `persona::save_persona_draft_of(&state, 契约)` → 拿到 `release_id`
    - `persona::publish_persona_of(&state, &release_id, "human:owner", evaluation_id)`
@@ -227,7 +229,7 @@
 | [15] 执行上下文 | 同文件 `:545-585` | 「用户必须能看见并调整执行上下文」 | **不动**——主界面右栏仍展示执行上下文 |
 | [16] 首页契约 | 同文件 `:588-616` | 五要素 + `# 4.1 首页 Home` + README「首页工作台」 | 五要素的 phrase **不动**；只把 `"# 4.1 首页 Home"` 改成 `"# 4.1 主界面 Main"`，README 的 `"首页工作台"` 改成 `"主界面工作台"` |
 | 设置模块清单 | 同文件 `:498-516` | 七项 `### {name}` | **不动**（设置详情页还在） |
-| **新增：首装路径** | 新函数 | — | ① 向导模块里有 `publish_persona_of` 的调用；② 向导字段来自 `personaFields.ts`；③ `ui.md` 有 `## 4.9` 一节且写明「首次启动向导」 |
+| **新增：首装路径** | 新函数 | — | ① 向导里调 `savePersonaDraft` 与 `publishPersona`（前端的命令封装）；② 向导的字段规格来自 `personaFields`；③ `ui.md` 有 `## 4.9 首次启动向导` 一节且写明「发布人格版本」 |
 | **新增：主界面契约** | 新函数 | — | ① `apps/desktop/src/pages/main/MainPage.tsx` 存在；② 主界面布局的 `regions` 长度 ≤ 5；③ 全局输入框组件里 `<textarea` / `<input` 只出现一次；④ `PersonaPage.tsx` 里仍有 `<input` / `<textarea`（详情页仍可编辑）；⑤ `ui.md` §2.2 的表里有「主界面」这一行且角色列写「枢纽」 |
 
 > 上游提案 §6 末尾说「6 处 UI 契约断言要改口径」——按本文的 A′ 方案，实际只有

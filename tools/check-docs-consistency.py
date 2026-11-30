@@ -1361,6 +1361,33 @@ def check_rerank_contract(root: Path, files: dict[str, str], rep: Report) -> Non
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/provider.rs")
 
 
+def check_setup_persona_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """首装路径：向导要能建人格并发布——否则第一次对话进不去。
+
+    对话要先有生效的人格版本（`PersonaRuntime::load_active` 没有就报
+    「还没有生效的人格版本」），而人格页是后来才有的页面。首装时没人
+    把人格建出来，第一次对话就是个死锁。
+    """
+    print("\n[33] 首装路径（向导建人格并发布）")
+    ui = files.get(UI, "")
+
+    向导 = root / "apps" / "desktop" / "src" / "components" / "setup" / "SetupWizard.tsx"
+    if 向导.exists():
+        内容 = 向导.read_text(encoding="utf-8")
+        rep.check("savePersonaDraft" in 内容, "代码: 向导会存人格草稿")
+        rep.check("publishPersona" in 内容, "代码: 向导会发布人格版本")
+        rep.check(
+            "personaFields" in 内容,
+            "代码: 向导的字段规格取自 personaFields",
+            "另写一套标签必然与人格页那套漂移",
+        )
+    else:
+        rep.check(False, "代码: 存在 SetupWizard.tsx")
+
+    rep.check("## 4.9 首次启动向导" in ui, "ui.md: 有首次启动向导一节")
+    rep.check("发布人格版本" in ui, "ui.md: 写了向导要发布人格版本")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1409,6 +1436,7 @@ def main() -> int:
         check_keychain_contract(root, files, rep)
         check_vector_retrieval_contract(root, files, rep)
         check_rerank_contract(root, files, rep)
+        check_setup_persona_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

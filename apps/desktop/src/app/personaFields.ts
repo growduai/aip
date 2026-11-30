@@ -102,3 +102,32 @@ export const ASSET_SPECS: AssetSpec[] = [
 export function fieldsOf(kind: AssetKind): PersonaFieldSpec[] {
   return ASSET_SPECS.find((spec) => spec.kind === kind)?.fields ?? [];
 }
+
+/**
+ * 首装要收的字段。
+ *
+ * 只收**契约校验要求的那几个**（`PersonaContract::validate`）：角色定位、
+ * 语言、红线至少一条（名称在起名那一步收了）。其余字段留空——首装要的
+ * 是「能开始用」，不是「配齐」。
+ *
+ * 字段的标签与形态一律取自 `ASSET_SPECS`，不另写一套：另写一套必然与
+ * 人格页那一套漂移。
+ */
+export const 首装字段: { kind: AssetKind; name: string }[] = [
+  { kind: 'identity', name: 'positioning' },
+  { kind: 'tone', name: 'language' },
+  { kind: 'identity', name: 'redlines' },
+];
+
+/**
+ * 查一个字段的规格。
+ *
+ * 找不到就抛错：字段名写错了要立刻发现，不能静默显示空标签。
+ */
+export function fieldSpec(kind: AssetKind, name: string): PersonaFieldSpec {
+  const 规格 = fieldsOf(kind).find((field) => field.name === name);
+  if (!规格) {
+    throw new Error(`人格字段 ${kind}.${name} 不在字段规格里`);
+  }
+  return 规格;
+}
