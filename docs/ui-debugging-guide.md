@@ -350,6 +350,38 @@ Windows 要代码签名证书，在 `tauri.conf.json` 的
 默认跑的是本地 mock 供应方：不联网、不花钱、结果可复现。接上真的只要
 端点与密钥。
 
+### 凭据文件
+
+桌面用户不该每次启动前 export 一遍环境变量。凭据文件是给「配一次、长期用」
+准备的：
+
+```bash
+# 位置：~/.config/v-people/credentials.toml
+# 换位置：export V_PEOPLE_CREDENTIALS=/别的/地方.toml
+mkdir -p ~/.config/v-people
+cat > ~/.config/v-people/credentials.toml <<'TOML'
+[minimax]
+api_key = "sk-..."
+base_url = "https://api.minimax.io/v1"
+model = "MiniMax-M3.1-Flash"
+
+[minimax.embedding]
+base_url = "https://api.minimax.io/v1/embeddings"
+model = "embo-01"
+TOML
+
+chmod 600 ~/.config/v-people/credentials.toml
+```
+
+**权限必须是 600**：文件别人能读，密钥就等于没设。应用启动时会检查，
+权限过宽就在日志里提醒（设置页的日志区能看到）。
+
+**这个文件不在实例目录里**——备份会拷走实例的 `config/` 子目录，密钥
+不能跟着备份走。
+
+取值优先级（每一项独立判断）：设置里的供应方配置 → 环境变量 →
+凭据文件。环境变量压过文件，是为了临时切一个 key 试试；日常用文件。
+
 **生产用开放平台**（平台 API key，长期有效）：
 
 ```bash

@@ -1061,6 +1061,39 @@ def check_platform_provider_contract(root: Path, files: dict[str, str], rep: Rep
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/provider.rs")
 
 
+def check_credentials_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """凭据文件：桌面用户配一次就长期用，文件不进备份。
+
+    两条硬要求：
+    - 文档要写清文件在哪、格式长什么样、权限要 600
+    - 文件**不能**放在实例目录里——备份会拷走实例的 `config/` 子目录，
+      密钥不能跟着备份走
+    """
+    print("\n[26] 凭据文件（桌面用户配一次就长期用）")
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+
+    for phrase in ["credentials.toml", "chmod 600"]:
+        rep.check(phrase in guide, f"手册: 写了「{phrase}」")
+    rep.check("凭据文件" in readme, "README: 讲了凭据文件")
+
+    代码路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "credentials.rs"
+    if 代码路径.exists():
+        内容 = 代码路径.read_text(encoding="utf-8")
+        rep.check(
+            "pub api_key: Option<String>" in 内容,
+            "代码: 凭据文件能读出 api_key",
+        )
+        rep.check("toml" in 内容, "代码: 凭据文件是 TOML")
+        rep.check(
+            "app_data_dir" not in 内容,
+            "代码: 凭据文件不在实例目录里",
+            "实例的 config/ 会被备份拷走，密钥不能跟着走",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/credentials.rs")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1102,6 +1135,7 @@ def main() -> int:
         check_v1_delivery_contract(root, files, rep)
         check_real_provider_contract(root, files, rep)
         check_platform_provider_contract(root, files, rep)
+        check_credentials_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
