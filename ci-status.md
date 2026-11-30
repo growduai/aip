@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`3d4dacd5b2ed21eef740a4d2e1c19b54ed888a91`
+- 提交：`e2a229fb1b6976a5bf22adc315443c88fb672718`
 - 分支：`main`
-- 运行：46474720437（第 1 次尝试）
-- 时间：2026-11-30T17:35:59Z
+- 运行：46476951549（第 1 次尝试）
+- 时间：2026-11-30T17:50:49Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,18 +13,6 @@
 
 ## docs-guard.log
 ```
-  PASS  手册: 说了目录权限
-  PASS  代码: 日志有单文件大小上限
-  PASS  代码: 日志有保留份数上限
-  PASS  代码: 日志会轮转
-  PASS  代码: 实例目录会收紧权限
-
-[30] 密钥存钥匙串（§11 的首选方案）
-  PASS  README: 写了钥匙串引用
-  PASS  手册: 写了怎么把密钥存进钥匙串
-  PASS  手册: 写了引用怎么写
-  PASS  代码: 能从钥匙串读密钥
-  PASS  代码: 用 security 命令行读钥匙串
 
 [31] 向量检索（两路口径一致、对话里也生效）
   PASS  手册: 写了嵌入模型名 embo-01
@@ -132,13 +120,25 @@
   PASS  kernel.md: 表清单里有工具表
   PASS  kernel.md: 表清单里有工具版本表
 
-OK: 355 项检查全部通过
+[40] 工具注册表（设置页看得见、改得动）
+  PASS  代码: 设置页有「工具」分组
+  PASS  代码: 设置页读工具注册表
+  PASS  代码: 设置页能启停工具
+  PASS  代码: 有列工具的服务
+  PASS  代码: 有启停工具的服务
+  PASS  代码: 契约里有列工具的命令
+  PASS  代码: 契约里有启停工具的命令
+  PASS  代码: 桌面有列工具的命令
+  PASS  代码: 桌面有启停工具的命令
+  PASS  ui.md: §4.8 写了工具模块
+
+OK: 365 项检查全部通过
 ```
 
 ## rust-test.log
 ```
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 
 [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/vp-task-runtime/719505b67e900586/out/vp_task_runtime-719505b67e900586)
 
@@ -149,11 +149,11 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 [1m[92m     Running[0m tests/task_lifecycle.rs (target/debug/build/vp-task-runtime/f0a05f929be4be5a/out/task_lifecycle-f0a05f929be4be5a)
 
 running 9 tests
+test 保存步骤会推进当前步骤并落库 ... ok
 test 保存步骤要求步骤属于该任务 ... ok
 test 创建任务会落库 ... ok
-test 保存步骤会推进当前步骤并落库 ... ok
-test 取消任务会记下取消状态 ... ok
 test 推进状态会落库 ... ok
+test 取消任务会记下取消状态 ... ok
 test 暂停任务会记下暂停状态 ... ok
 test 运行时错误能透出仓储失败 ... ok
 test 重试任务会计上重试次数 ... ok
@@ -164,8 +164,8 @@ test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 [1m[92m     Running[0m tests/task_recovery.rs (target/debug/build/vp-task-runtime/94c8739917baa55b/out/task_recovery-94c8739917baa55b)
 
 running 12 tests
-test 完成的步骤之后从下一步继续 ... ok
 test 失败的步骤要重试 ... ok
+test 完成的步骤之后从下一步继续 ... ok
 test 已结束的任务不需要恢复 ... ok
 test 待执行的步骤从该步继续 ... ok
 test 执行中且有幂等键的步骤要重试 ... ok
@@ -275,13 +275,13 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 [36mvite v6.4.6 [32mbuilding for production...[36m[39m
 transforming...
-[32m✓[39m 94 modules transformed.
+[32m✓[39m 96 modules transformed.
 rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-Bq9epdF6.css  [39m[1m[2m 26.91 kB[22m[1m[22m[2m │ gzip:   4.45 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-CiZyZDtn.js   [39m[1m[2m358.14 kB[22m[1m[22m[2m │ gzip: 108.47 kB[22m
-[32m✓ built in 1.89s[39m
+[2mdist/[22m[2massets/[22m[36mindex-CrNHLT5c.js   [39m[1m[2m359.18 kB[22m[1m[22m[2m │ gzip: 108.61 kB[22m
+[32m✓ built in 1.66s[39m
 ```
 
 ## vitest.log
@@ -395,16 +395,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 253[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 222[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
  [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
  [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
-[2m      Tests [22m [1m[32m237 passed[39m[22m[90m (237)[39m
-[2m   Start at [22m 17:34:16
-[2m   Duration [22m 32.59s[2m (transform 915ms, setup 1.31s, collect 3.12s, tests 11.30s, environment 10.09s, prepare 2.78s)[22m
+[2m      Tests [22m [1m[32m239 passed[39m[22m[90m (239)[39m
+[2m   Start at [22m 17:46:19
+[2m   Duration [22m 27.84s[2m (transform 715ms, setup 1.20s, collect 2.56s, tests 9.07s, environment 9.06s, prepare 2.44s)[22m
 
 ```
 
