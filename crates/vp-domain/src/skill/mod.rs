@@ -7,6 +7,8 @@
 //! 版本描述「某次执行具体用了哪一版」。执行上下文固定的是版本，
 //! 不是技能本身——技能升级不影响已经跑完的任务。
 
+pub mod tool;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 

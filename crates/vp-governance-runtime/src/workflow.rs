@@ -3,8 +3,8 @@
 //! 技能发布前要确认「这套做法至少是个能跑的流程」：JSON 合法、
 //! 有任务类型、有步骤，每步说清调什么工具、传什么。
 //!
-//! **它不检查工具存不存在**——工具注册表还没有（那是阶段 D）。
-//! 这里只保证形状对得上，免得把一段随手写的字符串当技能发出去。
+//! 它还检查**工具存不存在**：工作流里引用的工具得在已知工具里。
+//! 沉淀出来的技能要是调了个不存在的工具，跑到那一步才炸。
 
 use serde_json::Value;
 
@@ -18,7 +18,9 @@ pub struct 工作流结论 {
 }
 
 /// 检查一段工作流能不能当技能发出去。
-pub fn 检查工作流(workflow: &str) -> 工作流结论 {
+///
+/// `已知工具` 是这次能调到的工具名——从目录或运行时注册表来。
+pub fn 检查工作流(workflow: &str, 已知工具: &[&str]) -> 工作流结论 {
     let mut 问题: Vec<String> = Vec::new();
 
     let 解析: Value = match serde_json::from_str(workflow) {
@@ -77,6 +79,14 @@ pub fn 检查工作流(workflow: &str) -> 工作流结论 {
                 问题.push(format!("第 {} 步缺 {字段}", 序号 + 1));
             }
         }
+
+        // 工具得是真的有：跑不到那一步才知道的话，用户只看到一句莫名的错。
+        if let Some(工具) = 步对象.get("tool").and_then(|值| 值.as_str()) {
+            let 工具 = 工具.trim();
+            if !工具.is_empty() && !已知工具.contains(&工具) {
+                问题.push(format!("第 {} 步调的工具 {工具} 不存在", 序号 + 1));
+            }
+        }
     }
 
     工作流结论 {
@@ -95,9 +105,14 @@ mod tests {
                      {"name":"生成正文","tool":"expression.generate","input":"{request}"}]}"#
     }
 
+    /// 测试用的已知工具。
+    fn 已知工具() -> Vec<&'static str> {
+        vec!["knowledge.search", "expression.generate"]
+    }
+
     #[test]
     fn 形状对得上就能发() {
-        let 结论 = 检查工作流(合法工作流());
+        let 结论 = 检查工作流(合法工作流(), &已知工具());
 
         assert!(结论.可发布, "合法工作流应当能发布：{:?}", 结论.问题);
         assert!(结论.问题.is_empty(), "不该有问题：{:?}", 结论.问题);
@@ -105,7 +120,7 @@ mod tests {
 
     #[test]
     fn 不是_json就不许发() {
-        let 结论 = 检查工作流("随便写的一段字");
+        let 结论 = 检查工作流("随便写的一段字", &已知工具());
 
         assert!(!结论.可发布);
         assert!(结论.问题[0].contains("JSON"), "要说清是 JSON 的问题：{:?}", 结论.问题);
@@ -113,7 +128,7 @@ mod tests {
 
     #[test]
     fn 缺任务类型与步骤要分别说出来() {
-        let 结论 = 检查工作流(r#"{"steps":[]}"#);
+        let 结论 = 检查工作流(r#"{"steps":[]}"# , &已知工具());
 
         assert!(!结论.可发布);
         assert!(
@@ -134,6 +149,7 @@ mod tests {
             r#"{"task_types":["article"],
                 "steps":[{"name":"检索知识","tool":"knowledge.search","input":"{request}"},
                          {"name":"生成正文","input":"{request}"}]}"#,
+            &已知工具(),
         );
 
         assert!(!结论.可发布);
@@ -145,10 +161,27 @@ mod tests {
     }
 
     #[test]
+    fn 工具不存在就不许发() {
+        let 结论 = 检查工作流(
+            r#"{"task_types":["article"],
+                "steps":[{"name":"检索知识","tool":"knowlege.search","input":"{request}"}]}"#,
+            &已知工具(),
+        );
+
+        assert!(!结论.可发布, "调了个不存在的工具就不能发");
+        assert!(
+            结论.问题.iter().any(|问题| 问题.contains("knowlege.search")),
+            "要指出是哪个工具不存在：{:?}",
+            结论.问题
+        );
+    }
+
+    #[test]
     fn 空字符串不算有值() {
         let 结论 = 检查工作流(
             r#"{"task_types":["article"],
                 "steps":[{"name":"  ","tool":"knowledge.search","input":"{request}"}]}"#,
+            &已知工具(),
         );
 
         assert!(!结论.可发布, "空白字段等于没填");

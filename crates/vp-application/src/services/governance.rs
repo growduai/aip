@@ -18,6 +18,7 @@ use vp_domain::governance::{
     ReleaseRecordError, SuiteResult,
 };
 use vp_domain::persona::{PersonaContract, PersonaRelease};
+use vp_domain::skill::tool::{内置工具名, 查工具};
 use vp_domain::skill::{Skill, SkillError, SkillVersion, SkillVersionError};
 use vp_domain::task::{TaskStatus, TaskStep};
 use vp_domain::ports::{
@@ -580,7 +581,7 @@ impl<'a> GovernanceService<'a> {
         let workflow = proposal.value.clone().ok_or_else(|| {
             GovernanceError::WorkflowInvalid(vec!["提案里没有工作流".into()])
         })?;
-        let 结论 = 检查工作流(&workflow);
+        let 结论 = 检查工作流(&workflow, &内置工具名());
         if !结论.可发布 {
             return Err(GovernanceError::WorkflowInvalid(结论.问题));
         }
@@ -590,16 +591,21 @@ impl<'a> GovernanceService<'a> {
         let 版本号 = 下一个版本号(&已有版本);
         let 版本标识 = format!("{skill_id}-v{版本号}");
 
+        // 权限先算：工作流待会儿要挪进版本里。
+        let 权限 = 工具权限(&workflow)?;
+
         let mut 版本 = SkillVersion::new(&版本标识, &skill_id, &版本号)?;
         版本.workflow = Some(workflow);
 
         // 技能本身：已有就保留它自己的名字与说明（人可能改过）。
         if self.skills.load_skill(&skill_id)?.is_none() {
-            let 技能 = Skill::new(
+            let mut 技能 = Skill::new(
                 &skill_id,
                 format!("从「{}」学到的做法", 任务类型(&proposal.target)),
                 "这套做法从一次真实任务里提取，等人批准后才算数。",
             )?;
+            // 权限跟着工具走：调了要写的工具，这个技能就是要写。
+            技能.permissions = Some(权限.clone());
             self.skills.save_skill(&技能)?;
         }
         self.skills.save_version(&版本)?;
@@ -853,6 +859,33 @@ fn 任务类型(target: &str) -> String {
         .unwrap_or(target)
         .trim()
         .to_string()
+}
+
+/// 从工作流推出这个技能要什么权限。
+///
+/// 权限跟着工具走：调了要写的工具，技能就是要写。
+fn 工具权限(workflow: &str) -> Result<String, serde_json::Error> {
+    let 值: serde_json::Value = serde_json::from_str(workflow)?;
+    let mut 权限: Vec<String> = Vec::new();
+    for 步 in 值
+        .get("steps")
+        .and_then(|值| 值.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let Some(工具) = 步.get("tool").and_then(|值| 值.as_str()) else {
+            continue;
+        };
+        let Some(说明) = 查工具(工具) else {
+            continue;
+        };
+        for 权限项 in 说明.权限 {
+            if !权限.contains(&权限项.to_string()) {
+                权限.push(权限项.to_string());
+            }
+        }
+    }
+    serde_json::to_string(&权限)
 }
 
 /// 下一个版本号。

@@ -65,7 +65,8 @@ impl<'a> 知识检索工具<'a> {
 
 impl Tool<'_> for 知识检索工具<'_> {
     fn name(&self) -> &str {
-        "knowledge.search"
+        // 名字只有一处定义：目录里那份。改了名字，两边一起改。
+        vp_domain::skill::tool::知识检索工具名
     }
 
     fn idempotency_key(&self, input: &str) -> Option<String> {
@@ -135,7 +136,7 @@ impl<'a> 生成工具<'a> {
 
 impl Tool<'_> for 生成工具<'_> {
     fn name(&self) -> &str {
-        "expression.generate"
+        vp_domain::skill::tool::生成工具名
     }
 
     fn invoke(

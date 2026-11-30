@@ -1537,6 +1537,71 @@ def check_skill_precipitation_contract(root: Path, files: dict[str, str], rep: R
     rep.check("scope = skill" in kernel, "kernel.md: 写了技能提议这条路径")
 
 
+def check_tool_catalog_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """内置工具目录：工作流里的工具得是真的存在。
+
+    依据 `kernel.md` §4.6 的技能发布检查。
+
+    盯四件事：
+
+    - **目录只有一处**：工具的名字取自目录，改名不会只改一半
+    - **工作流检查会验工具存在**：调了个不存在的工具，不能发出去
+    - **权限跟着工具走**：调了要写的工具，技能就是要写
+    - **目录不会漂**：目录与实际注册的工具由一条测试守着
+    """
+    print("\n[36] 内置工具目录（工作流里的工具得存在）")
+    kernel = files.get(KERNEL, "")
+    ui = files.get(UI, "")
+
+    目录 = root / "crates" / "vp-domain" / "src" / "skill" / "tool.rs"
+    if 目录.exists():
+        内容 = 目录.read_text(encoding="utf-8")
+        rep.check("pub const 内置工具目录" in 内容, "代码: 有内置工具目录")
+        rep.check("pub fn 查工具(" in 内容, "代码: 能查一个工具")
+        rep.check(
+            "pub const 知识检索工具名" in 内容 and "pub const 生成工具名" in 内容,
+            "代码: 工具的名字在目录里各有一处",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/skill/tool.rs")
+
+    # 工具的实现要取目录里的名字，不能自己再写一遍。
+    工具 = root / "crates" / "vp-application" / "src" / "services" / "tools.rs"
+    if 工具.exists():
+        内容 = 工具.read_text(encoding="utf-8")
+        rep.check("知识检索工具名" in 内容, "代码: 检索工具用目录里的名字")
+        rep.check("生成工具名" in 内容, "代码: 生成工具用目录里的名字")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/tools.rs")
+
+    # 工作流检查要验工具存在。
+    工作流 = root / "crates" / "vp-governance-runtime" / "src" / "workflow.rs"
+    if 工作流.exists():
+        内容 = 工作流.read_text(encoding="utf-8")
+        rep.check("已知工具" in 内容, "代码: 工作流检查拿得到已知工具清单")
+        rep.check("不存在" in 内容, "代码: 工具不存在会报出来")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-governance-runtime/src/workflow.rs")
+
+    # 权限跟着工具走。
+    治理 = root / "crates" / "vp-application" / "src" / "services" / "governance.rs"
+    if 治理.exists():
+        内容 = 治理.read_text(encoding="utf-8")
+        rep.check("fn 工具权限(" in 内容, "代码: 技能权限从工作流的工具推出来")
+        rep.check("内置工具名()" in 内容, "代码: 发布时按目录认工具")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/governance.rs")
+
+    # 目录不许漂。
+    rep.check(
+        (root / "crates" / "vp-application" / "tests" / "tool_catalog.rs").exists(),
+        "代码: 有目录漂移测试守着",
+    )
+
+    rep.check("内置工具目录" in kernel, "kernel.md: 写了内置工具目录")
+    rep.check("调用的工具存在" in ui, "ui.md: 写了发布要验工具存在")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1588,6 +1653,7 @@ def main() -> int:
         check_setup_persona_contract(root, files, rep)
         check_main_screen_contract(root, files, rep)
         check_skill_precipitation_contract(root, files, rep)
+        check_tool_catalog_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
