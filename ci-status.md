@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`fd09c86728450fc1a035f58de9da0702fcaa22df`
+- 提交：`47d6c2545a985e5108c743d465b985b2e98d8554`
 - 分支：`main`
-- 运行：46387773699（第 1 次尝试）
-- 时间：2026-11-30T09:10:52Z
+- 运行：46398765276（第 1 次尝试）
+- 时间：2026-11-30T10:20:33Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,32 +13,6 @@
 
 ## docs-guard.log
 ```
-  PASS  代码: 「v-people 桌面应用源代码和可构建工程」有 name = "v-people-desktop"（apps/desktop/src-tauri/Cargo.toml）
-  PASS  代码: 「v-people 桌面应用源代码和可构建工程」有 "productName"（apps/desktop/src-tauri/tauri.conf.json）
-  PASS  README: 「首次启动向导和单实例初始化」标成已完成
-  PASS  代码: 「首次启动向导和单实例初始化」有 pub fn acquire（crates/vp-storage/src/instance_lock.rs）
-  PASS  代码: 「首次启动向导和单实例初始化」有 get_setup_status（apps/desktop/src-tauri/src/setup.rs）
-  PASS  README: 「SQLite schema 与 migration」标成已完成
-  PASS  代码: 「SQLite schema 与 migration」有 CREATE TABLE app_meta（migrations/001_initial.sql）
-  PASS  代码: 「SQLite schema 与 migration」有 pub fn apply_migrations（crates/vp-storage/src/sqlite/migrate.rs）
-  PASS  README: 「本地文件资产管理模块」标成已完成
-  PASS  代码: 「本地文件资产管理模块」有 FileIdentityAssetRepository（crates/vp-storage/src/repository/identity_asset.rs）
-  PASS  代码: 「本地文件资产管理模块」有 studio::export_artifact（apps/desktop/src-tauri/src/lib.rs）
-  PASS  README: 「Persona 编辑、版本发布和回滚」标成已完成
-  PASS  代码: 「Persona 编辑、版本发布和回滚」有 persona::publish_persona（apps/desktop/src-tauri/src/lib.rs）
-  PASS  代码: 「Persona 编辑、版本发布和回滚」有 persona::rollback_persona（apps/desktop/src-tauri/src/lib.rs）
-  PASS  README: 「Chat 与本地会话历史」标成已完成
-  PASS  代码: 「Chat 与本地会话历史」有 chat::send_message（apps/desktop/src-tauri/src/lib.rs）
-  PASS  代码: 「Chat 与本地会话历史」有 chat::list_messages（apps/desktop/src-tauri/src/lib.rs）
-  PASS  README: 「文档导入、知识检索和来源展示」标成已完成
-  PASS  代码: 「文档导入、知识检索和来源展示」有 knowledge::import_knowledge_file（apps/desktop/src-tauri/src/lib.rs）
-  PASS  代码: 「文档导入、知识检索和来源展示」有 knowledge::search_knowledge（apps/desktop/src-tauri/src/lib.rs）
-  PASS  README: 「长期记忆查看、确认、修订和删除」标成已完成
-  PASS  代码: 「长期记忆查看、确认、修订和删除」有 memory::confirm_memory（apps/desktop/src-tauri/src/lib.rs）
-  PASS  代码: 「长期记忆查看、确认、修订和删除」有 memory::revise_memory（apps/desktop/src-tauri/src/lib.rs）
-  PASS  代码: 「长期记忆查看、确认、修订和删除」有 memory::expire_memory（apps/desktop/src-tauri/src/lib.rs）
-  PASS  README: 「Agent Runtime 与至少两个可用 Skill」标成已完成
-  PASS  代码: 「Agent Runtime 与至少两个可用 Skill」有 种下内置技能（apps/desktop/src-tauri/src/skill.rs）
   PASS  README: 「任务列表、进度、取消、重试和恢复」标成已完成
   PASS  代码: 「任务列表、进度、取消、重试和恢复」有 task::cancel_task（apps/desktop/src-tauri/src/lib.rs）
   PASS  代码: 「任务列表、进度、取消、重试和恢复」有 task::retry_task（apps/desktop/src-tauri/src/lib.rs）
@@ -73,8 +47,9 @@
   PASS  代码: 有 MiniMax 嵌入适配器
   PASS  代码: 有本机确定性嵌入兜底
   PASS  代码: 嵌入请求用 MiniMax 的 texts 形状
+  PASS  代码: 嵌入出错时 vectors 为 null 也读得出来
   PASS  代码: 存储层能按向量检索
-  PASS  代码: 应用层把两路结果融合
+  PASS  代码: 知识检索走共用的混合检索
 
 [25] 开放平台供应方（两种形状都在、文档说清怎么接）
   PASS  README: 写了「开放平台」
@@ -132,13 +107,38 @@
   PASS  代码: 能从钥匙串读密钥
   PASS  代码: 用 security 命令行读钥匙串
 
-OK: 266 项检查全部通过
+[31] 向量检索（两路口径一致、对话里也生效）
+  PASS  手册: 写了嵌入模型名 embo-01
+  PASS  手册: 写了嵌入维度 1536
+  PASS  README: 写了嵌入模型名
+  PASS  README: 说了对话里也走向量那路
+  PASS  代码: 有共用的混合检索
+  PASS  代码: 应用层把两路结果融合
+  PASS  代码: 用了 RRF 融合
+  PASS  代码: 对话里的知识检索走混合检索
+  PASS  代码: 向量检索也按知识分类过滤
+  PASS  代码: 向量检索也按核验状态过滤
+
+[32] 重排（接进检索了、默认不开、坏了不致命）
+  PASS  README: 写了怎么开重排
+  PASS  手册: 写了怎么开重排
+  PASS  手册: 说了 MiniMax 没有重排端点
+  PASS  代码: 有重排适配器接口
+  PASS  代码: 有用对话模型重排的实现
+  PASS  代码: 有本机确定性重排的实现
+  PASS  代码: 应用层有重排这一步
+  PASS  代码: 召回池比返回条数大
+  PASS  代码: 重排坏了就退回原来的顺序
+  PASS  代码: 桌面壳会选重排器
+  PASS  代码: 重排有开关
+
+OK: 288 项检查全部通过
 ```
 
 ## rust-test.log
 ```
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 
 [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/vp-task-runtime/719505b67e900586/out/vp_task_runtime-719505b67e900586)
 
@@ -281,7 +281,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-Bq9epdF6.css  [39m[1m[2m 26.91 kB[22m[1m[22m[2m │ gzip:   4.45 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-DEMZoFIj.js   [39m[1m[2m349.04 kB[22m[1m[22m[2m │ gzip: 105.99 kB[22m
-[32m✓ built in 1.36s[39m
+[32m✓ built in 1.66s[39m
 ```
 
 ## vitest.log
@@ -395,16 +395,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 154[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 234[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
  [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
 [2m      Tests [22m [1m[32m230 passed[39m[22m[90m (230)[39m
-[2m   Start at [22m 09:08:50
-[2m   Duration [22m 19.99s[2m (transform 564ms, setup 815ms, collect 1.96s, tests 6.12s, environment 6.54s, prepare 1.74s)[22m
+[2m   Start at [22m 10:18:53
+[2m   Duration [22m 27.77s[2m (transform 752ms, setup 1.22s, collect 2.68s, tests 8.47s, environment 9.35s, prepare 2.45s)[22m
 
 ```
 
