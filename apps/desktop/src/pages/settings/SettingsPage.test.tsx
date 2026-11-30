@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { listSkills, toggleSkill, type SkillView } from '../../services/skill';
+import { listTools, toggleTool, type Tool } from '../../services/tool';
 import {
   createBackup,
   listBackups,
@@ -42,6 +43,15 @@ vi.mock('../../services/skill', async (importOriginal) => {
   };
 });
 
+vi.mock('../../services/tool', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/tool')>();
+  return {
+    ...actual,
+    listTools: vi.fn(),
+    toggleTool: vi.fn(),
+  };
+});
+
 vi.mock('../../services/settings', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/settings')>();
   return {
@@ -67,6 +77,8 @@ const switchMock = vi.mocked(setCapabilitySwitch);
 const pathsMock = vi.mocked(listInstancePaths);
 const skillsMock = vi.mocked(listSkills);
 const toggleSkillMock = vi.mocked(toggleSkill);
+const toolsMock = vi.mocked(listTools);
+const toggleToolMock = vi.mocked(toggleTool);
 const createBackupMock = vi.mocked(createBackup);
 const getDiagnosticsMock = vi.mocked(getDiagnostics);
 const listLogsMock = vi.mocked(listLogs);
@@ -148,6 +160,7 @@ beforeEach(() => {
   saveProviderMock.mockResolvedValue(供应方());
   saveProfileMock.mockResolvedValue(档案());
   skillsMock.mockResolvedValue([]);
+  toolsMock.mockResolvedValue([]);
   toggleSkillMock.mockResolvedValue({
     skill_id: 'skill-article',
     display_name: '文章创作',
@@ -385,5 +398,48 @@ describe('设置页', () => {
     await waitFor(() => {
       expect(toggleSkillMock).toHaveBeenCalledWith('skill-article', false);
     });
+  });
+});
+
+describe('工具注册表', () => {
+  it('列出工具与它要的权限', async () => {
+    const 工具: Tool = {
+      tool_id: 'knowledge.search',
+      display_name: '知识检索',
+      description: '检索知识库',
+      permissions: '["read"]',
+      enabled: true,
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+
+    render(<SettingsPage />);
+
+    expect(await screen.findByText('知识检索')).toBeInTheDocument();
+    expect(screen.getByText(/knowledge\.search/)).toBeInTheDocument();
+    expect(screen.getByText(/\["read"\]/)).toBeInTheDocument();
+  });
+
+  it('工具能停用', async () => {
+    const 工具: Tool = {
+      tool_id: 'knowledge.search',
+      display_name: '知识检索',
+      description: '检索知识库',
+      permissions: '["read"]',
+      enabled: true,
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+    toggleToolMock.mockResolvedValue({ ...工具, enabled: false });
+
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '停用' }));
+
+    await waitFor(() =>
+      expect(toggleToolMock).toHaveBeenCalledWith('knowledge.search', false),
+    );
   });
 });

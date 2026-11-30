@@ -1,0 +1,6 @@
+{
+  "commands": {
+    "listTools": "list_tools",
+    "toggleTool": "toggle_tool"
+  }
+}

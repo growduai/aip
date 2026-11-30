@@ -11,6 +11,7 @@ import {
   type InstancePaths,
 } from '../../services/settings';
 import { listSkills, toggleSkill, type SkillView } from '../../services/skill';
+import { listTools, toggleTool, type Tool } from '../../services/tool';
 import {
   createBackup,
   listBackups,
@@ -100,6 +101,7 @@ export function SettingsPage() {
   const [隐私配置, set隐私配置] = useState<CapabilityConfig | null>(null);
   const [paths, setPaths] = useState<InstancePaths | null>(null);
   const [skills, setSkills] = useState<SkillView[]>([]);
+  const [tools, setTools] = useState<Tool[]>([]);
   const [notice, setNotice] = useState('');
   const [待确认L2, set待确认L2] = useState(false);
 
@@ -121,6 +123,7 @@ export function SettingsPage() {
     set核验配置(await getCapabilityConfig(能力_知识核验));
     set隐私配置(await getCapabilityConfig(能力_隐私));
     setSkills(await listSkills(false));
+    setTools(await listTools());
     setBackups(await listBackups());
     setReport(await getDiagnostics());
     setLogs(await listLogs(50));
@@ -476,6 +479,33 @@ export function SettingsPage() {
           {skills.length === 0 ? (
             <p className="settings-note">
               还没有注册技能：技能要先落库并写好工作流，才谈得上被挑中。
+            </p>
+          ) : null}
+
+          <h3 className="settings-subtitle">工具</h3>
+          <ul className="settings-skill-list">
+            {tools.map((tool) => (
+              <li key={tool.tool_id} className="settings-skill">
+                <p className="settings-skill-name">
+                  {tool.display_name}
+                  {tool.enabled ? null : <span className="settings-skill-off">已停用</span>}
+                </p>
+                <p className="settings-skill-meta">{tool.description}</p>
+                <p className="settings-skill-meta">
+                  标识：{tool.tool_id} · 权限：{tool.permissions}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void 执行(() => toggleTool(tool.tool_id, !tool.enabled))}
+                >
+                  {tool.enabled ? '停用' : '启用'}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {tools.length === 0 ? (
+            <p className="settings-note">
+              注册表里还没有工具。内置工具会在首次启动时种下。
             </p>
           ) : null}
 

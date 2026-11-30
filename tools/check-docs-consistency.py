@@ -504,6 +504,7 @@ def check_capability_wiring_contract(files: dict[str, str], rep: Report) -> None
         "本地模型",
         "语音配置",
         "技能管理",
+        "工具",
         "知识核验设置",
         "隐私设置",
         "数据管理",
@@ -1759,6 +1760,56 @@ def check_tool_registry_contract(root: Path, files: dict[str, str], rep: Report)
     rep.check("| tool_versions |" in kernel, "kernel.md: 表清单里有工具版本表")
 
 
+def check_tool_settings_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """工具注册表在设置页看得见、也改得动。
+
+    依据 `ui.md` §4.8 的「工具」模块。
+
+    注册表有了数据却没人看得见，等于没有——「最小权限」得让人
+    能看见这个数字人能干什么、也能划掉不该干的。
+    """
+    print("\n[40] 工具注册表（设置页看得见、改得动）")
+    ui = files.get(UI, "")
+
+    设置页 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
+    if 设置页.exists():
+        内容 = 设置页.read_text(encoding="utf-8")
+        rep.check(
+            'className="settings-subtitle">工具<' in 内容,
+            "代码: 设置页有「工具」分组",
+        )
+        rep.check("listTools" in 内容, "代码: 设置页读工具注册表")
+        rep.check("toggleTool" in 内容, "代码: 设置页能启停工具")
+    else:
+        rep.check(False, "代码: 存在 SettingsPage.tsx")
+
+    服务 = root / "apps" / "desktop" / "src" / "services" / "tool.ts"
+    if 服务.exists():
+        内容 = 服务.read_text(encoding="utf-8")
+        rep.check("export async function listTools(" in 内容, "代码: 有列工具的服务")
+        rep.check("export async function toggleTool(" in 内容, "代码: 有启停工具的服务")
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/services/tool.ts")
+
+    契约 = root / "apps" / "desktop" / "contract" / "tool.json"
+    if 契约.exists():
+        内容 = 契约.read_text(encoding="utf-8")
+        rep.check("list_tools" in 内容, "代码: 契约里有列工具的命令")
+        rep.check("toggle_tool" in 内容, "代码: 契约里有启停工具的命令")
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/contract/tool.json")
+
+    桌面 = root / "apps" / "desktop" / "src-tauri" / "src" / "tool.rs"
+    if 桌面.exists():
+        内容 = 桌面.read_text(encoding="utf-8")
+        rep.check("pub fn list_tools(" in 内容, "代码: 桌面有列工具的命令")
+        rep.check("pub fn toggle_tool(" in 内容, "代码: 桌面有启停工具的命令")
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/tool.rs")
+
+    rep.check("### 工具" in ui, "ui.md: §4.8 写了工具模块")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1814,6 +1865,7 @@ def main() -> int:
         check_skill_detail_contract(root, files, rep)
         check_skill_default_disabled_contract(root, files, rep)
         check_tool_registry_contract(root, files, rep)
+        check_tool_settings_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
