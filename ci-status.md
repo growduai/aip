@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`83f8aedcb2f367d6b17e535d26b389a37b50ee93`
+- 提交：`4c432ece2c2aa7c4ae770eb9518bf23e78e08e95`
 - 分支：`main`
-- 运行：46423097396（第 1 次尝试）
-- 时间：2026-11-30T12:56:45Z
+- 运行：46434515928（第 1 次尝试）
+- 时间：2026-11-30T14:04:07Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -281,7 +281,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-Bq9epdF6.css  [39m[1m[2m 26.91 kB[22m[1m[22m[2m │ gzip:   4.45 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-DEMZoFIj.js   [39m[1m[2m349.04 kB[22m[1m[22m[2m │ gzip: 105.99 kB[22m
-[32m✓ built in 1.66s[39m
+[32m✓ built in 2.08s[39m
 ```
 
 ## vitest.log
@@ -395,16 +395,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 222[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 278[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
  [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
 [2m      Tests [22m [1m[32m230 passed[39m[22m[90m (230)[39m
-[2m   Start at [22m 12:54:40
-[2m   Duration [22m 27.30s[2m (transform 863ms, setup 1.21s, collect 2.71s, tests 8.06s, environment 9.37s, prepare 2.44s)[22m
+[2m   Start at [22m 14:02:23
+[2m   Duration [22m 36.45s[2m (transform 1.05s, setup 1.71s, collect 3.63s, tests 11.25s, environment 12.14s, prepare 3.20s)[22m
 
 ```
 
