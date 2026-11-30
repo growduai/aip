@@ -11,6 +11,7 @@
 mod common;
 
 use v_people_desktop_lib::chat::{create_conversation_of, send_message_of};
+use v_people_desktop_lib::credentials::凭据;
 use v_people_desktop_lib::provider::{环境取值, 选文本供应方从, MINIMAX_PROVIDER_ID};
 use vp_domain::ports::SettingsRepository;
 use vp_domain::settings::{ProviderConfig, ProviderKind};
@@ -46,7 +47,7 @@ fn 没有凭据时用本地mock() {
     let 仓储 = 空仓储(root.path());
     let 环境 = 环境取值::default();
 
-    let 供应方 = 选文本供应方从(&仓储, &环境);
+    let 供应方 = 选文本供应方从(&仓储, &环境, &凭据::default());
 
     assert_eq!(供应方.provider_id(), "local", "没凭据就用本地 mock");
 }
@@ -59,7 +60,7 @@ fn 环境变量里有凭据就用真供应方() {
     环境.设("MINIMAX_API_KEY", "sk-测试");
     环境.设("MINIMAX_BASE_URL", "https://example.invalid/v1");
 
-    let 供应方 = 选文本供应方从(&仓储, &环境);
+    let 供应方 = 选文本供应方从(&仓储, &环境, &凭据::default());
 
     assert_eq!(供应方.provider_id(), "minimax", "有凭据就用真的");
 }
@@ -71,7 +72,7 @@ fn 只有密钥没有端点时退回本地() {
     let mut 环境 = 环境取值::default();
     环境.设("MINIMAX_API_KEY", "sk-测试");
 
-    let 供应方 = 选文本供应方从(&仓储, &环境);
+    let 供应方 = 选文本供应方从(&仓储, &环境, &凭据::default());
 
     assert_eq!(
         供应方.provider_id(),
@@ -93,7 +94,7 @@ fn 设置里的密钥引用按环境变量取值() {
     let mut 环境 = 环境取值::default();
     环境.设("VP_PROVIDER_KEY", "sk-来自环境");
 
-    let 供应方 = 选文本供应方从(&仓储, &环境);
+    let 供应方 = 选文本供应方从(&仓储, &环境, &凭据::default());
 
     assert_eq!(供应方.provider_id(), "minimax", "引用能解析就该用真的");
 }
@@ -111,7 +112,7 @@ fn 认不出的密钥引用退回本地() {
     let mut 环境 = 环境取值::default();
     环境.设("MINIMAX_API_KEY", "sk-别的变量");
 
-    let 供应方 = 选文本供应方从(&仓储, &环境);
+    let 供应方 = 选文本供应方从(&仓储, &环境, &凭据::default());
 
     assert_eq!(
         供应方.provider_id(),
@@ -133,7 +134,7 @@ fn 停用的供应方不启用() {
     let mut 环境 = 环境取值::default();
     环境.设("VP_PROVIDER_KEY", "sk-来自环境");
 
-    let 供应方 = 选文本供应方从(&仓储, &环境);
+    let 供应方 = 选文本供应方从(&仓储, &环境, &凭据::default());
 
     assert_eq!(供应方.provider_id(), "local", "停用的供应方不该被选中");
 }
@@ -202,7 +203,7 @@ fn 选中的供应方标识会进诊断() {
     环境.设("MINIMAX_API_KEY", "sk-测试");
     环境.设("MINIMAX_BASE_URL", "https://example.invalid/v1");
 
-    let 供应方 = 选文本供应方从(&仓储, &环境);
+    let 供应方 = 选文本供应方从(&仓储, &环境, &凭据::default());
 
     assert_eq!(供应方.provider_id(), MINIMAX_PROVIDER_ID);
     assert!(
@@ -268,7 +269,7 @@ fn 公开平台的嵌入端点能自动派生() {
     环境.设("MINIMAX_BASE_URL", "https://api.minimax.io/v1");
 
     assert_eq!(
-        选嵌入端点(&环境).as_deref(),
+        选嵌入端点(&环境, &凭据::default()).as_deref(),
         Some("https://api.minimax.io/v1/embeddings"),
         "公开平台的嵌入端点是基址加 /embeddings"
     );
@@ -280,7 +281,7 @@ fn agent网关不派生嵌入端点() {
     环境.设("MINIMAX_BASE_URL", "https://agent.minimax.cn/mavis/api/v1/llm/v1");
 
     assert_eq!(
-        选嵌入端点(&环境),
+        选嵌入端点(&环境, &凭据::default()),
         None,
         "网关没有嵌入路由，派生出来的只会 503"
     );
@@ -293,7 +294,7 @@ fn 显式给的嵌入端点说了算() {
     环境.设("MINIMAX_EMBEDDING_BASE_URL", "https://别的机器/v1/embeddings");
 
     assert_eq!(
-        选嵌入端点(&环境).as_deref(),
+        选嵌入端点(&环境, &凭据::default()).as_deref(),
         Some("https://别的机器/v1/embeddings"),
         "显式指定的端点不被派生覆盖"
     );
@@ -329,4 +330,38 @@ fn openai形状的回答也会进对话() {
         文本.contains("公开平台形状的回答"),
         "回复要来自 OpenAI 形状的供应方：{文本}"
     );
+}
+
+#[test]
+fn 凭据文件能提供密钥() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    let 环境 = 环境取值::default();
+
+    // 桌面用户的常规方式：凭据文件里写好，不用每次 export。
+    let mut 文件凭据 = 凭据::default();
+    文件凭据.minimax.api_key = Some("sk-来自文件".into());
+    文件凭据.minimax.base_url = Some("https://api.minimax.io/v1".into());
+
+    let 供应方 = 选文本供应方从(&仓储, &环境, &文件凭据);
+
+    assert_eq!(供应方.provider_id(), "minimax", "凭据文件里有关键就该用真的");
+}
+
+#[test]
+fn 环境变量压过凭据文件() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    let mut 环境 = 环境取值::default();
+    环境.设("MINIMAX_API_KEY", "sk-来自环境");
+    环境.设("MINIMAX_BASE_URL", "https://api.minimax.io/v1");
+
+    let mut 文件凭据 = 凭据::default();
+    文件凭据.minimax.api_key = Some("sk-来自文件".into());
+
+    // 两者都有时，环境变量赢（它是临时的、一次性的覆盖）。
+    // 这一点看不出来会白找半天：改了文件却没生效。
+    let 供应方 = 选文本供应方从(&仓储, &环境, &文件凭据);
+
+    assert_eq!(供应方.provider_id(), "minimax");
 }

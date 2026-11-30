@@ -7,6 +7,7 @@
 pub mod backup;
 pub mod chat;
 pub mod commands;
+pub mod credentials;
 pub mod diagnostics;
 pub mod governance;
 pub mod execution;
@@ -148,6 +149,15 @@ impl AppState {
         let embeddings = OwnedEmbeddingRepository::open(&db_path)?;
         // 环境拍一次快照：供应方与嵌入模型看的是同一份环境。
         let 环境 = provider::环境取值::读当前();
+        // 凭据文件：桌面用户配一次就长期用，不必每次 export。
+        let (凭据, 凭据警告) = match credentials::默认路径() {
+            Some(路径) => credentials::读凭据(&路径),
+            None => (credentials::凭据::default(), None),
+        };
+        if let Some(警告) = &凭据警告 {
+            // 权限过宽、格式不对——写进日志，设置页能看到。
+            let _ = vp_storage::diagnostics::write_log(root, "warn", 警告);
+        }
         skill::种下内置技能(&skills).map_err(StorageError::InvalidData)?;
 
         Ok(Self {
@@ -168,8 +178,8 @@ impl AppState {
             audits: Mutex::new(OwnedAuditRepository::open(&db_path)?),
             releases: Mutex::new(OwnedReleaseRepository::open(&db_path)?),
             provider: MockProvider::new(),
-            text_provider: provider::选文本供应方从(&settings, &环境),
-            embedding: provider::选嵌入模型(&环境),
+            text_provider: provider::选文本供应方从(&settings, &环境, &凭据),
+            embedding: provider::选嵌入模型(&环境, &凭据),
             assets_dir: 产物目录(root),
             exports_dir: root.join("data").join("exports"),
             skills: Mutex::new(skills),

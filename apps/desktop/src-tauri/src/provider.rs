@@ -24,6 +24,8 @@ use vp_provider::minimax::{协议形状, MiniMaxProvider, MINIMAX_DEFAULT_MODEL_
 use vp_provider::MockProvider;
 use vp_storage::repository::OwnedSettingsRepository;
 
+use crate::credentials::凭据;
+
 /// MiniMax 的供应方标识。
 pub const MINIMAX_PROVIDER_ID: &str = "minimax";
 
@@ -72,9 +74,9 @@ impl 环境取值 {
     }
 }
 
-/// 选文本供应方（读当前环境）。
+/// 选文本供应方（读当前环境与凭据文件）。
 pub fn 选文本供应方(settings: &OwnedSettingsRepository) -> Box<dyn ModelAdapter> {
-    选文本供应方从(settings, &环境取值::读当前())
+    选文本供应方从(settings, &环境取值::读当前(), &凭据::default())
 }
 
 /// 选文本供应方（取值口显式给出）。
@@ -84,6 +86,7 @@ pub fn 选文本供应方(settings: &OwnedSettingsRepository) -> Box<dyn ModelAd
 pub fn 选文本供应方从(
     settings: &OwnedSettingsRepository,
     环境: &环境取值,
+    凭据: &凭据,
 ) -> Box<dyn ModelAdapter> {
     let 配置 = settings
         .load_provider(MINIMAX_PROVIDER_ID)
@@ -95,6 +98,7 @@ pub fn 选文本供应方从(
         .as_ref()
         .and_then(|配置| 配置.endpoint.clone())
         .or_else(|| 环境.读(端点变量).map(|值| 值.to_string()))
+        .or_else(|| 凭据.minimax.base_url.clone())
         .filter(|值| !值.trim().is_empty());
 
     // 密钥：配置里写了引用就以引用为准，解析不出来就退回本地——
@@ -102,7 +106,10 @@ pub fn 选文本供应方从(
     // 配置没写引用（或压根没配置）才看环境变量。
     let 密钥 = match 配置.as_ref().and_then(|配置| 配置.api_key_ref.as_deref()) {
         Some(引用) => 解析密钥(引用, 环境),
-        None => 环境.读(密钥变量).map(|值| 值.to_string()),
+        None => 环境
+            .读(密钥变量)
+            .map(|值| 值.to_string())
+            .or_else(|| 凭据.minimax.api_key.clone()),
     }
     .filter(|值| !值.trim().is_empty());
 
@@ -110,7 +117,7 @@ pub fn 选文本供应方从(
         return Box::new(MockProvider::new());
     };
 
-    let 模型 = 选模型(settings, 环境);
+    let 模型 = 选模型(settings, 环境, 凭据);
 
     let 形状 = 选形状(&端点, 环境);
     match MiniMaxProvider::with_shape(端点, 密钥, 模型, 形状) {
@@ -142,15 +149,19 @@ pub fn 选形状(端点: &str, 环境: &环境取值) -> 协议形状 {
 /// MiniMax 的**嵌入端点与对话端点不是一回事**：对话走 agent 网关的
 /// Anthropic 形状，嵌入走开放平台的 `/v1/embeddings`——网关没有
 /// 嵌入路由。配了嵌入端点就用真的，没配就用本机确定性向量。
-pub fn 选嵌入模型(环境: &环境取值) -> Box<dyn EmbeddingAdapter> {
-    let 端点 = 选嵌入端点(环境);
+pub fn 选嵌入模型(环境: &环境取值, 凭据: &凭据) -> Box<dyn EmbeddingAdapter> {
+    let 端点 = 选嵌入端点(环境, 凭据);
     let 密钥 = 环境
         .读(密钥变量)
         .map(|值| 值.to_string())
         .filter(|值| !值.trim().is_empty());
 
     if let (Some(端点), Some(密钥)) = (端点, 密钥) {
-        let 模型 = 环境.读(嵌入模型变量).unwrap_or("embo-01");
+        let 模型 = 环境
+            .读(嵌入模型变量)
+            .map(|值| 值.to_string())
+            .or_else(|| 凭据.minimax.embedding.model.clone())
+            .unwrap_or_else(|| "embo-01".to_string());
         if let Ok(嵌入) = MiniMaxEmbedding::new(端点, 密钥, 模型) {
             return Box::new(嵌入);
         }
@@ -163,13 +174,18 @@ pub fn 选嵌入模型(环境: &环境取值) -> Box<dyn EmbeddingAdapter> {
 ///
 /// 公开平台的嵌入端点是 `{基址}/embeddings`，可以直接派生。
 /// **agent 网关没有嵌入路由**，所以网关不派生——派生出来的只会 503。
-pub fn 选嵌入端点(环境: &环境取值) -> Option<String> {
+pub fn 选嵌入端点(环境: &环境取值, 凭据: &凭据) -> Option<String> {
     if let Some(端点) = 环境
         .读(嵌入端点变量)
         .map(|值| 值.to_string())
         .filter(|值| !值.trim().is_empty())
     {
         return Some(端点);
+    }
+    if let Some(端点) = 凭据.minimax.embedding.base_url.clone() {
+        if !端点.trim().is_empty() {
+            return Some(端点);
+        }
     }
     let 基址 = 环境.读(端点变量)?;
     if 基址.contains("api.minimax") {
@@ -183,7 +199,7 @@ pub fn 选嵌入端点(环境: &环境取值) -> Option<String> {
 ///
 /// 优先用这个供应方的模型档案——那是用户在设置页里挑过的；
 /// 没有档案就用环境变量；再没有就用默认模型。
-fn 选模型(settings: &OwnedSettingsRepository, 环境: &环境取值) -> String {
+fn 选模型(settings: &OwnedSettingsRepository, 环境: &环境取值, 凭据: &凭据) -> String {
     if let Ok(档案列表) = settings.list_model_profiles(Some(MINIMAX_PROVIDER_ID)) {
         if let Some(档案) = 档案列表.into_iter().next() {
             if !档案.model_id.trim().is_empty() {
@@ -194,8 +210,9 @@ fn 选模型(settings: &OwnedSettingsRepository, 环境: &环境取值) -> Strin
     环境
         .读(模型变量)
         .filter(|值| !值.trim().is_empty())
-        .unwrap_or(MINIMAX_DEFAULT_MODEL_ID)
-        .to_string()
+        .map(|值| 值.to_string())
+        .or_else(|| 凭据.minimax.model.clone())
+        .unwrap_or_else(|| MINIMAX_DEFAULT_MODEL_ID.to_string())
 }
 
 /// 解析密钥引用。
