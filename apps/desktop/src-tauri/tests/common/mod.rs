@@ -11,17 +11,24 @@ use std::path::Path;
 use v_people_desktop_lib::persona::{publish_persona_of, save_persona_draft_of};
 use v_people_desktop_lib::AppState;
 use vp_domain::persona::{Identity, PersonaContract, Stance, Taste, Tone};
+use vp_provider::MockProvider;
 
 /// 建一个带数字人与已发布人格的实例状态。
 pub fn 状态(root: &Path) -> AppState {
-    let state = AppState::open(root, "v-people").expect("初始化实例");
+    let mut state = AppState::open(root, "v-people").expect("初始化实例");
+    // **强制用本地 mock。** 供应方的选择会读开发者本机的凭据文件，
+    // 不覆盖的话，测试会真去调远程接口——余额不足就红，余额够就飘。
+    // 测试要可复现，不能跟着本机的配置走。
+    state.text_provider = Box::new(MockProvider::new());
     发布人格(&state);
     state
 }
 
 /// 建一个还没有发布任何人格的实例状态。
 pub fn 无人格状态(root: &Path) -> AppState {
-    AppState::open(root, "v-people").expect("初始化实例")
+    let mut state = AppState::open(root, "v-people").expect("初始化实例");
+    state.text_provider = Box::new(MockProvider::new());
+    state
 }
 
 /// 发布一版人格。
