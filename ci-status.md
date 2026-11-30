@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`56cb356cda1581dae4276a4346b48327dbd262fd`
+- 提交：`37a8b4fca2f44581d04de722450560bd675180ca`
 - 分支：`main`
-- 运行：46463107028（第 1 次尝试）
-- 时间：2026-11-30T16:34:47Z
+- 运行：46465787791（第 1 次尝试）
+- 时间：2026-11-30T16:48:57Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,20 +13,6 @@
 
 ## docs-guard.log
 ```
-  PASS  代码: 嵌入出错时 vectors 为 null 也读得出来
-  PASS  代码: 存储层能按向量检索
-  PASS  代码: 知识检索走共用的混合检索
-
-[25] 开放平台供应方（两种形状都在、文档说清怎么接）
-  PASS  README: 写了「开放平台」
-  PASS  README: 写了「OpenAI 形状」
-  PASS  README: 写了「MINIMAX_API_SHAPE」
-  PASS  手册: 写了开放平台的端点
-  PASS  手册: 两种形状的路径都写了
-  PASS  代码: 供应方支持两种协议形状
-  PASS  代码: 两种形状都实现了
-  PASS  代码: OpenAI 形状打 chat/completions
-  PASS  代码: 壳按端点选协议形状
 
 [26] 凭据文件（桌面用户配一次就长期用）
   PASS  手册: 写了「credentials.toml」
@@ -132,13 +118,27 @@
   PASS  ui.md: 写了固化为技能
   PASS  kernel.md: 写了技能提议这条路径
 
-OK: 316 项检查全部通过
+[36] 内置工具目录（工作流里的工具得存在）
+  PASS  代码: 有内置工具目录
+  PASS  代码: 能查一个工具
+  PASS  代码: 工具的名字在目录里各有一处
+  PASS  代码: 检索工具用目录里的名字
+  PASS  代码: 生成工具用目录里的名字
+  PASS  代码: 工作流检查拿得到已知工具清单
+  PASS  代码: 工具不存在会报出来
+  PASS  代码: 技能权限从工作流的工具推出来
+  PASS  代码: 发布时按目录认工具
+  PASS  代码: 有目录漂移测试守着
+  PASS  kernel.md: 写了内置工具目录
+  PASS  ui.md: 写了发布要验工具存在
+
+OK: 328 项检查全部通过
 ```
 
 ## rust-test.log
 ```
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
 
 [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/vp-task-runtime/719505b67e900586/out/vp_task_runtime-719505b67e900586)
 
@@ -153,8 +153,8 @@ test 保存步骤会推进当前步骤并落库 ... ok
 test 保存步骤要求步骤属于该任务 ... ok
 test 创建任务会落库 ... ok
 test 取消任务会记下取消状态 ... ok
-test 暂停任务会记下暂停状态 ... ok
 test 推进状态会落库 ... ok
+test 暂停任务会记下暂停状态 ... ok
 test 运行时错误能透出仓储失败 ... ok
 test 重试任务会计上重试次数 ... ok
 test 非法转移不改变状态也不落库 ... ok
@@ -281,7 +281,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-Bq9epdF6.css  [39m[1m[2m 26.91 kB[22m[1m[22m[2m │ gzip:   4.45 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-DveKrvrL.js   [39m[1m[2m355.59 kB[22m[1m[22m[2m │ gzip: 107.87 kB[22m
-[32m✓ built in 1.95s[39m
+[32m✓ built in 2.10s[39m
 ```
 
 ## vitest.log
@@ -395,16 +395,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 214[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 295[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
 [2m      Tests [22m [1m[32m234 passed[39m[22m[90m (234)[39m
-[2m   Start at [22m 16:32:57
-[2m   Duration [22m 27.62s[2m (transform 689ms, setup 1.19s, collect 2.59s, tests 8.84s, environment 9.24s, prepare 2.34s)[22m
+[2m   Start at [22m 16:47:07
+[2m   Duration [22m 35.74s[2m (transform 908ms, setup 1.58s, collect 3.37s, tests 11.68s, environment 11.60s, prepare 3.20s)[22m
 
 ```
 
