@@ -50,6 +50,12 @@ const DEFAULT_PERSON_NAME: &str = "v-people";
 #[derive(Debug)]
 pub struct AppState {
     pub instance: InstanceInfo,
+    /// 本次启动应用的恢复结果。
+    ///
+    /// 没有恢复过就是空。恢复过就有——**包括缺失的文件**：
+    /// 「恢复成功但数据不全」得让人知道（`v-people-single-machine-architecture-v1.2.md`
+    /// §10.2 第 6 步：加载数字人并显示恢复结果）。
+    pub 恢复结果: Option<vp_storage::backup::恢复结果>,
     /// 实例锁：保证同一个数据目录只有一个进程在用。
     ///
     /// 持锁期间这个状态是活的；状态被丢弃时锁随之释放
@@ -132,7 +138,7 @@ impl AppState {
 
         // 待恢复的备份：上次点了恢复但还没重启，现在应用它。
         // 必须赶在打开数据库之前——否则连接会拿着旧文件继续跑。
-        vp_storage::backup::apply_pending_restore(root)
+        let 恢复结果 = vp_storage::backup::apply_pending_restore(root)
             .map_err(|错误| StorageError::InvalidData(错误.to_string()))?;
 
         // 升级前先备份：应用升级不能把用户数据搞坏
@@ -163,6 +169,7 @@ impl AppState {
         Ok(Self {
             instance,
             instance_lock,
+            恢复结果,
             people: Mutex::new(OwnedPersonRepository::open(&db_path)?),
             persona: Mutex::new(OwnedPersonaRepository::open(&db_path)?),
             tasks: Mutex::new(OwnedTaskRepository::open(&db_path)?),
@@ -301,6 +308,7 @@ pub fn run() {
             backup::create_backup,
             backup::list_backups,
             backup::restore_backup,
+            backup::get_restore_result,
             diagnostics::get_diagnostics,
             diagnostics::list_logs,
             settings::list_provider_configs,

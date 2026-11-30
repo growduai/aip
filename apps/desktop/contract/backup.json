@@ -2,6 +2,7 @@
   "commands": {
     "createBackup": "create_backup",
     "listBackups": "list_backups",
-    "restoreBackup": "restore_backup"
+    "restoreBackup": "restore_backup",
+    "getRestoreResult": "get_restore_result"
   }
 }

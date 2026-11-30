@@ -4,8 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NAVIGATION } from '../../app/navigation';
+import { createBackup, fetchRestoreResult } from '../../services/backup';
 import { fetchInstanceInfo } from '../../services/instance';
-import { createBackup } from '../../services/backup';
 import { completeSetup, fetchSetupStatus, renamePerson } from '../../services/setup';
 import { fetchArtifacts } from '../../services/studio';
 import { AppShell } from './AppShell';
@@ -23,6 +23,7 @@ vi.mock('../../services/backup', async (importOriginal) => {
   return {
     ...actual,
     createBackup: vi.fn(),
+    fetchRestoreResult: vi.fn(),
   };
 });
 
@@ -48,6 +49,7 @@ vi.mock('../../services/studio', async (importOriginal) => {
 });
 
 const fetchMock = vi.mocked(fetchInstanceInfo);
+const restoreMock = vi.mocked(fetchRestoreResult);
 const setupMock = vi.mocked(fetchSetupStatus);
 const artifactsMock = vi.mocked(fetchArtifacts);
 const createBackupMock = vi.mocked(createBackup);
@@ -56,6 +58,8 @@ const renameMock = vi.mocked(renamePerson);
 
 describe('应用外壳', () => {
   beforeEach(() => {
+    restoreMock.mockReset();
+    restoreMock.mockResolvedValue(null);
     // 默认实例已经走过向导，外壳里不该出现向导。
     setupMock.mockResolvedValue({
       setup_completed: true,
@@ -386,5 +390,42 @@ describe('应用外壳', () => {
     await waitFor(() => {
       expect(screen.getByRole('status', { name: '实例状态' })).toHaveTextContent('Growdu');
     });
+  });
+
+  it('恢复过就把结果说出来，缺文件也要说', async () => {
+    fetchMock.mockResolvedValue(null);
+    restoreMock.mockResolvedValue({
+      backup_id: 'backup-2026',
+      missing_files: ['/tmp/缺失的产物.txt'],
+    });
+
+    render(
+      <MemoryRouter>
+        <AppShell>
+          <p>工作区内容</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(/已从备份 backup-2026 恢复/)).toBeInTheDocument();
+    expect(screen.getByText(/有 1 个文件没回来/)).toBeInTheDocument();
+  });
+
+  it('没恢复过就不显示提示', async () => {
+    fetchMock.mockResolvedValue(null);
+    restoreMock.mockResolvedValue(null);
+
+    render(
+      <MemoryRouter>
+        <AppShell>
+          <p>工作区内容</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(restoreMock).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole('status', { name: '恢复结果' })).toBeNull();
   });
 });

@@ -91,3 +91,31 @@ fn to_dto(备份: BackupInfo) -> BackupDto {
 fn to_string<E: std::fmt::Display>(error: E) -> String {
     error.to_string()
 }
+
+/// 恢复结果。
+#[derive(Debug, Clone, Serialize)]
+pub struct RestoreResultDto {
+    /// 被应用的备份标识。
+    pub backup_id: String,
+    /// 引用完整性检查中缺失的文件。
+    pub missing_files: Vec<String>,
+}
+
+/// 本次启动应用的恢复结果。
+///
+/// 恢复发生在启动时，界面上得说一声——尤其是**缺文件**的时候
+/// （`v-people-single-machine-architecture-v1.2.md` §10.2 第 6 步）。
+#[tauri::command]
+pub fn get_restore_result(
+    state: State<'_, AppState>,
+) -> Result<Option<RestoreResultDto>, String> {
+    get_restore_result_of(&state)
+}
+
+/// 本次启动应用的恢复结果。
+pub fn get_restore_result_of(state: &AppState) -> Result<Option<RestoreResultDto>, String> {
+    Ok(state.恢复结果.as_ref().map(|结果| RestoreResultDto {
+        backup_id: 结果.backup_id.clone(),
+        missing_files: 结果.缺失文件.clone(),
+    }))
+}

@@ -40,3 +40,20 @@ export async function listBackups(): Promise<BackupInfo[]> {
 export async function restoreBackup(backupId: string): Promise<string> {
   return await invoke<string>(contract.commands.restoreBackup, { backupId });
 }
+
+/** 本次启动应用的恢复结果。 */
+export interface RestoreResult {
+  /** 被应用的备份标识。 */
+  backup_id: string;
+  /** 引用完整性检查中缺失的文件。 */
+  missing_files: string[];
+}
+
+/**
+ * 读本次启动的恢复结果。
+ *
+ * 恢复发生在启动时，没有恢复过就是 `null`。
+ */
+export async function fetchRestoreResult(): Promise<RestoreResult | null> {
+  return await invoke<RestoreResult | null>(contract.commands.getRestoreResult);
+}

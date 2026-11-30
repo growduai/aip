@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 
 import { NAVIGATION } from '../../app/navigation';
 import { ArtifactDrawerProvider } from '../../app/providers/ArtifactDrawerProvider';
+import { fetchRestoreResult } from '../../services/backup';
 import { ArtifactDrawer } from '../drawers/ArtifactDrawer';
 import { SetupWizard } from '../setup/SetupWizard';
 import { useInstanceInfo } from '../../hooks/useInstanceInfo';
@@ -18,6 +19,29 @@ import { TopBar } from './TopBar';
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const instance = useInstanceInfo();
+  const [恢复提示, set恢复提示] = useState('');
+
+  // 恢复发生在启动时，结果要让人看见——尤其是缺文件的时候。
+  useEffect(() => {
+    let active = true;
+    fetchRestoreResult()
+      .then((结果) => {
+        if (!active || 结果 === null) {
+          return;
+        }
+        set恢复提示(
+          结果.missing_files.length > 0
+            ? `已从备份 ${结果.backup_id} 恢复，但有 ${结果.missing_files.length} 个文件没回来：${结果.missing_files.slice(0, 3).join('、')}`
+            : `已从备份 ${结果.backup_id} 恢复`,
+        );
+      })
+      .catch(() => {
+        // 读不到恢复结果不是错：没恢复过而已。
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <ArtifactDrawerProvider>
@@ -55,6 +79,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         </aside>
 
         <div className="app-workspace">
+          {恢复提示 && (
+            <p className="app-restore-notice" role="status" aria-label="恢复结果">
+              {恢复提示}
+            </p>
+          )}
           <TopBar instance={instance} />
           <main className="app-main">
             <div className="app-page">{children}</div>

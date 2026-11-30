@@ -1937,3 +1937,12 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.app-restore-notice {
+  margin: 0;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel-alt);
+  color: var(--warning);
+  font-size: var(--size-caption);
+}
