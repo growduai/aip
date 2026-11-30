@@ -6,6 +6,7 @@
 | 日期 | 2026-11-30 |
 | 上游提案 | `docs/superpowers/specs/2026-11-30-ui-empowerment-redesign.md`（界面精简设计：单一输入框与技能主线） |
 | 范围 | 上游提案的**阶段 A**（界面重排）+ 首装路径 |
+| 实施 | **A′ 已落地**：A′-1（首装向导建人格，提交 `9f8a6bf`）、A′-2（主界面，提交 `6d1f072`）。阶段 B/C/D 未动 |
 | 关联 | `ui.md` §2.1–§2.3、§4.1、§4.2；`kernel.md` §10.1；`v-people-single-machine-architecture-v1.2.md` §4.3；`tools/check-docs-consistency.py`；`apps/desktop/src/test-support/uiDoc.ts` |
 
 > **为什么有这份文档**：上游提案的诊断与后端对照都成立，但「一切改动靠说」与现状之间
@@ -229,8 +230,8 @@
 | [15] 执行上下文 | 同文件 `:545-585` | 「用户必须能看见并调整执行上下文」 | **不动**——主界面右栏仍展示执行上下文 |
 | [16] 首页契约 | 同文件 `:588-616` | 五要素 + `# 4.1 首页 Home` + README「首页工作台」 | 五要素的 phrase **不动**；只把 `"# 4.1 首页 Home"` 改成 `"# 4.1 主界面 Main"`，README 的 `"首页工作台"` 改成 `"主界面工作台"` |
 | 设置模块清单 | 同文件 `:498-516` | 七项 `### {name}` | **不动**（设置详情页还在） |
-| **新增：首装路径** | 新函数 | — | ① 向导里调 `savePersonaDraft` 与 `publishPersona`（前端的命令封装）；② 向导的字段规格来自 `personaFields`；③ `ui.md` 有 `## 4.9 首次启动向导` 一节且写明「发布人格版本」 |
-| **新增：主界面契约** | 新函数 | — | ① `apps/desktop/src/pages/main/MainPage.tsx` 存在；② 主界面布局的 `regions` 长度 ≤ 5；③ 全局输入框组件里 `<textarea` / `<input` 只出现一次；④ `PersonaPage.tsx` 里仍有 `<input` / `<textarea`（详情页仍可编辑）；⑤ `ui.md` §2.2 的表里有「主界面」这一行且角色列写「枢纽」 |
+| **新增：首装路径**（守卫 [33]） | `check_setup_persona_contract` | — | ① 向导里调 `savePersonaDraft` 与 `publishPersona`（前端的命令封装）；② 向导的字段规格来自 `personaFields`；③ `ui.md` 有 `## 4.9 首次启动向导` 一节且写明「发布人格版本」 |
+| **新增：主界面契约**（守卫 [34]） | `check_main_screen_contract` | — | ① `ui.md` 写明「1 个主界面」与「6 个详情页」；② `MainPage.tsx` 存在且有 `aria-label="左栏"` 与 `aria-label="详情面板"`；③ 主界面用的是 `GlobalInput`；④ 详情面板有「去编辑」；⑤ 主界面布局的 `regions` 长度 ≤ 5（实际 3）；⑥ `GlobalInput.tsx` 里 `<textarea` 只出现一次；⑦ `PersonaPage.tsx` 里仍有 `<input` / `<textarea`（详情页仍可编辑） |
 
 > 上游提案 §6 末尾说「6 处 UI 契约断言要改口径」——按本文的 A′ 方案，实际只有
 > **1 处**要改（[16] 的首页措辞），其余 5 处都不动。改动面比原提案小得多。
