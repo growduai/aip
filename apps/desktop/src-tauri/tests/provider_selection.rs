@@ -365,3 +365,21 @@ fn 环境变量压过凭据文件() {
 
     assert_eq!(供应方.provider_id(), "minimax");
 }
+
+#[test]
+fn 钥匙串形式的引用在系统没有那条记录时认不出来() {
+    // 认不出来就退回本地：不能拿一个猜的密钥去调远程。
+    let 认不出 = v_people_desktop_lib::provider::解析密钥(
+        "keychain:v-people-测试不存在的服务",
+        &环境取值::default(),
+    );
+    assert!(认不出.is_none(), "钥匙串里没有这条记录就该认不出来");
+}
+
+#[test]
+fn 认不出的引用一律不认() {
+    let 环境 = 环境取值::default();
+
+    assert!(v_people_desktop_lib::provider::解析密钥("明文密钥", &环境).is_none());
+    assert!(v_people_desktop_lib::provider::解析密钥("keychain:", &环境).is_none());
+}

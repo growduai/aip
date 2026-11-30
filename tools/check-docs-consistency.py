@@ -1213,6 +1213,31 @@ def check_ops_hygiene_contract(root: Path, files: dict[str, str], rep: Report) -
         rep.check(False, "代码: 存在 crates/vp-storage/src/bootstrap.rs")
 
 
+def check_keychain_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """密钥放钥匙串里：§11 的首选方案。
+
+    钥匙串比普通文件稳妥——密钥不落在别人能读的文件里。
+    """
+    print("\n[30] 密钥存钥匙串（§11 的首选方案）")
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+
+    rep.check("keychain:" in readme, "README: 写了钥匙串引用")
+    rep.check("security add-generic-password" in guide, "手册: 写了怎么把密钥存进钥匙串")
+    rep.check("keychain:minimax" in guide, "手册: 写了引用怎么写")
+
+    代码路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "provider.rs"
+    if 代码路径.exists():
+        内容 = 代码路径.read_text(encoding="utf-8")
+        rep.check("fn 钥匙串密钥" in 内容, "代码: 能从钥匙串读密钥")
+        rep.check(
+            "find-generic-password" in 内容,
+            "代码: 用 security 命令行读钥匙串",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/provider.rs")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1258,6 +1283,7 @@ def main() -> int:
         check_provider_site_contract(root, files, rep)
         check_backup_package_contract(root, files, rep)
         check_ops_hygiene_contract(root, files, rep)
+        check_keychain_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

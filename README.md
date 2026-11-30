@@ -264,7 +264,8 @@ tools/                    文档一致性校验脚本
   `MINIMAX_API_SHAPE` 显式指定。密钥的来源有三处，按优先级：设置里的
   供应方配置（存的是引用 `api_key_ref = "env:VAR"`）→ 环境变量 →
   **凭据文件** `~/.config/v-people/credentials.toml`（桌面用户配一次就
-  长期用，不必每次 export；文件权限要 600）。
+  长期用，不必每次 export；文件权限要 600）。也可以用
+  `keychain:minimax` 从系统钥匙串取（macOS 实现，`security` 命令行）。
 - **端点与 key 要对上同一个站点**：国内站 `api.minimaxi.com`、国际站
   `api.minimax.io`，两边的 key 不通用。拿国内站的 key 打国际站，报的是
   `invalid api key (2049)`——看着像 key 错了，其实是站点错了。

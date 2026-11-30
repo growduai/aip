@@ -376,6 +376,26 @@ chmod 600 ~/.config/v-people/credentials.toml
 **权限必须是 600**：文件别人能读，密钥就等于没设。应用启动时会检查，
 权限过宽就在日志里提醒（设置页的日志区能看到）。
 
+### 密钥放钥匙串里（更稳妥）
+
+`v-people-single-machine-architecture-v1.2.md` §11 首选的是系统钥匙串：
+密钥不落在普通文件里。macOS 自带 `security` 命令行，不用装东西：
+
+```bash
+# 存进钥匙串（-s 服务名，-a 账号名）
+security add-generic-password -s minimax -a v-people -w "sk-..."
+
+# 看一下存进去没有
+security find-generic-password -s minimax -a v-people -w
+```
+
+然后在设置页把供应方的密钥引用设成 `keychain:minimax`（不带账号时
+默认用 `v-people`）。应用启动时用 `security find-generic-password` 取，
+取不到就退回本地 mock——不会拿猜的密钥去调远程。
+
+其他平台没有对应的读取实现（Windows 的 Credential Manager、Linux 的
+Secret Service 都没接），此时只能用凭据文件或环境变量。
+
 **这个文件不在实例目录里**——备份会拷走实例的 `config/` 子目录，密钥
 不能跟着备份走。
 

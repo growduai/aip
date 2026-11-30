@@ -263,14 +263,63 @@ fn 选模型(settings: &OwnedSettingsRepository, 环境: &环境取值, 凭据: 
 
 /// 解析密钥引用。
 ///
-/// `env:VAR` → 读环境变量 VAR。其余形式（钥匙串等）目前没有实现，
-/// 返回 `None`——宁可退回本地 mock，也不要拿一个猜的密钥去调远程。
-fn 解析密钥(引用: &str, 环境: &环境取值) -> Option<String> {
-    let 变量 = 引用.trim().strip_prefix("env:")?;
-    环境
-        .读(变量)
-        .map(|值| 值.to_string())
-        .filter(|值| !值.trim().is_empty())
+/// - `env:VAR` → 读环境变量 VAR
+/// - `keychain:服务[:账号]` → 读系统钥匙串
+///
+/// 认不出来就返回 `None`——宁可退回本地 mock，也不要拿一个猜的密钥去
+/// 调远程，那只会得到一串看不懂的 401。
+pub fn 解析密钥(引用: &str, 环境: &环境取值) -> Option<String> {
+    let 引用 = 引用.trim();
+    if let Some(变量) = 引用.strip_prefix("env:") {
+        return 环境
+            .读(变量)
+            .map(|值| 值.to_string())
+            .filter(|值| !值.trim().is_empty());
+    }
+    钥匙串密钥(引用)
+}
+
+/// 从系统钥匙串读密钥。
+///
+/// macOS 用系统自带的 `security` 命令行，不引依赖；其他平台
+/// 没有对应实现 → 返回 `None`。
+///
+/// 参照 `v-people-single-machine-architecture-v1.2.md` §11：API Key 用
+/// 系统钥匙串这样的安全凭据设施，不落在普通文件里。
+#[cfg(target_os = "macos")]
+fn 钥匙串密钥(引用: &str) -> Option<String> {
+    let 剩余 = 引用.trim().strip_prefix("keychain:")?;
+    let (服务, 账号) = match 剩余.split_once(':') {
+        Some((服务, 账号)) => (服务, 账号),
+        None => (剩余, "v-people"),
+    };
+    if 服务.trim().is_empty() {
+        return None;
+    }
+
+    let 输出 = std::process::Command::new("security")
+        .args([
+            "find-generic-password",
+            "-s",
+            服务,
+            "-a",
+            账号,
+            "-w",
+        ])
+        .output()
+        .ok()?;
+
+    if !输出.status.success() {
+        return None;
+    }
+    let 文本 = String::from_utf8(输出.stdout).ok()?;
+    let 文本 = 文本.trim().to_string();
+    (!文本.is_empty()).then_some(文本)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn 钥匙串密钥(_引用: &str) -> Option<String> {
+    None
 }
 
 #[cfg(test)]
