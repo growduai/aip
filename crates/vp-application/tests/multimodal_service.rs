@@ -142,6 +142,7 @@ fn 一次表达产出多个模态的产物() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
     };
@@ -192,6 +193,7 @@ fn 所有产物共享同一份内容中间层() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
     };
@@ -246,6 +248,7 @@ fn 内容中间层落盘了() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
     };
@@ -300,6 +303,7 @@ fn 溯源记着人格版本与知识快照() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
     };
@@ -351,6 +355,7 @@ fn 语音产物是真的wav() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
     };
@@ -401,6 +406,7 @@ fn 图像产物是真的png() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
     };
@@ -460,6 +466,7 @@ fn 授权过期时不出活() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
     };
@@ -505,6 +512,7 @@ fn 命中禁止范围时不出活() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
     };
@@ -550,6 +558,7 @@ fn 空要求不表达() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
     };

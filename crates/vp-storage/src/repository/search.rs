@@ -8,7 +8,7 @@
 //! 仍然匹配不到，因此短查询退回子串扫描。
 //!
 //! 索引表本身是 FTS5 虚拟表，不算业务表：`sqlite::user_tables` 会把它排除，
-//! 「31 张核心表」的契约因此保持精确。
+//! 「33 张核心表」的契约因此保持精确。
 
 use rusqlite::types::Value;
 use rusqlite::Connection;

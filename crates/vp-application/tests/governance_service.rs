@@ -5,7 +5,7 @@
 
 use chrono::Utc;
 use vp_application::services::governance::{
-    GovernanceError, GovernanceService, 反馈落款, 新建提案请求,
+    GovernanceError, GovernanceService, 反馈落款, 新建提案请求, 治理仓储,
 };
 use vp_application::services::persona::PersonaService;
 use vp_domain::feedback::{FeedbackCategory, FeedbackOwner, FeedbackSource};
@@ -16,6 +16,7 @@ use vp_storage::repository::{
     SqliteAuditRepository, SqliteEvaluationRepository, SqliteFeedbackRepository,
     SqlitePersonRepository, SqlitePersonaRepository, SqliteProposalRepository,
     SqliteReleaseRepository, SqliteSkillRepository, SqliteTaskRepository,
+    SqliteToolRepository,
 };
 use vp_storage::sqlite::{apply_migrations, open_database};
 
@@ -50,15 +51,19 @@ macro_rules! 治理服务 {
         let audit_repo = SqliteAuditRepository::new(&$conn);
         let release_repo = SqliteReleaseRepository::new(&$conn);
         let skill_repo = SqliteSkillRepository::new(&$conn);
+        let tool_repo = SqliteToolRepository::new(&$conn);
 
         let $名 = GovernanceService::new(
-            &feedback_repo,
-            &proposal_repo,
-            &evaluation_repo,
-            &audit_repo,
-            &release_repo,
+            治理仓储 {
+                feedback: &feedback_repo,
+                proposals: &proposal_repo,
+                evaluations: &evaluation_repo,
+                audits: &audit_repo,
+                releases: &release_repo,
+                skills: &skill_repo,
+                tools: &tool_repo,
+            },
             $persona,
-            &skill_repo,
         );
     };
 }

@@ -162,13 +162,18 @@ impl<'a> ChatService<'a> {
         self.env.tasks.save_task(&task)?;
 
         let planner = self.env.planner();
-        let runtime = vp_agent_runtime::AgentRuntime::new(self.env.persona, self.env.tasks, &planner)
-            .with_tool(Box::new(self.env.知识检索工具()))
-            .with_tool(Box::new(生成工具::new(
+        // 工具按注册表来：停用的工具不注册——「停用」得是真的停用。
+        let mut runtime = vp_agent_runtime::AgentRuntime::new(self.env.persona, self.env.tasks, &planner);
+        if self.env.工具可用(vp_domain::skill::tool::知识检索工具名) {
+            runtime = runtime.with_tool(Box::new(self.env.知识检索工具()));
+        }
+        if self.env.工具可用(vp_domain::skill::tool::生成工具名) {
+            runtime = runtime.with_tool(Box::new(生成工具::new(
                 self.env.text_provider,
                 self.env.artifacts,
                 &self.env.assets_dir,
             )));
+        }
 
         let 结局 = runtime.execute_existing(task, request)?;
 
@@ -232,6 +237,14 @@ impl<'a> ChatService<'a> {
             None => None,
         };
 
+        // 这次执行用到的工具与版本：填进执行上下文，
+        // 「本次用了哪个工具的哪一版」才答得上来。
+        let 计划 = 技能
+            .as_ref()
+            .and_then(|选中| 选中.计划.clone())
+            .unwrap_or_else(|| self.env.planner().template_of(task_type).clone());
+        let tool_versions = self.env.工具版本(&计划);
+
         Ok(ExecutionRequest {
             person_id: person_id.to_string(),
             task_id: task_id.to_string(),
@@ -258,7 +271,7 @@ impl<'a> ChatService<'a> {
                 .as_ref()
                 .map(|选中| vec![选中.引用.clone()])
                 .unwrap_or_default(),
-            tool_versions: Vec::new(),
+            tool_versions,
             privacy_policy_version: 隐私策略版本.to_string(),
             plan_override: 技能.and_then(|选中| 选中.计划),
         })

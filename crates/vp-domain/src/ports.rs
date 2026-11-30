@@ -22,6 +22,7 @@ use crate::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use crate::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use crate::settings::{CapabilityConfig, ModelProfile, ProviderConfig};
 use crate::skill::{Skill, SkillVersion};
+use crate::skill::tool::{Tool, ToolVersion};
 use crate::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
 /// 数字人主体。
@@ -227,6 +228,33 @@ pub trait SkillRepository {
 
     /// 读取某个技能最新的可用版本。停用的版本不算可用。
     fn latest_version(&self, skill_id: &str) -> Result<Option<SkillVersion>, RepositoryError>;
+}
+
+/// 工具仓储：注册表与版本。
+///
+/// 工具表描述「这个工具是什么、要什么权限、能不能用」，
+/// 版本表描述「某次执行用的是哪一版」。与技能同一套路。
+pub trait ToolRepository {
+    /// 保存工具。同一个 `tool_id` 重复保存是覆盖写入。
+    fn save_tool(&self, tool: &Tool) -> Result<(), RepositoryError>;
+
+    /// 读取工具。
+    fn load_tool(&self, tool_id: &str) -> Result<Option<Tool>, RepositoryError>;
+
+    /// 列出工具。`enabled_only` 为真时只列出能用的。
+    fn list_tools(&self, enabled_only: bool) -> Result<Vec<Tool>, RepositoryError>;
+
+    /// 保存工具版本。同一个 `tool_version_id` 重复保存是覆盖写入。
+    fn save_version(&self, version: &ToolVersion) -> Result<(), RepositoryError>;
+
+    /// 读取工具版本。
+    fn load_version(&self, tool_version_id: &str) -> Result<Option<ToolVersion>, RepositoryError>;
+
+    /// 列出某个工具的全部版本，按版本号从新到旧排列。
+    fn list_versions(&self, tool_id: &str) -> Result<Vec<ToolVersion>, RepositoryError>;
+
+    /// 读取某个工具最新的可用版本。
+    fn latest_version(&self, tool_id: &str) -> Result<Option<ToolVersion>, RepositoryError>;
 }
 
 /// 配置仓储：模型供应方、模型档案与能力配置。

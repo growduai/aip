@@ -23,7 +23,7 @@ use vp_domain::skill::{Skill, SkillError, SkillVersion, SkillVersionError};
 use vp_domain::task::{TaskStatus, TaskStep};
 use vp_domain::ports::{
     AuditRepository, EvaluationRepository, FeedbackRepository, ProposalRepository,
-    ReleaseRepository, RepositoryError, SkillRepository,
+    ReleaseRepository, RepositoryError, SkillRepository, ToolRepository,
 };
 use vp_governance_runtime::candidate::{构建候选人格, 候选构建错误};
 use vp_governance_runtime::classify::反馈分类器;
@@ -191,28 +191,38 @@ pub struct GovernanceService<'a> {
     persona: PersonaService<'a>,
     /// 技能仓储：技能提案发布时要把技能与版本写进去。
     skills: &'a dyn SkillRepository,
+    /// 工具注册表：技能的权限从这儿来。
+    tools: &'a dyn ToolRepository,
     classifier: 反馈分类器,
+}
+
+/// 治理要用的仓储。
+///
+/// 打包成一个结构体：仓储越加越多，构造函数的参数列表已经太长了。
+pub struct 治理仓储<'a> {
+    pub feedback: &'a dyn FeedbackRepository,
+    pub proposals: &'a dyn ProposalRepository,
+    pub evaluations: &'a dyn EvaluationRepository,
+    pub audits: &'a dyn AuditRepository,
+    pub releases: &'a dyn ReleaseRepository,
+    /// 技能仓储：技能提案发布时要把技能与版本写进去。
+    pub skills: &'a dyn SkillRepository,
+    /// 工具注册表：技能的权限从这儿来。
+    pub tools: &'a dyn ToolRepository,
 }
 
 impl<'a> GovernanceService<'a> {
     /// 装配治理编排服务。
-    pub fn new(
-        feedback: &'a dyn FeedbackRepository,
-        proposals: &'a dyn ProposalRepository,
-        evaluations: &'a dyn EvaluationRepository,
-        audits: &'a dyn AuditRepository,
-        releases: &'a dyn ReleaseRepository,
-        persona: PersonaService<'a>,
-        skills: &'a dyn SkillRepository,
-    ) -> Self {
+    pub fn new(仓储: 治理仓储<'a>, persona: PersonaService<'a>) -> Self {
         Self {
-            feedback,
-            proposals,
-            evaluations,
-            audits,
-            releases,
+            feedback: 仓储.feedback,
+            proposals: 仓储.proposals,
+            evaluations: 仓储.evaluations,
+            audits: 仓储.audits,
+            releases: 仓储.releases,
             persona,
-            skills,
+            skills: 仓储.skills,
+            tools: 仓储.tools,
             classifier: 反馈分类器::默认识别器(),
         }
     }
@@ -592,7 +602,7 @@ impl<'a> GovernanceService<'a> {
         let 版本标识 = format!("{skill_id}-v{版本号}");
 
         // 权限先算：工作流待会儿要挪进版本里。
-        let 权限 = 工具权限(&workflow)?;
+        let 权限 = 工具权限(&workflow, self.tools)?;
 
         let mut 版本 = SkillVersion::new(&版本标识, &skill_id, &版本号)?;
         版本.workflow = Some(workflow);
@@ -870,7 +880,10 @@ fn 任务类型(target: &str) -> String {
 /// 从工作流推出这个技能要什么权限。
 ///
 /// 权限跟着工具走：调了要写的工具，技能就是要写。
-fn 工具权限(workflow: &str) -> Result<String, serde_json::Error> {
+fn 工具权限(
+    workflow: &str,
+    注册表: &dyn ToolRepository,
+) -> Result<String, serde_json::Error> {
     let 值: serde_json::Value = serde_json::from_str(workflow)?;
     let mut 权限: Vec<String> = Vec::new();
     for 步 in 值
@@ -882,12 +895,16 @@ fn 工具权限(workflow: &str) -> Result<String, serde_json::Error> {
         let Some(工具) = 步.get("tool").and_then(|值| 值.as_str()) else {
             continue;
         };
-        let Some(说明) = 查工具(工具) else {
-            continue;
+        // 权限先看注册表——那是用户改过的地方；没登记就退回内置目录。
+        let 声明: Vec<String> = match 注册表.load_tool(工具) {
+            Ok(Some(已登记)) => serde_json::from_str(&已登记.permissions).unwrap_or_default(),
+            _ => 查工具(工具)
+                .map(|说明| 说明.权限.iter().map(|权限| 权限.to_string()).collect())
+                .unwrap_or_default(),
         };
-        for 权限项 in 说明.权限 {
-            if !权限.contains(&权限项.to_string()) {
-                权限.push(权限项.to_string());
+        for 权限项 in 声明 {
+            if !权限.contains(&权限项) {
+                权限.push(权限项);
             }
         }
     }

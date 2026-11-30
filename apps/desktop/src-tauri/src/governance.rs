@@ -10,7 +10,7 @@
 use serde::Serialize;
 use tauri::State;
 use vp_application::services::governance::{
-    GovernanceError, GovernanceService, 反馈落款, 技能发布结果, 新建提案请求,
+    GovernanceError, GovernanceService, 反馈落款, 治理仓储, 技能发布结果, 新建提案请求,
 };
 use vp_application::services::persona::PersonaService;
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent, FeedbackSource};
@@ -27,7 +27,7 @@ use vp_storage::repository::{
     OwnedAuditRepository, OwnedConversationRepository, OwnedEvaluationRepository,
     OwnedFeedbackRepository, OwnedPersonaRepository, OwnedProposalRepository, OwnedReleaseRepository,
     OwnedTaskRepository,
-    OwnedSkillRepository,
+    OwnedSkillRepository, OwnedToolRepository,
 };
 
 use crate::AppState;
@@ -750,13 +750,16 @@ pub fn publish_skill_proposal_of(
 /// 装配治理服务。
 fn 服务<'a>(repos: &'a Repos<'_>) -> GovernanceService<'a> {
     GovernanceService::new(
-        &*repos.feedback,
-        &*repos.proposals,
-        &*repos.evaluations,
-        &*repos.audits,
-        &*repos.releases,
+        治理仓储 {
+            feedback: &*repos.feedback,
+            proposals: &*repos.proposals,
+            evaluations: &*repos.evaluations,
+            audits: &*repos.audits,
+            releases: &*repos.releases,
+            skills: &*repos.skills,
+            tools: &*repos.tools,
+        },
         PersonaService::new(&*repos.persona, &*repos.tasks),
-        &*repos.skills,
     )
 }
 
@@ -776,6 +779,8 @@ struct Repos<'a> {
     releases: std::sync::MutexGuard<'a, OwnedReleaseRepository>,
     /// 技能仓储：技能提案发布时要用。
     skills: std::sync::MutexGuard<'a, OwnedSkillRepository>,
+    /// 工具注册表：技能的权限从这儿来。
+    tools: std::sync::MutexGuard<'a, OwnedToolRepository>,
 }
 
 fn lock(state: &AppState) -> Result<Repos<'_>, String> {
@@ -792,6 +797,10 @@ fn lock(state: &AppState) -> Result<Repos<'_>, String> {
         .skills
         .lock()
         .map_err(|_| "技能仓储不可用".to_string())?;
+    let tools = state
+        .tools
+        .lock()
+        .map_err(|_| "工具仓储不可用".to_string())?;
     let artifacts = state
         .artifacts
         .lock()
@@ -818,6 +827,7 @@ fn lock(state: &AppState) -> Result<Repos<'_>, String> {
         .map_err(|_| "发布仓储不可用".to_string())?;
 
     Ok(Repos {
+        tools,
         skills,
         conversations,
         artifacts,

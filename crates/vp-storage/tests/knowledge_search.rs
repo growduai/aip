@@ -235,14 +235,14 @@ fn 全文索引不污染用户表计数() {
     准备数据(&conn);
 
     let before = user_tables(&conn);
-    assert_eq!(before.len(), 31, "迁移后应当恰好 31 张用户表");
+    assert_eq!(before.len(), 33, "迁移后应当恰好 33 张用户表");
 
     检索(&conn).rebuild_index("v-people-growdu").expect("建立索引");
 
     let after = user_tables(&conn);
     assert_eq!(
         after.len(),
-        31,
+        33,
         "FTS5 虚拟表不是业务表，不应计入用户表数量"
     );
     assert_eq!(after, before, "建索引前后用户表集合应当一致");

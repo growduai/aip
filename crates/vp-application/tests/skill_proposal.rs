@@ -10,7 +10,7 @@
 //! - 同类任务沉淀成**同一个技能**、每做一次加一版
 
 use chrono::Utc;
-use vp_application::services::governance::GovernanceService;
+use vp_application::services::governance::{GovernanceService, 治理仓储};
 use vp_application::services::persona::PersonaService;
 use vp_application::services::skill::SkillService;
 use vp_domain::governance::{ProposalStatus, ReleaseKind};
@@ -20,6 +20,7 @@ use vp_storage::repository::{
     SqliteAuditRepository, SqliteEvaluationRepository, SqliteFeedbackRepository,
     SqlitePersonRepository, SqlitePersonaRepository, SqliteProposalRepository,
     SqliteReleaseRepository, SqliteSkillRepository, SqliteTaskRepository,
+    SqliteToolRepository,
 };
 use vp_storage::sqlite::{apply_migrations, open_database};
 
@@ -71,17 +72,21 @@ fn 任务做完能提出技能提案() {
     let audit_repo = SqliteAuditRepository::new(&conn);
     let release_repo = SqliteReleaseRepository::new(&conn);
     let skill_repo = SqliteSkillRepository::new(&conn);
+    let tool_repo = SqliteToolRepository::new(&conn);
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let task_repo = SqliteTaskRepository::new(&conn);
     let persona = PersonaService::new(&persona_repo, &task_repo);
     let 服务 = GovernanceService::new(
-        &feedback_repo,
-        &proposal_repo,
-        &evaluation_repo,
-        &audit_repo,
-        &release_repo,
+        治理仓储 {
+            feedback: &feedback_repo,
+            proposals: &proposal_repo,
+            evaluations: &evaluation_repo,
+            audits: &audit_repo,
+            releases: &release_repo,
+            skills: &skill_repo,
+            tools: &tool_repo,
+        },
         persona,
-        &skill_repo,
     );
 
     let 提案 = 服务
@@ -111,17 +116,21 @@ fn 批准后能发布出技能版本() {
     let audit_repo = SqliteAuditRepository::new(&conn);
     let release_repo = SqliteReleaseRepository::new(&conn);
     let skill_repo = SqliteSkillRepository::new(&conn);
+    let tool_repo = SqliteToolRepository::new(&conn);
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let task_repo = SqliteTaskRepository::new(&conn);
     let persona = PersonaService::new(&persona_repo, &task_repo);
     let 服务 = GovernanceService::new(
-        &feedback_repo,
-        &proposal_repo,
-        &evaluation_repo,
-        &audit_repo,
-        &release_repo,
+        治理仓储 {
+            feedback: &feedback_repo,
+            proposals: &proposal_repo,
+            evaluations: &evaluation_repo,
+            audits: &audit_repo,
+            releases: &release_repo,
+            skills: &skill_repo,
+            tools: &tool_repo,
+        },
         persona,
-        &skill_repo,
     );
 
     let 提案 = 服务
@@ -161,17 +170,21 @@ fn 同类任务沉淀成同一个技能_每做一次加一版() {
     let audit_repo = SqliteAuditRepository::new(&conn);
     let release_repo = SqliteReleaseRepository::new(&conn);
     let skill_repo = SqliteSkillRepository::new(&conn);
+    let tool_repo = SqliteToolRepository::new(&conn);
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let task_repo = SqliteTaskRepository::new(&conn);
     let persona = PersonaService::new(&persona_repo, &task_repo);
     let 服务 = GovernanceService::new(
-        &feedback_repo,
-        &proposal_repo,
-        &evaluation_repo,
-        &audit_repo,
-        &release_repo,
+        治理仓储 {
+            feedback: &feedback_repo,
+            proposals: &proposal_repo,
+            evaluations: &evaluation_repo,
+            audits: &audit_repo,
+            releases: &release_repo,
+            skills: &skill_repo,
+            tools: &tool_repo,
+        },
         persona,
-        &skill_repo,
     );
 
     for _ in 0..2 {
@@ -207,17 +220,21 @@ fn 没批准就不许发布() {
     let audit_repo = SqliteAuditRepository::new(&conn);
     let release_repo = SqliteReleaseRepository::new(&conn);
     let skill_repo = SqliteSkillRepository::new(&conn);
+    let tool_repo = SqliteToolRepository::new(&conn);
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let task_repo = SqliteTaskRepository::new(&conn);
     let persona = PersonaService::new(&persona_repo, &task_repo);
     let 服务 = GovernanceService::new(
-        &feedback_repo,
-        &proposal_repo,
-        &evaluation_repo,
-        &audit_repo,
-        &release_repo,
+        治理仓储 {
+            feedback: &feedback_repo,
+            proposals: &proposal_repo,
+            evaluations: &evaluation_repo,
+            audits: &audit_repo,
+            releases: &release_repo,
+            skills: &skill_repo,
+            tools: &tool_repo,
+        },
         persona,
-        &skill_repo,
     );
 
     let 提案 = 服务
@@ -243,17 +260,21 @@ fn 工作流形状不对就不许发布() {
     let audit_repo = SqliteAuditRepository::new(&conn);
     let release_repo = SqliteReleaseRepository::new(&conn);
     let skill_repo = SqliteSkillRepository::new(&conn);
+    let tool_repo = SqliteToolRepository::new(&conn);
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let task_repo = SqliteTaskRepository::new(&conn);
     let persona = PersonaService::new(&persona_repo, &task_repo);
     let 服务 = GovernanceService::new(
-        &feedback_repo,
-        &proposal_repo,
-        &evaluation_repo,
-        &audit_repo,
-        &release_repo,
+        治理仓储 {
+            feedback: &feedback_repo,
+            proposals: &proposal_repo,
+            evaluations: &evaluation_repo,
+            audits: &audit_repo,
+            releases: &release_repo,
+            skills: &skill_repo,
+            tools: &tool_repo,
+        },
         persona,
-        &skill_repo,
     );
 
     // 步骤没记工具：推出来的工作流缺 tool。
@@ -285,17 +306,21 @@ fn 任务没跑完就不许沉淀() {
     let audit_repo = SqliteAuditRepository::new(&conn);
     let release_repo = SqliteReleaseRepository::new(&conn);
     let skill_repo = SqliteSkillRepository::new(&conn);
+    let tool_repo = SqliteToolRepository::new(&conn);
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let task_repo = SqliteTaskRepository::new(&conn);
     let persona = PersonaService::new(&persona_repo, &task_repo);
     let 服务 = GovernanceService::new(
-        &feedback_repo,
-        &proposal_repo,
-        &evaluation_repo,
-        &audit_repo,
-        &release_repo,
+        治理仓储 {
+            feedback: &feedback_repo,
+            proposals: &proposal_repo,
+            evaluations: &evaluation_repo,
+            audits: &audit_repo,
+            releases: &release_repo,
+            skills: &skill_repo,
+            tools: &tool_repo,
+        },
         persona,
-        &skill_repo,
     );
 
     let 错误 = 服务
@@ -317,17 +342,21 @@ fn 沉淀出来的技能默认停用_不抢正常对话() {
     let audit_repo = SqliteAuditRepository::new(&conn);
     let release_repo = SqliteReleaseRepository::new(&conn);
     let skill_repo = SqliteSkillRepository::new(&conn);
+    let tool_repo = SqliteToolRepository::new(&conn);
     let persona_repo = SqlitePersonaRepository::new(&conn);
     let task_repo = SqliteTaskRepository::new(&conn);
     let persona = PersonaService::new(&persona_repo, &task_repo);
     let 服务 = GovernanceService::new(
-        &feedback_repo,
-        &proposal_repo,
-        &evaluation_repo,
-        &audit_repo,
-        &release_repo,
+        治理仓储 {
+            feedback: &feedback_repo,
+            proposals: &proposal_repo,
+            evaluations: &evaluation_repo,
+            audits: &audit_repo,
+            releases: &release_repo,
+            skills: &skill_repo,
+            tools: &tool_repo,
+        },
         persona,
-        &skill_repo,
     );
 
     let 提案 = 服务

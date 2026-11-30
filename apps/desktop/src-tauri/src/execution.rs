@@ -14,7 +14,7 @@ use vp_storage::repository::{
     OwnedArtifactRepository, OwnedConversationRepository, OwnedEmbeddingRepository,
     OwnedKnowledgeRepository,
     OwnedKnowledgeSearchRepository, OwnedMemoryRepository, OwnedPersonaRepository,
-    OwnedSettingsRepository, OwnedSkillRepository, OwnedTaskRepository,
+    OwnedSettingsRepository, OwnedSkillRepository, OwnedTaskRepository, OwnedToolRepository,
 };
 
 use crate::AppState;
@@ -32,6 +32,8 @@ pub(crate) struct 执行仓储<'a> {
     pub knowledge_search: MutexGuard<'a, OwnedKnowledgeSearchRepository>,
     /// 技能仓储：挑技能要用。
     pub skills: MutexGuard<'a, OwnedSkillRepository>,
+    /// 工具仓储：填执行上下文里的工具版本。
+    pub tools: MutexGuard<'a, OwnedToolRepository>,
     /// 记忆仓储：检索长期记忆要用。
     pub memory: MutexGuard<'a, OwnedMemoryRepository>,
     /// 配置仓储：模型档案要用。
@@ -58,11 +60,13 @@ pub(crate) fn 锁执行仓储(state: &AppState) -> Result<执行仓储<'_>, Stri
         .lock()
         .map_err(|_| "知识检索仓储不可用".to_string())?;
     let skills = state.skills.lock().map_err(|_| "技能仓储不可用".to_string())?;
+    let tools = state.tools.lock().map_err(|_| "工具仓储不可用".to_string())?;
     let memory = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
     let settings = state.settings.lock().map_err(|_| "配置仓储不可用".to_string())?;
     let embeddings = state.embeddings.lock().map_err(|_| "向量仓储不可用".to_string())?;
 
     Ok(执行仓储 {
+        tools,
         persona,
         tasks,
         artifacts,
@@ -102,6 +106,7 @@ pub(crate) fn 组装环境<'a>(
         embeddings: Some(&*仓储.embeddings),
         embedding: Some(&*state.embedding),
         rerank: state.rerank.as_deref(),
+        tools: Some(&*仓储.tools),
         assets_dir: state.assets_dir.clone(),
     }
 }

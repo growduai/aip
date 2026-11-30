@@ -60,7 +60,7 @@ MEMORY_TYPES = [
     "preference", "experience", "project", "context", "interaction", "reflection",
 ]
 PERSONA_ASSETS = ["identity", "tone", "stance", "taste"]
-EXPECTED_TABLE_COUNT = 31
+EXPECTED_TABLE_COUNT = 33
 EXPECTED_NAV_PAGES = 8
 
 
@@ -1685,6 +1685,80 @@ def check_skill_default_disabled_contract(root: Path, files: dict[str, str], rep
     rep.check("停用" in ui, "ui.md: 写了停用的技能怎么显示")
 
 
+def check_tool_registry_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """工具注册表：工具是数据，执行上下文记得住用了哪一版。
+
+    依据 `kernel.md` §4.6 与 §6.1。
+
+    盯四件事：
+
+    - **工具与工具版本有表**：表清单与 SQL 一致（[11] 查总数与逐名）
+    - **内置工具会注册**：首次启动就种下，幂等
+    - **停用是真的停用**：注册表里停用的工具不注册进运行时
+    - **执行上下文记得住**：tool_versions 不再是空的
+    """
+    print("\n[39] 工具注册表（工具是数据，用了哪一版记得住）")
+    kernel = files.get(KERNEL, "")
+
+    # 迁移与表清单
+    迁移 = root / "migrations" / "005_tools.sql"
+    if 迁移.exists():
+        内容 = 迁移.read_text(encoding="utf-8")
+        rep.check("CREATE TABLE tools" in 内容, "代码: 有工具表")
+        rep.check("CREATE TABLE tool_versions" in 内容, "代码: 有工具版本表")
+    else:
+        rep.check(False, "代码: 存在 migrations/005_tools.sql")
+
+    # 领域与仓储
+    领域 = root / "crates" / "vp-domain" / "src" / "skill" / "tool.rs"
+    if 领域.exists():
+        内容 = 领域.read_text(encoding="utf-8")
+        rep.check("pub struct Tool {" in 内容, "代码: 有工具的领域模型")
+        rep.check("pub struct ToolVersion {" in 内容, "代码: 有工具版本的领域模型")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/skill/tool.rs")
+
+    端口 = root / "crates" / "vp-domain" / "src" / "ports.rs"
+    if 端口.exists():
+        内容 = 端口.read_text(encoding="utf-8")
+        rep.check("pub trait ToolRepository" in 内容, "代码: 有工具仓储端口")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/ports.rs")
+
+    # 启动时注册内置工具
+    装配 = root / "crates" / "vp-application" / "src" / "services" / "tool.rs"
+    if 装配.exists():
+        内容 = 装配.read_text(encoding="utf-8")
+        rep.check("pub fn 种下内置工具" in 内容, "代码: 启动时注册内置工具")
+        rep.check("内置工具目录" in 内容, "代码: 内置工具来自目录")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/tool.rs")
+
+    # 停用是真的停用
+    环境 = root / "crates" / "vp-application" / "src" / "services" / "env.rs"
+    if 环境.exists():
+        内容 = 环境.read_text(encoding="utf-8")
+        rep.check("pub fn 工具可用(" in 内容, "代码: 按注册表判断工具能不能用")
+        rep.check("pub fn 工具版本(" in 内容, "代码: 算得出这次用了哪些工具版本")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/env.rs")
+
+    # 执行上下文不再空着
+    对话 = root / "crates" / "vp-application" / "src" / "services" / "chat.rs"
+    if 对话.exists():
+        内容 = 对话.read_text(encoding="utf-8")
+        rep.check(
+            "tool_versions: Vec::new()" not in 内容,
+            "代码: 对话侧的执行上下文记下了工具版本",
+            "空着就答不出「本次用了哪个工具的哪一版」",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/chat.rs")
+
+    rep.check("| tools |" in kernel, "kernel.md: 表清单里有工具表")
+    rep.check("| tool_versions |" in kernel, "kernel.md: 表清单里有工具版本表")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1739,6 +1813,7 @@ def main() -> int:
         check_tool_catalog_contract(root, files, rep)
         check_skill_detail_contract(root, files, rep)
         check_skill_default_disabled_contract(root, files, rep)
+        check_tool_registry_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

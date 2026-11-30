@@ -38,6 +38,11 @@ pub fn migrations() -> &'static [Migration] {
             name: "task_step_tool",
             sql: include_str!("../../../../migrations/004_task_step_tool.sql"),
         },
+        Migration {
+            version: 5,
+            name: "tools",
+            sql: include_str!("../../../../migrations/005_tools.sql"),
+        },
     ]
 }
 

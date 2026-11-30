@@ -179,27 +179,37 @@ impl SkillVersion {
     /// 一段里可能混着数字与文字（`0-beta`），这时拆成两段：
     /// 数字段在前、文字段在后。这样 `1.0.0` 排在 `1.0.0-beta` 之后。
     pub fn version_key(&self) -> Vec<VersionSegment> {
-        let mut 结果: Vec<VersionSegment> = Vec::new();
-        for 段 in self.version.split('.') {
-            let 数字长度 = 段.chars().take_while(|c| c.is_ascii_digit()).count();
-            if 数字长度 > 0 {
-                let 数字 = &段[..数字长度];
-                结果.push(VersionSegment::Number(数字.parse().unwrap_or(0)));
-                let 剩余 = &段[数字长度..];
-                if !剩余.is_empty() {
-                    结果.push(VersionSegment::Text(剩余.to_string()));
-                }
-            } else if !段.is_empty() {
-                结果.push(VersionSegment::Text(段.to_string()));
-            }
-        }
-        结果
+        version_key(&self.version)
     }
 
     /// 是否比另一个版本新。
     pub fn is_newer_than(&self, other: &SkillVersion) -> bool {
         compare_keys(&self.version_key(), &other.version_key()) == std::cmp::Ordering::Greater
     }
+}
+
+/// 版本号的可比较形式：按点分数字逐段比较。
+///
+/// 一段里可能混着数字与文字（`0-beta`），这时拆成两段：
+/// 数字段在前、文字段在后。这样 `1.0.0` 排在 `1.0.0-beta` 之后。
+///
+/// 技能版本与工具版本共用这一套规则——版本号就该这么比。
+pub fn version_key(版本: &str) -> Vec<VersionSegment> {
+    let mut 结果: Vec<VersionSegment> = Vec::new();
+    for 段 in 版本.split('.') {
+        let 数字长度 = 段.chars().take_while(|c| c.is_ascii_digit()).count();
+        if 数字长度 > 0 {
+            let 数字 = &段[..数字长度];
+            结果.push(VersionSegment::Number(数字.parse().unwrap_or(0)));
+            let 剩余 = &段[数字长度..];
+            if !剩余.is_empty() {
+                结果.push(VersionSegment::Text(剩余.to_string()));
+            }
+        } else if !段.is_empty() {
+            结果.push(VersionSegment::Text(段.to_string()));
+        }
+    }
+    结果
 }
 
 /// 版本号的一段。
@@ -211,7 +221,7 @@ pub enum VersionSegment {
     Text(String),
 }
 
-fn compare_keys(left: &[VersionSegment], right: &[VersionSegment]) -> std::cmp::Ordering {
+pub fn compare_keys(left: &[VersionSegment], right: &[VersionSegment]) -> std::cmp::Ordering {
     for (左, 右) in left.iter().zip(right.iter()) {
         let 序 = match (左, 右) {
             (VersionSegment::Number(a), VersionSegment::Number(b)) => a.cmp(b),

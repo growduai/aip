@@ -24,10 +24,11 @@ use vp_domain::ports::{
     EvaluationRepository, FeedbackRepository, KnowledgeRepository, KnowledgeSearchRepository,
     MemoryRepository,
     PersonRepository, PersonaRepository, ProposalRepository, ReleaseRepository, RepositoryError,
-    SettingsRepository, SkillRepository, TaskRepository,
+    SettingsRepository, SkillRepository, TaskRepository, ToolRepository,
 };
 use vp_domain::settings::{CapabilityConfig, ModelProfile, ProviderConfig};
 use vp_domain::skill::{Skill, SkillVersion};
+use vp_domain::skill::tool::{Tool, ToolVersion};
 use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
 use crate::error::StorageError;
@@ -37,7 +38,7 @@ use crate::repository::{
     SqliteKnowledgeRepository,
     SqliteKnowledgeSearchRepository, SqliteMemoryRepository, SqlitePersonaRepository,
     SqlitePersonRepository, SqliteProposalRepository, SqliteReleaseRepository,
-    SqliteSettingsRepository, SqliteSkillRepository, SqliteTaskRepository,
+    SqliteSettingsRepository, SqliteSkillRepository, SqliteTaskRepository, SqliteToolRepository,
 };
 
 /// 自持连接的数字人仓储。
@@ -699,5 +700,50 @@ impl ReleaseRepository for OwnedReleaseRepository {
 
     fn list_releases(&self, person_id: &str) -> Result<Vec<ReleaseRecord>, RepositoryError> {
         SqliteReleaseRepository::new(&self.conn).list_releases(person_id)
+    }
+}
+
+/// 拥有数据库连接的工具仓储。
+#[derive(Debug)]
+pub struct OwnedToolRepository {
+    conn: Connection,
+}
+
+impl OwnedToolRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl ToolRepository for OwnedToolRepository {
+    fn save_tool(&self, tool: &Tool) -> Result<(), RepositoryError> {
+        SqliteToolRepository::new(&self.conn).save_tool(tool)
+    }
+
+    fn load_tool(&self, tool_id: &str) -> Result<Option<Tool>, RepositoryError> {
+        SqliteToolRepository::new(&self.conn).load_tool(tool_id)
+    }
+
+    fn list_tools(&self, enabled_only: bool) -> Result<Vec<Tool>, RepositoryError> {
+        SqliteToolRepository::new(&self.conn).list_tools(enabled_only)
+    }
+
+    fn save_version(&self, version: &ToolVersion) -> Result<(), RepositoryError> {
+        SqliteToolRepository::new(&self.conn).save_version(version)
+    }
+
+    fn load_version(&self, tool_version_id: &str) -> Result<Option<ToolVersion>, RepositoryError> {
+        SqliteToolRepository::new(&self.conn).load_version(tool_version_id)
+    }
+
+    fn list_versions(&self, tool_id: &str) -> Result<Vec<ToolVersion>, RepositoryError> {
+        SqliteToolRepository::new(&self.conn).list_versions(tool_id)
+    }
+
+    fn latest_version(&self, tool_id: &str) -> Result<Option<ToolVersion>, RepositoryError> {
+        SqliteToolRepository::new(&self.conn).latest_version(tool_id)
     }
 }

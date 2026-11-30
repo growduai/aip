@@ -81,6 +81,7 @@ fn 发一条消息会记下这一轮的两条消息() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: _dir.path().join("assets"),
     };
@@ -135,6 +136,7 @@ fn 第一条消息会定下会话标题() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: _dir.path().join("assets"),
     };
@@ -181,6 +183,7 @@ fn 对话会建出任务并冻结执行上下文() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: _dir.path().join("assets"),
     };
@@ -279,6 +282,7 @@ fn 引用到的知识会跟着回答一起记下() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
     };
@@ -328,6 +332,7 @@ fn 对不存在的会话发消息会报错() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: _dir.path().join("assets"),
     };
@@ -364,6 +369,7 @@ fn 空消息会被拒绝() {
         text_provider: &provider,
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
+        tools: None,
         rerank: None,
         assets_dir: _dir.path().join("assets"),
     };
@@ -374,4 +380,67 @@ fn 空消息会被拒绝() {
         .expect("开一段对话");
     let 结果 = service.send_message(&conversation.conversation_id, "   ");
     assert!(结果.is_err(), "空消息不该发出去");
+}
+
+#[test]
+fn 执行上下文记得住这次用了哪些工具版本() {
+    let (_dir, conn) = 实例!();
+    let provider = MockProvider::new();
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
+
+    // 工具要先注册：执行上下文从注册表里查版本。
+    let tool_repo = vp_storage::repository::SqliteToolRepository::new(&conn);
+    vp_application::services::tool::种下内置工具(&tool_repo).expect("注册内置工具");
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let persona = PersonaRuntime::new(&persona_repo);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let artifact_repo = SqliteArtifactRepository::new(&conn);
+    let conversation_repo = SqliteConversationRepository::new(&conn);
+    let knowledge_repo = SqliteKnowledgeRepository::new(&conn);
+    let search_repo = SqliteKnowledgeSearchRepository::new(&conn);
+
+    let env = ExecutionEnv {
+        persona: &persona,
+        tasks: &task_repo,
+        artifacts: &artifact_repo,
+        conversations: &conversation_repo,
+        knowledge: &knowledge_repo,
+        knowledge_search: &search_repo,
+        provider: &provider,
+        text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
+        tools: Some(&tool_repo),
+        rerank: None,
+        assets_dir: _dir.path().join("assets"),
+    };
+    let service = ChatService::new(&env);
+
+    let conversation = service
+        .create_conversation("v-people-growdu", None)
+        .expect("开一段对话");
+    let 结局 = service
+        .send_message(&conversation.conversation_id, "逻辑解码怎么用？")
+        .expect("发送应当成功");
+
+    let 上下文 = task_repo
+        .load_context(&结局.task.task_id)
+        .expect("读取应当成功")
+        .expect("上下文已经落库");
+
+    assert!(
+        !上下文.tool_versions.is_empty(),
+        "本次用了哪个工具的哪一版，要答得上来"
+    );
+    let 工具名们: Vec<&str> = 上下文.tool_versions.iter().map(|版本| 版本.tool_id.as_str()).collect();
+    assert!(
+        工具名们.contains(&"knowledge.search"),
+        "对话要走检索与生成两步：{工具名们:?}"
+    );
+    assert!(
+        工具名们.contains(&"expression.generate"),
+        "对话要走检索与生成两步：{工具名们:?}"
+    );
 }

@@ -7,9 +7,10 @@ use std::path::PathBuf;
 
 use vp_agent_runtime::{PlanStep, StandardPlanner, TaskPlan};
 use vp_domain::knowledge::{KnowledgeFilter, KnowledgeSnapshot};
+use vp_domain::task::ToolVersionRef;
 use vp_domain::ports::{
     ArtifactRepository, ConversationRepository, EmbeddingRepository, KnowledgeRepository,
-    KnowledgeSearchRepository, RepositoryError, TaskRepository,
+    KnowledgeSearchRepository, RepositoryError, TaskRepository, ToolRepository,
 };
 use vp_persona_runtime::runtime::PersonaRuntime;
 use vp_provider::embedding::EmbeddingAdapter;
@@ -67,6 +68,8 @@ pub struct ExecutionEnv<'a> {
     pub embedding: Option<&'a dyn EmbeddingAdapter>,
     /// 重排器：把召回的候选重新排一遍。没挂上就没有精排。
     pub rerank: Option<&'a dyn RerankAdapter>,
+    /// 工具注册表：查工具的版本，填进执行上下文。
+    pub tools: Option<&'a dyn ToolRepository>,
     /// 产物落盘的资产目录。
     pub assets_dir: PathBuf,
 }
@@ -85,6 +88,49 @@ impl ExecutionEnv<'_> {
             工具 = 工具.with_rerank(重排);
         }
         工具
+    }
+
+    /// 这次执行用到的工具与版本。
+    ///
+    /// 填进执行上下文的 `tool_versions`——「本次用了哪个工具的哪一版」
+    /// 得答得上来（`kernel.md` §2.3.3 同一路要求）。
+    ///
+    /// 没挂工具注册表就答不上来：宁可空着，也不要编一个版本号。
+    pub fn 工具版本(&self, 计划: &TaskPlan) -> Vec<ToolVersionRef> {
+        let Some(注册表) = self.tools else {
+            return Vec::new();
+        };
+        let mut 结果: Vec<ToolVersionRef> = Vec::new();
+        for 步 in &计划.steps {
+            if 结果.iter().any(|已记| 已记.tool_id == 步.tool) {
+                continue;
+            }
+            let Ok(Some(版本)) = 注册表.latest_version(&步.tool) else {
+                continue;
+            };
+            结果.push(ToolVersionRef {
+                tool_id: 步.tool.clone(),
+                version: 版本.version,
+            });
+        }
+        结果
+    }
+
+    /// 这个工具在这个实例里能不能用。
+    ///
+    /// 注册表里停用的工具不注册进运行时——「停用」得是真的停用，
+    /// 不能只是界面上写着一个停用、实际照跑。
+    ///
+    /// 没挂注册表、或者读不出来，就不拦：宁可照常用，也不要因为
+    /// 一次读不到就把整个数字人瘫了。
+    pub fn 工具可用(&self, tool_id: &str) -> bool {
+        let Some(注册表) = self.tools else {
+            return true;
+        };
+        match 注册表.list_tools(true) {
+            Ok(工具们) => 工具们.iter().any(|工具| 工具.tool_id == tool_id),
+            Err(_) => true,
+        }
     }
 
     /// 当前供应方与模型的标识。

@@ -12,6 +12,7 @@ pub mod persona;
 pub mod retrieval;
 pub mod settings;
 pub mod skill;
+pub mod tool;
 pub mod studio;
 pub mod task;
 pub mod tools;

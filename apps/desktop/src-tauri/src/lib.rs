@@ -19,6 +19,7 @@ pub mod provider;
 pub mod settings;
 pub mod setup;
 pub mod skill;
+pub mod tool;
 pub mod studio;
 pub mod task;
 
@@ -38,7 +39,7 @@ use vp_storage::repository::{
     OwnedFeedbackRepository, OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository,
     OwnedMemoryRepository,
     OwnedPersonaRepository, OwnedPersonRepository, OwnedProposalRepository, OwnedReleaseRepository,
-    OwnedSettingsRepository, OwnedSkillRepository, OwnedTaskRepository,
+    OwnedSettingsRepository, OwnedSkillRepository, OwnedTaskRepository, OwnedToolRepository,
 };
 use vp_storage::StorageError;
 
@@ -79,6 +80,8 @@ pub struct AppState {
     pub knowledge: Mutex<OwnedKnowledgeRepository>,
     /// 知识向量仓储：向量挂在切片上。
     pub embeddings: Mutex<OwnedEmbeddingRepository>,
+    /// 工具仓储：工具注册表与版本。
+    pub tools: Mutex<OwnedToolRepository>,
     /// 知识检索仓储（全文索引）。
     pub knowledge_search: Mutex<OwnedKnowledgeSearchRepository>,
     /// 记忆仓储。
@@ -160,6 +163,8 @@ impl AppState {
         let skills = OwnedSkillRepository::open(&db_path)?;
         let settings = OwnedSettingsRepository::open(&db_path)?;
         let embeddings = OwnedEmbeddingRepository::open(&db_path)?;
+        // 工具注册表：工具与工具版本。
+        let tools = OwnedToolRepository::open(&db_path)?;
         // 环境拍一次快照：供应方与嵌入模型看的是同一份环境。
         let 环境 = provider::环境取值::读当前();
         // 凭据文件：桌面用户配一次就长期用，不必每次 export。
@@ -172,6 +177,8 @@ impl AppState {
             let _ = vp_storage::diagnostics::write_log(root, "warn", 警告);
         }
         skill::种下内置技能(&skills).map_err(StorageError::InvalidData)?;
+        // 工具也得注册：技能的工作流引用工具，工具得在注册表里。
+        vp_application::services::tool::种下内置工具(&tools).map_err(StorageError::InvalidData)?;
 
         Ok(Self {
             instance,
@@ -184,6 +191,7 @@ impl AppState {
             conversations: Mutex::new(OwnedConversationRepository::open(&db_path)?),
             knowledge: Mutex::new(OwnedKnowledgeRepository::open(&db_path)?),
             embeddings: Mutex::new(embeddings),
+            tools: Mutex::new(tools),
             knowledge_search: Mutex::new(OwnedKnowledgeSearchRepository::open(&db_path)?),
             memory: Mutex::new(OwnedMemoryRepository::open(&db_path)?),
             feedback: Mutex::new(OwnedFeedbackRepository::open(&db_path)?),
@@ -270,6 +278,7 @@ pub fn run() {
             governance::publish_governance_proposal,
             governance::propose_skill_from_task,
             governance::publish_skill_proposal,
+            tool::list_tools,
             governance::list_governance_evaluations,
             governance::list_governance_releases,
             governance::rollback_governance_release,

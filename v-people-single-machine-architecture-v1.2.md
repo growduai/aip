@@ -287,7 +287,7 @@ v-people-instance/
 | **C. 记忆** | `memory_items` `memory_events` `memory_snapshots` `memory_sources` |
 | **D. 任务与表达** | `tasks` `task_steps` `task_contexts` `conversations` `messages` `artifacts` `provenance` |
 | **E. 治理和反馈** | `feedback_events` `change_proposals` `evaluations` `releases` `audit_events` |
-| **F. 能力和配置** | `provider_configs` `model_profiles` `skills` `skill_versions` `capability_configs` |
+| **F. 能力和配置** | `provider_configs` `model_profiles` `skills` `skill_versions` `capability_configs` `tools` `tool_versions` |
 
 ### 6.3 核心表关系
 

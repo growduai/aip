@@ -1,16 +1,24 @@
-//! 内置工具目录。
+//! 工具：内置目录与注册模型。
 //!
 //! 技能的工作流里引用工具，工具得是真的存在——沉淀出来的技能要是
 //! 调了个不存在的工具，跑到那一步才炸，用户看到的是一句莫名其妙的错。
 //!
 //! **它只管内置工具**：运行时自己注册的工具不走这里。
 //! 目录与实际注册的工具由 `vp-application` 的一条测试守着（漂了就红）。
+//!
+//! **注册模型**（[`Tool`]、[`ToolVersion`]）说的是「注册进来的工具」：
+//! 工具表描述这个工具是什么、要什么权限，版本表记录某次执行用的是哪一版。
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 
 /// 一个工具的说明。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct 工具说明 {
     /// 工具名。工作流里引用的就是它。
     pub 名称: &'static str,
+    /// 给人看的名字。
+    pub 显示名: &'static str,
     /// 这个工具要什么权限。
     pub 权限: &'static [&'static str],
     /// 一句话说明。
@@ -30,11 +38,13 @@ pub const 生成工具名: &str = "expression.generate";
 pub const 内置工具目录: &[工具说明] = &[
     工具说明 {
         名称: 知识检索工具名,
+        显示名: "知识检索",
         权限: &["read"],
         说明: "检索知识库",
     },
     工具说明 {
         名称: 生成工具名,
+        显示名: "生成产物",
         权限: &["write"],
         说明: "生成产物",
     },
@@ -48,4 +58,131 @@ pub fn 查工具(名称: &str) -> Option<&'static 工具说明> {
 /// 目录里所有工具的名字。
 pub fn 内置工具名() -> Vec<&'static str> {
     内置工具目录.iter().map(|工具| 工具.名称).collect()
+}
+
+/// 一个注册进来的工具。
+///
+/// 工具表描述「这个工具是什么、要什么权限、能不能用」，
+/// 版本表描述「某次执行用的是哪一版」。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tool {
+    /// 工具标识。工作流里引用的就是它。
+    pub tool_id: String,
+    /// 显示名。
+    pub display_name: String,
+    /// 一句话说明。
+    pub description: String,
+    /// 这个工具要的权限（JSON 数组文本）。
+    pub permissions: String,
+    /// 能不能用。停用的工具不该被技能引用。
+    pub enabled: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// 工具的版本。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolVersion {
+    /// 版本标识。
+    pub tool_version_id: String,
+    /// 属于哪个工具。
+    pub tool_id: String,
+    /// 版本号，例如 `1.0.0`。
+    pub version: String,
+    pub created_at: DateTime<Utc>,
+}
+
+impl Tool {
+    /// 注册一个工具。
+    pub fn new(
+        tool_id: impl Into<String>,
+        display_name: impl Into<String>,
+        description: impl Into<String>,
+        permissions: impl Into<String>,
+    ) -> Result<Self, ToolError> {
+        let tool_id = tool_id.into();
+        let display_name = display_name.into();
+        let description = description.into();
+        let permissions = permissions.into();
+
+        if tool_id.trim().is_empty() {
+            return Err(ToolError::EmptyToolId);
+        }
+        if display_name.trim().is_empty() {
+            return Err(ToolError::EmptyDisplayName);
+        }
+        if permissions.trim().is_empty() {
+            return Err(ToolError::EmptyPermissions);
+        }
+
+        Ok(Self {
+            tool_id,
+            display_name,
+            description,
+            permissions,
+            enabled: true,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        })
+    }
+}
+
+impl ToolVersion {
+    /// 版本号的可比较形式。跟技能版本同一套规则。
+    pub fn version_key(&self) -> Vec<crate::skill::VersionSegment> {
+        crate::skill::version_key(&self.version)
+    }
+
+    /// 是否比另一个版本新。
+    pub fn is_newer_than(&self, other: &Self) -> bool {
+        crate::skill::compare_keys(&self.version_key(), &other.version_key())
+            == std::cmp::Ordering::Greater
+    }
+
+    /// 登记一个工具版本。
+    pub fn new(
+        tool_version_id: impl Into<String>,
+        tool_id: impl Into<String>,
+        version: impl Into<String>,
+    ) -> Result<Self, ToolError> {
+        let tool_version_id = tool_version_id.into();
+        let tool_id = tool_id.into();
+        let version = version.into();
+
+        if tool_version_id.trim().is_empty() {
+            return Err(ToolError::EmptyToolVersionId);
+        }
+        if tool_id.trim().is_empty() {
+            return Err(ToolError::EmptyToolId);
+        }
+        if version.trim().is_empty() {
+            return Err(ToolError::EmptyVersion);
+        }
+
+        Ok(Self {
+            tool_version_id,
+            tool_id,
+            version,
+            created_at: Utc::now(),
+        })
+    }
+}
+
+/// 工具与工具版本的错误。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ToolError {
+    #[error("工具缺少 tool_id")]
+    EmptyToolId,
+
+    #[error("工具缺少显示名")]
+    EmptyDisplayName,
+
+    #[error("工具缺少权限声明")]
+    EmptyPermissions,
+
+    #[error("工具版本缺少 tool_version_id")]
+    EmptyToolVersionId,
+
+    #[error("工具版本缺少版本号")]
+    EmptyVersion,
 }

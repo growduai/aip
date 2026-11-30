@@ -1238,7 +1238,7 @@ flowchart TD
 
 ## 6.1 核心实体
 
-核心数据划分为六组，共 **31 张表**。
+核心数据划分为六组，共 **33 张表**。
 
 ### A. 实例和人格（5 张）
 
@@ -1309,7 +1309,7 @@ asset_id / asset_version / checksum
 | releases | 发布记录 |
 | audit_events | 审计事件 |
 
-### F. 能力和配置（5 张）
+### F. 能力和配置（7 张）
 
 | 表 | 职责 |
 |---|---|
@@ -1318,6 +1318,33 @@ asset_id / asset_version / checksum
 | skills | 技能定义 |
 | skill_versions | 技能版本和配置 |
 | capability_configs | 能力配置 |
+| tools | 工具注册：工具是什么、要什么权限、能不能用 |
+| tool_versions | 工具版本：某次执行用的是哪一版 |
+
+**`tools` 字段：**
+
+```text
+tool_id / display_name / description
+permissions            ← 这个工具要的权限（JSON 数组）
+enabled                ← 停用的工具不注册进运行时
+created_at / updated_at
+```
+
+**`tool_versions` 字段：**
+
+```text
+tool_version_id / tool_id / version / created_at
+```
+
+工具与技能同一套路：工具表描述「这个工具是什么」，版本表描述「某次执行
+用的是哪一版」。执行上下文固定的是版本，不是工具本身——工具升级不影响
+已经跑完的任务。
+
+**执行上下文里的 `tool_versions` 记的是这次实际用到的工具与版本**，
+从注册表查。没有注册表就空着——宁可空着，也不要编一个版本号。
+
+**注册表里停用的工具不注册进运行时**：「停用」得是真的停用，不能只是
+界面上写着一个停用、实际照跑。
 
 ## 6.2 核心实体关系
 
