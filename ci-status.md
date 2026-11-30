@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`fc1101d6659f0943c4477d4fedc60444d1a35611`
+- 提交：`297c2a1e660b82c20c3ad488945f7e53223966a6`
 - 分支：`main`
-- 运行：46480935322（第 1 次尝试）
-- 时间：2026-11-30T18:10:11Z
+- 运行：46484171647（第 1 次尝试）
+- 时间：2026-11-30T18:27:34Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,12 +13,6 @@
 
 ## docs-guard.log
 ```
-  PASS  README: 写了怎么开重排
-  PASS  手册: 写了怎么开重排
-  PASS  手册: 说了 MiniMax 没有重排端点
-  PASS  代码: 有重排适配器接口
-  PASS  代码: 有用对话模型重排的实现
-  PASS  代码: 有本机确定性重排的实现
   PASS  代码: 应用层有重排这一步
   PASS  代码: 召回池比返回条数大
   PASS  代码: 重排坏了就退回原来的顺序
@@ -132,13 +126,19 @@
   PASS  代码: 技能详情里有选用入口
   PASS  ui.md: 写了能指定技能
 
-OK: 375 项检查全部通过
+[43] 端到端测试（整条链走一遍）
+  PASS  代码: 端到端测试走完了沉淀这条链
+  PASS  代码: 端到端测试走到了技能发布
+  PASS  代码: 端到端测试走到了启用
+  PASS  代码: 端到端测试走到了指定技能发送
+
+OK: 379 项检查全部通过
 ```
 
 ## rust-test.log
 ```
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 
 [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/vp-task-runtime/719505b67e900586/out/vp_task_runtime-719505b67e900586)
 
@@ -154,8 +154,8 @@ test 保存步骤要求步骤属于该任务 ... ok
 test 创建任务会落库 ... ok
 test 取消任务会记下取消状态 ... ok
 test 推进状态会落库 ... ok
-test 运行时错误能透出仓储失败 ... ok
 test 暂停任务会记下暂停状态 ... ok
+test 运行时错误能透出仓储失败 ... ok
 test 重试任务会计上重试次数 ... ok
 test 非法转移不改变状态也不落库 ... ok
 
@@ -170,8 +170,8 @@ test 已结束的任务不需要恢复 ... ok
 test 待执行的步骤从该步继续 ... ok
 test 执行中且有幂等键的步骤要重试 ... ok
 test 执行中且没有幂等键的步骤要人工处理 ... ok
-test 扫描只找可恢复的任务 ... ok
 test 扫描只看当前数字人的任务 ... ok
+test 扫描只找可恢复的任务 ... ok
 test 扫描给出每个任务的恢复决策 ... ok
 test 找不到当前步骤时退回最后一步 ... ok
 test 没有步骤时从当前步骤继续 ... ok
@@ -281,7 +281,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-Bq9epdF6.css  [39m[1m[2m 26.91 kB[22m[1m[22m[2m │ gzip:   4.45 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-DTyvq4O8.js   [39m[1m[2m359.86 kB[22m[1m[22m[2m │ gzip: 108.85 kB[22m
-[32m✓ built in 2.21s[39m
+[32m✓ built in 2.08s[39m
 ```
 
 ## vitest.log
@@ -395,7 +395,7 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 322[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 304[2mms[22m[39m
  [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
  [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
  [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
@@ -403,8 +403,8 @@ This ensures that you're testing the behavior the user would see in the browser.
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
 [2m      Tests [22m [1m[32m241 passed[39m[22m[90m (241)[39m
-[2m   Start at [22m 18:08:24
-[2m   Duration [22m 35.96s[2m (transform 925ms, setup 1.61s, collect 3.42s, tests 12.00s, environment 11.57s, prepare 3.12s)[22m
+[2m   Start at [22m 18:26:02
+[2m   Duration [22m 37.81s[2m (transform 1.13s, setup 1.68s, collect 3.71s, tests 12.78s, environment 11.83s, prepare 3.37s)[22m
 
 ```
 
