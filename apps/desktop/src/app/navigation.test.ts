@@ -16,7 +16,7 @@ describe('一级导航', () => {
     expect(new Set(pageIds).size).toBe(pageIds.length);
   });
 
-  it('首页路径为根，其余为一级子路径', () => {
+  it('主界面路径为根，其余为一级子路径', () => {
     expect(NAVIGATION[0].path).toBe('/');
     for (const item of NAVIGATION.slice(1)) {
       expect(item.path, `${item.pageId} 的路径必须是 /xxx 形式`).toMatch(/^\/[a-z]+$/);
@@ -27,7 +27,9 @@ describe('一级导航', () => {
     const rows = parseUiNavigationTable(readUiDoc());
 
     expect(rows).toHaveLength(8);
-    expect(NAVIGATION.map((item) => ({ label: item.label, pageId: item.pageId }))).toEqual(rows);
+    expect(
+      NAVIGATION.map((item) => ({ label: item.label, pageId: item.pageId, role: item.role })),
+    ).toEqual(rows);
   });
 
   it('技能与作品不占用一级导航位', () => {

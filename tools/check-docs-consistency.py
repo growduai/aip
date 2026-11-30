@@ -608,12 +608,12 @@ def check_home_contract(files: dict[str, str], rep: Report) -> None:
         )
 
     rep.check(
-        "# 4.1 首页 Home" in ui,
-        "ui.md: 有首页一节",
+        "# 4.1 主界面 Main" in ui,
+        "ui.md: 有主界面一节",
     )
     rep.check(
-        "首页工作台" in readme,
-        "README: 写了首页工作台",
+        "主界面工作台" in readme,
+        "README: 写了主界面工作台",
     )
 
 
@@ -1388,6 +1388,74 @@ def check_setup_persona_contract(root: Path, files: dict[str, str], rep: Report)
     rep.check("发布人格版本" in ui, "ui.md: 写了向导要发布人格版本")
 
 
+def check_main_screen_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """主界面：枢纽、唯一输入框、详情页仍可编辑。
+
+    依据 `ui.md` §2.1–§2.3 与
+    `docs/superpowers/specs/2026-11-30-ui-stage-a-prime-landing.md`。
+
+    盯三件事：
+
+    - **主界面是枢纽**：技能与历史在左栏，详情在右栏，中间是对话流
+    - **唯一输入框**：全局只有一个输入口。两处各写一个就变成两个入口，
+      用户又得判断该去哪说话
+    - **详情页仍可编辑**：主界面解决「该去哪一页」，不代替「怎么改数据」
+    """
+    print("\n[34] 主界面（枢纽、唯一输入框、详情页仍可编辑）")
+    ui = files.get(UI, "")
+
+    rep.check("1 个主界面" in ui, "ui.md: 写明了主界面")
+    rep.check("6 个详情页" in ui, "ui.md: 写明了详情页")
+
+    主界面 = root / "apps" / "desktop" / "src" / "pages" / "main" / "MainPage.tsx"
+    if 主界面.exists():
+        内容 = 主界面.read_text(encoding="utf-8")
+        rep.check('aria-label="左栏"' in 内容, "代码: 主界面有左栏")
+        rep.check('aria-label="详情面板"' in 内容, "代码: 主界面有详情面板")
+        rep.check("GlobalInput" in 内容, "代码: 主界面用的是全局唯一输入框")
+        rep.check("去编辑" in 内容, "代码: 详情面板每一项都有「去编辑」")
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/main/MainPage.tsx")
+
+    # 主界面的区域数：超过 5 个就又摊开了。
+    布局 = root / "apps" / "desktop" / "src" / "app" / "pageLayouts.ts"
+    if 布局.exists():
+        内容 = 布局.read_text(encoding="utf-8")
+        匹配 = re.search(r"pageId: 'main',.*?regions: \[([^\]]*)\]", 内容, re.S)
+        区域数 = len(re.findall(r"'[^']+'", 匹配.group(1))) if 匹配 else 99
+        rep.check(
+            区域数 <= 5,
+            f"代码: 主界面区域数不超过 5（实际 {区域数}）",
+            "区域一多就又摊开了",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/app/pageLayouts.ts")
+
+    # 唯一输入框：这个组件里只能有一个输入控件。
+    输入框 = root / "apps" / "desktop" / "src" / "components" / "layout" / "GlobalInput.tsx"
+    if 输入框.exists():
+        内容 = 输入框.read_text(encoding="utf-8")
+        rep.check(
+            内容.count("<textarea") == 1,
+            "代码: 全局输入框只有一个输入控件",
+            "两处各写一个就变成两个入口",
+        )
+    else:
+        rep.check(False, "代码: 存在 GlobalInput.tsx")
+
+    # 详情页仍可编辑——主界面不代替「怎么改数据」。
+    人格页 = root / "apps" / "desktop" / "src" / "pages" / "persona" / "PersonaPage.tsx"
+    if 人格页.exists():
+        内容 = 人格页.read_text(encoding="utf-8")
+        rep.check(
+            "<input" in 内容 or "<textarea" in 内容,
+            "代码: 人格详情页仍可编辑",
+            "详情页退成只读就等于砍掉了精确编辑",
+        )
+    else:
+        rep.check(False, "代码: 存在 PersonaPage.tsx")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1437,6 +1505,7 @@ def main() -> int:
         check_vector_retrieval_contract(root, files, rep)
         check_rerank_contract(root, files, rep)
         check_setup_persona_contract(root, files, rep)
+        check_main_screen_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

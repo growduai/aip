@@ -937,7 +937,7 @@ v-people 采用单机分层架构。
 flowchart TB
     subgraph UI["Desktop UI"]
         REACT["React + TypeScript"]
-        PAGES["Home / Chat / Persona / Knowledge"]
+        PAGES["Main / Chat / Persona / Knowledge"]
         MORE["Memory / Studio / Evolution / Settings"]
     end
 
@@ -1568,7 +1568,7 @@ UI 细节以 `ui.md` 为准，本节只规定 UI 与后端的边界。
 ```text
 v-people
 │
-├── Home
+├── Main
 ├── Chat
 ├── Persona
 ├── Knowledge

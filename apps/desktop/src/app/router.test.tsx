@@ -25,7 +25,7 @@ describe('页面路由', () => {
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
   });
 
-  it('未知路径回落到首页', () => {
+  it('未知路径回落到主界面', () => {
     const home = NAVIGATION[0];
 
     render(
@@ -39,7 +39,7 @@ describe('页面路由', () => {
     expect(screen.getByRole('heading', { level: 1, name: home.title })).toBeInTheDocument();
   });
 
-  it('首页不会在其它路径上误命中', () => {
+  it('主界面不会在其它路径上误命中', () => {
     render(
       <MemoryRouter initialEntries={['/settings']}>
         <ArtifactDrawerProvider>

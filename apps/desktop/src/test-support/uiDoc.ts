@@ -72,10 +72,12 @@ function dataRowsOf(lines: string[], headerIndex: number): string[][] {
   return rows;
 }
 
-/** `ui.md` §2.2 一级导航表：菜单名与页面标识。 */
+/** `ui.md` §2.2 一级导航表：菜单名、页面标识与角色。 */
 export interface UiNavigationRow {
   label: string;
   pageId: string;
+  /** 页面角色：主界面 / 会话视图 / 详情页。 */
+  role: string;
 }
 
 /** 解析 §2.2 的导航表。 */
@@ -85,6 +87,7 @@ export function parseUiNavigationTable(doc: string): UiNavigationRow[] {
   return dataRowsOf(lines, headerIndex).map((cells) => ({
     label: cells[0],
     pageId: cells[1],
+    role: cells[2] ?? '',
   }));
 }
 

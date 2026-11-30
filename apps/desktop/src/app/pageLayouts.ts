@@ -18,10 +18,10 @@ export interface PageLayout {
 
 export const PAGE_LAYOUTS: PageLayout[] = [
   {
-    pageId: 'home',
-    layout: '双列卡片布局',
-    description: '数字人工作台：当前状态、待办与快捷入口。',
-    regions: ['当前数字人', '快捷入口'],
+    pageId: 'main',
+    layout: '左栏 + 对话流 + 详情面板',
+    description: '给它派活、提问、看它这次用了什么；其余页面随时可展开改。',
+    regions: ['左栏', '对话流', '详情面板'],
   },
   {
     pageId: 'chat',

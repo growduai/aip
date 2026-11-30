@@ -20,7 +20,7 @@ export function AppRoutes() {
           element={createElement(PAGE_COMPONENTS[item.pageId])}
         />
       ))}
-      <Route path="*" element={createElement(PAGE_COMPONENTS.home)} />
+      <Route path="*" element={createElement(PAGE_COMPONENTS.main)} />
     </Routes>
   );
 }

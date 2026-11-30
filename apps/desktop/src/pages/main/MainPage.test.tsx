@@ -1,0 +1,243 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  createConversation,
+  fetchConversations,
+  fetchMessages,
+  sendMessage,
+} from '../../services/chat';
+import { getHomeOverview } from '../../services/home';
+import { fetchInstanceInfo } from '../../services/instance';
+import { fetchMemories } from '../../services/memory';
+import { fetchPersona } from '../../services/persona';
+import { listSkills } from '../../services/skill';
+import { fetchTaskDetail, fetchTasks } from '../../services/task';
+import { MainPage } from './MainPage';
+
+vi.mock('../../services/chat', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/chat')>();
+  return {
+    ...actual,
+    createConversation: vi.fn(),
+    fetchConversations: vi.fn(),
+    fetchMessages: vi.fn(),
+    sendMessage: vi.fn(),
+  };
+});
+
+vi.mock('../../services/home', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/home')>();
+  return { ...actual, getHomeOverview: vi.fn() };
+});
+
+vi.mock('../../services/instance', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/instance')>();
+  return { ...actual, fetchInstanceInfo: vi.fn() };
+});
+
+vi.mock('../../services/memory', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/memory')>();
+  return { ...actual, fetchMemories: vi.fn() };
+});
+
+vi.mock('../../services/persona', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/persona')>();
+  return { ...actual, fetchPersona: vi.fn() };
+});
+
+vi.mock('../../services/skill', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/skill')>();
+  return { ...actual, listSkills: vi.fn() };
+});
+
+vi.mock('../../services/task', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/task')>();
+  return { ...actual, fetchTasks: vi.fn(), fetchTaskDetail: vi.fn() };
+});
+
+const conversationsMock = vi.mocked(fetchConversations);
+const createMock = vi.mocked(createConversation);
+const messagesMock = vi.mocked(fetchMessages);
+const sendMock = vi.mocked(sendMessage);
+const skillsMock = vi.mocked(listSkills);
+const tasksMock = vi.mocked(fetchTasks);
+const detailMock = vi.mocked(fetchTaskDetail);
+const personaMock = vi.mocked(fetchPersona);
+const memoriesMock = vi.mocked(fetchMemories);
+const overviewMock = vi.mocked(getHomeOverview);
+const instanceMock = vi.mocked(fetchInstanceInfo);
+
+/** 一段会话。 */
+const 会话 = {
+  conversation_id: 'c-1',
+  person_id: 'v-people-1',
+  title: '上一段会话',
+  created_at: '2026-11-30T00:00:00Z',
+  updated_at: '2026-11-30T00:00:00Z',
+};
+
+/** 一个跑完的任务。 */
+const 任务 = {
+  person_id: 'v-people-1',
+  task_id: 't-1',
+  task_type: 'chat',
+  status: 'completed' as const,
+  input: '问题',
+  current_step: 1,
+  error: null,
+  retry_count: 0,
+  created_at: '2026-11-30T00:00:00Z',
+  started_at: null,
+  finished_at: null,
+};
+
+function 渲染主界面() {
+  return render(
+    <MemoryRouter>
+      <MainPage />
+    </MemoryRouter>,
+  );
+}
+
+describe('主界面', () => {
+  beforeEach(() => {
+    conversationsMock.mockReset();
+    createMock.mockReset();
+    messagesMock.mockReset();
+    sendMock.mockReset();
+    skillsMock.mockReset();
+    tasksMock.mockReset();
+    detailMock.mockReset();
+    personaMock.mockReset();
+    memoriesMock.mockReset();
+    overviewMock.mockReset();
+    instanceMock.mockReset();
+
+    conversationsMock.mockResolvedValue([会话]);
+    createMock.mockResolvedValue(会话);
+    messagesMock.mockResolvedValue([]);
+    skillsMock.mockResolvedValue([
+      {
+        skill_id: 's-1',
+        display_name: '知识问答',
+        description: '答问题',
+        input_schema: null,
+        output_schema: null,
+        permissions: null,
+        enabled: true,
+        versions: ['v1'],
+        task_types: [],
+      },
+    ]);
+    tasksMock.mockResolvedValue([]);
+    personaMock.mockResolvedValue(null);
+    memoriesMock.mockResolvedValue([]);
+    overviewMock.mockResolvedValue({
+      person_id: 'v-people-1',
+      display_name: 'Growdu',
+      positioning: '技术型数字人',
+      conversation_count: 7,
+      knowledge_count: 12,
+      artifact_count: 3,
+      growth_score: null,
+      activities: [],
+    });
+    instanceMock.mockResolvedValue(null);
+    detailMock.mockResolvedValue({
+      task: 任务,
+      steps: [],
+      context: {
+        task_id: 't-1',
+        persona_release_id: 'r-3',
+        knowledge_snapshot_id: 'k-snap-1',
+        memory_selection: [],
+        skill_versions: [],
+        prompt_template_version: 'pt-1',
+        provider_id: 'minimax',
+        model_id: 'MiniMax-M3.1-Flash',
+        model_version: null,
+        model_parameters: {},
+        tool_versions: [],
+        privacy_policy_version: 'pp-1',
+        content_ir_id: null,
+        created_at: '2026-11-30T00:00:00Z',
+      },
+      artifacts: [],
+    });
+  });
+
+  it('左栏列出它会什么与历史', async () => {
+    渲染主界面();
+
+    expect(await screen.findByText('知识问答')).toBeInTheDocument();
+    expect(await screen.findByText('上一段会话')).toBeInTheDocument();
+  });
+
+  it('详情面板每一项都有去编辑入口', async () => {
+    渲染主界面();
+
+    await screen.findByText('知识问答');
+
+    const 去编辑 = await screen.findAllByText('去编辑');
+    // 人格、知识、记忆、技能——四项。
+    expect(去编辑.length).toBe(4);
+    const 链接 = 去编辑.map((节点) => 节点.getAttribute('href'));
+    expect(链接).toEqual(['/persona', '/knowledge', '/memory', '/studio']);
+  });
+
+  it('详情面板显示它是谁与关键数据', async () => {
+    渲染主界面();
+
+    expect(await screen.findByText('Growdu')).toBeInTheDocument();
+    expect(screen.getByText('技术型数字人')).toBeInTheDocument();
+    expect(screen.getByText('12 条')).toBeInTheDocument();
+    expect(screen.getByText('7')).toBeInTheDocument();
+    expect(screen.getByText('还没评过分')).toBeInTheDocument();
+  });
+
+  it('发过消息后详情面板显示本次用的模型', async () => {
+    sendMock.mockResolvedValue({ task: 任务, steps: [], context: null, artifacts: [] } as never);
+    渲染主界面();
+
+    // 还没说话时，「本次」是空的——它说的是这一次执行用了什么。
+    expect((await screen.findAllByText('尚未发起对话')).length).toBeGreaterThan(0);
+
+    const 输入框 = screen.getByLabelText('派个活，或说句话');
+    await userEvent.type(输入框, '读一遍这个仓库');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    expect(await screen.findByText(/minimax \/ MiniMax-M3.1-Flash/)).toBeInTheDocument();
+    expect(screen.getByText('r-3')).toBeInTheDocument();
+  });
+
+  it('只有一个输入框', async () => {
+    渲染主界面();
+
+    await screen.findByText('知识问答');
+
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+    expect(screen.getByLabelText('派个活，或说句话')).toBeInTheDocument();
+  });
+
+  it('在输入框说话会发出去', async () => {
+    sendMock.mockResolvedValue({ task: 任务, steps: [], context: null, artifacts: [] } as never);
+    渲染主界面();
+
+    const 输入框 = await screen.findByLabelText('派个活，或说句话');
+    await userEvent.type(输入框, '读一遍这个仓库');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await waitFor(() => expect(sendMock).toHaveBeenCalledWith('c-1', '读一遍这个仓库'));
+  });
+
+  it('某一项读不到时其余照常显示', async () => {
+    skillsMock.mockRejectedValue(new Error('技能表读不了'));
+    渲染主界面();
+
+    expect(await screen.findByText(/读不到：技能/)).toBeInTheDocument();
+    expect(await screen.findByText('Growdu')).toBeInTheDocument();
+  });
+});

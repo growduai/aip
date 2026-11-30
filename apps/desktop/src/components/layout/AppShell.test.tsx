@@ -116,7 +116,7 @@ describe('应用外壳', () => {
     const active = screen.getByRole('link', { name: '人格' });
     expect(active.className).toContain('app-nav-link-active');
 
-    const inactive = screen.getByRole('link', { name: '首页' });
+    const inactive = screen.getByRole('link', { name: '主界面' });
     expect(inactive.className).not.toContain('app-nav-link-active');
   });
 

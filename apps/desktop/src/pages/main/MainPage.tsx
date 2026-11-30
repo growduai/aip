@@ -1,0 +1,287 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+
+import { GlobalInput } from '../../components/layout/GlobalInput';
+import { fetchConversations, type Conversation } from '../../services/chat';
+import { getHomeOverview, type HomeOverview } from '../../services/home';
+import { fetchInstanceInfo } from '../../services/instance';
+import { fetchMemories } from '../../services/memory';
+import { fetchPersona, type PersonaDetail } from '../../services/persona';
+import { listSkills, type SkillView } from '../../services/skill';
+import { fetchTasks } from '../../services/task';
+import type { Task } from '../../services/model';
+import { MessageFeedback } from '../chat/MessageFeedback';
+import { useChat } from '../chat/useChat';
+
+/**
+ * 主界面。
+ *
+ * 依据 `ui.md` §2.1 与
+ * `docs/superpowers/specs/2026-11-30-ui-stage-a-prime-landing.md`：
+ * 主界面是枢纽——派活、提问、批提案都从这里发生。
+ *
+ * 三块：
+ *
+ * - **左栏**：「它会什么」（技能）与「历史」（会话、进行中的任务、最近活动）
+ * - **对话流**：消息与全局唯一输入框
+ * - **详情面板**：「它是谁」（只读快照 + 「去编辑」）、关键数据与「本次」
+ *
+ * **详情页保留表单**：主界面解决「该去哪一页」，不解决「怎么改数据」。
+ * 改数据仍在详情页里改——那是精确编辑，比让模型把自然语言转译成字段值
+ * 靠谱得多。想直接说也行（「把立场改得更谨慎」），但那是补充，不是唯一入口。
+ */
+export function MainPage() {
+  const chat = useChat();
+  const [技能, set技能] = useState<SkillView[]>([]);
+  const [会话列表, set会话列表] = useState<Conversation[]>([]);
+  const [任务列表, set任务列表] = useState<Task[]>([]);
+  const [人格, set人格] = useState<PersonaDetail | null>(null);
+  const [概览, set概览] = useState<HomeOverview | null>(null);
+  const [记忆条数, set记忆条数] = useState(0);
+  const [运行状态, set运行状态] = useState('读取中');
+  const [提示, set提示] = useState('');
+
+  useEffect(() => {
+    let active = true;
+
+    void (async () => {
+      // 一项读不到不该把整块面板变成空的：哪项读得到就显示哪项，
+      // 读不到的记下来说一声。
+      const [技能结果, 会话结果, 任务结果, 人格结果, 概览结果, 记忆结果, 实例结果] =
+        await Promise.allSettled([
+          listSkills(true),
+          fetchConversations(),
+          fetchTasks(),
+          fetchPersona(),
+          getHomeOverview(),
+          fetchMemories(),
+          fetchInstanceInfo(),
+        ]);
+      if (!active) {
+        return;
+      }
+
+      const 读不到: string[] = [];
+      if (技能结果.status === 'fulfilled') set技能(技能结果.value);
+      else 读不到.push('技能');
+      if (会话结果.status === 'fulfilled') set会话列表(会话结果.value);
+      else 读不到.push('会话');
+      if (任务结果.status === 'fulfilled') set任务列表(任务结果.value);
+      else 读不到.push('任务');
+      if (人格结果.status === 'fulfilled') set人格(人格结果.value);
+      else 读不到.push('人格');
+      if (概览结果.status === 'fulfilled') set概览(概览结果.value);
+      else 读不到.push('概览');
+      if (记忆结果.status === 'fulfilled') set记忆条数(记忆结果.value.length);
+      else 读不到.push('记忆');
+      if (实例结果.status === 'fulfilled') {
+        set运行状态(实例结果.value === null ? '未连接桌面端' : '运行中');
+      } else {
+        set运行状态(实例结果.reason instanceof Error ? 实例结果.reason.message : '读不到');
+      }
+
+      if (读不到.length > 0) {
+        set提示(`读不到：${读不到.join('、')}`);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const 上下文 = chat.detail?.context ?? null;
+  const 名字 = 概览?.display_name ?? 人格?.contract.identity.display_name ?? '';
+
+  return (
+    <div className="page page-main">
+      <header className="page-header">
+        <h1 className="page-title">工作台</h1>
+        <p className="page-description">
+          给它派活、提问、看它这次用了什么；人格、知识、记忆随时可展开改。
+        </p>
+      </header>
+
+      <div className="page-layout page-layout-main">
+        <section className="page-region" aria-label="左栏">
+          <h2 className="page-region-title">左栏</h2>
+
+          <h3 className="page-region-subtitle">它会什么</h3>
+          {技能.length === 0 ? (
+            <p className="main-empty">还没有技能。</p>
+          ) : (
+            <ul className="main-skill-list">
+              {技能.map((一项) => (
+                <li key={一项.skill_id}>
+                  <span className="main-skill-name">{一项.display_name}</span>
+                  <span className="main-skill-version">{一项.versions[0] ?? 'v1'}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <h3 className="page-region-subtitle">历史</h3>
+          <ul className="main-history-list">
+            {会话列表.map((会话) => (
+              <li key={会话.conversation_id}>
+                <button
+                  type="button"
+                  aria-pressed={chat.current === 会话.conversation_id}
+                  onClick={() => void chat.切换会话(会话.conversation_id)}
+                >
+                  {会话.title ?? '未命名会话'}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {任务列表.length > 0 ? (
+            <>
+              <h4 className="page-region-subtitle">进行中的任务</h4>
+              <ul className="main-history-list">
+                {任务列表.map((任务) => (
+                  <li key={任务.task_id}>{任务.task_type}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {(概览?.activities ?? []).length > 0 ? (
+            <>
+              <h4 className="page-region-subtitle">最近活动</h4>
+              <ul className="main-history-list">
+                {(概览?.activities ?? []).slice(0, 5).map((活动) => (
+                  <li key={`${活动.kind}-${活动.title}-${活动.happened_at}`}>
+                    {活动.title}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </section>
+
+        <section className="page-region" aria-label="对话流">
+          <h2 className="page-region-title">对话流</h2>
+
+          {提示 !== '' ? <p className="chat-notice">{提示}</p> : null}
+          {chat.notice !== '' ? <p className="chat-notice">{chat.notice}</p> : null}
+
+          <ul className="chat-messages">
+            {chat.messages.map((消息) => (
+              <li key={消息.message_id} className={`chat-message chat-message-${消息.role}`}>
+                <p className="chat-message-role">{消息.role === 'user' ? '我' : '数字人'}</p>
+                <p className="chat-message-content">{消息.content}</p>
+                {消息.citations.length > 0 ? (
+                  <p className="chat-message-citations">
+                    引用：{消息.citations.map((claim) => claim.knowledge_id).join('、')}
+                  </p>
+                ) : null}
+                {消息.role === 'assistant' && chat.current !== null ? (
+                  <MessageFeedback message={消息} conversationId={chat.current} />
+                ) : null}
+              </li>
+            ))}
+          </ul>
+
+          <GlobalInput
+            id="main-input"
+            label="派个活，或说句话"
+            placeholder="让它读一个仓库、写一篇文章，或者只是问一句"
+            value={chat.input}
+            onChange={chat.setInput}
+            onSubmit={(event) => void chat.发送(event)}
+            sending={chat.sending}
+          />
+        </section>
+
+        <section className="page-region" aria-label="详情面板">
+          <h2 className="page-region-title">详情面板</h2>
+
+          <h3 className="page-region-subtitle">它是谁</h3>
+          <dl className="main-detail">
+            <dt>名字</dt>
+            <dd>{名字 === '' ? '还没有数字人' : 名字}</dd>
+
+            <dt>定位</dt>
+            <dd>{概览?.positioning === '' ? '还没有定位' : 概览?.positioning ?? '—'}</dd>
+
+            <dt>运行状态</dt>
+            <dd>{运行状态}</dd>
+
+            <dt>人格</dt>
+            <dd>
+              {人格?.contract.identity.display_name ?? '还没有人格'}
+              <Link to="/persona">去编辑</Link>
+            </dd>
+
+            <dt>知识</dt>
+            <dd>
+              {概览?.knowledge_count ?? 0} 条
+              <Link to="/knowledge">去编辑</Link>
+            </dd>
+
+            <dt>记忆</dt>
+            <dd>
+              {记忆条数} 条
+              <Link to="/memory">去编辑</Link>
+            </dd>
+
+            <dt>技能</dt>
+            <dd>
+              {技能.length} 个
+              <Link to="/studio">去编辑</Link>
+            </dd>
+          </dl>
+
+          <h3 className="page-region-subtitle">关键数据</h3>
+          <dl className="main-detail">
+            <dt>对话次数</dt>
+            <dd>{概览?.conversation_count ?? '—'}</dd>
+
+            <dt>创作产物</dt>
+            <dd>{概览?.artifact_count ?? '—'}</dd>
+
+            <dt>成长评分</dt>
+            <dd>{成长评分(概览)}</dd>
+          </dl>
+
+          <h3 className="page-region-subtitle">本次</h3>
+          <dl className="main-detail">
+            <dt>模型</dt>
+            <dd>
+              {上下文
+                ? `${上下文.provider_id} / ${上下文.model_id}${
+                    上下文.model_version ? ` / ${上下文.model_version}` : ''
+                  }`
+                : '尚未发起对话'}
+            </dd>
+
+            <dt>人格版本</dt>
+            <dd>{上下文?.persona_release_id ?? '尚未发起对话'}</dd>
+
+            <dt>引用知识</dt>
+            <dd>
+              {chat.引用.length > 0
+                ? chat.引用.map((claim) => claim.knowledge_id).join('、')
+                : '本次回答没有引用'}
+            </dd>
+          </dl>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 成长评分的显示。
+ *
+ * 没评测过就说没评过分，不拿零分充数——零分看着像「很差」，
+ * 其实只是「还没测」。
+ */
+function 成长评分(概览: HomeOverview | null): string {
+  if (概览 === null) {
+    return '—';
+  }
+  if (概览.growth_score === null) {
+    return '还没评过分';
+  }
+  return `${Math.round(概览.growth_score * 100)}%`;
+}
