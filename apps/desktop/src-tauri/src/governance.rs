@@ -11,6 +11,7 @@ use serde::Serialize;
 use tauri::State;
 use vp_application::services::governance::{
     GovernanceError, GovernanceService, 反馈落款, 治理仓储, 技能发布结果, 新建提案请求,
+    通过率与趋势,
 };
 use vp_application::services::persona::PersonaService;
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent, FeedbackSource};
@@ -671,26 +672,6 @@ pub fn governance_overview_of(state: &AppState) -> Result<GovernanceOverview, St
 }
 
 // —— 内部 ——
-
-/// 评测通过率与趋势。
-///
-/// 评测记录按时间倒序，趋势要按从旧到新排——页面上画的是时间线，
-/// 顺序反了就成了「越改越差」。
-fn 通过率与趋势(评测: &[Evaluation]) -> (Option<f64>, Vec<f64>) {
-    let 趋势: Vec<f64> = 评测
-        .iter()
-        .rev()
-        .map(|e| if e.passed { 1.0 } else { 0.0 })
-        .collect();
-
-    let 通过率 = if 趋势.is_empty() {
-        None
-    } else {
-        Some(趋势.iter().sum::<f64>() / 趋势.len() as f64)
-    };
-
-    (通过率, 趋势)
-}
 
 /// 从一次任务提出「这套做法可以沉淀成技能」的提案。
 ///

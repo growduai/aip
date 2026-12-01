@@ -153,6 +153,7 @@ describe('主界面', () => {
       knowledge_count: 12,
       artifact_count: 3,
       growth_score: null,
+      growth_trend: [],
       activities: [],
     });
     instanceMock.mockResolvedValue(null);
@@ -211,7 +212,53 @@ describe('主界面', () => {
     // 人格、知识、记忆、技能——四项。
     expect(去编辑.length).toBe(4);
     const 链接 = 去编辑.map((节点) => 节点.getAttribute('href'));
-    expect(链接).toEqual(['/persona', '/knowledge', '/memory', '/studio']);
+    // 技能的管理入口在设置页，不在创作工坊——工坊页里根本没有技能。
+    expect(链接).toEqual(['/persona', '/knowledge', '/memory', '/settings']);
+  });
+
+  it('技能的去编辑落到设置页', async () => {
+    渲染主界面();
+
+    await screen.findByText('知识问答');
+
+    // `<dl>` 里 dt 与 dd 是兄弟，不是嵌套。
+    const 技能行 = screen.getByText('技能').nextElementSibling;
+    expect(技能行).not.toBeNull();
+    expect(技能行?.querySelector('a')?.getAttribute('href')).toBe('/settings');
+  });
+
+  it('左栏只拉进行中的任务', async () => {
+    渲染主界面();
+
+    await waitFor(() => expect(tasksMock).toHaveBeenCalled());
+    const 状态 = tasksMock.mock.calls[0][0] as string[] | undefined;
+    expect(状态).toBeDefined();
+    // 进行中：没跑完的那些。已完成的、已取消的不算。
+    expect(状态).toContain('running');
+    expect(状态).toContain('paused');
+    expect(状态).not.toContain('completed');
+    expect(状态).not.toContain('cancelled');
+    expect(状态).not.toContain('failed');
+  });
+
+  it('成长评分是评测的通过率并带着趋势', async () => {
+    overviewMock.mockResolvedValue({
+      person_id: 'v-people-1',
+      display_name: 'Growdu',
+      positioning: '技术型数字人',
+      conversation_count: 7,
+      knowledge_count: 12,
+      artifact_count: 3,
+      growth_score: 0.5,
+      growth_trend: [0, 1],
+      activities: [],
+    });
+    渲染主界面();
+
+    expect(await screen.findByText('50%')).toBeInTheDocument();
+    // 趋势：两次评测，一次没通过一次通过。
+    const 趋势 = await screen.findByRole('list', { name: '成长趋势' });
+    expect(趋势.children).toHaveLength(2);
   });
 
   it('详情面板显示它是谁与关键数据', async () => {
@@ -219,7 +266,8 @@ describe('主界面', () => {
 
     expect(await screen.findByText('Growdu')).toBeInTheDocument();
     expect(screen.getByText('技术型数字人')).toBeInTheDocument();
-    expect(screen.getByText('12 条')).toBeInTheDocument();
+    // 知识条目数在「它是谁」与「关键数据」两处都要看得见（`ui.md` §4.1.3）。
+    expect(screen.getAllByText('12 条')).toHaveLength(2);
     expect(screen.getByText('7')).toBeInTheDocument();
     expect(screen.getByText('还没评过分')).toBeInTheDocument();
   });

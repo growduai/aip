@@ -130,7 +130,7 @@ fn 关键数据各是多少() {
 }
 
 #[test]
-fn 成长评分取最近一次评测的分数() {
+fn 成长评分取评测的门禁通过率() {
     let (_dir, conn) = 实例!();
     let people = SqlitePersonRepository::new(&conn);
     let conversations = SqliteConversationRepository::new(&conn);
@@ -178,7 +178,57 @@ fn 成长评分取最近一次评测的分数() {
     .overview("v-people-growdu")
     .expect("汇总首页应当成功");
 
-    assert_eq!(概览.growth_score, Some(0.9), "要取最近一次评测的分数");
+    assert_eq!(
+        概览.growth_score,
+        Some(0.5),
+        "成长评分是门禁通过率，不是最近一次评测的分数"
+    );
+    assert_eq!(
+        概览.growth_trend,
+        vec![0.0, 1.0],
+        "趋势按从旧到新排：先没通过，后通过"
+    );
+}
+
+#[test]
+fn 只有一次评测时通过率就是那一次() {
+    let (_dir, conn) = 实例!();
+    let people = SqlitePersonRepository::new(&conn);
+    let conversations = SqliteConversationRepository::new(&conn);
+    let knowledge = SqliteKnowledgeRepository::new(&conn);
+    let artifacts = SqliteArtifactRepository::new(&conn);
+    let releases = SqliteReleaseRepository::new(&conn);
+    let evaluations = SqliteEvaluationRepository::new(&conn);
+    people.upsert_person(&数字人()).expect("写数字人");
+
+    let 评测 = Evaluation {
+        evaluation_id: "ev-1".into(),
+        person_id: "v-people-growdu".into(),
+        proposal_id: None,
+        suite_version: "v1".into(),
+        model_id: Some("mock-text".into()),
+        criteria_version: None,
+        // 分数只有 0.3，通过率却是 1.0——两者不是一回事。
+        score: Some(0.3),
+        passed: true,
+        detail: None,
+        created_at: Utc::now(),
+    };
+    evaluations.save_evaluation(&评测).expect("写评测");
+
+    let 概览 = 服务(
+        &people,
+        &conversations,
+        &knowledge,
+        &artifacts,
+        &releases,
+        &evaluations,
+    )
+    .overview("v-people-growdu")
+    .expect("汇总首页应当成功");
+
+    assert_eq!(概览.growth_score, Some(1.0), "通过了就是 100%，不管分数多少");
+    assert_eq!(概览.growth_trend, vec![1.0]);
 }
 
 #[test]

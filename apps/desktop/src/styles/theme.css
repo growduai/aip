@@ -1239,7 +1239,10 @@ body {
   font-size: var(--size-caption);
 }
 
-.evolution-trend {
+/* 成长趋势：主界面与进化页画的是同一件事——评测有没有过。
+   样式共用一份，免得两处长得不一样。 */
+.evolution-trend,
+.main-growth-trend {
   display: flex;
   align-items: flex-end;
   gap: 4px;
@@ -1249,7 +1252,8 @@ body {
   list-style: none;
 }
 
-.evolution-trend-item {
+.evolution-trend-item,
+.main-growth-trend-item {
   flex: 1;
   min-width: 6px;
   height: 100%;
@@ -1257,11 +1261,13 @@ body {
   background: var(--bg-panel-alt);
 }
 
-.evolution-trend-item[data-passed='yes'] {
+.evolution-trend-item[data-passed='yes'],
+.main-growth-trend-item[data-passed='yes'] {
   background: var(--success);
 }
 
-.evolution-trend-item[data-passed='no'] {
+.evolution-trend-item[data-passed='no'],
+.main-growth-trend-item[data-passed='no'] {
   background: var(--danger);
 }
 

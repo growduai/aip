@@ -1929,6 +1929,102 @@ def check_empowerment_loop_contract(root: Path, files: dict[str, str], rep: Repo
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/tests/empowerment_loop.rs")
 
 
+def check_main_truth_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """主界面不能说假话：入口要指对、列表要名副其实、评分要算对。
+
+    依据 `ui.md` §4.1.3、§4.1.4 与 §4.8。
+
+    盯三件事：
+
+    - **技能的去编辑落到设置页**：技能管理在设置页（§4.8），
+      创作工坊里根本没有技能——指过去是死路
+    - **「进行中的任务」只列进行中的**：把跑完的也算进去，这一栏就名不副实
+    - **成长评分是门禁通过率**：不是最近一次评测的分数；而且算法只有一处，
+      主界面与进化页得是同一个数
+    """
+    print("\n[44] 主界面不说假话（入口、列表、评分）")
+    ui = files.get(UI, "")
+
+    # —— 规范 ——
+    rep.check(
+        "跳到设置页的技能管理" in ui,
+        "ui.md: 「去编辑」指向技能管理，不指创作工坊",
+        "技能管理在设置页；创作工坊里没有技能，指过去是死路",
+    )
+    rep.check(
+        "最近若干次评测的通过率与趋势" in ui,
+        "ui.md: 成长评分写明是通过率与趋势",
+    )
+
+    # —— 主界面的实现 ——
+    主界面 = root / "apps" / "desktop" / "src" / "pages" / "main" / "MainPage.tsx"
+    if 主界面.exists():
+        内容 = 主界面.read_text(encoding="utf-8")
+        rep.check(
+            '<Link to="/settings">去编辑</Link>' in 内容,
+            "代码: 技能的去编辑落到设置页",
+            "指到 /studio 是死路——工坊页里没有技能",
+        )
+        rep.check(
+            '<Link to="/studio">去编辑</Link>' not in 内容,
+            "代码: 没有把去编辑指到创作工坊",
+        )
+
+        # 「进行中的任务」这一栏得名副其实：状态集合要挑对。
+        起点 = 内容.find("const 进行中状态")
+        终点 = 内容.find("];", 起点) if 起点 >= 0 else -1
+        集合 = 内容[起点:终点] if 起点 >= 0 and 终点 > 起点 else ""
+        rep.check(
+            "fetchTasks(进行中状态)" in 内容,
+            "代码: 主界面按状态集合拉任务",
+        )
+        rep.check(
+            "'running'" in 集合 and "'completed'" not in 集合,
+            "代码: 拉的是进行中的任务，不含已完成的",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/main/MainPage.tsx")
+
+    # —— 成长评分的算法只有一处 ——
+    应用治理 = (
+        root / "crates" / "vp-application" / "src" / "services" / "governance.rs"
+    )
+    if 应用治理.exists():
+        内容 = 应用治理.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 通过率与趋势" in 内容,
+            "代码: 通过率与趋势在应用层，是唯一的算法",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/governance.rs")
+
+    应用首页 = root / "crates" / "vp-application" / "src" / "services" / "home.rs"
+    if 应用首页.exists():
+        内容 = 应用首页.read_text(encoding="utf-8")
+        rep.check(
+            "通过率与趋势(&评测列表)" in 内容,
+            "代码: 首页的成长评分走门禁通过率",
+        )
+        rep.check(
+            "有分数的评测" not in 内容,
+            "代码: 首页不再取最近一次评测的分数",
+            "分数是这次打了多少分，通过率是有没有过——两件事",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/home.rs")
+
+    桌面治理 = root / "apps" / "desktop" / "src-tauri" / "src" / "governance.rs"
+    if 桌面治理.exists():
+        内容 = 桌面治理.read_text(encoding="utf-8")
+        rep.check(
+            "fn 通过率与趋势" not in 内容,
+            "代码: 桌面层不再私藏一份通过率算法",
+            "两处各算一次，主界面与进化页会显示不同的数",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/governance.rs")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -1988,6 +2084,7 @@ def main() -> int:
         check_skill_pick_rule_contract(root, files, rep)
         check_skill_choice_contract(root, files, rep)
         check_empowerment_loop_contract(root, files, rep)
+        check_main_truth_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

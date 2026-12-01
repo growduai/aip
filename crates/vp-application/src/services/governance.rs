@@ -103,6 +103,33 @@ pub enum GovernanceError {
     GateBlocked,
 }
 
+/// 评测的通过率与趋势。
+///
+/// **算法只有这一处**：主界面的「成长评分」与进化页的「评测通过率」
+/// 是同一个数，两处各算一次必然漂移——一个说 80% 一个说 60%，
+/// 用户会以为是两个指标。
+///
+/// 评测记录按时间倒序（存储层保证），趋势要按**从旧到新**排——
+/// 页面上画的是时间线，顺序反了就成了「越改越差」。
+///
+/// 通过率看的是门禁结论（`passed`），不是分数：分数是这次评测的
+/// 打分，通过率是「有没有过」——两件事，不能混。
+pub fn 通过率与趋势(评测: &[Evaluation]) -> (Option<f64>, Vec<f64>) {
+    let 趋势: Vec<f64> = 评测
+        .iter()
+        .rev()
+        .map(|e| if e.passed { 1.0 } else { 0.0 })
+        .collect();
+
+    let 通过率 = if 趋势.is_empty() {
+        None
+    } else {
+        Some(趋势.iter().sum::<f64>() / 趋势.len() as f64)
+    };
+
+    (通过率, 趋势)
+}
+
 /// 一次评测的结果。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct 评测结果 {

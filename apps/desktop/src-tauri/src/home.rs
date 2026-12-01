@@ -41,8 +41,10 @@ pub struct HomeOverviewDto {
     pub knowledge_count: usize,
     /// 创作产物数。
     pub artifact_count: usize,
-    /// 成长评分：最近一次评测的分数。没评测过就是空。
+    /// 成长评分：评测的门禁通过率。没评测过就是空。
     pub growth_score: Option<f64>,
+    /// 成长趋势：逐次评测的通过与否，按从旧到新排。
+    pub growth_trend: Vec<f64>,
     /// 最近活动，按时间倒序。
     pub activities: Vec<HomeActivityDto>,
 }
@@ -91,6 +93,7 @@ pub fn get_home_overview_of(state: &AppState) -> Result<HomeOverviewDto, String>
         knowledge_count: 概览.knowledge_count,
         artifact_count: 概览.artifact_count,
         growth_score: 概览.growth_score,
+        growth_trend: 概览.growth_trend,
         activities: 概览
             .activities
             .into_iter()

@@ -12,6 +12,8 @@ use vp_domain::ports::{
     PersonRepository, ReleaseRepository, RepositoryError,
 };
 
+use crate::services::governance::通过率与趋势;
+
 /// 最近活动里的一条。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HomeActivity {
@@ -63,8 +65,10 @@ pub struct HomeOverview {
     pub knowledge_count: usize,
     /// 创作产物数。
     pub artifact_count: usize,
-    /// 成长评分：最近一次评测的分数。没评测过就没有。
+    /// 成长评分：评测的门禁通过率。没评测过就没有。
     pub growth_score: Option<f64>,
+    /// 成长趋势：逐次评测的通过与否，按从旧到新排。
+    pub growth_trend: Vec<f64>,
     /// 最近活动，按时间倒序。
     pub activities: Vec<HomeActivity>,
 }
@@ -155,11 +159,10 @@ impl<'a> HomeService<'a> {
         });
         活动.truncate(最近活动条数);
 
-        // 成长评分取最近一次有分数的评测：没评测过就老实没有。
-        let mut 有分数的评测: Vec<&vp_domain::governance::Evaluation> =
-            评测列表.iter().filter(|评测| 评测.score.is_some()).collect();
-        有分数的评测.sort_by(|左, 右| 右.created_at.cmp(&左.created_at));
-        let 成长评分 = 有分数的评测.first().and_then(|评测| 评测.score);
+        // 成长评分取评测的**门禁通过率**：过了就是过，没过就是没过。
+        // 不是最近一次的分数——分数是这一次打了多少分，通过率是
+        // 「有没有过」，两件事不能混（`ui.md` §4.1.3、§4.7.5）。
+        let (成长评分, 成长趋势) = 通过率与趋势(&评测列表);
 
         Ok(HomeOverview {
             person_id: person_id.to_string(),
@@ -175,6 +178,7 @@ impl<'a> HomeService<'a> {
             knowledge_count: 知识列表.len(),
             artifact_count: 产物列表.len(),
             growth_score: 成长评分,
+            growth_trend: 成长趋势,
             activities: 活动,
         })
     }

@@ -27,8 +27,10 @@ export interface HomeOverview {
   conversation_count: number;
   knowledge_count: number;
   artifact_count: number;
-  /** 成长评分：最近一次评测的分数；没评测过就是空。 */
+  /** 成长评分：评测的门禁通过率；没评测过就是空。 */
   growth_score: number | null;
+  /** 成长趋势：逐次评测的通过与否（1 = 通过），按从旧到新排。 */
+  growth_trend: number[];
   activities: HomeActivity[];
 }
 

@@ -10,11 +10,28 @@ import { fetchMemories } from '../../services/memory';
 import { fetchPersona, type PersonaDetail } from '../../services/persona';
 import { listSkillVersions, listSkills, type SkillView } from '../../services/skill';
 import { fetchTasks } from '../../services/task';
-import type { Task } from '../../services/model';
+import type { Task, TaskStatus } from '../../services/model';
 import type { SkillVersion } from '../../services/model';
 import { MessageFeedback } from '../chat/MessageFeedback';
 import { SkillDetail } from './SkillDetail';
 import { useChat } from '../chat/useChat';
+
+/**
+ * 「进行中的任务」指哪些状态。
+ *
+ * 没跑完的都算：跑着的、等着工具的、待审核的、暂停的。
+ * 跑完的、失败的、取消的、驳回的、归档的都不算——
+ * 那些是历史，不是「进行中」。列全了等于没分类。
+ */
+const 进行中状态: TaskStatus[] = [
+  'created',
+  'validating',
+  'pending',
+  'running',
+  'waiting_tool',
+  'reviewing',
+  'paused',
+];
 
 /**
  * 主界面。
@@ -61,7 +78,8 @@ export function MainPage() {
           // 全部列出来：停用的（刚沉淀的）也得看得见。
           listSkills(false),
           fetchConversations(),
-          fetchTasks(),
+          // 只拉进行中的：这一栏叫「进行中的任务」，列全量就名不副实。
+          fetchTasks(进行中状态),
           fetchPersona(),
           getHomeOverview(),
           fetchMemories(),
@@ -310,7 +328,7 @@ export function MainPage() {
             <dt>技能</dt>
             <dd>
               {技能.length} 个
-              <Link to="/studio">去编辑</Link>
+              <Link to="/settings">去编辑</Link>
             </dd>
           </dl>
 
@@ -319,12 +337,28 @@ export function MainPage() {
             <dt>对话次数</dt>
             <dd>{概览?.conversation_count ?? '—'}</dd>
 
+            <dt>知识条目数量</dt>
+            <dd>{概览?.knowledge_count ?? 0} 条</dd>
+
             <dt>创作产物</dt>
             <dd>{概览?.artifact_count ?? '—'}</dd>
 
             <dt>成长评分</dt>
             <dd>{成长评分(概览)}</dd>
           </dl>
+
+          {(概览?.growth_trend ?? []).length > 0 ? (
+            <ul className="main-growth-trend" aria-label="成长趋势">
+              {(概览?.growth_trend ?? []).map((值, 下标) => (
+                <li
+                  key={`${下标}-${值}`}
+                  className="main-growth-trend-item"
+                  data-passed={值 >= 1 ? 'yes' : 'no'}
+                  aria-label={`第 ${下标 + 1} 次评测${值 >= 1 ? '通过' : '未通过'}`}
+                />
+              ))}
+            </ul>
+          ) : null}
 
           <h3 className="page-region-subtitle">本次</h3>
           <dl className="main-detail">
@@ -375,6 +409,9 @@ export function MainPage() {
 
 /**
  * 成长评分的显示。
+ *
+ * 成长评分 = 评测的**门禁通过率**（`ui.md` §4.1.3、§4.7.5），
+ * 跟进化页的「评测通过率」是同一个数。
  *
  * 没评测过就说没评过分，不拿零分充数——零分看着像「很差」，
  * 其实只是「还没测」。
