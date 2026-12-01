@@ -5,11 +5,15 @@ import {
   expireMemory,
   fetchMemories,
   fetchMemoryConflicts,
+  fetchMemorySources,
+  mergeMemory,
   proposeMemory,
   rejectMemory,
   resolveMemoryConflict,
+  reviseMemory,
   type MemoryConflict,
   type MemoryItem,
+  type MemorySource,
   type MemoryType,
 } from '../../services/memory';
 
@@ -67,6 +71,18 @@ export function MemoryPage() {
   const [content, setContent] = useState('');
   const [type, setType] = useState<MemoryType>('preference');
   const [notice, setNotice] = useState('');
+  /** 正在看来源的记忆：null = 一个都没看。 */
+  const [看来源的, set看来源的] = useState<string | null>(null);
+  /** 每个记忆的来源。 */
+  const [来源缓存, set来源缓存] = useState<Record<string, MemorySource[]>>({});
+  /** 正在修改的记忆：null = 没在改。 */
+  const [修改中的, set修改中的] = useState<string | null>(null);
+  /** 修改框里的新内容。 */
+  const [新内容, set新内容] = useState('');
+  /** 正在合并的记忆：null = 没在合并。 */
+  const [合并中的, set合并中的] = useState<string | null>(null);
+  /** 合并的目标记忆。 */
+  const [合并目标, set合并目标] = useState('');
 
   useEffect(() => {
     void fetchMemories()
@@ -129,6 +145,53 @@ export function MemoryPage() {
     await expireMemory(memoryId);
     await 刷新();
     setNotice('已标记失效');
+  }
+
+  /** 看某条记忆的来源。来源要读库，没人点的时候不查。 */
+  async function 看来源(memoryId: string) {
+    if (看来源的 === memoryId) {
+      set看来源的(null);
+      return;
+    }
+    set看来源的(memoryId);
+    try {
+      const 来源 = await fetchMemorySources(memoryId);
+      set来源缓存((当前) => ({ ...当前, [memoryId]: 来源 }));
+    } catch (错误) {
+      setNotice(`读取来源失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
+  }
+
+  /** 开始修改一条记忆。 */
+  function 开始修改(item: MemoryItem) {
+    set修改中的(item.memory_id);
+    set新内容(item.content);
+  }
+
+  /** 保存修改后的内容。 */
+  async function 保存修改(memoryId: string) {
+    const 改后 = 新内容.trim();
+    if (改后 === '') {
+      setNotice('内容不能改成空的');
+      return;
+    }
+    await reviseMemory(memoryId, 改后);
+    set修改中的(null);
+    await 刷新();
+    setNotice('已修改');
+  }
+
+  /** 把一条记忆合并到另一条：旧的标成被取代。 */
+  async function 确认合并() {
+    if (合并中的 === null || 合并目标 === '') {
+      setNotice('先选要合并到哪一条');
+      return;
+    }
+    await mergeMemory(合并中的, 合并目标);
+    set合并中的(null);
+    set合并目标('');
+    await 刷新();
+    setNotice('已合并：旧的那条标成被取代');
   }
 
   async function 新增(event: FormEvent<HTMLFormElement>) {
@@ -211,11 +274,79 @@ export function MemoryPage() {
                       </button>
                     </>
                   ) : (
-                    <button type="button" onClick={() => void 失效(item.memory_id)}>
-                      标记失效
+                    <>
+                      <button type="button" onClick={() => void 失效(item.memory_id)}>
+                        标记失效
+                      </button>
+                      <button type="button" onClick={() => 开始修改(item)}>
+                        修改
+                      </button>
+                    </>
+                  )}
+                  <button type="button" onClick={() => void 看来源(item.memory_id)}>
+                    看来源
+                  </button>
+                  {item.status === 'superseded' ? null : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        set合并中的(item.memory_id);
+                        set合并目标('');
+                      }}
+                    >
+                      合并到另一条
                     </button>
                   )}
                 </div>
+                {修改中的 === item.memory_id ? (
+                  <div className="memory-editor">
+                    <label htmlFor={`memory-edit-${item.memory_id}`}>修改后的内容</label>
+                    <textarea
+                      id={`memory-edit-${item.memory_id}`}
+                      value={新内容}
+                      onChange={(event) => set新内容(event.target.value)}
+                    />
+                    <button type="button" onClick={() => void 保存修改(item.memory_id)}>
+                      保存修改
+                    </button>
+                  </div>
+                ) : null}
+                {看来源的 === item.memory_id ? (
+                  <ul className="memory-sources">
+                    {(来源缓存[item.memory_id] ?? []).map((来源) => (
+                      <li key={来源.source_id}>
+                        {来源.kind}
+                        {来源.reference === null ? '' : ` · ${来源.reference}`}
+                        {来源.occurred_at === null ? '' : ` · ${来源.occurred_at}`}
+                      </li>
+                    ))}
+                    {(来源缓存[item.memory_id] ?? []).length === 0 ? (
+                      <li>这条记忆没有记来源。</li>
+                    ) : null}
+                  </ul>
+                ) : null}
+                {合并中的 === item.memory_id ? (
+                  <div className="memory-merge">
+                    <label htmlFor={`memory-merge-${item.memory_id}`}>合并到</label>
+                    <select
+                      id={`memory-merge-${item.memory_id}`}
+                      value={合并目标}
+                      onChange={(event) => set合并目标(event.target.value)}
+                    >
+                      <option value="">选一条</option>
+                      {items
+                        .filter((另一条) => 另一条.memory_id !== item.memory_id)
+                        .map((另一条) => (
+                          <option key={另一条.memory_id} value={另一条.memory_id}>
+                            {另一条.content}
+                          </option>
+                        ))}
+                    </select>
+                    <button type="button" onClick={() => void 确认合并()}>
+                      确认合并
+                    </button>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

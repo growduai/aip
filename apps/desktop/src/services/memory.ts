@@ -153,3 +153,21 @@ export async function fetchMemoryEvents(memoryId: string): Promise<MemoryEvent[]
 export async function fetchMemorySources(memoryId: string): Promise<MemorySource[]> {
   return await invoke<MemorySource[]>(contract.commands.sources, { memoryId });
 }
+
+/**
+ * 合并记忆：把一条记忆标记为被另一条取代。
+ *
+ * 取代不是删除：旧的那条留在库里，标成「已被取代」，
+ * 回头还能看出它当初被什么顶掉了。
+ */
+export async function mergeMemory(
+  memoryId: string,
+  intoId: string,
+  actor?: string,
+): Promise<void> {
+  return await invoke<void>(contract.commands.merge, {
+    memoryId,
+    intoId,
+    actor: actor ?? null,
+  });
+}

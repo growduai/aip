@@ -2400,6 +2400,81 @@ def check_execution_versions_contract(root: Path, files: dict[str, str], rep: Re
         rep.check(False, "代码: 存在 apps/desktop/src/app/executionVersions.ts")
 
 
+def check_memory_governance_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """记忆的来源、修改、合并都要有入口。
+
+    依据 `ui.md` §4.5.4。
+
+    这三样后端早就有了：`list_memory_sources` 记着每条记忆的来源，
+    `revise_memory` 能改内容，`merge_memory` 能把一条标成被另一条取代。
+    但界面上一个入口都没有——尤其 `merge_memory`，命令注册了、契约里
+    写着，前端连 service 包装函数都没有，是条死命令。
+    """
+    print("\n[50] 记忆治理（来源、修改、合并有入口）")
+    ui = files.get(UI, "")
+
+    记忆治理节 = section_body(ui, "## 4.5.4 记忆治理", "# 4.6 ")
+    rep.check(
+        "- 来源。" in 记忆治理节,
+        "ui.md: 每条记忆要记来源",
+        "认的是 §4.5.4 这一节，不是全文——全文到处都有「来源」两个字",
+    )
+    rep.check(
+        "- 修改记忆。" in 记忆治理节,
+        "ui.md: 记忆要能修改",
+    )
+    rep.check(
+        "- 合并记忆。" in 记忆治理节,
+        "ui.md: 记忆要能合并",
+    )
+    rep.check(
+        "- 查看来源。" in 记忆治理节,
+        "ui.md: 记忆要能查看来源",
+    )
+
+    前端记忆 = root / "apps" / "desktop" / "src" / "services" / "memory.ts"
+    if 前端记忆.exists():
+        内容 = 前端记忆.read_text(encoding="utf-8")
+        rep.check(
+            "export async function fetchMemorySources(" in 内容,
+            "代码: 前端有读记忆来源的服务",
+        )
+        rep.check(
+            "export async function reviseMemory(" in 内容,
+            "代码: 前端有修改记忆的服务",
+        )
+        rep.check(
+            "export async function mergeMemory(" in 内容,
+            "代码: 前端有合并记忆的服务",
+            "merge_memory 是注册了的死命令——前端连包装函数都没有",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/services/memory.ts")
+
+    记忆页 = root / "apps" / "desktop" / "src" / "pages" / "memory" / "MemoryPage.tsx"
+    if 记忆页.exists():
+        内容 = 记忆页.read_text(encoding="utf-8")
+        rep.check(
+            "看来源" in 内容,
+            "代码: 记忆页有看来源的入口",
+        )
+        rep.check(
+            "开始修改(" in 内容,
+            "代码: 记忆页有修改的入口",
+        )
+        rep.check(
+            "await mergeMemory(" in 内容,
+            "代码: 记忆页真的调了合并",
+            "认的是调用点，不是 import——import 了不调等于没接",
+        )
+        rep.check(
+            "await fetchMemorySources(" in 内容,
+            "代码: 记忆页真的读了来源",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/memory/MemoryPage.tsx")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -2465,6 +2540,7 @@ def main() -> int:
         check_settings_skill_contract(root, files, rep)
         check_tool_version_contract(root, files, rep)
         check_execution_versions_contract(root, files, rep)
+        check_memory_governance_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

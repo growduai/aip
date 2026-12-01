@@ -761,6 +761,40 @@ body {
   color: var(--text-secondary);
 }
 
+/* 修改一条记忆：内容框 + 保存。 */
+.memory-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.memory-editor textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
+/* 来源与合并：往下缩一层，别跟记忆本身混成一块。 */
+.memory-sources {
+  list-style: none;
+  padding: 0 0 0 12px;
+  margin: 6px 0;
+  border-left: 2px solid var(--border-subtle);
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.memory-merge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: var(--size-caption);
+}
+
 .memory-conflicts {
   margin-bottom: 16px;
 }

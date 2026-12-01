@@ -7,9 +7,12 @@ import {
   expireMemory,
   fetchMemories,
   fetchMemoryConflicts,
+  fetchMemorySources,
+  mergeMemory,
   proposeMemory,
   rejectMemory,
   resolveMemoryConflict,
+  reviseMemory,
   type MemoryConflict,
   type MemoryItem,
 } from '../../services/memory';
@@ -21,21 +24,27 @@ vi.mock('../../services/memory', async (importOriginal) => {
     ...actual,
     fetchMemories: vi.fn(),
     fetchMemoryConflicts: vi.fn(),
+    fetchMemorySources: vi.fn(),
     proposeMemory: vi.fn(),
     confirmMemory: vi.fn(),
     rejectMemory: vi.fn(),
     expireMemory: vi.fn(),
+    mergeMemory: vi.fn(),
     resolveMemoryConflict: vi.fn(),
+    reviseMemory: vi.fn(),
   };
 });
 
 const fetchMemoriesMock = vi.mocked(fetchMemories);
 const fetchConflictsMock = vi.mocked(fetchMemoryConflicts);
+const fetchSourcesMock = vi.mocked(fetchMemorySources);
 const resolveConflictMock = vi.mocked(resolveMemoryConflict);
 const proposeMock = vi.mocked(proposeMemory);
 const confirmMock = vi.mocked(confirmMemory);
 const rejectMock = vi.mocked(rejectMemory);
 const expireMock = vi.mocked(expireMemory);
+const mergeMock = vi.mocked(mergeMemory);
+const reviseMock = vi.mocked(reviseMemory);
 
 function 记忆(overrides: Partial<MemoryItem> = {}): MemoryItem {
   return {
@@ -59,10 +68,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   fetchMemoriesMock.mockResolvedValue([]);
   fetchConflictsMock.mockResolvedValue([]);
+  fetchSourcesMock.mockResolvedValue([]);
   proposeMock.mockResolvedValue(记忆({ status: 'candidate', confirmed_by: null }));
   confirmMock.mockResolvedValue(记忆());
   rejectMock.mockResolvedValue(undefined);
   expireMock.mockResolvedValue(undefined);
+  mergeMock.mockResolvedValue(undefined);
+  reviseMock.mockResolvedValue(记忆());
   resolveConflictMock.mockResolvedValue(undefined);
 });
 
@@ -88,6 +100,65 @@ describe('记忆页面', () => {
     expect(await screen.findByText('状态：待确认')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '确认' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '拒绝' })).toBeInTheDocument();
+  });
+
+  it('能看一条记忆的来源', async () => {
+    fetchMemoriesMock.mockResolvedValue([记忆()]);
+    fetchSourcesMock.mockResolvedValue([
+      {
+        source_id: 's-1',
+        memory_id: 'm-1',
+        kind: 'chat',
+        reference: 'conversation c-1',
+        occurred_at: '2026-01-01T00:00:00Z',
+      },
+    ]);
+
+    render(<MemoryPage />);
+    await userEvent.click(await screen.findByRole('button', { name: '看来源' }));
+
+    await waitFor(() => {
+      expect(fetchSourcesMock).toHaveBeenCalledWith('m-1');
+    });
+    expect(await screen.findByText(/chat · conversation c-1/)).toBeInTheDocument();
+  });
+
+  it('能修改一条记忆的内容', async () => {
+    fetchMemoriesMock.mockResolvedValue([记忆()]);
+    reviseMock.mockResolvedValue(记忆({ content: '用户偏好讲机制' }));
+
+    render(<MemoryPage />);
+    await userEvent.click(await screen.findByRole('button', { name: '修改' }));
+
+    const 输入框 = await screen.findByLabelText('修改后的内容');
+    await userEvent.clear(输入框);
+    await userEvent.type(输入框, '用户偏好讲机制');
+    await userEvent.click(screen.getByRole('button', { name: '保存修改' }));
+
+    await waitFor(() => {
+      expect(reviseMock).toHaveBeenCalledWith('m-1', '用户偏好讲机制');
+    });
+  });
+
+  it('能把一条记忆合并到另一条', async () => {
+    fetchMemoriesMock.mockResolvedValue([
+      记忆({ memory_id: 'm-1', content: '旧的说法' }),
+      记忆({ memory_id: 'm-2', content: '新的说法' }),
+    ]);
+
+    render(<MemoryPage />);
+    // 两条记忆各有一个「合并到另一条」——先挑第一条。
+    const 按钮们 = await screen.findAllByRole('button', { name: '合并到另一条' });
+    await userEvent.click(按钮们[0]);
+
+    // 选目标，再确认合并。
+    const 选择 = await screen.findByLabelText('合并到');
+    await userEvent.selectOptions(选择, 'm-2');
+    await userEvent.click(screen.getByRole('button', { name: '确认合并' }));
+
+    await waitFor(() => {
+      expect(mergeMock).toHaveBeenCalledWith('m-1', 'm-2');
+    });
   });
 
   it('确认候选后调用确认服务', async () => {
