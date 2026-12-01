@@ -287,6 +287,41 @@ describe('主界面', () => {
     expect(screen.getByText('r-3')).toBeInTheDocument();
   });
 
+  it('本次显示这次用了哪个技能版本与哪个工具版本', async () => {
+    detailMock.mockResolvedValue({
+      task: 任务,
+      steps: [],
+      context: {
+        task_id: 't-1',
+        persona_release_id: 'r-3',
+        knowledge_snapshot_id: 'k-snap-1',
+        memory_selection: [],
+        skill_versions: [{ skill_id: 'knowledge-qa', version: '1.1.0' }],
+        prompt_template_version: 'pt-1',
+        provider_id: 'minimax',
+        model_id: 'MiniMax-M3.1-Flash',
+        model_version: null,
+        model_parameters: {},
+        tool_versions: [{ tool_id: 'knowledge.search', version: '1.0.0' }],
+        privacy_policy_version: 'pp-1',
+        content_ir_id: null,
+        created_at: '2026-11-30T00:00:00Z',
+      },
+      artifacts: [],
+    });
+    sendMock.mockResolvedValue({ task: 任务, steps: [], context: null, artifacts: [] } as never);
+    渲染主界面();
+
+    const 输入框 = await screen.findByLabelText('派个活，或说句话');
+    await userEvent.type(输入框, '读一遍这个仓库');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    // 执行上下文里记着用了哪一版，界面上要看得见。
+    // `<dl>` 里标签与值是两个元素，所以查值本身。
+    expect(await screen.findByText('knowledge-qa 1.1.0')).toBeInTheDocument();
+    expect(screen.getByText('knowledge.search 1.0.0')).toBeInTheDocument();
+  });
+
   it('只有一个输入框', async () => {
     渲染主界面();
 

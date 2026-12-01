@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { GlobalInput } from '../../components/layout/GlobalInput';
+import { 格式化版本列表 } from '../../app/executionVersions';
 import { fetchConversations, type Conversation } from '../../services/chat';
 import { proposeSkillFromTask } from '../../services/evolution';
 import { getHomeOverview, type HomeOverview } from '../../services/home';
@@ -373,6 +374,20 @@ export function MainPage() {
 
             <dt>人格版本</dt>
             <dd>{上下文?.persona_release_id ?? '尚未发起对话'}</dd>
+
+            <dt>技能版本</dt>
+            <dd>
+              {上下文
+                ? 格式化版本列表(上下文.skill_versions, (项) => 项.skill_id)
+                : '尚未发起对话'}
+            </dd>
+
+            <dt>工具版本</dt>
+            <dd>
+              {上下文
+                ? 格式化版本列表(上下文.tool_versions, (项) => 项.tool_id)
+                : '尚未发起对话'}
+            </dd>
 
             <dt>引用知识</dt>
             <dd>

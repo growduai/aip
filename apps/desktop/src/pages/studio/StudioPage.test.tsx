@@ -524,6 +524,44 @@ describe('创作工坊页面', () => {
     expect(screen.getByText('第 1 步 · 检索知识：completed')).toBeInTheDocument();
   });
 
+  it('任务详情显示这次用了哪个技能版本与哪个工具版本', async () => {
+    detailMock.mockResolvedValue({
+      ...详情(),
+      context: {
+        ...详情().context!,
+        skill_versions: [{ skill_id: 'knowledge-qa', version: '1.1.0' }],
+        tool_versions: [{ tool_id: 'knowledge.search', version: '1.0.0' }],
+      },
+    });
+
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: '详情' }));
+
+    // 后端一直记着用了哪一版，界面上却从来没显示过。
+    expect(await screen.findByText(/技能版本：knowledge-qa 1\.1\.0/)).toBeInTheDocument();
+    expect(screen.getByText(/工具版本：knowledge\.search 1\.0\.0/)).toBeInTheDocument();
+  });
+
+  it('没用到技能与工具时说没用到', async () => {
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: '详情' }));
+
+    expect(await screen.findByText('技能版本：没用到')).toBeInTheDocument();
+    expect(screen.getByText('工具版本：没用到')).toBeInTheDocument();
+  });
+
   it('任务可以暂停继续取消重试与删除', async () => {
     render(
       <ArtifactDrawerProvider>

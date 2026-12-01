@@ -2173,7 +2173,7 @@ def check_settings_skill_contract(root: Path, files: dict[str, str], rep: Report
         "ui.md: 技能管理承诺了输入输出契约",
     )
     rep.check(
-        "- 版本与执行记录入口。" in ui,
+        "- 版本入口。" in ui,
         "ui.md: 技能管理承诺了版本入口",
     )
 
@@ -2318,6 +2318,88 @@ def check_tool_version_contract(root: Path, files: dict[str, str], rep: Report) 
         rep.check(False, "代码: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
 
 
+def check_execution_versions_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """执行上下文里记着的版本，界面上要看得见。
+
+    依据 `ui.md` §4.1.3、§4.6.3、§4.8 与 `kernel.md` §7.3。
+
+    **执行上下文里的技能/工具版本，后端一直在写、API 一直在返回、
+    前端类型一直定义着——但没有任何一个 `.tsx` 渲染过它们。**
+    只出现在测试夹具的空数组里。
+
+    「执行记录」这一层按 `kernel.md` §7.2 的架构决定只做到「用了哪一版」：
+    从技能反查「它跑过哪些任务」要按执行上下文索引，而那个表刻意不做
+    索引。本轮不许把这件事说成已经做到。
+    """
+    print("\n[49] 执行上下文（这次用了哪一版，看得见）")
+    ui = files.get(UI, "")
+    kernel = files.get(KERNEL, "")
+
+    # —— 规范 ——
+    rep.check(
+        "这次用了这个技能的哪一版" in ui,
+        "ui.md: 写明技能的执行记录是「用了哪一版」",
+    )
+    rep.check(
+        "这次用了这个工具的哪一版" in ui,
+        "ui.md: 写明工具的执行记录是「用了哪一版」",
+    )
+    rep.check(
+        "「执行记录」只到「用了哪一版」为止" in ui,
+        "ui.md: 说清执行记录这一层的边界",
+        "不许把没做到的「按技能查任务」说成做到了",
+    )
+    rep.check(
+        "无法按「某历史任务用了哪个知识快照」做索引查询" in kernel,
+        "kernel.md: 执行上下文刻意不做索引",
+    )
+
+    # —— 界面 ——
+    工坊页 = root / "apps" / "desktop" / "src" / "pages" / "studio" / "StudioPage.tsx"
+    if 工坊页.exists():
+        内容 = 工坊页.read_text(encoding="utf-8")
+        rep.check(
+            "技能版本：" in 内容,
+            "代码: 任务详情显示技能版本",
+        )
+        rep.check(
+            "工具版本：" in 内容,
+            "代码: 任务详情显示工具版本",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/studio/StudioPage.tsx")
+
+    主界面 = root / "apps" / "desktop" / "src" / "pages" / "main" / "MainPage.tsx"
+    if 主界面.exists():
+        内容 = 主界面.read_text(encoding="utf-8")
+        rep.check(
+            "<dt>技能版本</dt>" in 内容,
+            "代码: 主界面的「本次」显示技能版本",
+        )
+        rep.check(
+            "<dt>工具版本</dt>" in 内容,
+            "代码: 主界面的「本次」显示工具版本",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/main/MainPage.tsx")
+
+    # —— 格式只有一处 ——
+    共用 = root / "apps" / "desktop" / "src" / "app" / "executionVersions.ts"
+    if 共用.exists():
+        内容 = 共用.read_text(encoding="utf-8")
+        rep.check(
+            "export function 格式化版本列表" in 内容,
+            "代码: 版本引用的格式化是共用的一份",
+        )
+        rep.check(
+            "return '没用到';" in 内容,
+            "代码: 没用到的就说没用到",
+            "认的是返回值，不是注释里那句同名词",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/app/executionVersions.ts")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -2382,6 +2464,7 @@ def main() -> int:
         check_verification_layers_contract(root, files, rep)
         check_settings_skill_contract(root, files, rep)
         check_tool_version_contract(root, files, rep)
+        check_execution_versions_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

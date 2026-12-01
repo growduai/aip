@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { useArtifactDrawer } from '../../app/providers/ArtifactDrawerProvider';
+import { 格式化版本列表 } from '../../app/executionVersions';
 import {
   createStudioTask,
   expressMultimodal,
@@ -503,6 +504,20 @@ export function StudioPage() {
               </p>
               <p className="studio-detail-meta">
                 人格版本：{detail.context?.persona_release_id ?? '未冻结'}
+              </p>
+              <p className="studio-detail-meta">
+                技能版本：
+                {格式化版本列表(
+                  detail.context?.skill_versions ?? [],
+                  (项) => 项.skill_id,
+                )}
+              </p>
+              <p className="studio-detail-meta">
+                工具版本：
+                {格式化版本列表(
+                  detail.context?.tool_versions ?? [],
+                  (项) => 项.tool_id,
+                )}
               </p>
               <ul className="studio-detail-steps">
                 {detail.steps.map((step) => (
