@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`e1a876bdbabac57036c32f76310e45dfaad6fbe9`
+- 提交：`1b784f208acb570d4f884625374f8980b4fb5307`
 - 分支：`main`
-- 运行：46600199804（第 1 次尝试）
-- 时间：2026-12-01T07:41:49Z
+- 运行：46613749486（第 1 次尝试）
+- 时间：2026-12-01T09:12:15Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,42 +13,6 @@
 
 ## docs-guard.log
 ```
-
-[44] 主界面不说假话（入口、列表、评分）
-  PASS  ui.md: 「去编辑」指向技能管理，不指创作工坊
-  PASS  ui.md: 成长评分写明是通过率与趋势
-  PASS  代码: 技能的去编辑落到设置页
-  PASS  代码: 没有把去编辑指到创作工坊
-  PASS  代码: 主界面按状态集合拉任务
-  PASS  代码: 拉的是进行中的任务，不含已完成的
-  PASS  代码: 通过率与趋势在应用层，是唯一的算法
-  PASS  代码: 首页的成长评分走门禁通过率
-  PASS  代码: 首页不再取最近一次评测的分数
-  PASS  代码: 桌面层不再私藏一份通过率算法
-
-[45] 回滚目标（上一生效版本，不是当前版本）
-  PASS  ui.md: 写了发布时要显示回滚目标
-  PASS  kernel.md: 回滚目标由 previous_release_id 提供
-  PASS  代码: 人格详情带着回滚目标
-  PASS  代码: 回滚目标取自发布记录本身
-  PASS  代码: 前端的人格详情有回滚目标字段
-  PASS  代码: 回滚目标那一栏显示 previous_release_id
-  PASS  代码: 回滚目标那一栏不是当前版本
-
-[46] 知识核验（逐层展示，没启用不说通过）
-  PASS  ui.md: 写明 L2 未启用时显示「未启用」
-  PASS  ui.md: 写明核验要逐层展示
-  PASS  代码: 核验记录逐层列出来
-  PASS  代码: 不再直接给人看英文摘要串
-  PASS  代码: 跳过的层说「未启用」
-
-[47] 设置页的技能管理（契约、版本入口、实话）
-  PASS  ui.md: 技能管理承诺了输入输出契约
-  PASS  ui.md: 技能管理承诺了版本入口
-  PASS  代码: 设置页显示技能的输入契约
-  PASS  代码: 设置页显示技能的输出契约
-  PASS  代码: 设置页能读技能版本历史
-  PASS  代码: 设置页有版本历史的入口
   PASS  代码: 不再把音色参数指向一个不显示它们的地方
   PASS  代码: 工作流解析是共用的一份
   PASS  代码: 技能详情不再自己解析工作流
@@ -132,17 +96,47 @@
   PASS  落地文档: 下一轮顺序表列全了
   PASS  落地文档: 写了明确不做的部分
 
-OK: 477 项检查全部通过
+[54] 执行器（对外做事的通道与四道闸）
+  PASS  kernel.md: §2.9.1 写了执行器
+  PASS  kernel.md: 执行器有「权限」这一道闸
+  PASS  kernel.md: 执行器有「人工确认」这一道闸
+  PASS  kernel.md: 执行器有「超时」这一道闸
+  PASS  kernel.md: 执行器有「审计」这一道闸
+  PASS  kernel.md: 写明审计永远要留
+  PASS  kernel.md: 写明权限从注册表来
+  PASS  代码: 有执行通道的抽象
+  PASS  代码: 浏览网页通道的名字只有一处
+  PASS  代码: 通道声明浏览网页要执行权限
+  PASS  代码: 浏览网页不触发人工确认
+  PASS  代码: 执行器 crate 登记在 workspace 的 members 里
+
+[55] 执行器的四道闸（权限、确认、超时、审计）
+  PASS  kernel.md: 写明确认闸就绪前不放行
+  PASS  kernel.md: 写明对外做事要单独授权
+  PASS  代码: 执行器有「过权限闸」
+  PASS  代码: 执行器有「过确认闸」
+  PASS  代码: 执行器有「过时限闸」
+  PASS  代码: 执行器有「记审计」
+  PASS  代码: 审计在成败两条路上都走
+  PASS  代码: 人工确认闸是真实的抽象
+  PASS  代码: 浏览网页通道的名字只有一处
+  PASS  代码: 浏览网页在内置工具目录里
+  PASS  代码: 内置目录里浏览网页要执行权限
+  PASS  代码: 有内置技能用得上浏览网页
+  PASS  代码: 内置技能的工作流真的引用了浏览网页
+
+[56] 执行通道（界面上认得出来）
+  PASS  ui.md: §4.8 写了执行通道
+  PASS  ui.md: 写明执行通道要标出来
+  PASS  ui.md: 写明第一批有哪些通道
+  PASS  代码: 设置页按权限判断是不是执行通道
+  PASS  代码: 执行通道有单独的标记
+
+OK: 507 项检查全部通过
 ```
 
 ## rust-test.log
 ```
-
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
-
-[1m[92m     Running[0m unittests src/lib.rs (target/debug/build/vp-task-runtime/719505b67e900586/out/vp_task_runtime-719505b67e900586)
-
-running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -152,8 +146,8 @@ running 9 tests
 test 保存步骤会推进当前步骤并落库 ... ok
 test 保存步骤要求步骤属于该任务 ... ok
 test 创建任务会落库 ... ok
-test 推进状态会落库 ... ok
 test 取消任务会记下取消状态 ... ok
+test 推进状态会落库 ... ok
 test 暂停任务会记下暂停状态 ... ok
 test 运行时错误能透出仓储失败 ... ok
 test 重试任务会计上重试次数 ... ok
@@ -204,6 +198,12 @@ running 0 tests
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 [1m[92m   Doc-tests[0m vp_domain
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_executor_runtime
 
 running 0 tests
 
@@ -287,9 +287,9 @@ transforming...
 rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
-[2mdist/[22m[2massets/[22m[35mindex-C8xVHSxy.css  [39m[1m[2m 28.60 kB[22m[1m[22m[2m │ gzip:   4.67 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-CinPMMew.js   [39m[1m[2m371.35 kB[22m[1m[22m[2m │ gzip: 111.75 kB[22m
-[32m✓ built in 2.21s[39m
+[2mdist/[22m[2massets/[22m[35mindex-KSiOqa2T.css  [39m[1m[2m 28.67 kB[22m[1m[22m[2m │ gzip:   4.70 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-C59e5ndl.js   [39m[1m[2m371.51 kB[22m[1m[22m[2m │ gzip: 111.80 kB[22m
+[32m✓ built in 2.16s[39m
 ```
 
 ## vitest.log
@@ -403,16 +403,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 326[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 307[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
  [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
  [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
-[2m      Tests [22m [1m[32m267 passed[39m[22m[90m (267)[39m
-[2m   Start at [22m 07:40:10
-[2m   Duration [22m 40.42s[2m (transform 1.16s, setup 1.70s, collect 3.83s, tests 15.38s, environment 11.84s, prepare 3.19s)[22m
+[2m      Tests [22m [1m[32m269 passed[39m[22m[90m (269)[39m
+[2m   Start at [22m 09:10:11
+[2m   Duration [22m 40.13s[2m (transform 1.40s, setup 1.71s, collect 4.05s, tests 15.00s, environment 11.94s, prepare 3.13s)[22m
 
 ```
 
