@@ -21,6 +21,12 @@ use crate::AppState;
 pub struct PersonaDetail {
     /// 当前生效的发布版本。还没有发布时为空。
     pub release_id: Option<String>,
+    /// 回滚目标：上一生效版本。还没有上一版时为空。
+    ///
+    /// `kernel.md` §7.3 说「回滚目标由 `persona_releases.previous_release_id`
+    /// 提供，保证『有明确回滚目标』不是空话」——界面上那一栏得显示它，
+    /// 不能拿当前版本顶替。
+    pub previous_release_id: Option<String>,
     pub status: Option<ReleaseStatus>,
     /// 人格契约全量。
     pub contract: PersonaContract,
@@ -45,6 +51,7 @@ pub fn get_persona_of(state: &AppState) -> Result<PersonaDetail, String> {
     let Some(release) = service.active_release(&person_id).map_err(to_string)? else {
         return Ok(PersonaDetail {
             release_id: None,
+            previous_release_id: None,
             status: None,
             contract: PersonaContract {
                 person_id: person_id.clone(),
@@ -65,6 +72,7 @@ pub fn get_persona_of(state: &AppState) -> Result<PersonaDetail, String> {
 
     Ok(PersonaDetail {
         release_id: Some(release.release_id),
+        previous_release_id: release.previous_release_id.clone(),
         status: Some(release.status),
         redlines: contract.identity.redlines.clone(),
         contract,

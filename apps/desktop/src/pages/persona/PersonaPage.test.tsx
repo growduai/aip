@@ -79,6 +79,7 @@ function 契约(): PersonaContract {
 function 详情(): PersonaDetail {
   return {
     release_id: 'rel-001',
+    previous_release_id: 'rel-000',
     status: 'released',
     contract: 契约(),
     redlines: ['不编造技术事实'],
@@ -148,6 +149,32 @@ describe('人格页面', () => {
     });
     // 版本号在预览区与版本记录里都会出现。
     expect(screen.getAllByText('rel-001').length).toBeGreaterThan(0);
+  });
+
+  it('回滚目标显示上一生效版本而不是当前版本', async () => {
+    render(<PersonaPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Growdu')).toBeInTheDocument();
+    });
+
+    // 「当前人格版本」是 rel-001，「回滚目标」是上一版 rel-000——
+    // 两个标题不能指向同一个值（kernel.md §7.3）。
+    const 回滚目标 = screen.getByText('回滚目标').nextElementSibling;
+    expect(回滚目标?.textContent).toBe('rel-000');
+    expect(回滚目标?.textContent).not.toBe('rel-001');
+  });
+
+  it('没有上一版时回滚目标说没有', async () => {
+    fetchPersonaMock.mockResolvedValue({ ...详情(), previous_release_id: null });
+    render(<PersonaPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Growdu')).toBeInTheDocument();
+    });
+
+    const 回滚目标 = screen.getByText('回滚目标').nextElementSibling;
+    expect(回滚目标?.textContent).toBe('没有上一版');
   });
 
   it('保存草稿不影响当前发布版本', async () => {

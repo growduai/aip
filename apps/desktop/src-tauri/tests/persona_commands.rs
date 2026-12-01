@@ -104,6 +104,43 @@ fn 发布后人格详情包含契约与版本() {
 }
 
 #[test]
+fn 回滚目标指向上一生效版本() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let first = save_persona_draft_of(&state, 契约(&state.instance.person_id)).expect("保存第一个草稿");
+    publish_persona_of(&state, &first.release_id, "human:owner", "eval-001").expect("发布第一个版本");
+
+    let mut 第二份 = 契约(&state.instance.person_id);
+    第二份.taste.topics.push("分布式系统".into());
+    let second = save_persona_draft_of(&state, 第二份).expect("保存第二个草稿");
+    publish_persona_of(&state, &second.release_id, "human:owner", "eval-002").expect("发布第二个版本");
+
+    let detail = get_persona_of(&state).expect("读取人格");
+    assert_eq!(detail.release_id.as_deref(), Some(second.release_id.as_str()));
+    assert_eq!(
+        detail.previous_release_id.as_deref(),
+        Some(first.release_id.as_str()),
+        "回滚目标要是上一生效版本，不是当前版本"
+    );
+}
+
+#[test]
+fn 只发布过一版时没有回滚目标() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let draft = save_persona_draft_of(&state, 契约(&state.instance.person_id)).expect("保存草稿");
+    publish_persona_of(&state, &draft.release_id, "human:owner", "eval-001").expect("发布");
+
+    let detail = get_persona_of(&state).expect("读取人格");
+    assert_eq!(
+        detail.previous_release_id, None,
+        "第一版没有上一版可回滚，不能编一个出来"
+    );
+}
+
+#[test]
 fn 回滚后当前生效版本改变且历史保留() {
     let root = tempfile::tempdir().expect("创建临时目录");
     let state = 状态(root.path());

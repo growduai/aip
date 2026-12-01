@@ -288,7 +288,9 @@ export function PersonaPage() {
           <p className="persona-preview-version">{detail?.release_id ?? '尚未发布'}</p>
 
           <h2 className="page-region-title">回滚目标</h2>
-          <p className="persona-preview-version">{detail?.release_id ?? '无'}</p>
+          <p className="persona-preview-version">
+            {detail?.previous_release_id ?? '没有上一版'}
+          </p>
 
           <h2 className="page-region-title">发布记录</h2>
           <label className="persona-field-label" htmlFor="approver">

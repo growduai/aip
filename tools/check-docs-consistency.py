@@ -101,6 +101,21 @@ def section_body(text: str, start: str, end: str) -> str:
     return tail.split(end, 1)[0] if end in tail else tail
 
 
+def 取接口块(text: str, 名字: str) -> str:
+    """截取某个 interface 的声明块（含首尾大括号）。
+
+    为什么要单独截：**同名成员会骗过全文搜索**。比如
+    `PersonaVersion` 与 `PersonaDetail` 都有 `previous_release_id`，
+    删掉后者一个，全文搜照样命中前者——守卫永远绿着，
+    实际却已经不管用了。
+    """
+    起点 = text.find(f"export interface {名字} {{")
+    if 起点 < 0:
+        return ""
+    终点 = text.find("\n}", 起点)
+    return text[起点 : 终点 + 2] if 终点 > 起点 else ""
+
+
 # ---------------------------------------------------------------- 自洽性
 
 def check_self_consistency(files: dict[str, str], rep: Report) -> None:
@@ -2025,6 +2040,75 @@ def check_main_truth_contract(root: Path, files: dict[str, str], rep: Report) ->
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/governance.rs")
 
 
+def check_rollback_target_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """回滚目标要显示上一生效版本，不是当前版本。
+
+    依据 `ui.md` §4.3.4 与 `kernel.md` §7.3。
+
+    「回滚目标」和「当前人格版本」是两个东西：前一个是回滚回去要落到
+    哪一版，后者是现在这一版。显示成同一个值，等于「有明确回滚目标」
+    这句话是空话。
+    """
+    print("\n[45] 回滚目标（上一生效版本，不是当前版本）")
+    ui = files.get(UI, "")
+    kernel = files.get(KERNEL, "")
+
+    rep.check(
+        "发布新版本时必须显示回滚目标" in ui,
+        "ui.md: 写了发布时要显示回滚目标",
+    )
+    rep.check(
+        "previous_release_id" in kernel,
+        "kernel.md: 回滚目标由 previous_release_id 提供",
+    )
+
+    桌面人格 = root / "apps" / "desktop" / "src-tauri" / "src" / "persona.rs"
+    if 桌面人格.exists():
+        内容 = 桌面人格.read_text(encoding="utf-8")
+        rep.check(
+            "pub previous_release_id: Option<String>" in 内容,
+            "代码: 人格详情带着回滚目标",
+        )
+        rep.check(
+            "previous_release_id: release.previous_release_id.clone()" in 内容,
+            "代码: 回滚目标取自发布记录本身",
+            "不能拿当前版本顶替——那不是回滚目标",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/persona.rs")
+
+    前端人格 = root / "apps" / "desktop" / "src" / "services" / "persona.ts"
+    if 前端人格.exists():
+        内容 = 前端人格.read_text(encoding="utf-8")
+        # **只认 PersonaDetail 里的那个**：PersonaVersion 也有同名字段，
+        # 拿全文搜会永远为真——删掉 PersonaDetail 的那一个，守卫照样绿。
+        详情块 = 取接口块(内容, "PersonaDetail")
+        rep.check(
+            "previous_release_id: string | null" in 详情块,
+            "代码: 前端的人格详情有回滚目标字段",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/services/persona.ts")
+
+    人格页 = root / "apps" / "desktop" / "src" / "pages" / "persona" / "PersonaPage.tsx"
+    if 人格页.exists():
+        内容 = 人格页.read_text(encoding="utf-8")
+        rep.check(
+            "detail?.previous_release_id" in 内容,
+            "代码: 回滚目标那一栏显示 previous_release_id",
+        )
+        起点 = 内容.find("回滚目标")
+        终点 = 内容.find("</p>", 起点) if 起点 >= 0 else -1
+        区块 = 内容[起点:终点] if 起点 >= 0 and 终点 > 起点 else ""
+        rep.check(
+            "detail?.release_id" not in 区块,
+            "代码: 回滚目标那一栏不是当前版本",
+            "两个标题显示同一个值，回滚目标就是空话",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/persona/PersonaPage.tsx")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -2085,6 +2169,7 @@ def main() -> int:
         check_skill_choice_contract(root, files, rep)
         check_empowerment_loop_contract(root, files, rep)
         check_main_truth_contract(root, files, rep)
+        check_rollback_target_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

@@ -85,6 +85,8 @@ export interface PersonaAnchor {
 /** 人格详情。 */
 export interface PersonaDetail {
   release_id: string | null;
+  /** 回滚目标：上一生效版本。没有上一版就是空。 */
+  previous_release_id: string | null;
   status: ReleaseStatus | null;
   contract: PersonaContract;
   redlines: string[];
