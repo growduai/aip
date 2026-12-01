@@ -126,9 +126,32 @@ describe('知识页面', () => {
     render(<KnowledgePage />);
     await userEvent.click(await screen.findByRole('button', { name: '核验记录' }));
 
-    expect(
-      await screen.findByText('核验摘要：L0:pass,L1:pass,L2:skip,L3:n/a'),
-    ).toBeInTheDocument();
+    // 逐层展示：哪一层做了什么、结论是什么（`ui.md` §4.4.3）。
+    expect(await screen.findByText('L0 确定性核验：通过')).toBeInTheDocument();
+    expect(screen.getByText('L1 结构核验：通过')).toBeInTheDocument();
+    expect(screen.getByText('L3 人工复核：不适用')).toBeInTheDocument();
+    // 原始英文摘要串不再直接给人看。
+    expect(screen.queryByText(/L0:pass,L1:pass/)).toBeNull();
+  });
+
+  it('语义核验未启用时显示未启用而不是通过', async () => {
+    fetchItemsMock.mockResolvedValue([条目()]);
+
+    render(<KnowledgePage />);
+    await userEvent.click(await screen.findByRole('button', { name: '核验记录' }));
+
+    // 没启用 L2 就不是「通过」——那会把没做的核验说成做了。
+    expect(await screen.findByText('L2 语义核验：未启用')).toBeInTheDocument();
+    expect(screen.queryByText('L2 语义核验：通过')).toBeNull();
+  });
+
+  it('核验未做时说不曾核验', async () => {
+    fetchItemsMock.mockResolvedValue([条目({ verification_layers: null })]);
+
+    render(<KnowledgePage />);
+    await userEvent.click(await screen.findByRole('button', { name: '核验记录' }));
+
+    expect(await screen.findByText('尚未核验')).toBeInTheDocument();
   });
 
   it('待复核分组只列出待人工复核的条目', async () => {

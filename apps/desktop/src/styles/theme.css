@@ -709,6 +709,18 @@ body {
   color: var(--text-secondary);
 }
 
+/* 逐层结论：一层一行，别挤成一段。 */
+.knowledge-verification-layers {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 6px;
+}
+
+.knowledge-verification-layers li {
+  padding: 1px 0;
+}
+}
+
 .knowledge-import,
 .memory-form {
   margin-top: 16px;

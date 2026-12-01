@@ -2109,6 +2109,50 @@ def check_rollback_target_contract(root: Path, files: dict[str, str], rep: Repor
         rep.check(False, "代码: 存在 apps/desktop/src/pages/persona/PersonaPage.tsx")
 
 
+def check_verification_layers_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """核验要逐层看，且没启用的层不能说成「通过」。
+
+    依据 `ui.md` §4.4.3 的「知识核验展示」。
+
+    盯两件事：
+
+    - **逐层展示**：界面给的是 `L0:pass,L1:pass,L2:skip,L3:n/a` 这样的
+      英文摘要串，用户看不出哪一层做了什么
+    - **没启用不说通过**：L2 没启用就是「未启用」，显示成「通过」等于
+      把没做的核验说成做了
+    """
+    print("\n[46] 知识核验（逐层展示，没启用不说通过）")
+    ui = files.get(UI, "")
+
+    rep.check(
+        "未启用时显示「未启用」，不显示为通过" in ui,
+        "ui.md: 写明 L2 未启用时显示「未启用」",
+    )
+    rep.check(
+        "哪一层做了什么、结论是什么" in ui,
+        "ui.md: 写明核验要逐层展示",
+    )
+
+    知识页 = root / "apps" / "desktop" / "src" / "pages" / "knowledge" / "KnowledgePage.tsx"
+    if 知识页.exists():
+        内容 = 知识页.read_text(encoding="utf-8")
+        rep.check(
+            "knowledge-verification-layers" in 内容,
+            "代码: 核验记录逐层列出来",
+        )
+        rep.check(
+            "核验摘要：" not in 内容,
+            "代码: 不再直接给人看英文摘要串",
+        )
+        rep.check(
+            "skip: '未启用'" in 内容,
+            "代码: 跳过的层说「未启用」",
+            "没启用语义核验的条目不能说成通过了",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/knowledge/KnowledgePage.tsx")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -2170,6 +2214,7 @@ def main() -> int:
         check_empowerment_loop_contract(root, files, rep)
         check_main_truth_contract(root, files, rep)
         check_rollback_target_contract(root, files, rep)
+        check_verification_layers_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

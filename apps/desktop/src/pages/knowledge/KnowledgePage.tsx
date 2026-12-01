@@ -30,6 +30,56 @@ const VERIFICATION_LABELS: Record<string, string> = {
   rejected: '核验未通过',
 };
 
+/** 核验分层的名字（`ui.md` §4.4.3）。 */
+const LAYER_LABELS: Record<string, string> = {
+  L0: 'L0 确定性核验',
+  L1: 'L1 结构核验',
+  L2: 'L2 语义核验',
+  L3: 'L3 人工复核',
+};
+
+/**
+ * 单层结论的说法。
+ *
+ * `skip` 说「未启用」而不是「通过」：没启用语义核验的条目，
+ * 把 L2 显示成通过，等于把没做的核验说成做了。
+ */
+const OUTCOME_LABELS: Record<string, string> = {
+  pass: '通过',
+  fail: '未通过',
+  skip: '未启用',
+  pending: '待核验',
+  'n/a': '不适用',
+};
+
+/**
+ * 把核验摘要串拆成逐层结论。
+ *
+ * 库里存的是摘要串（`kernel.md` §2.7.5 的
+ * `verification_layers`，形如 `L0:pass,L1:pass,L2:skip,L3:n/a`），
+ * 逐层的说明没有落库——那要改表结构，不在这一轮。
+ *
+ * 拆不出层的时候宁可少说，不猜：格式认不出来就原样显示，
+ * 让用户看见存的是什么。
+ */
+function 逐层结论(摘要串: string | null): { 层: string; 结论: string }[] {
+  if (摘要串 === null || 摘要串.trim() === '') {
+    return [];
+  }
+  const 结果: { 层: string; 结论: string }[] = [];
+  for (const 一段 of 摘要串.split(',')) {
+    const [层, 结论] = 一段.split(':');
+    if (层 === undefined || 结论 === undefined) {
+      return [];
+    }
+    结果.push({
+      层: LAYER_LABELS[层] ?? 层,
+      结论: OUTCOME_LABELS[结论] ?? 结论,
+    });
+  }
+  return 结果;
+}
+
 /** 分类导航（`ui.md` §4.4.2）。 */
 const CATEGORIES: { id: string; label: string; type?: string }[] = [
   { id: 'all', label: '全部知识' },
@@ -294,7 +344,15 @@ export function KnowledgePage() {
                   </div>
                   {expanded === item.knowledge_id ? (
                     <div className="knowledge-verification">
-                      <p>核验摘要：{item.verification_layers ?? '尚未核验'}</p>
+                      {逐层结论(item.verification_layers).length > 0 ? (
+                        <ul className="knowledge-verification-layers">
+                          {逐层结论(item.verification_layers).map((一层) => (
+                            <li key={一层.层}>{一层.层}：{一层.结论}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p>尚未核验</p>
+                      )}
                       {item.verifier === null ? null : <p>核验人：{item.verifier}</p>}
                       {item.verified_at === null ? null : (
                         <p>核验时间：{item.verified_at}</p>
