@@ -564,6 +564,12 @@ body {
   color: var(--text-secondary);
 }
 
+/* 版本变更记录：谁批的、凭哪次评测。 */
+.persona-version-meta {
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
 .persona-diff {
   margin-top: 16px;
 }
@@ -732,6 +738,19 @@ body {
 .knowledge-import-title {
   margin: 0;
   font-size: var(--size-body);
+}
+
+/* 重新处理：全量重建索引与向量。 */
+.knowledge-reindex {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.knowledge-hint {
+  margin: 0 0 8px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
 }
 
 .knowledge-notice,

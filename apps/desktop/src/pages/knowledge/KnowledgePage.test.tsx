@@ -7,6 +7,7 @@ import {
   fetchKnowledgeItems,
   importKnowledge,
   importKnowledgeFile,
+  reindexKnowledge,
   reviewKnowledge,
   searchKnowledge,
   type KnowledgeItem,
@@ -23,6 +24,7 @@ vi.mock('../../services/knowledge', async (importOriginal) => {
     searchKnowledge: vi.fn(),
     deleteKnowledge: vi.fn(),
     reviewKnowledge: vi.fn(),
+    reindexKnowledge: vi.fn(),
   };
 });
 
@@ -32,6 +34,7 @@ const importFileMock = vi.mocked(importKnowledgeFile);
 const searchMock = vi.mocked(searchKnowledge);
 const deleteMock = vi.mocked(deleteKnowledge);
 const reviewMock = vi.mocked(reviewKnowledge);
+const reindexMock = vi.mocked(reindexKnowledge);
 
 function 条目(overrides: Partial<KnowledgeItem> = {}): KnowledgeItem {
   return {
@@ -152,6 +155,20 @@ describe('知识页面', () => {
     await userEvent.click(await screen.findByRole('button', { name: '核验记录' }));
 
     expect(await screen.findByText('尚未核验')).toBeInTheDocument();
+  });
+
+  it('能重建索引重新处理', async () => {
+    fetchItemsMock.mockResolvedValue([条目()]);
+    reindexMock.mockResolvedValue(undefined);
+
+    render(<KnowledgePage />);
+    await userEvent.click(await screen.findByRole('button', { name: '重新处理' }));
+
+    await waitFor(() => {
+      expect(reindexMock).toHaveBeenCalled();
+    });
+    // 这是全量重建，不是单条重处理——说清楚。
+    expect(await screen.findByText(/已重建全部知识条目的索引/)).toBeInTheDocument();
   });
 
   it('待复核分组只列出待人工复核的条目', async () => {

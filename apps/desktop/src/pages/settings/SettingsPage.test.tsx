@@ -238,6 +238,21 @@ describe('设置页', () => {
     expect(await screen.findByText(/gpt-4o-mini/)).toBeInTheDocument();
   });
 
+  it('新建模型档案能填超时配置', async () => {
+    render(<SettingsPage />);
+
+    await userEvent.type(await screen.findByLabelText('模型标识'), 'gpt-4o');
+    await userEvent.selectOptions(screen.getByLabelText('供应方'), 'openai');
+    await userEvent.type(screen.getByLabelText('超时（毫秒）'), '30000');
+    await userEvent.click(screen.getByRole('button', { name: '保存模型档案' }));
+
+    await waitFor(() => {
+      expect(saveProfileMock).toHaveBeenCalled();
+    });
+    const 档案 = saveProfileMock.mock.calls[0][0];
+    expect(档案.timeout_ms).toBe(30000);
+  });
+
   it('必开的核验层不可关', async () => {
     render(<SettingsPage />);
 

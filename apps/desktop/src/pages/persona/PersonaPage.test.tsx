@@ -225,6 +225,18 @@ describe('人格页面', () => {
     expect(screen.getByText('已发布')).toBeInTheDocument();
   });
 
+  it('版本记录带审批人与评测记录', async () => {
+    fetchVersionsMock.mockResolvedValue([
+      { ...版本('rel-001', 'released'), approved_by: 'human:owner', evaluation_id: 'eval-001' },
+    ]);
+
+    render(<PersonaPage />);
+
+    // 「查看版本变更记录」要看得见谁批的、凭哪次评测（ui.md §4.3.4）。
+    expect(await screen.findByText(/审批人：human:owner/)).toBeInTheDocument();
+    expect(screen.getByText(/评测记录：eval-001/)).toBeInTheDocument();
+  });
+
   it('可以回滚到历史版本', async () => {
     const user = userEvent.setup();
     render(<PersonaPage />);

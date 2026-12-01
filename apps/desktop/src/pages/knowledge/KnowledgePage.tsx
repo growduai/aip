@@ -6,6 +6,7 @@ import {
   importKnowledge,
   importKnowledgeFile,
   reviewKnowledge,
+  reindexKnowledge,
   searchKnowledge,
   type KnowledgeItem,
   type SearchHit,
@@ -229,6 +230,24 @@ export function KnowledgePage() {
     setItems(await fetchKnowledgeItems());
   }
 
+  /**
+   * 重建索引与向量。
+   *
+   * **这是全量重建**：所有知识条目的索引与向量都重来一遍。
+   * 索引坏了、向量没建上的时候用它；不是单条重处理。
+   */
+  async function 重新处理() {
+    try {
+      await reindexKnowledge();
+      setNotice('已重建全部知识条目的索引与向量');
+      setItems(await fetchKnowledgeItems());
+    } catch (错误) {
+      setNotice(
+        `重建失败：${错误 instanceof Error ? 错误.message : String(错误)}`,
+      );
+    }
+  }
+
   return (
     <div className="page">
       <header className="page-header">
@@ -410,6 +429,18 @@ export function KnowledgePage() {
             />
             <button type="submit">导入文件</button>
           </form>
+
+          <div className="knowledge-reindex">
+            <h3 className="knowledge-import-title">重新处理</h3>
+            <p className="knowledge-hint">
+              重建索引与向量：索引坏了、向量没建上的时候用。
+              <strong>这是全量重建，不是单条重处理</strong>
+              ——所有知识条目都会重来一遍。
+            </p>
+            <button type="button" onClick={() => void 重新处理()}>
+              重新处理
+            </button>
+          </div>
         </section>
       </div>
     </div>

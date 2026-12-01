@@ -2539,6 +2539,85 @@ def check_evolution_governance_contract(root: Path, files: dict[str, str], rep: 
         rep.check(False, "代码: 存在 apps/desktop/src/pages/evolution/EvolutionPage.tsx")
 
 
+def check_remaining_wiring_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """剩下三处接线：重新处理、超时配置、版本变更记录。
+
+    依据 `ui.md` §4.3.4、§4.4.3、§4.8.2。
+
+    三样后端都有：`reindex_knowledge` 能重建索引与向量、
+    模型档案有 `timeout_ms` 字段、发布版本有 `approved_by` 与
+    `evaluation_id`。界面上一个入口都没有。
+    """
+    print("\n[52] 剩下三处接线（重新处理、超时、版本变更记录）")
+    ui = files.get(UI, "")
+
+    知识节 = section_body(ui, "## 4.4.3 ", "## 4.5 ")
+    rep.check(
+        "- 重新处理（" in 知识节,
+        "ui.md: 知识详情承诺了重新处理",
+        "认的是带说明的那条——光有「- 重新处理」四字不算说清了",
+    )
+    rep.check(
+        "全量重建索引与向量" in 知识节,
+        "ui.md: 说清重新处理当前是全量重建",
+        "实现是全量重建，规范不能写成单条重处理",
+    )
+
+    人格节 = section_body(ui, "## 4.3.4 人格版本管理", "## 4.3.5 ")
+    rep.check(
+        "- 查看版本变更记录。" in 人格节,
+        "ui.md: 人格版本管理承诺了查看版本变更记录",
+    )
+
+    设置节 = section_body(ui, "## 4.8.2 配置模块", "# 4.9")
+    rep.check(
+        "- 超时配置。" in 设置节,
+        "ui.md: 设置页承诺了超时配置",
+    )
+
+    知识页 = root / "apps" / "desktop" / "src" / "pages" / "knowledge" / "KnowledgePage.tsx"
+    if 知识页.exists():
+        内容 = 知识页.read_text(encoding="utf-8")
+        rep.check(
+            "await reindexKnowledge(" in 内容,
+            "代码: 知识页真的调了重建索引",
+        )
+        rep.check(
+            "全量重建" in 内容,
+            "代码: 界面上说清是全量重建",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/knowledge/KnowledgePage.tsx")
+
+    设置页 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
+    if 设置页.exists():
+        内容 = 设置页.read_text(encoding="utf-8")
+        rep.check(
+            "timeout_ms: 新模型超时" in 内容,
+            "代码: 模型档案的超时不再是写死的 null",
+        )
+        rep.check(
+            "timeout_ms: null," not in 内容,
+            "代码: 不再把超时写死成空",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
+
+    人格页 = root / "apps" / "desktop" / "src" / "pages" / "persona" / "PersonaPage.tsx"
+    if 人格页.exists():
+        内容 = 人格页.read_text(encoding="utf-8")
+        rep.check(
+            "version.approved_by" in 内容,
+            "代码: 版本记录带审批人",
+        )
+        rep.check(
+            "version.evaluation_id" in 内容,
+            "代码: 版本记录带评测记录",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/persona/PersonaPage.tsx")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -2606,6 +2685,7 @@ def main() -> int:
         check_execution_versions_contract(root, files, rep)
         check_memory_governance_contract(root, files, rep)
         check_evolution_governance_contract(root, files, rep)
+        check_remaining_wiring_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

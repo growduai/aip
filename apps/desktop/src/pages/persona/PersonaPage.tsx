@@ -335,6 +335,12 @@ export function PersonaPage() {
               <span className="persona-version-time">
                 {version.published_at ?? '未发布'}
               </span>
+              <span className="persona-version-meta">
+                审批人：{version.approved_by ?? '未记录'}
+              </span>
+              <span className="persona-version-meta">
+                评测记录：{version.evaluation_id ?? '未记录'}
+              </span>
               <button
                 type="button"
                 className="persona-button"

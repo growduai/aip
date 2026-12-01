@@ -126,6 +126,7 @@ export function SettingsPage() {
   const [新模型供应方, set新模型供应方] = useState('');
   const [新模型温度, set新模型温度] = useState('');
   const [新模型上下文, set新模型上下文] = useState('');
+  const [新模型超时, set新模型超时] = useState('');
 
   const 刷新 = useCallback(async () => {
     setProviders(await listProviderConfigs());
@@ -202,7 +203,7 @@ export function SettingsPage() {
       model_version: null,
       temperature: 新模型温度.trim() === '' ? null : Number(新模型温度),
       context_window: 新模型上下文.trim() === '' ? null : Number(新模型上下文),
-      timeout_ms: null,
+      timeout_ms: 新模型超时.trim() === '' ? null : Number(新模型超时),
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -210,6 +211,7 @@ export function SettingsPage() {
     set新模型标识('');
     set新模型温度('');
     set新模型上下文('');
+    set新模型超时('');
   }
 
   async function 建备份() {
@@ -474,6 +476,12 @@ export function SettingsPage() {
               id="settings-profile-context"
               value={新模型上下文}
               onChange={(event) => set新模型上下文(event.target.value)}
+            />
+            <label htmlFor="settings-profile-timeout">超时（毫秒）</label>
+            <input
+              id="settings-profile-timeout"
+              value={新模型超时}
+              onChange={(event) => set新模型超时(event.target.value)}
             />
             <button type="button" onClick={() => void 保存模型档案()}>
               保存模型档案
