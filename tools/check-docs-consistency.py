@@ -2708,6 +2708,73 @@ def check_product_positioning_contract(root: Path, files: dict[str, str], rep: R
         rep.check(False, "代码: 存在 docs/superpowers/specs/2026-12-01-ui-backend-consistency-fixes.md")
 
 
+def check_executor_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """执行器：对外做事的通道，四道闸不能少。
+
+    依据 `kernel.md` §2.9.1。
+
+    盯四件事：
+
+    - **规范里定义了执行器**：四道闸（权限、人工确认、超时、审计）都在
+    - **通道抽象在**：不是把 HTTP 调用随手塞进某个工具里
+    - **浏览网页是只读的**：动作 `read`，不触发人工确认
+    - **crate 登记在 workspace 里**：不在 workspace 的 crate 编不出来
+    """
+    print("\n[54] 执行器（对外做事的通道与四道闸）")
+    kernel = files.get(KERNEL, "")
+
+    rep.check(
+        "### 2.9.1 执行器" in kernel,
+        "kernel.md: §2.9.1 写了执行器",
+    )
+    for 闸 in ("权限", "人工确认", "超时", "审计"):
+        rep.check(
+            f"| {闸} |" in kernel,
+            f"kernel.md: 执行器有「{闸}」这一道闸",
+        )
+    rep.check(
+        "审计永远要留" in kernel,
+        "kernel.md: 写明审计永远要留",
+    )
+    rep.check(
+        "权限从注册表来" in kernel,
+        "kernel.md: 写明权限从注册表来",
+        "两处各写一套权限声明，必然漂移",
+    )
+
+    crate = root / "crates" / "vp-executor-runtime"
+    if crate.exists():
+        rep.check(
+            "pub trait 执行通道" in (crate / "src" / "channel.rs").read_text(encoding="utf-8"),
+            "代码: 有执行通道的抽象",
+        )
+        内容 = (crate / "src" / "web.rs").read_text(encoding="utf-8")
+        rep.check(
+            'pub const 浏览网页工具名: &str = "web.fetch"' in 内容,
+            "代码: 浏览网页通道的名字只有一处",
+        )
+        rep.check(
+            'fn 权限(&self) -> &[&str] {\n        &["read"]' in 内容,
+            "代码: 浏览网页要的是读权限",
+        )
+        rep.check(
+            "fn 需人工确认(&self) -> bool {\n        // 只读：读网页不改变外面的世界。\n        false" in 内容,
+            "代码: 浏览网页不触发人工确认",
+            "只读的通道不该要人点头",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-executor-runtime")
+
+    workspace = (root / "Cargo.toml").read_text(encoding="utf-8")
+    # **只看 members 块**：依赖那行是 `path = "crates/vp-executor-runtime"`，
+    # 全文搜会连它一起命中——成员没登记也照样绿。
+    成员块 = section_body(workspace, "members = [", "]")
+    rep.check(
+        '"crates/vp-executor-runtime"' in 成员块,
+        "代码: 执行器 crate 登记在 workspace 的 members 里",
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -2777,6 +2844,7 @@ def main() -> int:
         check_evolution_governance_contract(root, files, rep)
         check_remaining_wiring_contract(root, files, rep)
         check_product_positioning_contract(root, files, rep)
+        check_executor_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

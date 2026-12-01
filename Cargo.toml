@@ -11,6 +11,7 @@ members = [
     "crates/vp-memory-runtime",
     "crates/vp-expression-runtime",
     "crates/vp-governance-runtime",
+    "crates/vp-executor-runtime",
     "crates/vp-task-runtime",
     "crates/vp-application",
     "apps/desktop/src-tauri",
@@ -44,5 +45,6 @@ vp-knowledge-runtime = { path = "crates/vp-knowledge-runtime" }
 vp-memory-runtime = { path = "crates/vp-memory-runtime" }
 vp-expression-runtime = { path = "crates/vp-expression-runtime" }
 vp-governance-runtime = { path = "crates/vp-governance-runtime" }
+vp-executor-runtime = { path = "crates/vp-executor-runtime" }
 vp-task-runtime = { path = "crates/vp-task-runtime" }
 vp-application = { path = "crates/vp-application" }

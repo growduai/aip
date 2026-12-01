@@ -68,6 +68,7 @@ crates/
   vp-expression-runtime/  表达运行时
   vp-governance-runtime/  治理运行时
   vp-task-runtime/        任务运行时
+  vp-executor-runtime/    执行运行时：对外做事的通道
   vp-application/         编排层：命令入口、服务、工作流
 apps/desktop/
   src/                    React + TypeScript 前端（8 页路由骨架，主界面、对话、人格、知识、记忆、创作工坊、进化七页已实现）

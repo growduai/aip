@@ -4567,6 +4567,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vp-executor-runtime"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "ureq",
+ "vp-common",
+ "vp-domain",
+]
+
+[[package]]
 name = "vp-expression-runtime"
 version = "0.1.0"
 dependencies = [

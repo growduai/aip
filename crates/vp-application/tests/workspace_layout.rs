@@ -22,10 +22,11 @@ const EXPECTED_CRATES: &[&str] = &[
     "vp-expression-runtime",
     "vp-governance-runtime",
     "vp-task-runtime",
+    "vp-executor-runtime",
     "vp-application",
 ];
 
-/// 七个运行时 crate。
+/// 八个运行时 crate。
 const RUNTIME_CRATES: &[&str] = &[
     "vp-persona-runtime",
     "vp-agent-runtime",
@@ -34,6 +35,7 @@ const RUNTIME_CRATES: &[&str] = &[
     "vp-expression-runtime",
     "vp-governance-runtime",
     "vp-task-runtime",
+    "vp-executor-runtime",
 ];
 
 /// 具体存储实现的 crate，只有它允许直接依赖数据库驱动。
@@ -109,7 +111,7 @@ fn all_internal_deps(crate_name: &str) -> BTreeSet<String> {
 }
 
 #[test]
-fn 工作区声明了十二个crate() {
+fn 工作区声明了十三个crate() {
     let members = workspace_members();
     let declared: BTreeSet<String> = members
         .iter()
