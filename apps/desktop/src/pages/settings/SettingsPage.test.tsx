@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { listSkills, listSkillVersions, toggleSkill, type SkillView } from '../../services/skill';
-import { listTools, toggleTool, type Tool } from '../../services/tool';
+import { listTools, listToolVersions, toggleTool, type Tool } from '../../services/tool';
 import {
   createBackup,
   listBackups,
@@ -49,6 +49,7 @@ vi.mock('../../services/tool', async (importOriginal) => {
   return {
     ...actual,
     listTools: vi.fn(),
+    listToolVersions: vi.fn(),
     toggleTool: vi.fn(),
   };
 });
@@ -80,6 +81,7 @@ const skillsMock = vi.mocked(listSkills);
 const versionsMock = vi.mocked(listSkillVersions);
 const toggleSkillMock = vi.mocked(toggleSkill);
 const toolsMock = vi.mocked(listTools);
+const toolVersionsMock = vi.mocked(listToolVersions);
 const toggleToolMock = vi.mocked(toggleTool);
 const createBackupMock = vi.mocked(createBackup);
 const getDiagnosticsMock = vi.mocked(getDiagnostics);
@@ -164,6 +166,7 @@ beforeEach(() => {
   skillsMock.mockResolvedValue([]);
   versionsMock.mockResolvedValue([]);
   toolsMock.mockResolvedValue([]);
+  toolVersionsMock.mockResolvedValue([]);
   toggleSkillMock.mockResolvedValue({
     skill_id: 'skill-article',
     display_name: '文章创作',
@@ -500,6 +503,7 @@ describe('工具注册表', () => {
       description: '检索知识库',
       permissions: '["read"]',
       enabled: true,
+      versions: ['1.0.0'],
       created_at: '2026-11-30T00:00:00Z',
       updated_at: '2026-11-30T00:00:00Z',
     };
@@ -519,6 +523,7 @@ describe('工具注册表', () => {
       description: '检索知识库',
       permissions: '["read"]',
       enabled: true,
+      versions: ['1.0.0'],
       created_at: '2026-11-30T00:00:00Z',
       updated_at: '2026-11-30T00:00:00Z',
     };
@@ -532,5 +537,54 @@ describe('工具注册表', () => {
     await waitFor(() =>
       expect(toggleToolMock).toHaveBeenCalledWith('knowledge.search', false),
     );
+  });
+
+  it('工具显示它有哪几版', async () => {
+    const 工具: Tool = {
+      tool_id: 'knowledge.search',
+      display_name: '知识检索',
+      description: '检索知识库',
+      permissions: '["read"]',
+      enabled: true,
+      versions: ['1.1.0', '1.0.0'],
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+
+    render(<SettingsPage />);
+
+    // 工具版本不能只活在库里——界面要看得见（`ui.md` §4.8 的工具）。
+    expect(await screen.findByText(/版本：1\.1\.0、1\.0\.0/)).toBeInTheDocument();
+  });
+
+  it('点版本能下钻看工具版本历史', async () => {
+    const 工具: Tool = {
+      tool_id: 'knowledge.search',
+      display_name: '知识检索',
+      description: '检索知识库',
+      permissions: '["read"]',
+      enabled: true,
+      versions: ['1.1.0'],
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+    toolVersionsMock.mockResolvedValue([
+      {
+        tool_version_id: 'knowledge.search-v1.1.0',
+        tool_id: 'knowledge.search',
+        version: '1.1.0',
+        created_at: '2026-12-01T00:00:00Z',
+      },
+    ]);
+
+    render(<SettingsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: /看版本历史/ }));
+
+    await waitFor(() => {
+      expect(toolVersionsMock).toHaveBeenCalledWith('knowledge.search');
+    });
+    expect(await screen.findByText(/1\.1\.0 · 2026-12-01/)).toBeInTheDocument();
   });
 });

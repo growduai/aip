@@ -2,7 +2,7 @@
 //!
 //! 覆盖 `ui.md` §4.8 的「工具」模块：首次启动有内置工具、启停会被记住。
 
-use v_people_desktop_lib::tool::{list_tools_of, toggle_tool_of};
+use v_people_desktop_lib::tool::{list_tool_versions_of, list_tools_of, toggle_tool_of};
 use v_people_desktop_lib::AppState;
 
 mod common;
@@ -56,4 +56,45 @@ fn 启停不存在的工具会报错() {
     let 错误 = toggle_tool_of(&state, "没有这个工具", true).expect_err("不存在的工具不能启停");
 
     assert!(错误.contains("没有这个工具"), "要说清是哪个工具：{错误}");
+}
+
+#[test]
+fn 工具带着它的版本号() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let 工具们 = list_tools_of(&state).expect("列工具");
+    let 那条 = 工具们
+        .iter()
+        .find(|工具| 工具.tool_id == "knowledge.search")
+        .expect("知识检索在");
+
+    // 工具版本不能只活在库里——界面上要看得见。
+    assert!(
+        !那条.versions.is_empty(),
+        "内置工具种下时就有版本，列表里却空着：{那条:?}"
+    );
+    assert_eq!(那条.versions[0], "1.0.0");
+}
+
+#[test]
+fn 能列出某个工具的全部版本() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let 版本 = list_tool_versions_of(&state, "knowledge.search").expect("列版本");
+
+    assert_eq!(版本.len(), 1, "内置工具种下一版：{版本:?}");
+    assert_eq!(版本[0].version, "1.0.0");
+    assert_eq!(版本[0].tool_id, "knowledge.search");
+}
+
+#[test]
+fn 没有的工具没有版本() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let 版本 = list_tool_versions_of(&state, "没有这个工具").expect("列版本");
+
+    assert!(版本.is_empty(), "没有的工具不该编出版本来：{版本:?}");
 }

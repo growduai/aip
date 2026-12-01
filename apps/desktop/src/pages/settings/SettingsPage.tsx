@@ -11,7 +11,7 @@ import {
   type InstancePaths,
 } from '../../services/settings';
 import { listSkills, listSkillVersions, toggleSkill, type SkillView } from '../../services/skill';
-import { listTools, toggleTool, type Tool } from '../../services/tool';
+import { listTools, listToolVersions, toggleTool, type Tool } from '../../services/tool';
 import { 解析工作流步骤 } from '../../app/skillWorkflow';
 import {
   createBackup,
@@ -31,6 +31,7 @@ import type {
   ProviderConfig,
   ProviderKind,
   SkillVersion,
+  ToolVersion,
 } from '../../services/model';
 
 /**
@@ -108,6 +109,10 @@ export function SettingsPage() {
   const [展开的技能, set展开的技能] = useState<string | null>(null);
   /** 每个技能的版本历史，按技能分开存。 */
   const [版本缓存, set版本缓存] = useState<Record<string, SkillVersion[]>>({});
+  /** 展开了版本历史的工具：null = 一个都没展开。 */
+  const [展开的工具, set展开的工具] = useState<string | null>(null);
+  /** 每个工具的版本历史，按工具分开存。 */
+  const [工具版本缓存, set工具版本缓存] = useState<Record<string, ToolVersion[]>>({});
   const [notice, setNotice] = useState('');
   const [待确认L2, set待确认L2] = useState(false);
 
@@ -244,6 +249,28 @@ export function SettingsPage() {
   /** 某个技能的版本历史；没读过就是空。 */
   function 版本历史(skillId: string): SkillVersion[] {
     return 版本缓存[skillId] ?? [];
+  }
+
+  /**
+   * 展开（或收起）某个工具的版本历史。
+   *
+   * 与技能版本一个路数：没人点的时候不查。
+   */
+  async function 展开工具版本(toolId: string) {
+    if (展开的工具 === toolId) {
+      set展开的工具(null);
+      return;
+    }
+    set展开的工具(toolId);
+    await 执行(async () => {
+      const 版本 = await listToolVersions(toolId);
+      set工具版本缓存((当前) => ({ ...当前, [toolId]: 版本 }));
+    });
+  }
+
+  /** 某个工具的版本历史；没读过就是空。 */
+  function 工具版本历史(toolId: string): ToolVersion[] {
+    return 工具版本缓存[toolId] ?? [];
   }
 
   const 本机供应方 = providers.filter((项) => 项.config.local === 'true');
@@ -561,6 +588,29 @@ export function SettingsPage() {
                 <p className="settings-skill-meta">
                   标识：{tool.tool_id} · 权限：{tool.permissions}
                 </p>
+                <p className="settings-skill-meta">
+                  版本：{tool.versions.length > 0 ? tool.versions.join('、') : '无'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void 展开工具版本(tool.tool_id)}
+                >
+                  {展开的工具 === tool.tool_id ? '收起版本历史' : '看版本历史'}
+                </button>
+                {展开的工具 === tool.tool_id ? (
+                  <ul className="settings-skill-versions">
+                    {工具版本历史(tool.tool_id).map((一版) => (
+                      <li key={一版.tool_version_id}>
+                        <p className="settings-skill-meta">
+                          {一版.version} · {一版.created_at}
+                        </p>
+                      </li>
+                    ))}
+                    {工具版本历史(tool.tool_id).length === 0 ? (
+                      <li className="settings-skill-meta">还没有版本历史。</li>
+                    ) : null}
+                  </ul>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => void 执行(() => toggleTool(tool.tool_id, !tool.enabled))}

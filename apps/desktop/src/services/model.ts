@@ -314,6 +314,14 @@ export interface SkillVersion {
   created_at: string;
 }
 
+/** 一个工具版本。 */
+export interface ToolVersion {
+  tool_version_id: string;
+  tool_id: string;
+  version: string;
+  created_at: string;
+}
+
 /**
  * 任务的执行上下文选项。
  *

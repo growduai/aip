@@ -2227,6 +2227,97 @@ def check_settings_skill_contract(root: Path, files: dict[str, str], rep: Report
         rep.check(False, "代码: 存在 apps/desktop/src/pages/main/SkillDetail.tsx")
 
 
+def check_tool_version_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """工具版本要上界面：存储层有，命令层与界面也得有。
+
+    依据 `ui.md` §4.8 的「工具」与 `kernel.md` §6.1。
+
+    工具版本这一路以前断在中间：表有、方法有、播种时也写了版本，
+    但应用层没有查询服务、命令层没有命令、界面上一个字都没有——
+    「这个工具现在有哪一版」根本看不见。
+    """
+    print("\n[48] 工具版本（从存储层上到界面）")
+    ui = files.get(UI, "")
+    kernel = files.get(KERNEL, "")
+
+    rep.check(
+        "### 工具" in ui,
+        "ui.md: §4.8 写了工具模块",
+    )
+    rep.check(
+        "| tool_versions |" in kernel,
+        "kernel.md: 表清单里有工具版本表",
+    )
+
+    应用工具 = root / "crates" / "vp-application" / "src" / "services" / "tool.rs"
+    if 应用工具.exists():
+        内容 = 应用工具.read_text(encoding="utf-8")
+        rep.check(
+            "pub struct ToolService" in 内容,
+            "代码: 应用层有工具服务",
+        )
+        rep.check(
+            "pub fn 版本列表" in 内容,
+            "代码: 应用层能查工具版本",
+            "存储层有方法，但没人调，等于没有",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/tool.rs")
+
+    桌面工具 = root / "apps" / "desktop" / "src-tauri" / "src" / "tool.rs"
+    if 桌面工具.exists():
+        内容 = 桌面工具.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn list_tool_versions(" in 内容,
+            "代码: 桌面有列工具版本的命令",
+        )
+        rep.check(
+            "pub versions: Vec<String>" in 内容,
+            "代码: 工具那一项带着版本号",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/tool.rs")
+
+    契约 = root / "apps" / "desktop" / "contract" / "tool.json"
+    if 契约.exists():
+        内容 = 契约.read_text(encoding="utf-8")
+        rep.check(
+            "list_tool_versions" in 内容,
+            "代码: 契约里有列工具版本的命令",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/contract/tool.json")
+
+    前端工具 = root / "apps" / "desktop" / "src" / "services" / "tool.ts"
+    if 前端工具.exists():
+        内容 = 前端工具.read_text(encoding="utf-8")
+        rep.check(
+            "export async function listToolVersions(" in 内容,
+            "代码: 前端有列工具版本的服务",
+        )
+        rep.check(
+            "versions: string[]" in 内容,
+            "代码: 前端的工具带着版本号",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/services/tool.ts")
+
+    设置页 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
+    if 设置页.exists():
+        内容 = 设置页.read_text(encoding="utf-8")
+        rep.check(
+            "listToolVersions(" in 内容,
+            "代码: 设置页能读工具版本历史",
+        )
+        rep.check(
+            "工具版本历史(tool.tool_id)" in 内容,
+            "代码: 设置页显示工具的版本历史",
+            "认的是渲染调用点，不是函数名——定义了不渲染等于没有",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -2290,6 +2381,7 @@ def main() -> int:
         check_rollback_target_contract(root, files, rep)
         check_verification_layers_contract(root, files, rep)
         check_settings_skill_contract(root, files, rep)
+        check_tool_version_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

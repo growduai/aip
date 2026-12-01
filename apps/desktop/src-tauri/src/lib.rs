@@ -280,6 +280,7 @@ pub fn run() {
             governance::publish_skill_proposal,
             tool::list_tools,
             tool::toggle_tool,
+            tool::list_tool_versions,
             governance::list_governance_evaluations,
             governance::list_governance_releases,
             governance::rollback_governance_release,
