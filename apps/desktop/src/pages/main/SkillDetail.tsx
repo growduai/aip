@@ -1,5 +1,6 @@
 import type { SkillVersion } from '../../services/model';
 import type { SkillView } from '../../services/skill';
+import { 解析工作流步骤 } from '../../app/skillWorkflow';
 
 /**
  * 技能详情。
@@ -85,7 +86,7 @@ export function SkillDetail({
  * 读不懂就当没有工作流——一段坏 JSON 不该让整个面板空掉。
  */
 function 工作流视图({ workflow }: { workflow: string }) {
-  const 步骤 = 解析步骤(workflow);
+  const 步骤 = 解析工作流步骤(workflow);
   if (步骤.length === 0) {
     return <p className="main-empty">这一版的工作流读不懂。</p>;
   }
@@ -98,24 +99,4 @@ function 工作流视图({ workflow }: { workflow: string }) {
       ))}
     </ol>
   );
-}
-
-/** 解析工作流，取出每一步的名字与工具。 */
-function 解析步骤(workflow: string): { name: string; tool: string }[] {
-  try {
-    const 值: unknown = JSON.parse(workflow);
-    const 步们 = (值 as { steps?: unknown })?.steps;
-    if (!Array.isArray(步们)) {
-      return [];
-    }
-    return 步们.map((步) => {
-      const 一步 = 步 as { name?: unknown; tool?: unknown };
-      return {
-        name: typeof 一步?.name === 'string' ? 一步.name : '',
-        tool: typeof 一步?.tool === 'string' ? 一步.tool : '',
-      };
-    });
-  } catch {
-    return [];
-  }
 }

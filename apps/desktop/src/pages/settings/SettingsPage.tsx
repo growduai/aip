@@ -10,8 +10,9 @@ import {
   setCapabilitySwitch,
   type InstancePaths,
 } from '../../services/settings';
-import { listSkills, toggleSkill, type SkillView } from '../../services/skill';
+import { listSkills, listSkillVersions, toggleSkill, type SkillView } from '../../services/skill';
 import { listTools, toggleTool, type Tool } from '../../services/tool';
+import { 解析工作流步骤 } from '../../app/skillWorkflow';
 import {
   createBackup,
   listBackups,
@@ -29,6 +30,7 @@ import type {
   ModelProfile,
   ProviderConfig,
   ProviderKind,
+  SkillVersion,
 } from '../../services/model';
 
 /**
@@ -102,6 +104,10 @@ export function SettingsPage() {
   const [paths, setPaths] = useState<InstancePaths | null>(null);
   const [skills, setSkills] = useState<SkillView[]>([]);
   const [tools, setTools] = useState<Tool[]>([]);
+  /** 展开了版本历史的技能：null = 一个都没展开。 */
+  const [展开的技能, set展开的技能] = useState<string | null>(null);
+  /** 每个技能的版本历史，按技能分开存。 */
+  const [版本缓存, set版本缓存] = useState<Record<string, SkillVersion[]>>({});
   const [notice, setNotice] = useState('');
   const [待确认L2, set待确认L2] = useState(false);
 
@@ -216,6 +222,28 @@ export function SettingsPage() {
   async function 确认开启L2() {
     set待确认L2(false);
     await 执行(() => setCapabilitySwitch(能力_知识核验, undefined, 开关_L2, true), '语义核验已开启');
+  }
+
+  /**
+   * 展开（或收起）某个技能的版本历史。
+   *
+   * 没人点的时候不查——版本历史要读库。
+   */
+  async function 展开版本(skillId: string) {
+    if (展开的技能 === skillId) {
+      set展开的技能(null);
+      return;
+    }
+    set展开的技能(skillId);
+    await 执行(async () => {
+      const 版本 = await listSkillVersions(skillId);
+      set版本缓存((当前) => ({ ...当前, [skillId]: 版本 }));
+    });
+  }
+
+  /** 某个技能的版本历史；没读过就是空。 */
+  function 版本历史(skillId: string): SkillVersion[] {
+    return 版本缓存[skillId] ?? [];
   }
 
   const 本机供应方 = providers.filter((项) => 项.config.local === 'true');
@@ -446,7 +474,9 @@ export function SettingsPage() {
             ))}
           </ul>
           <p className="settings-note">
-            音色、语速与音调在身份资产里管（<code>kernel.md</code> §2.11），不在这儿。
+            音色、语速与音调归表达资产管（<code>kernel.md</code> §2.11），
+            <strong>但目前没有改它们的入口</strong>
+            ——身份资产那一栏只显示授权与模态，不是这些参数。
           </p>
 
           <h3 className="settings-subtitle">技能管理</h3>
@@ -465,9 +495,43 @@ export function SettingsPage() {
                   同类任务里，最近动过的技能先用——刚启用的会立刻接管。
                 </p>
                 <p className="settings-skill-meta">
+                  输入契约：{skill.input_schema ?? '还没有约定'}
+                </p>
+                <p className="settings-skill-meta">
+                  输出契约：{skill.output_schema ?? '还没有约定'}
+                </p>
+                <p className="settings-skill-meta">
                   版本：{skill.versions.length > 0 ? skill.versions.join('、') : '无'}
                   {skill.permissions === null ? '' : ` · 权限：${skill.permissions}`}
                 </p>
+                <button
+                  type="button"
+                  onClick={() => void 展开版本(skill.skill_id)}
+                >
+                  {展开的技能 === skill.skill_id ? '收起版本历史' : '看版本历史'}
+                </button>
+                {展开的技能 === skill.skill_id ? (
+                  <ul className="settings-skill-versions">
+                    {版本历史(skill.skill_id).map((一版) => (
+                      <li key={一版.skill_version_id}>
+                        <p className="settings-skill-meta">
+                          {一版.version} · {一版.created_at}
+                        </p>
+                        <ul className="settings-skill-steps">
+                          {解析工作流步骤(一版.workflow).map((一步, 序号) => (
+                            <li key={`${一版.skill_version_id}-${序号}`}>
+                              第 {序号 + 1} 步 · {一步.name}
+                              {一步.tool === '' ? '' : ` · ${一步.tool}`}
+                            </li>
+                          ))}
+                        </ul>
+                      </li>
+                    ))}
+                    {版本历史(skill.skill_id).length === 0 ? (
+                      <li className="settings-skill-meta">还没有版本历史。</li>
+                    ) : null}
+                  </ul>
+                ) : null}
                 <button
                   type="button"
                   onClick={() =>

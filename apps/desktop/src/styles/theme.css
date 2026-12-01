@@ -1565,6 +1565,20 @@ body {
   color: var(--text-secondary);
 }
 
+/* 技能版本历史：往下缩一层，别跟技能本身混成一块。 */
+.settings-skill-versions {
+  list-style: none;
+  padding: 0 0 0 12px;
+  margin: 4px 0;
+  border-left: 2px solid var(--border-subtle);
+}
+
+.settings-skill-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 4px;
+}
+
 /* ---------- 创作工坊的执行上下文 ---------- */
 
 .studio-execution-context {

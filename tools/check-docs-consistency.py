@@ -2153,6 +2153,80 @@ def check_verification_layers_contract(root: Path, files: dict[str, str], rep: R
         rep.check(False, "代码: 存在 apps/desktop/src/pages/knowledge/KnowledgePage.tsx")
 
 
+def check_settings_skill_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """设置页的技能管理：契约看得见、版本进得去、指引不指错。
+
+    依据 `ui.md` §4.8 的「技能管理」。
+
+    盯三件事：
+
+    - **输入输出契约在设置页也要看得见**——后端一直填了，设置页不显示
+    - **版本有入口**——只列一行版本号不算入口
+    - **音色那段不说假话**——把人指向一个根本不显示这些参数的地方，
+      比不说更坏
+    """
+    print("\n[47] 设置页的技能管理（契约、版本入口、实话）")
+    ui = files.get(UI, "")
+
+    rep.check(
+        "- 输入输出契约。" in ui,
+        "ui.md: 技能管理承诺了输入输出契约",
+    )
+    rep.check(
+        "- 版本与执行记录入口。" in ui,
+        "ui.md: 技能管理承诺了版本入口",
+    )
+
+    设置页 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
+    if 设置页.exists():
+        内容 = 设置页.read_text(encoding="utf-8")
+        rep.check(
+            "输入契约：{skill.input_schema" in 内容,
+            "代码: 设置页显示技能的输入契约",
+        )
+        rep.check(
+            "输出契约：{skill.output_schema" in 内容,
+            "代码: 设置页显示技能的输出契约",
+        )
+        rep.check(
+            "listSkillVersions(" in 内容,
+            "代码: 设置页能读技能版本历史",
+            "认的是调用点，不是 import——import 了不调等于没接",
+        )
+        rep.check(
+            "看版本历史" in 内容,
+            "代码: 设置页有版本历史的入口",
+        )
+        rep.check(
+            "在身份资产里管" not in 内容,
+            "代码: 不再把音色参数指向一个不显示它们的地方",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
+
+    # 工作流的解析只有一处：主界面与设置页都要看，别各写一份。
+    共用 = root / "apps" / "desktop" / "src" / "app" / "skillWorkflow.ts"
+    if 共用.exists():
+        内容 = 共用.read_text(encoding="utf-8")
+        rep.check(
+            "export function 解析工作流步骤" in 内容,
+            "代码: 工作流解析是共用的一份",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/app/skillWorkflow.ts")
+
+    技能详情 = root / "apps" / "desktop" / "src" / "pages" / "main" / "SkillDetail.tsx"
+    if 技能详情.exists():
+        内容 = 技能详情.read_text(encoding="utf-8")
+        rep.check(
+            "JSON.parse" not in 内容,
+            "代码: 技能详情不再自己解析工作流",
+            "两处各解析一次，两边迟早对不上",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/main/SkillDetail.tsx")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -2215,6 +2289,7 @@ def main() -> int:
         check_main_truth_contract(root, files, rep)
         check_rollback_target_contract(root, files, rep)
         check_verification_layers_contract(root, files, rep)
+        check_settings_skill_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

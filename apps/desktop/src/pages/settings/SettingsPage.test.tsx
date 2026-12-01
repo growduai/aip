@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { listSkills, toggleSkill, type SkillView } from '../../services/skill';
+import { listSkills, listSkillVersions, toggleSkill, type SkillView } from '../../services/skill';
 import { listTools, toggleTool, type Tool } from '../../services/tool';
 import {
   createBackup,
@@ -39,6 +39,7 @@ vi.mock('../../services/skill', async (importOriginal) => {
   return {
     ...actual,
     listSkills: vi.fn(),
+    listSkillVersions: vi.fn(),
     toggleSkill: vi.fn(),
   };
 });
@@ -76,6 +77,7 @@ const capabilityMock = vi.mocked(getCapabilityConfig);
 const switchMock = vi.mocked(setCapabilitySwitch);
 const pathsMock = vi.mocked(listInstancePaths);
 const skillsMock = vi.mocked(listSkills);
+const versionsMock = vi.mocked(listSkillVersions);
 const toggleSkillMock = vi.mocked(toggleSkill);
 const toolsMock = vi.mocked(listTools);
 const toggleToolMock = vi.mocked(toggleTool);
@@ -160,6 +162,7 @@ beforeEach(() => {
   saveProviderMock.mockResolvedValue(供应方());
   saveProfileMock.mockResolvedValue(档案());
   skillsMock.mockResolvedValue([]);
+  versionsMock.mockResolvedValue([]);
   toolsMock.mockResolvedValue([]);
   toggleSkillMock.mockResolvedValue({
     skill_id: 'skill-article',
@@ -398,6 +401,94 @@ describe('设置页', () => {
     await waitFor(() => {
       expect(toggleSkillMock).toHaveBeenCalledWith('skill-article', false);
     });
+  });
+
+  it('技能管理显示输入输出契约', async () => {
+    const 技能: SkillView = {
+      skill_id: 'skill-article',
+      display_name: '文章创作',
+      description: '写一篇技术文章',
+      input_schema: '{"topic":"string"}',
+      output_schema: '{"article":"string"}',
+      permissions: 'fs:read',
+      enabled: true,
+      versions: ['1.1.0', '1.0.0'],
+      task_types: ['article'],
+    };
+    skillsMock.mockResolvedValue([技能]);
+
+    render(<SettingsPage />);
+
+    // 契约在设置页也要看得见（`ui.md` §4.8 的技能管理）。
+    expect(await screen.findByText(/输入契约：\{"topic":"string"\}/)).toBeInTheDocument();
+    expect(screen.getByText(/输出契约：\{"article":"string"\}/)).toBeInTheDocument();
+  });
+
+  it('契约空着就说没有约定', async () => {
+    const 技能: SkillView = {
+      skill_id: 'skill-article',
+      display_name: '文章创作',
+      description: '写一篇技术文章',
+      input_schema: null,
+      output_schema: null,
+      permissions: null,
+      enabled: true,
+      versions: ['1.0.0'],
+      task_types: ['article'],
+    };
+    skillsMock.mockResolvedValue([技能]);
+
+    render(<SettingsPage />);
+
+    expect(await screen.findByText(/输入契约：还没有约定/)).toBeInTheDocument();
+    expect(screen.getByText(/输出契约：还没有约定/)).toBeInTheDocument();
+  });
+
+  it('点版本能下钻看版本历史', async () => {
+    const 技能: SkillView = {
+      skill_id: 'skill-article',
+      display_name: '文章创作',
+      description: '写一篇技术文章',
+      input_schema: null,
+      output_schema: null,
+      permissions: null,
+      enabled: true,
+      versions: ['1.1.0', '1.0.0'],
+      task_types: ['article'],
+    };
+    skillsMock.mockResolvedValue([技能]);
+    versionsMock.mockResolvedValue([
+      {
+        skill_version_id: 'skill-article-v1.1.0',
+        skill_id: 'skill-article',
+        version: '1.1.0',
+        workflow: JSON.stringify({
+          task_types: ['article'],
+          steps: [{ name: '读资料', tool: 'knowledge.search', input: '{request}' }],
+        }),
+        enabled: true,
+        created_at: '2026-12-01T00:00:00Z',
+      },
+    ]);
+
+    render(<SettingsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: /看版本历史/ }));
+
+    await waitFor(() => {
+      expect(versionsMock).toHaveBeenCalledWith('skill-article');
+    });
+    // 版本历史里要看得见这一步调了哪个工具。
+    expect(await screen.findByText(/1\.1\.0 · 2026-12-01/)).toBeInTheDocument();
+    expect(screen.getByText(/读资料/)).toBeInTheDocument();
+    expect(screen.getByText(/knowledge\.search/)).toBeInTheDocument();
+  });
+
+  it('音色那段不把人指向一个没有这些参数的地方', async () => {
+    render(<SettingsPage />);
+
+    // 身份资产那一栏不显示音色参数——别再让人去那儿找。
+    expect(await screen.findByText(/音色/)).toBeInTheDocument();
+    expect(screen.queryByText(/在身份资产里管/)).toBeNull();
   });
 });
 
