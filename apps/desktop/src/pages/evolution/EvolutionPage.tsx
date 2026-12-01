@@ -7,19 +7,37 @@ import {
   createProposal,
   fetchOverview,
   generateProposal,
+  listEvaluations,
   listFeedbacks,
   listProposals,
+  listReleases,
   publishProposal,
   publishSkillProposal,
+  recordFeedback,
+  rollbackRelease,
   submitEvaluation,
   type ChangeProposal,
   type DriftReport,
+  type Evaluation,
   type FeedbackCategory,
   type FeedbackEvent,
+  type FeedbackSource,
   type GovernanceOverview,
   type ProposalOperation,
   type ProposalStatus,
+  type ReleaseRecord,
 } from '../../services/evolution';
+
+/** 反馈来源标签（`ui.md` §4.7.4）。 */
+const SOURCE_LABELS: Record<FeedbackSource, string> = {
+  answer_edit: '用户修改数字人回答',
+  answer_rating: '用户评价回答',
+  artifact_edit: '创作产物修改',
+  user_suggestion: '用户主动提出改进建议',
+  evaluation: '人格评测结果',
+  usage_metric: '平台内容反馈指标',
+  self_reflection: '数字人自省日志',
+};
 
 /** 提案状态标签（`ui.md` §4.7.2）。 */
 const STATUS_LABELS: Record<ProposalStatus, string> = {
@@ -87,19 +105,32 @@ export function EvolutionPage() {
   const [operation, setOperation] = useState<ProposalOperation>('append');
   const [value, setValue] = useState('');
   const [rationale, setRationale] = useState('');
+  const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
+  const [releases, setReleases] = useState<ReleaseRecord[]>([]);
+  /** 反馈录入：来源与内容。 */
+  const [反馈来源, set反馈来源] = useState<FeedbackSource>('user_suggestion');
+  const [反馈内容, set反馈内容] = useState('');
+  /** 正在回滚的发布记录：null = 没在回滚。 */
+  const [回滚目标, set回滚目标] = useState<ReleaseRecord | null>(null);
+  const [回滚审批人, set回滚审批人] = useState('human:owner');
+  const [回滚评测, set回滚评测] = useState('');
 
   const 载入 = useCallback(async () => {
     try {
-      const [概览, 提案列表, 反馈列表, 漂移结论] = await Promise.all([
+      const [概览, 提案列表, 反馈列表, 漂移结论, 评测列表, 发布列表] = await Promise.all([
         fetchOverview(),
         listProposals(),
         listFeedbacks(),
         checkDrift(),
+        listEvaluations(),
+        listReleases(),
       ]);
       setOverview(概览);
       setProposals(提案列表);
       setFeedbacks(反馈列表);
       setDrift(漂移结论);
+      setEvaluations(评测列表);
+      setReleases(发布列表);
     } catch (error: unknown) {
       setMessage(`读取治理数据失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -147,6 +178,45 @@ export function EvolutionPage() {
       () => correctCategory(eventId, category, approver),
       '分类已纠正。',
     );
+
+  /**
+   * 记录一条反馈。
+   *
+   * **来源在这里选**（`ui.md` §4.7.4）：来源是「从哪来的」，
+   * 分类是「归谁管」——后者由系统判定、在反馈详情里纠正，两者不混。
+   */
+  const 记录反馈 = () => {
+    const 文本 = 反馈内容.trim();
+    if (文本 === '') {
+      setMessage('反馈内容不能是空的');
+      return;
+    }
+    void 做(
+      async () => {
+        await recordFeedback('observation', 反馈来源, 文本);
+        set反馈内容('');
+      },
+      '已记录这条反馈。',
+    );
+  };
+
+  /**
+   * 回滚到某个历史发布。
+   *
+   * 回滚也要留审批人与评测记录——发布要有，回滚一样要有。
+   */
+  const 确认回滚 = () => {
+    if (回滚目标 === null) {
+      return;
+    }
+    void 做(
+      async () => {
+        await rollbackRelease(回滚目标.target_id, 回滚审批人, 回滚评测);
+        set回滚目标(null);
+      },
+      '已回滚。',
+    );
+  };
 
   const 新建提案 = () =>
     void 做(
@@ -291,6 +361,28 @@ export function EvolutionPage() {
 
         <section className="page-region evolution-feedback" aria-label="反馈">
           <h2 className="page-region-title">反馈</h2>
+          <div className="evolution-feedback-form">
+            <label className="evolution-form-row">
+              反馈来源
+              <select
+                value={反馈来源}
+                onChange={(event) => set反馈来源(event.target.value as FeedbackSource)}
+              >
+                {Object.entries(SOURCE_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="evolution-form-row">
+              反馈内容
+              <textarea value={反馈内容} onChange={(event) => set反馈内容(event.target.value)} />
+            </label>
+            <button type="button" onClick={记录反馈}>
+              记录这条反馈
+            </button>
+          </div>
           <ul className="evolution-feedbacks">
             {feedbacks.map((feedback) => (
               <li key={feedback.event_id} className="evolution-feedback-item">
@@ -319,6 +411,89 @@ export function EvolutionPage() {
               </li>
             ))}
           </ul>
+        </section>
+
+        <section className="page-region evolution-evaluations" aria-label="评测记录">
+          <h2 className="page-region-title">评测记录</h2>
+          {evaluations.length === 0 ? (
+            <p className="evolution-hint">还没有评测记录。</p>
+          ) : (
+            <ul className="evolution-records">
+              {evaluations.map((评测) => (
+                <li key={评测.evaluation_id} className="evolution-record">
+                  <p className="evolution-record-line">
+                    候选人格版本：{评测.proposal_id ?? '无'}
+                  </p>
+                  <p className="evolution-record-line">
+                    模型版本：{评测.model_id ?? '未记录'}
+                  </p>
+                  <p className="evolution-record-line">评测集版本：{评测.suite_version}</p>
+                  <p className="evolution-record-line">
+                    评测时间：{评测.created_at.slice(0, 10)}
+                  </p>
+                  <p className="evolution-record-line">
+                    评测结果：{评测.passed ? '通过' : '未通过'}
+                    {评测.score === null ? '' : ` · ${评测.score.toFixed(2)}`}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="page-region evolution-releases" aria-label="发布记录">
+          <h2 className="page-region-title">发布记录</h2>
+          {releases.length === 0 ? (
+            <p className="evolution-hint">还没有发布记录。</p>
+          ) : (
+            <ul className="evolution-records">
+              {releases.map((记录) => (
+                <li key={记录.release_id} className="evolution-record">
+                  <p className="evolution-record-line">
+                    {记录.kind} · {记录.target_id} · {记录.status}
+                  </p>
+                  <p className="evolution-record-line">
+                    审批人：{记录.approved_by ?? '未记录'} · 评测记录：
+                    {记录.evaluation_id ?? '未记录'}
+                  </p>
+                  <p className="evolution-record-line">
+                    发布时间：{记录.created_at.slice(0, 10)}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      set回滚目标(记录);
+                      set回滚审批人(记录.approved_by ?? 'human:owner');
+                      set回滚评测(记录.evaluation_id ?? '');
+                    }}
+                  >
+                    回滚到此版本
+                  </button>
+                  {回滚目标?.release_id === 记录.release_id ? (
+                    <div className="evolution-rollback">
+                      <label className="evolution-form-row">
+                        回滚审批人
+                        <input
+                          value={回滚审批人}
+                          onChange={(event) => set回滚审批人(event.target.value)}
+                        />
+                      </label>
+                      <label className="evolution-form-row">
+                        回滚评测记录
+                        <input
+                          value={回滚评测}
+                          onChange={(event) => set回滚评测(event.target.value)}
+                        />
+                      </label>
+                      <button type="button" onClick={确认回滚}>
+                        确认回滚
+                      </button>
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       </div>
     </div>

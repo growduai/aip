@@ -1399,7 +1399,8 @@ body {
 }
 
 .evolution-form-row select,
-.evolution-form-row input {
+.evolution-form-row input,
+.evolution-form-row textarea {
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1407,6 +1408,43 @@ body {
   color: var(--text-primary);
   font: inherit;
   font-size: var(--size-caption);
+}
+
+/* 反馈录入：来源与内容。 */
+.evolution-feedback-form {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--border-subtle);
+}
+
+/* 评测记录与发布记录：一条一条列出来。 */
+.evolution-records {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.evolution-record {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.evolution-record-line {
+  margin: 0 0 2px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+.evolution-rollback {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.evolution-hint {
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
 }
 
 .evolution-feedback {

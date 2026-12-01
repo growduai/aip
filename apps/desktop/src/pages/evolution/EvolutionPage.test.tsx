@@ -9,14 +9,20 @@ import {
   createProposal,
   fetchOverview,
   generateProposal,
+  listEvaluations,
   listFeedbacks,
   listProposals,
+  listReleases,
   publishProposal,
+  recordFeedback,
+  rollbackRelease,
   submitEvaluation,
   type ChangeProposal,
   type DriftReport,
+  type Evaluation,
   type FeedbackEvent,
   type GovernanceOverview,
+  type ReleaseRecord,
 } from '../../services/evolution';
 import { EvolutionPage } from './EvolutionPage';
 
@@ -34,6 +40,10 @@ vi.mock('../../services/evolution', async (importOriginal) => {
     generateProposal: vi.fn(),
     correctCategory: vi.fn(),
     createProposal: vi.fn(),
+    listEvaluations: vi.fn(),
+    listReleases: vi.fn(),
+    recordFeedback: vi.fn(),
+    rollbackRelease: vi.fn(),
   };
 });
 
@@ -47,6 +57,10 @@ const publishProposalMock = vi.mocked(publishProposal);
 const generateProposalMock = vi.mocked(generateProposal);
 const correctCategoryMock = vi.mocked(correctCategory);
 const createProposalMock = vi.mocked(createProposal);
+const listEvaluationsMock = vi.mocked(listEvaluations);
+const listReleasesMock = vi.mocked(listReleases);
+const recordFeedbackMock = vi.mocked(recordFeedback);
+const rollbackMock = vi.mocked(rollbackRelease);
 
 function 概览(): GovernanceOverview {
   return {
@@ -117,6 +131,10 @@ describe('人格进化页面', () => {
     generateProposalMock.mockResolvedValue(提案('draft'));
     correctCategoryMock.mockResolvedValue({ ...反馈(), category: 'fact' });
     createProposalMock.mockResolvedValue(提案('draft'));
+    listEvaluationsMock.mockResolvedValue([]);
+    listReleasesMock.mockResolvedValue([]);
+    recordFeedbackMock.mockResolvedValue(反馈());
+    rollbackMock.mockResolvedValue({ release_id: 'rel-003' });
   });
 
   it('三个区域都在（ui.md §4.7.2）', async () => {
@@ -243,5 +261,81 @@ describe('人格进化页面', () => {
 
     expect(await screen.findByText(/读取治理数据失败/)).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '变更提案' })).toBeInTheDocument();
+  });
+
+  it('评测记录能追到候选版本、模型、评测集、时间与结果', async () => {
+    const 评测: Evaluation = {
+      evaluation_id: 'eval-001',
+      person_id: 'v-people-growdu',
+      proposal_id: 'p-1',
+      suite_version: 'suite-v1',
+      model_id: 'mock-text',
+      criteria_version: 'criteria-v2',
+      score: 0.8,
+      passed: true,
+      detail: null,
+      created_at: '2026-01-01T00:00:00Z',
+    };
+    listEvaluationsMock.mockResolvedValue([评测]);
+
+    render(<EvolutionPage />);
+
+    expect(await screen.findByText(/候选人格版本：p-1/)).toBeInTheDocument();
+    expect(screen.getByText(/模型版本：mock-text/)).toBeInTheDocument();
+    expect(screen.getByText(/评测集版本：suite-v1/)).toBeInTheDocument();
+    expect(screen.getByText(/评测时间：2026-01-01/)).toBeInTheDocument();
+    expect(screen.getByText(/评测结果：通过/)).toBeInTheDocument();
+  });
+
+  it('能回滚到历史发布', async () => {
+    const 记录: ReleaseRecord = {
+      release_id: 'rel-001',
+      person_id: 'v-people-growdu',
+      kind: 'persona',
+      target_id: 'rel-001',
+      previous_release_id: null,
+      evaluation_id: 'eval-001',
+      approved_by: 'human:owner',
+      status: 'released',
+      created_at: '2026-01-01T00:00:00Z',
+    };
+    listReleasesMock.mockResolvedValue([记录]);
+
+    render(<EvolutionPage />);
+    await userEvent.click(await screen.findByRole('button', { name: '回滚到此版本' }));
+    await userEvent.click(await screen.findByRole('button', { name: '确认回滚' }));
+
+    await waitFor(() => {
+      expect(rollbackMock).toHaveBeenCalledWith('rel-001', 'human:owner', 'eval-001');
+    });
+  });
+
+  it('反馈来源七类都能选，包括评测结果与自省日志', async () => {
+    render(<EvolutionPage />);
+
+    const 来源 = await screen.findByLabelText('反馈来源');
+    const 选项 = Array.from(来源.querySelectorAll('option')).map((项) => 项.value);
+
+    // 这三类以前只是枚举里的字，没有任何地方能选。
+    expect(选项).toContain('evaluation');
+    expect(选项).toContain('usage_metric');
+    expect(选项).toContain('self_reflection');
+    expect(选项.length).toBe(7);
+  });
+
+  it('能记录一条反馈', async () => {
+    render(<EvolutionPage />);
+
+    await userEvent.selectOptions(await screen.findByLabelText('反馈来源'), 'self_reflection');
+    await userEvent.type(await screen.findByLabelText('反馈内容'), '自省发现语气偏硬');
+    await userEvent.click(screen.getByRole('button', { name: '记录这条反馈' }));
+
+    await waitFor(() => {
+      expect(recordFeedbackMock).toHaveBeenCalledWith(
+        'observation',
+        'self_reflection',
+        '自省发现语气偏硬',
+      );
+    });
   });
 });

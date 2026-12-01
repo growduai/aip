@@ -2475,6 +2475,70 @@ def check_memory_governance_contract(root: Path, files: dict[str, str], rep: Rep
         rep.check(False, "代码: 存在 apps/desktop/src/pages/memory/MemoryPage.tsx")
 
 
+def check_evolution_governance_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """进化页：回滚、评测追踪、反馈来源都要在。
+
+    依据 `ui.md` §4.7.3、§4.7.4、§4.7.5。
+
+    这几样后端都有：`rollback_governance_release` 能回滚、
+    `list_governance_evaluations` 能列评测、
+    `record_governance_feedback` 能写任意来源的反馈。
+    但界面上：回滚只在人格页有、评测列表没人调、
+    反馈来源里「人格评测结果」「平台内容反馈指标」「数字人自省日志」
+    这三类只是枚举里的字，任何地方都选不到。
+    """
+    print("\n[51] 进化页（回滚、评测追踪、反馈来源）")
+    ui = files.get(UI, "")
+
+    反馈节 = section_body(ui, "## 4.7.4 反馈来源与反馈分类", "## 4.7.5 ")
+    rep.check(
+        "- 人格评测结果。" in 反馈节,
+        "ui.md: 反馈来源里有人格评测结果",
+    )
+    rep.check(
+        "- 平台内容反馈指标。" in 反馈节,
+        "ui.md: 反馈来源里有平台内容反馈指标",
+    )
+    rep.check(
+        "- 数字人自省日志。" in 反馈节,
+        "ui.md: 反馈来源里有数字人自省日志",
+    )
+    rep.check(
+        "来源在反馈录入处选择" in 反馈节,
+        "ui.md: 来源在反馈录入处选择",
+    )
+
+    评测节 = section_body(ui, "## 4.7.5 ", "## 4.7.6 ")
+    rep.check(
+        "评测数据必须能够追踪到" in 评测节,
+        "ui.md: 评测数据要能追踪到",
+    )
+
+    进化页 = root / "apps" / "desktop" / "src" / "pages" / "evolution" / "EvolutionPage.tsx"
+    if 进化页.exists():
+        内容 = 进化页.read_text(encoding="utf-8")
+        rep.check(
+            "await rollbackRelease(" in 内容,
+            "代码: 进化页真的调了回滚",
+            "认的是调用点，不是 import——import 了不调等于没接",
+        )
+        rep.check(
+            "listEvaluations()" in 内容,
+            "代码: 进化页真的列了评测",
+        )
+        rep.check(
+            "await recordFeedback(" in 内容,
+            "代码: 进化页真的写了反馈",
+        )
+        for 来源 in ("evaluation", "usage_metric", "self_reflection"):
+            rep.check(
+                f"{来源}:" in 内容,
+                f"代码: 反馈来源里有「{来源}」",
+            )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/evolution/EvolutionPage.tsx")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -2541,6 +2605,7 @@ def main() -> int:
         check_tool_version_contract(root, files, rep)
         check_execution_versions_contract(root, files, rep)
         check_memory_governance_contract(root, files, rep)
+        check_evolution_governance_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
