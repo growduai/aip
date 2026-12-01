@@ -780,6 +780,13 @@ body {
   color: var(--text-secondary);
 }
 
+/* 执行通道的标记：它会走出本机，用户得一眼看出来。 */
+.settings-skill-out {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: var(--warning);
+}
+
 /* 修改一条记忆：内容框 + 保存。 */
 .memory-editor {
   display: flex;

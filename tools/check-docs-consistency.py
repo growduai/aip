@@ -2859,6 +2859,47 @@ def check_executor_gates_contract(root: Path, files: dict[str, str], rep: Report
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/skill.rs")
 
 
+def check_executor_ui_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """执行通道在界面上要认得出来。
+
+    依据 `ui.md` §4.8 的「执行通道」。
+
+    走出这个进程去拿外面的东西，和只读本地知识库不是一回事——
+    用户得一眼看出来。这个标记不是装饰：它对应的是「这个动作会碰到
+    外面的世界」这件事。
+    """
+    print("\n[56] 执行通道（界面上认得出来）")
+    ui = files.get(UI, "")
+
+    rep.check(
+        "### 执行通道" in ui,
+        "ui.md: §4.8 写了执行通道",
+    )
+    rep.check(
+        "执行通道要一眼认出来" in ui,
+        "ui.md: 写明执行通道要标出来",
+    )
+    rep.check(
+        "第一批只有只读的「浏览网页」通道" in ui,
+        "ui.md: 写明第一批有哪些通道",
+        "不写清楚就成了「什么都有」——那是假的",
+    )
+
+    设置页 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
+    if 设置页.exists():
+        内容 = 设置页.read_text(encoding="utf-8")
+        rep.check(
+            "是执行通道(tool.permissions)" in 内容,
+            "代码: 设置页按权限判断是不是执行通道",
+        )
+        rep.check(
+            "执行通道 · 会走出本机" in 内容,
+            "代码: 执行通道有单独的标记",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -2930,6 +2971,7 @@ def main() -> int:
         check_product_positioning_contract(root, files, rep)
         check_executor_contract(root, files, rep)
         check_executor_gates_contract(root, files, rep)
+        check_executor_ui_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

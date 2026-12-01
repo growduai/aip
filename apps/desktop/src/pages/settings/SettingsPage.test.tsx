@@ -554,6 +554,44 @@ describe('工具注册表', () => {
     );
   });
 
+  it('执行通道标出来——它会走出本机', async () => {
+    const 工具: Tool = {
+      tool_id: 'web.fetch',
+      display_name: '浏览网页',
+      description: '抓一个网页，取出正文',
+      permissions: '["execute"]',
+      enabled: true,
+      versions: ['1.0.0'],
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+
+    render(<SettingsPage />);
+
+    // 用户得知道它会碰到外面的世界，和只读本地知识库不是一回事。
+    expect(await screen.findByText(/执行通道/)).toBeInTheDocument();
+  });
+
+  it('本地读的工具不标执行通道', async () => {
+    const 工具: Tool = {
+      tool_id: 'knowledge.search',
+      display_name: '知识检索',
+      description: '检索知识库',
+      permissions: '["read"]',
+      enabled: true,
+      versions: ['1.0.0'],
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+
+    render(<SettingsPage />);
+
+    expect(await screen.findByText('知识检索')).toBeInTheDocument();
+    expect(screen.queryByText(/执行通道/)).toBeNull();
+  });
+
   it('工具显示它有哪几版', async () => {
     const 工具: Tool = {
       tool_id: 'knowledge.search',

@@ -596,6 +596,9 @@ export function SettingsPage() {
                 <p className="settings-skill-meta">
                   标识：{tool.tool_id} · 权限：{tool.permissions}
                 </p>
+                {是执行通道(tool.permissions) ? (
+                  <p className="settings-skill-out">执行通道 · 会走出本机</p>
+                ) : null}
                 <p className="settings-skill-meta">
                   版本：{tool.versions.length > 0 ? tool.versions.join('、') : '无'}
                 </p>
@@ -765,4 +768,14 @@ export function SettingsPage() {
       </div>
     </div>
   );
+}
+
+/**
+ * 这个工具是不是执行通道。
+ *
+ * 执行通道会**走出这个进程**去拿外面的东西（`kernel.md` §2.9.1）——
+ * 用户得一眼看出它和只读本地知识库不是一回事。
+ */
+function 是执行通道(权限: string): boolean {
+  return 权限.includes('execute');
 }
