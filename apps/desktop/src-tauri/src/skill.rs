@@ -71,6 +71,12 @@ const 内置技能: &[(&str, &str, &str, &str)] = &[
         "先检索本地知识库，再写出分镜与口播稿。",
         r#"{"task_types": ["script"], "steps": [{"name": "检索知识", "tool": "knowledge.search", "input": "{request}"}, {"name": "生成脚本", "tool": "expression.generate", "input": "{request}\n{history}"}]}"#,
     ),
+    (
+        "web-brief",
+        "网页速览",
+        "先把网页正文抓下来，再据它回答。",
+        r#"{"task_types": ["web"], "steps": [{"name": "抓取网页", "tool": "web.fetch", "input": "{request}"}, {"name": "生成回答", "tool": "expression.generate", "input": "{request}\n{history}"}]}"#,
+    ),
 ];
 
 /// 种下内置技能。
@@ -227,7 +233,7 @@ mod tests {
     ///
     /// 写死在这里，不从被测代码里 import：工具名改了要有人来改这里，
     /// 悄悄跟着变就等于没检查。
-    const 已知工具: &[&str] = &["knowledge.search", "expression.generate"];
+    const 已知工具: &[&str] = &["knowledge.search", "web.fetch", "expression.generate"];
 
     #[test]
     fn 内置技能至少两个() {

@@ -5,13 +5,15 @@
 
 use vp_agent_runtime::ExecutionRequest;
 use vp_domain::artifact::Artifact;
-use vp_domain::ports::{MemoryRepository, RepositoryError, SettingsRepository, SkillRepository};
+use vp_domain::ports::{
+    AuditRepository, MemoryRepository, RepositoryError, SettingsRepository, SkillRepository,
+};
 use vp_domain::task::{Task, TaskExecutionOptions};
 
 use crate::services::chat::new_id;
 use crate::services::env::{ExecutionEnv, 创作模板版本, 隐私策略版本};
 use crate::services::settings::SettingsService;
-use crate::services::tools::生成工具;
+use crate::services::tools::{生成工具, 浏览网页工具};
 
 /// 创作编排错误。
 #[derive(Debug, thiserror::Error)]
@@ -73,6 +75,8 @@ pub struct StudioService<'a> {
     memory: Option<&'a dyn MemoryRepository>,
     /// 配置仓储。挂上之后，用户选的模型档案才认。
     settings: Option<&'a dyn SettingsRepository>,
+    /// 审计仓储。挂上之后，执行通道的每次调用都留痕。
+    audits: Option<&'a dyn AuditRepository>,
 }
 
 impl<'a> StudioService<'a> {
@@ -82,7 +86,17 @@ impl<'a> StudioService<'a> {
             skills: None,
             memory: None,
             settings: None,
+            audits: None,
         }
+    }
+
+    /// 挂上审计仓储。
+    ///
+    /// 挂上之后，执行通道的每次调用（成了败了）都留一条 `audit_events`
+    /// （`kernel.md` §2.9.1）。
+    pub fn with_audit(mut self, audits: &'a dyn AuditRepository) -> Self {
+        self.audits = Some(audits);
+        self
     }
 
     /// 挂上技能仓储。
@@ -159,6 +173,11 @@ impl<'a> StudioService<'a> {
             runtime = runtime.with_tool(Box::new(self.env.知识检索工具()));
         }
         if self.env.工具可用(vp_domain::skill::tool::生成工具名) {
+            runtime = runtime.with_tool(Box::new(浏览网页工具(
+                self.env.tools,
+                self.skills,
+                self.audits,
+            )));
             runtime = runtime.with_tool(Box::new(生成工具::new(
                 self.env.text_provider,
                 self.env.artifacts,

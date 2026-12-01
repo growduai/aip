@@ -2,6 +2,7 @@
 
 pub mod chat;
 pub mod env;
+pub mod executor;
 pub mod governance;
 pub mod home;
 pub mod instance;

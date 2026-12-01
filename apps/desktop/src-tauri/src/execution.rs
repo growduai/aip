@@ -11,7 +11,8 @@ use std::sync::MutexGuard;
 use vp_application::services::env::ExecutionEnv;
 use vp_persona_runtime::runtime::PersonaRuntime;
 use vp_storage::repository::{
-    OwnedArtifactRepository, OwnedConversationRepository, OwnedEmbeddingRepository,
+    OwnedArtifactRepository, OwnedAuditRepository, OwnedConversationRepository,
+    OwnedEmbeddingRepository,
     OwnedKnowledgeRepository,
     OwnedKnowledgeSearchRepository, OwnedMemoryRepository, OwnedPersonaRepository,
     OwnedSettingsRepository, OwnedSkillRepository, OwnedTaskRepository, OwnedToolRepository,
@@ -40,6 +41,8 @@ pub(crate) struct 执行仓储<'a> {
     pub settings: MutexGuard<'a, OwnedSettingsRepository>,
     /// 向量仓储：检索的向量那路要用。
     pub embeddings: MutexGuard<'a, OwnedEmbeddingRepository>,
+    /// 审计仓储：执行通道的每次调用都要留痕（`kernel.md` §2.9.1）。
+    pub audits: MutexGuard<'a, OwnedAuditRepository>,
 }
 
 /// 锁住执行要用的全部仓储。
@@ -64,6 +67,7 @@ pub(crate) fn 锁执行仓储(state: &AppState) -> Result<执行仓储<'_>, Stri
     let memory = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
     let settings = state.settings.lock().map_err(|_| "配置仓储不可用".to_string())?;
     let embeddings = state.embeddings.lock().map_err(|_| "向量仓储不可用".to_string())?;
+    let audits = state.audits.lock().map_err(|_| "审计仓储不可用".to_string())?;
 
     Ok(执行仓储 {
         tools,
@@ -77,6 +81,7 @@ pub(crate) fn 锁执行仓储(state: &AppState) -> Result<执行仓储<'_>, Stri
         memory,
         settings,
         embeddings,
+        audits,
     })
 }
 

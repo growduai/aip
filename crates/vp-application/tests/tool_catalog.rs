@@ -6,14 +6,14 @@
 //! 所以目录与实际注册的工具必须一致——这条测试就是守这个的。
 
 use vp_agent_runtime::tools::Tool;
-use vp_application::services::tools::{生成工具, 知识检索工具};
+use vp_application::services::tools::{生成工具, 知识检索工具, 浏览网页工具};
 use vp_domain::skill::tool::内置工具目录;
 use vp_provider::MockProvider;
 use vp_storage::repository::{OwnedArtifactRepository, SqliteKnowledgeSearchRepository};
 use vp_storage::sqlite::{apply_migrations, open_database};
 
 #[test]
-fn 目录里的工具就是实际注册的那两个() {
+fn 目录里的工具就是实际注册的那三个() {
     let dir = tempfile::tempdir().expect("创建临时目录");
     let conn = open_database(&dir.path().join("vpeople.sqlite")).expect("打开数据库");
     apply_migrations(&conn).expect("执行迁移");
@@ -29,6 +29,7 @@ fn 目录里的工具就是实际注册的那两个() {
 
     let 实际的: Vec<String> = vec![
         检索工具.name().to_string(),
+        浏览网页工具(None, None, None).name().to_string(),
         生成工具实例.name().to_string(),
     ];
     let 目录里的: Vec<String> = 内置工具目录.iter().map(|工具| 工具.名称.to_string()).collect();

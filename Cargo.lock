@@ -4539,6 +4539,7 @@ dependencies = [
  "vp-agent-runtime",
  "vp-common",
  "vp-domain",
+ "vp-executor-runtime",
  "vp-expression-runtime",
  "vp-governance-runtime",
  "vp-knowledge-runtime",

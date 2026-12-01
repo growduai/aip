@@ -8,11 +8,11 @@
 
 use vp_agent_runtime::ExecutionRequest;
 use vp_domain::conversation::{Conversation, Message, MessageRole};
-use vp_domain::ports::{MemoryRepository, RepositoryError, SkillRepository};
+use vp_domain::ports::{AuditRepository, MemoryRepository, RepositoryError, SkillRepository};
 use vp_domain::task::Task;
 
 use crate::services::env::{ExecutionEnv, 对话模板版本, 隐私策略版本};
-use crate::services::tools::生成工具;
+use crate::services::tools::{生成工具, 浏览网页工具};
 
 /// 对话编排错误。
 #[derive(Debug, thiserror::Error)]
@@ -61,6 +61,8 @@ pub struct ChatService<'a> {
     skills: Option<&'a dyn SkillRepository>,
     /// 记忆仓储。没挂上的话不检索记忆，执行上下文里的记忆选择就是空的。
     memory: Option<&'a dyn MemoryRepository>,
+    /// 审计仓储。挂上之后，执行通道的每次调用都留痕。
+    audits: Option<&'a dyn AuditRepository>,
     /// 用户明确指定的技能。留空就按任务类型挑。
     skill_id: Option<String>,
 }
@@ -72,7 +74,17 @@ impl<'a> ChatService<'a> {
             skills: None,
             skill_id: None,
             memory: None,
+            audits: None,
         }
+    }
+
+    /// 挂上审计仓储。
+    ///
+    /// 挂上之后，执行通道的每次调用（成了败了）都留一条 `audit_events`
+    /// （`kernel.md` §2.9.1）。
+    pub fn with_audit(mut self, audits: &'a dyn AuditRepository) -> Self {
+        self.audits = Some(audits);
+        self
     }
 
     /// 挂上技能仓储。
@@ -177,6 +189,13 @@ impl<'a> ChatService<'a> {
         let mut runtime = vp_agent_runtime::AgentRuntime::new(self.env.persona, self.env.tasks, &planner);
         if self.env.工具可用(vp_domain::skill::tool::知识检索工具名) {
             runtime = runtime.with_tool(Box::new(self.env.知识检索工具()));
+        }
+        if self.env.工具可用(vp_domain::skill::tool::浏览网页工具名) {
+            runtime = runtime.with_tool(Box::new(浏览网页工具(
+                self.env.tools,
+                self.skills,
+                self.audits,
+            )));
         }
         if self.env.工具可用(vp_domain::skill::tool::生成工具名) {
             runtime = runtime.with_tool(Box::new(生成工具::new(

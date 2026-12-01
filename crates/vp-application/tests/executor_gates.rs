@@ -1,0 +1,389 @@
+//! 执行器四道闸的测试。
+//!
+//! 依据 `kernel.md` §2.9.1：权限、人工确认、超时、审计。
+//!
+//! **闸的意义在于「不过就拦住」**：所以每一条都用「注入了缺陷」的通道来验，
+//! 确认它真的会拦，而不是一路放行。
+
+use std::time::Duration;
+
+use vp_agent_runtime::{Tool, ToolContext};
+use vp_application::services::executor::{确认闸, 执行器工具};
+use vp_domain::ports::{AuditRepository, SkillRepository, ToolRepository};
+use vp_domain::skill::tool::{Tool as 工具模型, 浏览网页工具名};
+use vp_domain::skill::Skill;
+use vp_executor_runtime::{执行通道, 通道错误};
+use vp_storage::repository::{OwnedAuditRepository, OwnedSkillRepository, OwnedToolRepository};
+use vp_storage::sqlite::{apply_migrations, open_database};
+
+/// 一个假通道：行为可调，用来验证四道闸。
+struct 假通道 {
+    名称: String,
+    权限: Vec<&'static str>,
+    需确认: bool,
+    时限: Duration,
+    /// 执行了几次。闸放行了才会加。
+    调用次数: std::cell::Cell<usize>,
+    /// 执行时返回什么。
+    结果: String,
+}
+
+impl 假通道 {
+    fn 新(名称: &str) -> Self {
+        Self {
+            名称: 名称.to_string(),
+            权限: vec!["execute"],
+            需确认: false,
+            时限: Duration::from_secs(5),
+            调用次数: std::cell::Cell::new(0),
+            结果: "抓到了正文".to_string(),
+        }
+    }
+}
+
+impl 执行通道 for 假通道 {
+    fn 名称(&self) -> &str {
+        &self.名称
+    }
+
+    fn 权限(&self) -> &[&str] {
+        &self.权限
+    }
+
+    fn 需人工确认(&self) -> bool {
+        self.需确认
+    }
+
+    fn 时限(&self) -> Duration {
+        self.时限
+    }
+
+    fn 执行(&self, _: &str) -> Result<String, 通道错误> {
+        self.调用次数.set(self.调用次数.get() + 1);
+        Ok(self.结果.clone())
+    }
+}
+
+/// 一个假确认闸：说批准就批准。
+struct 假确认闸 {
+    批准: bool,
+}
+
+impl 确认闸 for 假确认闸 {
+    fn 已批准(&self, _: &str, _: &str) -> bool {
+        self.批准
+    }
+}
+
+/// 建一个带迁移的库。
+fn 库() -> (tempfile::TempDir, std::path::PathBuf) {
+    let 目录 = tempfile::tempdir().expect("创建临时目录");
+    let 路径 = 目录.path().join("vpeople.sqlite");
+    let 连接 = open_database(&路径).expect("打开数据库");
+    apply_migrations(&连接).expect("执行迁移");
+    (目录, 路径)
+}
+
+/// 建一个工具注册表里的一条工具。
+fn 登记工具(仓储: &OwnedToolRepository, 工具标识: &str, 权限: &str) {
+    let 工具 = 工具模型::new(工具标识, "显示名", "说明", 权限).expect("工具参数合法");
+    仓储.save_tool(&工具).expect("写工具");
+}
+
+/// 建一个技能，带权限。
+fn 登记技能(仓储: &OwnedSkillRepository, 技能标识: &str, 权限: &str) {
+    let mut 技能 = Skill::new(技能标识, "显示名", "说明").expect("技能参数合法");
+    技能.permissions = Some(权限.to_string());
+    仓储.save_skill(&技能).expect("写技能");
+}
+
+/// 一个空的执行上下文。
+fn 上下文(技能: Vec<&str>) -> &'static ToolContext<'static> {
+    // 借用一个静态的请求：测试里够用。
+    let 请求: &'static vp_agent_runtime::ExecutionRequest =
+        Box::leak(Box::new(vp_agent_runtime::ExecutionRequest {
+        person_id: "v-people-growdu".to_string(),
+        task_id: "t-1".to_string(),
+        task_type: "web".to_string(),
+        user_request: "看看这个网页".to_string(),
+        persona_release_id: None,
+        knowledge_snapshot_id: "ks-1".to_string(),
+        prompt_template_version: "pt-1".to_string(),
+        provider_id: "mock".to_string(),
+        model_id: "mock-text".to_string(),
+        model_version: None,
+        parameters: Default::default(),
+        memory_selection: Vec::new(),
+        knowledge_scope: Vec::new(),
+        memory_context: Vec::new(),
+        skill_versions: 技能
+            .iter()
+            .map(|标识| vp_domain::task::SkillVersionRef {
+                skill_id: (*标识).to_string(),
+                version: "1.0.0".to_string(),
+            })
+            .collect(),
+        tool_versions: Vec::new(),
+        privacy_policy_version: "pp-1".to_string(),
+        plan_override: None,
+    }));
+    let 人格: &'static vp_persona_runtime::context::PersonaRuntimeContext =
+        Box::leak(Box::new(vp_persona_runtime::context::PersonaRuntimeContext {
+            persona_id: "v-people-growdu".to_string(),
+            persona_release_id: "rel-1".to_string(),
+            contract: vp_domain::persona::PersonaContract {
+                schema_version: "1.0".into(),
+                person_id: "v-people-growdu".into(),
+                ..Default::default()
+            },
+            loaded_fields: Vec::new(),
+            redlines: Vec::new(),
+        }));
+    Box::leak(Box::new(ToolContext {
+        request: 请求,
+        persona: 人格,
+        history: &[],
+        claim_refs: &[],
+        system_prompt: "",
+    }))
+}
+
+#[test]
+fn 权限够就放行而且真的调了通道() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 审计仓储 = OwnedAuditRepository::open(&路径).expect("开审计仓储");
+    登记工具(&工具仓储, "web.fetch", r#"["execute"]"#);
+
+    let 通道 = 假通道::新("web.fetch");
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_audit(&审计仓储);
+
+    let 结果 = 工具
+        .invoke("https://example.com", 上下文(Vec::new()))
+        .expect("权限够就该放行");
+
+    assert_eq!(结果.output, "抓到了正文");
+}
+
+#[test]
+fn 注册表里没有这个工具就拒绝() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 审计仓储 = OwnedAuditRepository::open(&路径).expect("开审计仓储");
+
+    let 通道 = 假通道::新("web.fetch");
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_audit(&审计仓储);
+
+    let 错误 = 工具
+        .invoke("https://example.com", 上下文(Vec::new()))
+        .expect_err("没登记的工具不该能跑");
+
+    assert!(
+        错误.to_string().contains("权限"),
+        "错误里要说清是权限的事：{错误}"
+    );
+}
+
+#[test]
+fn 注册表把权限收紧了就不再放行() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 审计仓储 = OwnedAuditRepository::open(&路径).expect("开审计仓储");
+    // 用户把权限收成空——通道就该真的不能用了。
+    登记工具(&工具仓储, "web.fetch", "[]");
+
+    let 通道 = 假通道::新("web.fetch");
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_audit(&审计仓储);
+
+    let 错误 = 工具
+        .invoke("https://example.com", 上下文(Vec::new()))
+        .expect_err("权限被收紧就该拦住");
+
+    assert!(错误.to_string().contains("权限"), "{错误}");
+}
+
+#[test]
+fn 调用方技能没有权限就拒绝() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 技能仓储 = OwnedSkillRepository::open(&路径).expect("开技能仓储");
+    let 审计仓储 = OwnedAuditRepository::open(&路径).expect("开审计仓储");
+    登记工具(&工具仓储, "web.fetch", r#"["execute"]"#);
+    // 这个技能只有读权限。
+    登记技能(&技能仓储, "knowledge-qa", r#"["read"]"#);
+
+    let 通道 = 假通道::新("web.fetch");
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_skills(&技能仓储)
+        .with_audit(&审计仓储);
+
+    let 错误 = 工具
+        .invoke("https://example.com", 上下文(vec!["knowledge-qa"]))
+        .expect_err("没权限的技能不该能调这个通道");
+
+    assert!(错误.to_string().contains("权限"), "{错误}");
+}
+
+#[test]
+fn 调用方技能有权限就放行() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 技能仓储 = OwnedSkillRepository::open(&路径).expect("开技能仓储");
+    let 审计仓储 = OwnedAuditRepository::open(&路径).expect("开审计仓储");
+    登记工具(&工具仓储, "web.fetch", r#"["execute"]"#);
+    登记技能(&技能仓储, "web-brief", r#"["execute","write"]"#);
+
+    let 通道 = 假通道::新("web.fetch");
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_skills(&技能仓储)
+        .with_audit(&审计仓储);
+
+    let 结果 = 工具
+        .invoke("https://example.com", 上下文(vec!["web-brief"]))
+        .expect("有权限就该放行");
+
+    assert_eq!(结果.output, "抓到了正文");
+}
+
+#[test]
+fn 有副作用的通道在确认闸就绪前一律跑不了() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 审计仓储 = OwnedAuditRepository::open(&路径).expect("开审计仓储");
+    登记工具(&工具仓储, "publish.post", r#"["publish"]"#);
+
+    let mut 通道 = 假通道::新("publish.post");
+    通道.权限 = vec!["publish"];
+    通道.需确认 = true;
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_audit(&审计仓储);
+
+    let 错误 = 工具
+        .invoke("发出去", 上下文(Vec::new()))
+        .expect_err("没确认闸就不能跑有副作用的动作");
+
+    assert!(错误.to_string().contains("点头"), "{错误}");
+}
+
+#[test]
+fn 确认闸说批准了就放行() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 审计仓储 = OwnedAuditRepository::open(&路径).expect("开审计仓储");
+    登记工具(&工具仓储, "publish.post", r#"["publish"]"#);
+
+    let mut 通道 = 假通道::新("publish.post");
+    通道.权限 = vec!["publish"];
+    通道.需确认 = true;
+    let 确认 = 假确认闸 { 批准: true };
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_audit(&审计仓储)
+        .with_approval(&确认);
+
+    let 结果 = 工具
+        .invoke("发出去", 上下文(Vec::new()))
+        .expect("批准了就该放行");
+
+    assert_eq!(结果.output, "抓到了正文");
+}
+
+#[test]
+fn 通道声明的时限超过上限就拒绝() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 审计仓储 = OwnedAuditRepository::open(&路径).expect("开审计仓储");
+    登记工具(&工具仓储, "web.fetch", r#"["execute"]"#);
+
+    let mut 通道 = 假通道::新("web.fetch");
+    通道.时限 = Duration::from_secs(600);
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_audit(&审计仓储)
+        .with_timeout_cap(Duration::from_secs(30));
+
+    let 错误 = 工具
+        .invoke("https://example.com", 上下文(Vec::new()))
+        .expect_err("时限超上限就该拦住");
+
+    assert!(错误.to_string().contains("时限"), "{错误}");
+}
+
+#[test]
+fn 成功也留审计() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 审计仓储 = OwnedAuditRepository::open(&路径).expect("开审计仓储");
+    登记工具(&工具仓储, "web.fetch", r#"["execute"]"#);
+
+    let 通道 = 假通道::新("web.fetch");
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_audit(&审计仓储);
+
+    工具
+        .invoke("https://example.com", 上下文(Vec::new()))
+        .expect("该放行");
+
+    let 事件 = 审计仓储
+        .list_events("v-people-growdu")
+        .expect("读审计事件");
+    assert_eq!(事件.len(), 1, "成功也要留痕：{事件:?}");
+    assert_eq!(事件[0].action, "executor.channel_called");
+    assert_eq!(事件[0].target.as_deref(), Some("web.fetch"));
+    assert!(
+        事件[0].detail.as_deref().unwrap_or("").contains("成功"),
+        "明细里要说是成了还是败了：{事件:?}"
+    );
+}
+
+#[test]
+fn 失败也留审计() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 审计仓储 = OwnedAuditRepository::open(&路径).expect("开审计仓储");
+    登记工具(&工具仓储, "web.fetch", r#"["execute"]"#);
+
+    let 通道 = 假通道::新("web.fetch");
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_audit(&审计仓储);
+
+    // 没登记的工具会被权限闸拦住——失败也要留痕。
+    let 空工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 空工具 = 执行器工具::new(Box::new(假通道::新("别的工具")))
+        .with_registry(&空工具仓储)
+        .with_audit(&审计仓储);
+    let _ = 工具;
+
+    空工具
+        .invoke("x", 上下文(Vec::new()))
+        .expect_err("没登记就该被拦");
+
+    let 事件 = 审计仓储
+        .list_events("v-people-growdu")
+        .expect("读审计事件");
+    assert_eq!(事件.len(), 1, "失败也要留痕：{事件:?}");
+    assert!(
+        事件[0].detail.as_deref().unwrap_or("").contains("失败"),
+        "明细里要说是败了：{事件:?}"
+    );
+}
+
+#[test]
+fn 内置目录里的浏览网页是执行权限不是读权限() {
+    // 读本地的东西是 read，走出这个进程去拿外面的东西是 execute——
+    // 两者权限不同，「能对外做事」得单独授权。
+    let 说明 = vp_domain::skill::tool::查工具(浏览网页工具名).expect("目录里有浏览网页");
+
+    assert_eq!(说明.权限, &["execute"]);
+}

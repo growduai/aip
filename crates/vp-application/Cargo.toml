@@ -17,6 +17,7 @@ vp-knowledge-runtime = { workspace = true }
 vp-memory-runtime = { workspace = true }
 vp-agent-runtime = { workspace = true }
 vp-expression-runtime = { workspace = true }
+vp-executor-runtime = { workspace = true }
 vp-provider = { workspace = true }
 thiserror = { workspace = true }
 serde = { workspace = true }

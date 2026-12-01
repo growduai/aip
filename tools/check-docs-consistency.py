@@ -2750,17 +2750,20 @@ def check_executor_contract(root: Path, files: dict[str, str], rep: Report) -> N
         )
         内容 = (crate / "src" / "web.rs").read_text(encoding="utf-8")
         rep.check(
-            'pub const 浏览网页工具名: &str = "web.fetch"' in 内容,
+            "pub use vp_domain::skill::tool::浏览网页工具名;" in 内容,
             "代码: 浏览网页通道的名字只有一处",
+            "定义在 vp_domain（注册表与内置目录都从那儿取），这里只是带出来",
         )
         rep.check(
-            'fn 权限(&self) -> &[&str] {\n        &["read"]' in 内容,
-            "代码: 浏览网页要的是读权限",
+            'fn 权限(&self) -> &[&str] {' in 内容 and '&["execute"]' in 内容,
+            "代码: 通道声明浏览网页要执行权限",
+            "走出这个进程去拿外面的东西是 execute，不是 read",
         )
         rep.check(
-            "fn 需人工确认(&self) -> bool {\n        // 只读：读网页不改变外面的世界。\n        false" in 内容,
+            "fn 需人工确认(&self) -> bool {" in 内容
+            and "读网页不改变外面的世界" in 内容,
             "代码: 浏览网页不触发人工确认",
-            "只读的通道不该要人点头",
+            "不改变外面世界的通道不该要人点头",
         )
     else:
         rep.check(False, "代码: 存在 crates/vp-executor-runtime")
@@ -2773,6 +2776,87 @@ def check_executor_contract(root: Path, files: dict[str, str], rep: Report) -> N
         '"crates/vp-executor-runtime"' in 成员块,
         "代码: 执行器 crate 登记在 workspace 的 members 里",
     )
+
+
+def check_executor_gates_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """四道闸得真的在跑：权限、确认、超时、审计。
+
+    依据 `kernel.md` §2.9.1。
+
+    盯四件事：
+
+    - **四道闸都在应用层串起来了**：不是只有接口没有实现
+    - **审计成败都留**：没留痕的对外动作等于没发生过
+    - **「能对外做事」单独授权**：浏览网页是 execute，不是 read
+    - **确认闸没就绪就不放行**：有副作用的动作不能因为「还没做确认界面」
+      就先放过去
+    """
+    print("\n[55] 执行器的四道闸（权限、确认、超时、审计）")
+    kernel = files.get(KERNEL, "")
+
+    rep.check(
+        "确认闸就绪前，声明了「需人工确认」的通道一律跑不了" in kernel,
+        "kernel.md: 写明确认闸就绪前不放行",
+        "不许把「还没做确认界面」当成「可以先放过去」",
+    )
+    rep.check(
+        "「能对外做事」" in kernel,
+        "kernel.md: 写明对外做事要单独授权",
+    )
+
+    执行器 = root / "crates" / "vp-application" / "src" / "services" / "executor.rs"
+    if 执行器.exists():
+        内容 = 执行器.read_text(encoding="utf-8")
+        for 闸 in ("过权限闸", "过确认闸", "过时限闸", "记审计"):
+            rep.check(
+                f"fn {闸}" in 内容,
+                f"代码: 执行器有「{闸}」",
+            )
+        rep.check(
+            "self.记审计(&主体, &结果);" in 内容,
+            "代码: 审计在成败两条路上都走",
+            "只记成功等于没记——出事查不到",
+        )
+        rep.check(
+            "pub trait 确认闸" in 内容,
+            "代码: 人工确认闸是真实的抽象",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/executor.rs")
+
+    目录 = root / "crates" / "vp-domain" / "src" / "skill" / "tool.rs"
+    if 目录.exists():
+        内容 = 目录.read_text(encoding="utf-8")
+        rep.check(
+            'pub const 浏览网页工具名: &str = "web.fetch"' in 内容,
+            "代码: 浏览网页通道的名字只有一处",
+            "定义在 vp_domain（注册表与内置目录都从那儿取），这里只是带出来",
+        )
+        rep.check(
+            '名称: 浏览网页工具名' in 内容,
+            "代码: 浏览网页在内置工具目录里",
+        )
+        rep.check(
+            '权限: &["execute"]' in 内容,
+            "代码: 内置目录里浏览网页要执行权限",
+            "走出这个进程去拿外面的东西是 execute，不是 read",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/skill/tool.rs")
+
+    桌面技能 = root / "apps" / "desktop" / "src-tauri" / "src" / "skill.rs"
+    if 桌面技能.exists():
+        内容 = 桌面技能.read_text(encoding="utf-8")
+        rep.check(
+            '"web-brief"' in 内容,
+            "代码: 有内置技能用得上浏览网页",
+        )
+        rep.check(
+            '"tool": "web.fetch"' in 内容,
+            "代码: 内置技能的工作流真的引用了浏览网页",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/skill.rs")
 
 
 def main() -> int:
@@ -2845,6 +2929,7 @@ def main() -> int:
         check_remaining_wiring_contract(root, files, rep)
         check_product_positioning_contract(root, files, rep)
         check_executor_contract(root, files, rep)
+        check_executor_gates_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

@@ -184,3 +184,29 @@ impl Tool<'_> for 生成工具<'_> {
         })
     }
 }
+
+/// 造一个浏览网页的执行器工具。
+///
+/// **通道是内置的**：用户自定义通道是「用户自定义工具」那一顺位的事。
+///
+/// 权限查注册表（用户改过的地方）与调用方技能的权限；成败都留审计。
+/// 详见 `kernel.md` §2.9.1。
+pub fn 浏览网页工具<'a>(
+    注册表: Option<&'a dyn vp_domain::ports::ToolRepository>,
+    技能: Option<&'a dyn vp_domain::ports::SkillRepository>,
+    审计: Option<&'a dyn vp_domain::ports::AuditRepository>,
+) -> crate::services::executor::执行器工具<'a> {
+    let mut 工具 = crate::services::executor::执行器工具::new(Box::new(
+        vp_executor_runtime::web::浏览网页通道::new(),
+    ));
+    if let Some(注册表) = 注册表 {
+        工具 = 工具.with_registry(注册表);
+    }
+    if let Some(技能) = 技能 {
+        工具 = 工具.with_skills(技能);
+    }
+    if let Some(审计) = 审计 {
+        工具 = 工具.with_audit(审计);
+    }
+    工具
+}
