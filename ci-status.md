@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`521dc4c9d46320bb148d0e876506a86b38d1e619`
+- 提交：`e1a876bdbabac57036c32f76310e45dfaad6fbe9`
 - 分支：`main`
-- 运行：46592102153（第 1 次尝试）
-- 时间：2026-12-01T06:41:15Z
+- 运行：46600199804（第 1 次尝试）
+- 时间：2026-12-01T07:41:49Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -138,7 +138,7 @@ OK: 477 项检查全部通过
 ## rust-test.log
 ```
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
 
 [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/vp-task-runtime/719505b67e900586/out/vp_task_runtime-719505b67e900586)
 
@@ -152,9 +152,9 @@ running 9 tests
 test 保存步骤会推进当前步骤并落库 ... ok
 test 保存步骤要求步骤属于该任务 ... ok
 test 创建任务会落库 ... ok
+test 推进状态会落库 ... ok
 test 取消任务会记下取消状态 ... ok
 test 暂停任务会记下暂停状态 ... ok
-test 推进状态会落库 ... ok
 test 运行时错误能透出仓储失败 ... ok
 test 重试任务会计上重试次数 ... ok
 test 非法转移不改变状态也不落库 ... ok
@@ -289,7 +289,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-C8xVHSxy.css  [39m[1m[2m 28.60 kB[22m[1m[22m[2m │ gzip:   4.67 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-CinPMMew.js   [39m[1m[2m371.35 kB[22m[1m[22m[2m │ gzip: 111.75 kB[22m
-[32m✓ built in 2.23s[39m
+[32m✓ built in 2.21s[39m
 ```
 
 ## vitest.log
@@ -403,16 +403,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 337[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 326[2mms[22m[39m
  [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
  [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
  [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
 [2m      Tests [22m [1m[32m267 passed[39m[22m[90m (267)[39m
-[2m   Start at [22m 06:39:29
-[2m   Duration [22m 39.83s[2m (transform 1.07s, setup 1.67s, collect 3.70s, tests 14.40s, environment 12.01s, prepare 3.50s)[22m
+[2m   Start at [22m 07:40:10
+[2m   Duration [22m 40.42s[2m (transform 1.16s, setup 1.70s, collect 3.83s, tests 15.38s, environment 11.84s, prepare 3.19s)[22m
 
 ```
 
