@@ -7,6 +7,7 @@
 | 起因 | 审计 `ui.md` 与后台逻辑是否一致 |
 | 范围 | 本轮只修「真 bug」与「数据已到位、界面没接」两类；**不动架构** |
 | 关联 | `ui.md` §4.1、§4.2–§4.8；`kernel.md` §7.2、§7.3、§2.1.1；`tools/check-docs-consistency.py` |
+| 原型 | [`../assets/2026-12-01-ui-prototype.html`](../assets/2026-12-01-ui-prototype.html)——九个屏的可交互原型，配色取自 `theme.css` 的 `:root` |
 
 ---
 
