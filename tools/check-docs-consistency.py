@@ -2618,6 +2618,96 @@ def check_remaining_wiring_contract(root: Path, files: dict[str, str], rep: Repo
         rep.check(False, "代码: 存在 apps/desktop/src/pages/persona/PersonaPage.tsx")
 
 
+def check_product_positioning_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """产品定位是判据，不能被悄悄删掉或改成别的说法。
+
+    依据 `kernel.md` §1.1。
+
+    这条定位回答「该内置什么能力、交互为什么走自然语言、边界在哪」。
+    没有它，下一个会话会重新推一遍「v-people 到底是什么」——而且很可能
+    推成另一个答案：只记得「数字人」，忘了「对通用助手的优化与专精」。
+
+    盯四件事：
+
+    - **定位本身在**：优化与专精、自然语言为主、一个实例一个人
+    - **三条推论在**：能力按意图暴露、通用性两个来源、深度不广度
+    - **与产品定义不打架**：内置 ≠ 工具集合这条说清楚
+    - **下一轮按它排**：落地文档里的顺序与定位一致
+    """
+    print("\n[53] 产品定位（判据，不能丢）")
+    kernel = files.get(KERNEL, "")
+
+    rep.check(
+        "## 1.1 产品定位" in kernel,
+        "kernel.md: §1.1 写了产品定位",
+    )
+    rep.check(
+        "优化与专精" in kernel,
+        "kernel.md: 写明是对通用助手的优化与专精",
+    )
+    rep.check(
+        "自然语言为主" in kernel,
+        "kernel.md: 写明以自然语言交互为主",
+    )
+    rep.check(
+        "单实例、单数字人" in kernel,
+        "kernel.md: 写明边界是单实例单数字人",
+    )
+    rep.check(
+        "以「意图」为粒度" in kernel,
+        "kernel.md: 能力按意图暴露，不按 API 暴露",
+    )
+    rep.check(
+        "通用性有两个来源" in kernel,
+        "kernel.md: 通用性两个来源都得成立",
+    )
+    rep.check(
+        "专精的代价是深度不是广度" in kernel,
+        "kernel.md: 深度优先，不做多数字人协作",
+    )
+    rep.check(
+        "**内置 ≠ 工具集合**" in kernel,
+        "kernel.md: 说清内置与工具集合的区别",
+        "不写清就与 §1.2「不是工具集合」读起来打架",
+    )
+
+    落地 = root / "docs" / "superpowers" / "specs" / "2026-12-01-ui-backend-consistency-fixes.md"
+    if 落地.exists():
+        内容 = 落地.read_text(encoding="utf-8")
+        rep.check(
+            "## 6.1 下一轮顺序" in 内容,
+            "落地文档: 写了按定位排的下一轮顺序",
+        )
+        起点 = 内容.find("## 6.1 下一轮顺序")
+        终点 = 内容.find("## 6.2", 起点) if 起点 >= 0 else -1
+        顺序节 = 内容[起点:终点] if 起点 >= 0 and 终点 > 起点 else ""
+        行们 = [行 for 行 in 顺序节.splitlines() if 行.startswith("| ") and "---" not in 行]
+        rep.check(
+            "发布执行器" in 顺序节,
+            "落地文档: 第一顺位是发布执行器",
+            "自然语言要能对外干活，先有执行器",
+        )
+        rep.check(
+            "工具配额与超时" in 顺序节,
+            "落地文档: 第二顺位是工具配额与超时",
+            "先有执行器，配额才有对象",
+        )
+        rep.check(
+            "用户自定义工具" in 顺序节,
+            "落地文档: 第三顺位是用户自定义工具",
+        )
+        rep.check(
+            len(行们) >= 8,
+            "落地文档: 下一轮顺序表列全了",
+        )
+        rep.check(
+            "## 6.3 明确不做的" in 内容,
+            "落地文档: 写了明确不做的部分",
+        )
+    else:
+        rep.check(False, "代码: 存在 docs/superpowers/specs/2026-12-01-ui-backend-consistency-fixes.md")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -2686,6 +2776,7 @@ def main() -> int:
         check_memory_governance_contract(root, files, rep)
         check_evolution_governance_contract(root, files, rep)
         check_remaining_wiring_contract(root, files, rep)
+        check_product_positioning_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
