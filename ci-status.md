@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`67da1ab9709004e870507ae72bbcd8aa586affe6`
+- 提交：`50648e151d9b312cd0af7ea017213022a67db8cf`
 - 分支：`main`
-- 运行：46846474881（第 1 次尝试）
-- 时间：2026-12-02T09:01:43Z
+- 运行：46856903077（第 1 次尝试）
+- 时间：2026-12-02T10:03:36Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,45 +13,6 @@
 
 ## docs-guard.log
 ```
-[51] 进化页（回滚、评测追踪、反馈来源）
-  PASS  ui.md: 反馈来源里有人格评测结果
-  PASS  ui.md: 反馈来源里有平台内容反馈指标
-  PASS  ui.md: 反馈来源里有数字人自省日志
-  PASS  ui.md: 来源在反馈录入处选择
-  PASS  ui.md: 评测数据要能追踪到
-  PASS  代码: 进化页真的调了回滚
-  PASS  代码: 进化页真的列了评测
-  PASS  代码: 进化页真的写了反馈
-  PASS  代码: 反馈来源里有「evaluation」
-  PASS  代码: 反馈来源里有「usage_metric」
-  PASS  代码: 反馈来源里有「self_reflection」
-
-[52] 剩下三处接线（重新处理、超时、版本变更记录）
-  PASS  ui.md: 知识详情承诺了重新处理
-  PASS  ui.md: 说清重新处理当前是全量重建
-  PASS  ui.md: 人格版本管理承诺了查看版本变更记录
-  PASS  ui.md: 设置页承诺了超时配置
-  PASS  代码: 知识页真的调了重建索引
-  PASS  代码: 界面上说清是全量重建
-  PASS  代码: 模型档案的超时不再是写死的 null
-  PASS  代码: 不再把超时写死成空
-  PASS  代码: 版本记录带审批人
-  PASS  代码: 版本记录带评测记录
-
-[53] 产品定位（判据，不能丢）
-  PASS  kernel.md: §1.1 写了产品定位
-  PASS  kernel.md: 写明是对通用助手的优化与专精
-  PASS  kernel.md: 写明以自然语言交互为主
-  PASS  kernel.md: 写明边界是单实例单数字人
-  PASS  kernel.md: 能力按意图暴露，不按 API 暴露
-  PASS  kernel.md: 通用性两个来源都得成立
-  PASS  kernel.md: 深度优先，不做多数字人协作
-  PASS  kernel.md: 说清内置与工具集合的区别
-  PASS  落地文档: 写了按定位排的下一轮顺序
-  PASS  落地文档: 第一顺位是发布执行器
-  PASS  落地文档: 第二顺位是工具配额与超时
-  PASS  落地文档: 第三顺位是用户自定义工具
-  PASS  落地文档: 下一轮顺序表列全了
   PASS  落地文档: 写了明确不做的部分
 
 [54] 执行器（对外做事的通道与四道闸）
@@ -132,7 +93,46 @@
   PASS  贡献手册: 指得着 SSOT
   PASS  README: 指向贡献手册
 
-OK: 543 项检查全部通过
+[60] 用户手册随包分发（帮助入口能点开）
+  PASS  代码: 打包配置里的手册文件真的在
+  PASS  代码: 打包配置指向的是仓库里那本手册
+  PASS  代码: 手册在资源目录里的文件名是 user-guide.md
+  PASS  代码: 打包配置把用户手册放进资源目录
+  PASS  代码: 后端内嵌了手册正文
+  PASS  代码: 内嵌的手册就是 docs/user-guide.md
+  PASS  代码: 后端有读手册的命令
+  PASS  代码: 后端按打包后的文件名找手册
+  PASS  代码: read_user_guide 在命令清单里
+  PASS  代码: 契约里写了 readUserGuide
+  PASS  代码: 前端有读手册的服务
+  PASS  代码: 前端服务真的调了契约里的命令
+  PASS  代码: 手册面板真的去读手册
+  PASS  代码: 手册正文不直接当 HTML 插进去
+  PASS  代码: 顶栏有帮助按钮
+  PASS  代码: 帮助按钮不是禁用态
+  PASS  代码: 帮助按钮点了有反应
+  PASS  代码: 帮助按钮点开的是面板状态
+  PASS  代码: 帮助按钮打开的就是手册面板
+  PASS  代码: 顶栏渲染了手册面板
+  PASS  代码: 渲染器声明了支持的写法清单
+  PASS  手册: 「标题」在渲染器支持的清单里
+  PASS  手册: 「无序列表」在渲染器支持的清单里
+  PASS  手册: 「有序列表」在渲染器支持的清单里
+  PASS  手册: 「表格」在渲染器支持的清单里
+  PASS  手册: 「代码块」在渲染器支持的清单里
+  PASS  手册: 「引用」在渲染器支持的清单里
+  PASS  手册: 「分隔线」在渲染器支持的清单里
+  PASS  手册: 「行内粗体」在渲染器支持的清单里
+  PASS  手册: 「行内代码」在渲染器支持的清单里
+  PASS  手册: 「链接」在渲染器支持的清单里
+  PASS  README: 不再说手册没打包进应用
+  PASS  调试手册: 不再说手册没打包进应用
+  PASS  用户手册: 不再说手册没打包进应用
+  PASS  README: 不再说帮助入口是禁用态
+  PASS  调试手册: 不再说帮助入口是禁用的
+  PASS  用户手册: 写明自己随应用打包
+
+OK: 580 项检查全部通过
 ```
 
 ## rust-test.log
@@ -145,9 +145,9 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 9 tests
 test 保存步骤会推进当前步骤并落库 ... ok
 test 保存步骤要求步骤属于该任务 ... ok
+test 创建任务会落库 ... ok
 test 取消任务会记下取消状态 ... ok
 test 推进状态会落库 ... ok
-test 创建任务会落库 ... ok
 test 暂停任务会记下暂停状态 ... ok
 test 运行时错误能透出仓储失败 ... ok
 test 重试任务会计上重试次数 ... ok
@@ -177,7 +177,7 @@ test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 0 tests
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
 [1m[92m   Doc-tests[0m vp_agent_runtime
 
@@ -275,7 +275,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 [36mvite v6.4.6 [32mbuilding for production...[36m[39m
 transforming...
-[32m✓[39m 100 modules transformed.
+[32m✓[39m 104 modules transformed.
 [33m[esbuild css minify]
 ▲ [WARNING] Unexpected "}" [css-syntax-error]
 
@@ -287,14 +287,13 @@ transforming...
 rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
-[2mdist/[22m[2massets/[22m[35mindex-B8OdBKRM.css  [39m[1m[2m 28.96 kB[22m[1m[22m[2m │ gzip:   4.74 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-DHmBzMLK.js   [39m[1m[2m372.56 kB[22m[1m[22m[2m │ gzip: 112.12 kB[22m
-[32m✓ built in 1.80s[39m
+[2mdist/[22m[2massets/[22m[35mindex-joj3DMJI.css  [39m[1m[2m 31.02 kB[22m[1m[22m[2m │ gzip:   5.11 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-DHZuld6b.js   [39m[1m[2m378.34 kB[22m[1m[22m[2m │ gzip: 114.15 kB[22m
+[32m✓ built in 2.24s[39m
 ```
 
 ## vitest.log
 ```
-When testing, code that causes React state updates should be wrapped into act(...):
 
 act(() => {
   /* fire events that update state */
@@ -403,16 +402,17 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 232[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 309[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
  [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
-[2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
-[2m      Tests [22m [1m[32m271 passed[39m[22m[90m (271)[39m
-[2m   Start at [22m 08:59:36
-[2m   Duration [22m 30.46s[2m (transform 821ms, setup 1.24s, collect 2.78s, tests 11.06s, environment 9.36s, prepare 2.45s)[22m
+[2m Test Files [22m [1m[32m32 passed[39m[22m[90m (32)[39m
+[2m      Tests [22m [1m[32m296 passed[39m[22m[90m (296)[39m
+[2m   Start at [22m 10:01:45
+[2m   Duration [22m 43.54s[2m (transform 1.11s, setup 1.89s, collect 4.22s, tests 14.90s, environment 13.67s, prepare 3.81s)[22m
 
 ```
 
