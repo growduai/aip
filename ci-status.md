@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`1b784f208acb570d4f884625374f8980b4fb5307`
+- 提交：`78606c0ef7e80ea8d7dad59051a944b26db8e076`
 - 分支：`main`
-- 运行：46613749486（第 1 次尝试）
-- 时间：2026-12-01T09:12:15Z
+- 运行：46791200168（第 1 次尝试）
+- 时间：2026-12-02T01:58:33Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,24 +13,6 @@
 
 ## docs-guard.log
 ```
-  PASS  代码: 不再把音色参数指向一个不显示它们的地方
-  PASS  代码: 工作流解析是共用的一份
-  PASS  代码: 技能详情不再自己解析工作流
-
-[48] 工具版本（从存储层上到界面）
-  PASS  ui.md: §4.8 写了工具模块
-  PASS  kernel.md: 表清单里有工具版本表
-  PASS  代码: 应用层有工具服务
-  PASS  代码: 应用层能查工具版本
-  PASS  代码: 桌面有列工具版本的命令
-  PASS  代码: 工具那一项带着版本号
-  PASS  代码: 契约里有列工具版本的命令
-  PASS  代码: 前端有列工具版本的服务
-  PASS  代码: 前端的工具带着版本号
-  PASS  代码: 设置页能读工具版本历史
-  PASS  代码: 设置页显示工具的版本历史
-
-[49] 执行上下文（这次用了哪一版，看得见）
   PASS  ui.md: 写明技能的执行记录是「用了哪一版」
   PASS  ui.md: 写明工具的执行记录是「用了哪一版」
   PASS  ui.md: 说清执行记录这一层的边界
@@ -113,6 +95,8 @@
 [55] 执行器的四道闸（权限、确认、超时、审计）
   PASS  kernel.md: 写明确认闸就绪前不放行
   PASS  kernel.md: 写明对外做事要单独授权
+  PASS  代码: 发布通道不在内置工具目录里
+  PASS  代码: 启动时把发布通道种进注册表
   PASS  代码: 执行器有「过权限闸」
   PASS  代码: 执行器有「过确认闸」
   PASS  代码: 执行器有「过时限闸」
@@ -132,7 +116,23 @@
   PASS  代码: 设置页按权限判断是不是执行通道
   PASS  代码: 执行通道有单独的标记
 
-OK: 507 项检查全部通过
+[57] 公众号发布（通道、批准、入口）
+  PASS  kernel.md: 表清单里有执行批准表
+  PASS  kernel.md: 写明批准是一次性的
+  PASS  代码: 公众号通道要的是发布权限
+  PASS  代码: 公众号通道声明要人点头
+  PASS  代码: 只用 draft/add 建草稿
+  PASS  代码: 取 token 用 secret 参数
+  PASS  代码: access_token 放 query
+  PASS  代码: 发布通道不在内置工具目录里
+  PASS  代码: 启动时把发布通道种进注册表
+  PASS  代码: 有从批准表里找批准的闸
+  PASS  代码: 执行成功后把批准用掉
+  PASS  代码: 作品上有发到公众号的入口
+  PASS  代码: 发之前要点一下确认
+  PASS  代码: 入口会先记批准
+
+OK: 523 项检查全部通过
 ```
 
 ## rust-test.log
@@ -275,7 +275,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 [36mvite v6.4.6 [32mbuilding for production...[36m[39m
 transforming...
-[32m✓[39m 98 modules transformed.
+[32m✓[39m 100 modules transformed.
 [33m[esbuild css minify]
 ▲ [WARNING] Unexpected "}" [css-syntax-error]
 
@@ -287,9 +287,9 @@ transforming...
 rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
-[2mdist/[22m[2massets/[22m[35mindex-KSiOqa2T.css  [39m[1m[2m 28.67 kB[22m[1m[22m[2m │ gzip:   4.70 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-C59e5ndl.js   [39m[1m[2m371.51 kB[22m[1m[22m[2m │ gzip: 111.80 kB[22m
-[32m✓ built in 2.16s[39m
+[2mdist/[22m[2massets/[22m[35mindex-B8OdBKRM.css  [39m[1m[2m 28.96 kB[22m[1m[22m[2m │ gzip:   4.74 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-DHmBzMLK.js   [39m[1m[2m372.56 kB[22m[1m[22m[2m │ gzip: 112.12 kB[22m
+[32m✓ built in 1.65s[39m
 ```
 
 ## vitest.log
@@ -403,16 +403,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 307[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 231[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
-[2m      Tests [22m [1m[32m269 passed[39m[22m[90m (269)[39m
-[2m   Start at [22m 09:10:11
-[2m   Duration [22m 40.13s[2m (transform 1.40s, setup 1.71s, collect 4.05s, tests 15.00s, environment 11.94s, prepare 3.13s)[22m
+[2m      Tests [22m [1m[32m271 passed[39m[22m[90m (271)[39m
+[2m   Start at [22m 01:56:51
+[2m   Duration [22m 29.89s[2m (transform 822ms, setup 1.18s, collect 2.75s, tests 10.85s, environment 9.28s, prepare 2.31s)[22m
 
 ```
 
