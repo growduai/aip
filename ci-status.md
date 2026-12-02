@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`78606c0ef7e80ea8d7dad59051a944b26db8e076`
+- 提交：`67da1ab9709004e870507ae72bbcd8aa586affe6`
 - 分支：`main`
-- 运行：46791200168（第 1 次尝试）
-- 时间：2026-12-02T01:58:33Z
+- 运行：46846474881（第 1 次尝试）
+- 时间：2026-12-02T09:01:43Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,30 +13,6 @@
 
 ## docs-guard.log
 ```
-  PASS  ui.md: 写明技能的执行记录是「用了哪一版」
-  PASS  ui.md: 写明工具的执行记录是「用了哪一版」
-  PASS  ui.md: 说清执行记录这一层的边界
-  PASS  kernel.md: 执行上下文刻意不做索引
-  PASS  代码: 任务详情显示技能版本
-  PASS  代码: 任务详情显示工具版本
-  PASS  代码: 主界面的「本次」显示技能版本
-  PASS  代码: 主界面的「本次」显示工具版本
-  PASS  代码: 版本引用的格式化是共用的一份
-  PASS  代码: 没用到的就说没用到
-
-[50] 记忆治理（来源、修改、合并有入口）
-  PASS  ui.md: 每条记忆要记来源
-  PASS  ui.md: 记忆要能修改
-  PASS  ui.md: 记忆要能合并
-  PASS  ui.md: 记忆要能查看来源
-  PASS  代码: 前端有读记忆来源的服务
-  PASS  代码: 前端有修改记忆的服务
-  PASS  代码: 前端有合并记忆的服务
-  PASS  代码: 记忆页有看来源的入口
-  PASS  代码: 记忆页有修改的入口
-  PASS  代码: 记忆页真的调了合并
-  PASS  代码: 记忆页真的读了来源
-
 [51] 进化页（回滚、评测追踪、反馈来源）
   PASS  ui.md: 反馈来源里有人格评测结果
   PASS  ui.md: 反馈来源里有平台内容反馈指标
@@ -132,7 +108,31 @@
   PASS  代码: 发之前要点一下确认
   PASS  代码: 入口会先记批准
 
-OK: 523 项检查全部通过
+[58] 用户手册（六项齐全才算数）
+  PASS  用户手册: 有「安装」这一节
+  PASS  用户手册: 有「配置」这一节
+  PASS  用户手册: 有「使用」这一节
+  PASS  用户手册: 有「隐私」这一节
+  PASS  用户手册: 有「备份」这一节
+  PASS  用户手册: 有「故障排查」这一节
+  PASS  用户手册: 写清了当前已知限制
+  PASS  用户手册: 指得着开发调试指南
+  PASS  README: 指向用户手册
+  PASS  single-machine: 交付物清单指向用户手册
+
+[59] 贡献手册（规矩不能丢）
+  PASS  贡献手册: 写了「规范 + 守卫 + 实现」
+  PASS  贡献手册: 写了「判据要能反向验红」
+  PASS  贡献手册: 写了「每条提交必须自包含」
+  PASS  贡献手册: 写了「中文标识符」
+  PASS  贡献手册: 写了「注释写」
+  PASS  贡献手册: 写了「git commit -F」
+  PASS  贡献手册: 写了「clippy」
+  PASS  贡献手册: 写了「干净检出」
+  PASS  贡献手册: 指得着 SSOT
+  PASS  README: 指向贡献手册
+
+OK: 543 项检查全部通过
 ```
 
 ## rust-test.log
@@ -145,9 +145,9 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 9 tests
 test 保存步骤会推进当前步骤并落库 ... ok
 test 保存步骤要求步骤属于该任务 ... ok
-test 创建任务会落库 ... ok
 test 取消任务会记下取消状态 ... ok
 test 推进状态会落库 ... ok
+test 创建任务会落库 ... ok
 test 暂停任务会记下暂停状态 ... ok
 test 运行时错误能透出仓储失败 ... ok
 test 重试任务会计上重试次数 ... ok
@@ -289,7 +289,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-B8OdBKRM.css  [39m[1m[2m 28.96 kB[22m[1m[22m[2m │ gzip:   4.74 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-DHmBzMLK.js   [39m[1m[2m372.56 kB[22m[1m[22m[2m │ gzip: 112.12 kB[22m
-[32m✓ built in 1.65s[39m
+[32m✓ built in 1.80s[39m
 ```
 
 ## vitest.log
@@ -403,16 +403,16 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 231[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 232[2mms[22m[39m
  [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
  [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
  [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m27 passed[39m[22m[90m (27)[39m
 [2m      Tests [22m [1m[32m271 passed[39m[22m[90m (271)[39m
-[2m   Start at [22m 01:56:51
-[2m   Duration [22m 29.89s[2m (transform 822ms, setup 1.18s, collect 2.75s, tests 10.85s, environment 9.28s, prepare 2.31s)[22m
+[2m   Start at [22m 08:59:36
+[2m   Duration [22m 30.46s[2m (transform 821ms, setup 1.24s, collect 2.78s, tests 11.06s, environment 9.36s, prepare 2.45s)[22m
 
 ```
 
