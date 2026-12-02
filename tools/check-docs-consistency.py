@@ -3042,6 +3042,49 @@ def check_wechat_publish_contract(root: Path, files: dict[str, str], rep: Report
         rep.check(False, "代码: 存在 apps/desktop/src/components/drawers/ArtifactDrawer.tsx")
 
 
+def check_user_guide_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """用户手册得真的在，而且覆盖 V1.2 要求的六项。
+
+    依据 `v-people-single-machine-architecture-v1.2.md` §2 的交付物清单。
+
+    **这一条是治「假承诺」的**：交付物清单里「用户文档」勾着「已完成」，
+    仓库里却没有面向用户的文档——只有开发调试指南。清单勾的是完成度，
+    不是「大概会有」。
+    """
+    print("\n[58] 用户手册（六项齐全才算数）")
+    手册 = root / "docs" / "user-guide.md"
+    if 手册.exists():
+        内容 = 手册.read_text(encoding="utf-8")
+        for 项 in ("安装", "配置", "使用", "隐私", "备份", "故障排查"):
+            rep.check(
+                re.search(rf"^# \d+\. {re.escape(项)}", 内容, re.M) is not None,
+                f"用户手册: 有「{项}」这一节",
+                f"V1.2 §2 要求用户文档覆盖「{项}」",
+            )
+        rep.check(
+            "已知限制" in 内容,
+            "用户手册: 写清了当前已知限制",
+            "不说限制，用户会以为全是好的",
+        )
+        rep.check(
+            "ui-debugging-guide.md" in 内容,
+            "用户手册: 指得着开发调试指南",
+        )
+    else:
+        rep.check(False, "代码: 存在 docs/user-guide.md")
+
+    readme = files.get(README, "")
+    rep.check(
+        "docs/user-guide.md" in readme,
+        "README: 指向用户手册",
+    )
+    single = files.get(SINGLE, "")
+    rep.check(
+        "docs/user-guide.md" in single,
+        "single-machine: 交付物清单指向用户手册",
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -3115,6 +3158,7 @@ def main() -> int:
         check_executor_gates_contract(root, files, rep)
         check_executor_ui_contract(root, files, rep)
         check_wechat_publish_contract(root, files, rep)
+        check_user_guide_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
