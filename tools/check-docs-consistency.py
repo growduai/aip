@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -751,13 +752,14 @@ def check_upgrade_contract(files: dict[str, str], rep: Report) -> None:
 
 
 def check_topbar_contract(files: dict[str, str], rep: Report) -> None:
-    """顶栏入口契约：备份能点，帮助要说清真实原因。
+    """顶栏入口契约：备份能点，帮助能点。
 
-    顶栏的备份命令在 P6 就接上了（M6 的 `create_backup`）。
-    文档里如果还写着「顶栏「备份」入口 | 禁用」，那就是**假话**——
-    守卫要挡住这种过时描述。
+    顶栏的备份命令在 P6 就接上了（M6 的 `create_backup`），
+    帮助入口后来也把随包分发的用户手册接上了。
+    文档里如果还写着「顶栏「备份」入口 | 禁用」或说帮助是禁用态，
+    那就是**假话**——守卫要挡住这种过时描述。
     """
-    print("\n[20] 顶栏入口契约（备份能点，帮助说清真实原因）")
+    print("\n[20] 顶栏入口契约（备份能点，帮助也能点）")
     readme = files.get(README, "")
     guide = files.get(GUIDE, "")
 
@@ -769,8 +771,9 @@ def check_topbar_contract(files: dict[str, str], rep: Report) -> None:
         "命令早就接上了，不能还说它禁用",
     )
     rep.check(
-        "用户手册还没打包进应用" in guide,
-        "手册: 写明帮助入口的真实原因",
+        "顶栏「帮助」入口 | **已实现**" in guide,
+        "手册: 写明顶栏帮助入口已经能用",
+        "帮助入口能打开随包分发的用户手册，不能还说它是禁用态",
     )
 
 
@@ -3128,6 +3131,275 @@ def check_contributing_guide_contract(root: Path, files: dict[str, str], rep: Re
     )
 
 
+def 取按钮块(text: str, 名字: str) -> str:
+    """截取包含某个文字的 `<button>...</button>` 块。
+
+    为什么要专门截：**全文搜会骗人**。整个文件里只要有一处 `disabled`，
+    全文搜就命中了——可那可能是「备份」按钮的，不是「帮助」按钮的。
+    """
+    for 匹配 in re.finditer(r"<button\b.*?</button>", text, re.S):
+        if 名字 in 匹配.group(0):
+            return 匹配.group(0)
+    return ""
+
+
+def 检测手册写法(内容: str) -> list[str]:
+    """手册里用到的 Markdown 写法。
+
+    渲染器只认受控子集；用上了子集外的写法，界面上会**被悄悄丢掉**——
+    用户看到的就不是手册里写的东西。这里把用到的写法认出来，
+    交给守卫去比对渲染器的清单。
+    """
+    用到: list[str] = []
+
+    def 用(条件: bool, 写法: str) -> None:
+        if 条件 and 写法 not in 用到:
+            用到.append(写法)
+
+    用(bool(re.search(r"^#{1,6}\s", 内容, re.M)), "标题")
+    用(bool(re.search(r"^\s*[-*+]\s", 内容, re.M)), "无序列表")
+    用(bool(re.search(r"^\s*\d+[.)]\s", 内容, re.M)), "有序列表")
+    用(bool(re.search(r"^\|.*\|$", 内容, re.M)), "表格")
+    用("```" in 内容, "代码块")
+    用(bool(re.search(r"^>", 内容, re.M)), "引用")
+    用(bool(re.search(r"^(-{3,}|\*{3,}|_{3,})$", 内容, re.M)), "分隔线")
+    用(bool(re.search(r"\*\*[^*]+\*\*", 内容)), "行内粗体")
+    用(bool(re.search(r"`[^`]+`", 内容)), "行内代码")
+    用(bool(re.search(r"(?<!!)\[[^\]]+\]\([^)]+\)", 内容)), "链接")
+    # —— 下面是渲染器**不支持**的写法，用上了就得红 ——
+    用(bool(re.search(r"!\[[^\]]*\]\(", 内容)), "图片")
+    用(bool(re.search(r"<[a-zA-Z/][^>]*>", 内容)), "内嵌 HTML")
+    用(bool(re.search(r"^\s{2,}[-*+]\s", 内容, re.M)), "嵌套列表")
+    用(bool(re.search(r"^\s*[-*+]\s+\[[ xX]\]", 内容, re.M)), "任务列表")
+    用(bool(re.search(r"^\[[^\]]+\]:", 内容, re.M)), "引用式链接")
+    用(bool(re.search(r"\[\^", 内容)), "脚注")
+    return 用到
+
+
+def check_user_guide_packaging_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """用户手册得随应用打包，顶栏「帮助」得真能点开它。
+
+    依据 `ui.md` §2.3 的「帮助入口」与 `docs/user-guide.md` 这份交付物。
+
+    **盯的是「手册真的跟着应用走」**：打包配置里有它、后端有命令读它、
+    前端有服务与面板、顶栏那个按钮不是禁用态。少一环，手册就还是
+    「仓库里的一份文档」——装到用户机器上的应用里没有它。
+    """
+    print("\n[60] 用户手册随包分发（帮助入口能点开）")
+    手册相对路径 = "docs/user-guide.md"
+    手册路径 = root / 手册相对路径
+    手册真身 = 手册路径.resolve()
+
+    # —— 打包配置：手册进资源目录 ——
+    配置路径 = root / "apps" / "desktop" / "src-tauri" / "tauri.conf.json"
+    if 配置路径.exists():
+        try:
+            配置 = json.loads(配置路径.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as 错误:
+            rep.check(False, "代码: tauri.conf.json 是合法 JSON", str(错误))
+            配置 = {}
+        资源 = (配置.get("bundle") or {}).get("resources")
+        映射: dict[str, str] = {}
+        if isinstance(资源, dict):
+            映射 = {str(键): str(值) for 键, 值 in 资源.items()}
+        elif isinstance(资源, list):
+            映射 = {str(项): "" for 项 in 资源}
+        命中 = False
+        for 源, 目标 in 映射.items():
+            解析后 = (配置路径.parent / 源).resolve()
+            # **谁声称打包手册，谁就得指向真身**：看源或目标的文件名。
+            # 只看源的话，配置指向一个不存在的文件时，
+            # 报出来的会是笼统的「没把手册放进资源目录」，
+            # 看不出真正的问题是「那个文件根本不在」。
+            声称是手册 = (
+                Path(目标).name == "user-guide.md" or Path(源).name == "user-guide.md"
+            )
+            if not 声称是手册:
+                continue
+            rep.check(
+                解析后.exists(),
+                "代码: 打包配置里的手册文件真的在",
+                f"{源} 解析到 {解析后}，文件不在",
+            )
+            rep.check(
+                解析后 == 手册真身,
+                "代码: 打包配置指向的是仓库里那本手册",
+                f"{源} 解析到 {解析后}",
+            )
+            if 解析后 == 手册真身:
+                命中 = True
+                rep.check(
+                    目标 == "" or Path(目标).name == "user-guide.md",
+                    "代码: 手册在资源目录里的文件名是 user-guide.md",
+                    f"实际是 {目标}——后端按这个名字找文件",
+                )
+        rep.check(
+            命中,
+            "代码: 打包配置把用户手册放进资源目录",
+            "没进资源目录，打出来的应用里就没有手册",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/tauri.conf.json")
+
+    # —— 后端：命令读手册，且读的是同一本 ——
+    帮助源码 = root / "apps" / "desktop" / "src-tauri" / "src" / "help.rs"
+    if 帮助源码.exists():
+        内容 = 帮助源码.read_text(encoding="utf-8")
+        内嵌 = re.search(r'include_str!\("([^"]+)"\)', 内容)
+        rep.check(内嵌 is not None, "代码: 后端内嵌了手册正文")
+        if 内嵌 is not None:
+            解析后 = (帮助源码.parent / 内嵌.group(1)).resolve()
+            rep.check(
+                解析后 == 手册真身,
+                "代码: 内嵌的手册就是 docs/user-guide.md",
+                f"实际内嵌 {解析后}",
+            )
+        rep.check(
+            "pub fn read_user_guide_of(" in 内容,
+            "代码: 后端有读手册的命令",
+        )
+        rep.check(
+            'const 手册文件名: &str = "user-guide.md";' in 内容,
+            "代码: 后端按打包后的文件名找手册",
+            "文件名的约定要跟打包配置一致",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/help.rs")
+
+    # —— 命令得注册：定义了没注册就是死命令 ——
+    壳源码 = root / "apps" / "desktop" / "src-tauri" / "src" / "lib.rs"
+    if 壳源码.exists():
+        内容 = 壳源码.read_text(encoding="utf-8")
+        注册块 = ""
+        匹配 = re.search(r"invoke_handler\(tauri::generate_handler!\[(.*?)\]\)", 内容, re.S)
+        if 匹配 is not None:
+            注册块 = 匹配.group(1)
+        rep.check(
+            "help::read_user_guide" in 注册块,
+            "代码: read_user_guide 在命令清单里",
+            "定义了没注册，前端调不到",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/lib.rs")
+
+    # —— 契约与前端服务 ——
+    契约路径 = root / "apps" / "desktop" / "contract" / "help.json"
+    if 契约路径.exists():
+        try:
+            契约 = json.loads(契约路径.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as 错误:
+            rep.check(False, "代码: help.json 是合法 JSON", str(错误))
+            契约 = {}
+        rep.check(
+            契约.get("commands", {}).get("readUserGuide") == "read_user_guide",
+            "代码: 契约里写了 readUserGuide",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/contract/help.json")
+
+    服务路径 = root / "apps" / "desktop" / "src" / "services" / "help.ts"
+    if 服务路径.exists():
+        内容 = 服务路径.read_text(encoding="utf-8")
+        rep.check(
+            "export async function fetchUserGuide(" in 内容,
+            "代码: 前端有读手册的服务",
+        )
+        rep.check(
+            "invoke<UserGuide>(contract.commands.readUserGuide)" in 内容,
+            "代码: 前端服务真的调了契约里的命令",
+            "认的是调用点，不是 import——import 了不调等于没接",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/services/help.ts")
+
+    # —— 界面：面板在、按钮能点、点了确实打开手册 ——
+    面板路径 = root / "apps" / "desktop" / "src" / "components" / "help" / "UserGuidePanel.tsx"
+    if 面板路径.exists():
+        内容 = 面板路径.read_text(encoding="utf-8")
+        rep.check(
+            "fetchUserGuide(" in 内容,
+            "代码: 手册面板真的去读手册",
+        )
+        rep.check(
+            "dangerouslySetInnerHTML" not in 内容,
+            "代码: 手册正文不直接当 HTML 插进去",
+            "手册是 Markdown，转成 React 节点才安全",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/components/help/UserGuidePanel.tsx")
+
+    顶栏路径 = root / "apps" / "desktop" / "src" / "components" / "layout" / "TopBar.tsx"
+    if 顶栏路径.exists():
+        内容 = 顶栏路径.read_text(encoding="utf-8")
+        按钮 = 取按钮块(内容, "帮助")
+        rep.check(按钮 != "", "代码: 顶栏有帮助按钮")
+        if 按钮 != "":
+            rep.check(
+                "disabled" not in 按钮,
+                "代码: 帮助按钮不是禁用态",
+                "禁用态就等于没有入口",
+            )
+            rep.check("onClick" in 按钮, "代码: 帮助按钮点了有反应")
+            打开 = re.search(r"set([A-Za-z一-鿿][\w一-鿿]*)\(true\)", 按钮)
+            rep.check(
+                打开 is not None,
+                "代码: 帮助按钮点开的是面板状态",
+                "按钮点了得有个状态变化，否则点了等于没点",
+            )
+            if 打开 is not None:
+                rep.check(
+                    f"open={{{打开.group(1)}}}" in 内容,
+                    "代码: 帮助按钮打开的就是手册面板",
+                    "按钮点开了别的东西，就不是手册入口",
+                )
+        rep.check(
+            "<UserGuidePanel" in 内容,
+            "代码: 顶栏渲染了手册面板",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/components/layout/TopBar.tsx")
+
+    # —— 渲染器认不出的写法，手册不能用 ——
+    渲染器路径 = root / "apps" / "desktop" / "src" / "app" / "markdown.tsx"
+    if 渲染器路径.exists() and 手册路径.exists():
+        渲染器 = 渲染器路径.read_text(encoding="utf-8")
+        清单匹配 = re.search(r"export const 支持的写法 = \[(.*?)\]", 渲染器, re.S)
+        清单 = re.findall(r"'([^']+)'", 清单匹配.group(1)) if 清单匹配 else []
+        rep.check(len(清单) > 0, "代码: 渲染器声明了支持的写法清单")
+        手册内容 = 手册路径.read_text(encoding="utf-8")
+        for 写法 in 检测手册写法(手册内容):
+            rep.check(
+                写法 in 清单,
+                f"手册: 「{写法}」在渲染器支持的清单里",
+                "渲染器认不出的写法会被悄悄丢掉——用户看到的就不是手册",
+            )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/app/markdown.tsx")
+
+    # —— 文档别再说「手册没打包」「帮助是禁用态」——
+    readme = files.get(README, "")
+    guide = files.get(GUIDE, "")
+    手册文本 = 手册路径.read_text(encoding="utf-8") if 手册路径.exists() else ""
+    for 名称, 文本 in (("README", readme), ("调试手册", guide), ("用户手册", 手册文本)):
+        rep.check(
+            "用户手册还没打包进应用" not in 文本,
+            f"{名称}: 不再说手册没打包进应用",
+            "手册已经随包分发了，写着没打包就是假话",
+        )
+    rep.check(
+        "顶栏的「帮助」入口仍是禁用态" not in readme,
+        "README: 不再说帮助入口是禁用态",
+    )
+    rep.check(
+        "顶栏「帮助」入口 | 禁用" not in guide,
+        "调试手册: 不再说帮助入口是禁用的",
+    )
+    rep.check(
+        "随应用打包" in 手册文本,
+        "用户手册: 写明自己随应用打包",
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -3203,6 +3475,7 @@ def main() -> int:
         check_wechat_publish_contract(root, files, rep)
         check_user_guide_contract(root, files, rep)
         check_contributing_guide_contract(root, files, rep)
+        check_user_guide_packaging_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

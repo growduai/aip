@@ -2096,3 +2096,165 @@ body {
   color: var(--warning);
   font-size: var(--size-caption);
 }
+
+/* ---------- 用户手册面板（ui.md §2.3 帮助入口） ---------- */
+
+.user-guide {
+  position: fixed;
+  top: 32px;
+  right: 32px;
+  bottom: 32px;
+  left: 32px;
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  overflow: hidden;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  z-index: 21;
+}
+
+.user-guide-body {
+  display: flex;
+  flex: 1;
+  gap: 20px;
+  min-height: 0;
+}
+
+.user-guide-toc {
+  flex: 0 0 220px;
+  overflow: auto;
+  padding-right: 12px;
+  border-right: 1px solid var(--border);
+}
+
+.user-guide-toc ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.user-guide-toc-item {
+  margin: 4px 0;
+  font-size: var(--size-caption);
+}
+
+.user-guide-toc-level-2 {
+  padding-left: 12px;
+  color: var(--text-secondary);
+}
+
+.user-guide-toc-item a {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.user-guide-toc-item a:hover {
+  color: var(--accent);
+}
+
+.user-guide-content {
+  flex: 1;
+  overflow: auto;
+  padding-right: 8px;
+}
+
+.user-guide-source {
+  margin: 24px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
+.manual-body {
+  color: var(--text-primary);
+}
+
+.manual-heading {
+  margin: 20px 0 8px;
+  line-height: 1.35;
+}
+
+.manual-heading-1 {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--size-page-title);
+}
+
+.manual-heading-2 {
+  font-size: var(--size-region-title);
+}
+
+.manual-paragraph {
+  margin: 8px 0;
+  white-space: pre-wrap;
+}
+
+.manual-list {
+  margin: 8px 0;
+  padding-left: 22px;
+}
+
+.manual-list-item {
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
+
+.manual-code {
+  margin: 10px 0;
+  padding: 12px;
+  overflow: auto;
+  background: var(--bg-app);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: var(--size-caption);
+}
+
+.manual-code code {
+  font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+
+.manual-table {
+  width: 100%;
+  margin: 10px 0;
+  border-collapse: collapse;
+  font-size: var(--size-caption);
+}
+
+.manual-table th,
+.manual-table td {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.manual-table th {
+  background: var(--bg-panel-alt);
+}
+
+.manual-quote {
+  margin: 10px 0;
+  padding: 8px 14px;
+  border-left: 3px solid var(--accent);
+  background: var(--bg-panel-alt);
+  color: var(--text-secondary);
+}
+
+.manual-quote p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.manual-link-text {
+  color: var(--text-secondary);
+  border-bottom: 1px dashed var(--border);
+}
+
+.manual-divider {
+  margin: 18px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}

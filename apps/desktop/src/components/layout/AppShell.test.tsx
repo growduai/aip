@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAVIGATION } from '../../app/navigation';
 import { createBackup, fetchRestoreResult } from '../../services/backup';
 import { fetchInstanceInfo } from '../../services/instance';
+import { fetchUserGuide } from '../../services/help';
 import { publishPersona, savePersonaDraft } from '../../services/persona';
 import { completeSetup, fetchSetupStatus, renamePerson } from '../../services/setup';
 import { fetchArtifacts } from '../../services/studio';
@@ -47,6 +48,14 @@ vi.mock('../../services/persona', async (importOriginal) => {
   };
 });
 
+vi.mock('../../services/help', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/help')>();
+  return {
+    ...actual,
+    fetchUserGuide: vi.fn(),
+  };
+});
+
 vi.mock('../../services/studio', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/studio')>();
   return {
@@ -67,6 +76,7 @@ const completeMock = vi.mocked(completeSetup);
 const renameMock = vi.mocked(renamePerson);
 const draftMock = vi.mocked(savePersonaDraft);
 const publishMock = vi.mocked(publishPersona);
+const userGuideMock = vi.mocked(fetchUserGuide);
 
 describe('应用外壳', () => {
   beforeEach(() => {
@@ -219,7 +229,7 @@ describe('应用外壳', () => {
     expect(设置).toHaveAttribute('href', '/settings');
   });
 
-  it('备份入口能一键建备份，帮助入口仍标明真实原因', async () => {
+  it('备份入口能一键建备份，帮助入口能打开用户手册', async () => {
     fetchMock.mockResolvedValue(null);
     createBackupMock.mockResolvedValue({
       backup_id: 'backup-2026',
@@ -245,10 +255,16 @@ describe('应用外壳', () => {
     expect(createBackupMock).toHaveBeenCalled();
     expect(await screen.findByText(/备份已创建/)).toBeInTheDocument();
 
-    // 帮助还没打包进应用，理由要写真的那一条。
+    // 帮助能点开随应用打包的用户手册。
+    userGuideMock.mockResolvedValue({
+      title: 'v-people 用户手册',
+      markdown: '# 一、安装\n\n正文一段。\n',
+      source: '应用资源：/tmp/user-guide.md',
+    });
     const 帮助 = screen.getByRole('button', { name: '帮助' });
-    expect(帮助).toBeDisabled();
-    expect(帮助).toHaveAttribute('title', '用户手册还没打包进应用');
+    expect(帮助).not.toBeDisabled();
+    await userEvent.click(帮助);
+    expect(await screen.findByRole('heading', { level: 1, name: '一、安装' })).toBeInTheDocument();
   });
 
   it('备份失败时顶栏要说清原因', async () => {

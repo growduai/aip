@@ -12,6 +12,7 @@ pub mod diagnostics;
 pub mod governance;
 pub mod execution;
 pub mod executor;
+pub mod help;
 pub mod home;
 pub mod knowledge;
 pub mod memory;
@@ -357,6 +358,7 @@ pub fn run() {
             skill::save_skill_version,
             skill::toggle_skill,
             skill::list_skill_versions,
+            help::read_user_guide,
         ])
         .setup(|app| {
             // 一个应用实例对应一个独立的数据目录（kernel.md §11）。
