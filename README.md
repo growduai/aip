@@ -31,6 +31,8 @@
 | `v-people-single-machine-architecture-v1.2.md` | 产品约束：单机部署、数据目录、隐私 |
 | `docs/design-alignment-v1.0.md` | 跨文档裁定记录（裁定 C-01~C-20、待拍板 D-1~D-5） |
 | `docs/ui-debugging-guide.md` | 开发手册：环境准备、界面启动与调试流程（不是 SSOT） |
+| `docs/user-guide.md` | 用户手册：安装、配置、使用、隐私、备份、故障排查（不是 SSOT） |
+| `docs/contributing.md` | 参与贡献：规矩、流程、提交前自检清单（不是 SSOT） |
 | `docs/superpowers/specs/2026-11-30-ui-empowerment-redesign.md` | 设计提案：界面精简为「单一输入框 + 技能主线」（**未实施**，见下方说明） |
 | `docs/superpowers/specs/2026-11-30-ui-stage-a-prime-landing.md` | 落地文档：阶段 A′ 的结构定义、规范回写清单与守卫改法（**未实施**） |
 | `v-people-architecture-v1.0.md` | 历史参考，已降级为非 SSOT |

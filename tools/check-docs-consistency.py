@@ -3085,6 +3085,49 @@ def check_user_guide_contract(root: Path, files: dict[str, str], rep: Report) ->
     )
 
 
+def check_contributing_guide_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """贡献手册得在，而且规矩不能丢。
+
+    依据本仓库的既有做法：`kernel.md` §8.1 的分层约束、
+    `tools/check-docs-consistency.py` 的守卫惯例，以及「一条提交要能在
+    干净检出上独立跑通」这条自定的规矩。
+
+    **盯的都是规矩本身**：手册一改，这些条目不能悄悄消失——
+    规矩没了，守卫就会被人随便改到绿。
+    """
+    print("\n[59] 贡献手册（规矩不能丢）")
+    手册 = root / "docs" / "contributing.md"
+    if 手册.exists():
+        内容 = 手册.read_text(encoding="utf-8")
+        for 条目 in (
+            "规范 + 守卫 + 实现",
+            "判据要能反向验红",
+            "每条提交必须自包含",
+            "中文标识符",
+            "注释写",
+            "git commit -F",
+            "clippy",
+            "干净检出",
+        ):
+            rep.check(
+                条目 in 内容,
+                f"贡献手册: 写了「{条目}」",
+                "规矩不能悄悄消失——没了就会被人随便改到绿",
+            )
+        rep.check(
+            "kernel.md" in 内容 and "ui.md" in 内容,
+            "贡献手册: 指得着 SSOT",
+        )
+    else:
+        rep.check(False, "代码: 存在 docs/contributing.md")
+
+    readme = files.get(README, "")
+    rep.check(
+        "docs/contributing.md" in readme,
+        "README: 指向贡献手册",
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -3159,6 +3202,7 @@ def main() -> int:
         check_executor_ui_contract(root, files, rep)
         check_wechat_publish_contract(root, files, rep)
         check_user_guide_contract(root, files, rep)
+        check_contributing_guide_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
