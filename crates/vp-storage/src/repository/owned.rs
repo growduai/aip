@@ -8,9 +8,11 @@
 
 use std::path::Path;
 
+use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use vp_domain::artifact::{Artifact, Provenance};
 use vp_domain::conversation::{Conversation, Message};
+use vp_domain::executor::ExecutorApproval;
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent};
 use vp_domain::governance::{AuditEvent, ChangeProposal, Evaluation, ProposalStatus, ReleaseRecord};
 use vp_domain::knowledge::{
@@ -20,7 +22,8 @@ use vp_domain::knowledge::{
 use vp_domain::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
 use vp_domain::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use vp_domain::ports::{
-    ArtifactRepository, AuditRepository, ConversationRepository, EmbeddingRepository,
+    ApprovalRepository, ArtifactRepository, AuditRepository, ConversationRepository,
+    EmbeddingRepository,
     EvaluationRepository, FeedbackRepository, KnowledgeRepository, KnowledgeSearchRepository,
     MemoryRepository,
     PersonRepository, PersonaRepository, ProposalRepository, ReleaseRepository, RepositoryError,
@@ -38,7 +41,8 @@ use crate::repository::{
     SqliteKnowledgeRepository,
     SqliteKnowledgeSearchRepository, SqliteMemoryRepository, SqlitePersonaRepository,
     SqlitePersonRepository, SqliteProposalRepository, SqliteReleaseRepository,
-    SqliteSettingsRepository, SqliteSkillRepository, SqliteTaskRepository, SqliteToolRepository,
+    SqliteApprovalRepository, SqliteSettingsRepository, SqliteSkillRepository,
+    SqliteTaskRepository, SqliteToolRepository,
 };
 
 /// 自持连接的数字人仓储。
@@ -700,6 +704,45 @@ impl ReleaseRepository for OwnedReleaseRepository {
 
     fn list_releases(&self, person_id: &str) -> Result<Vec<ReleaseRecord>, RepositoryError> {
         SqliteReleaseRepository::new(&self.conn).list_releases(person_id)
+    }
+}
+
+/// 拥有数据库连接的批准仓储。
+#[derive(Debug)]
+pub struct OwnedApprovalRepository {
+    conn: Connection,
+}
+
+impl OwnedApprovalRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl ApprovalRepository for OwnedApprovalRepository {
+    fn save_approval(&self, approval: &ExecutorApproval) -> Result<(), RepositoryError> {
+        SqliteApprovalRepository::new(&self.conn).save_approval(approval)
+    }
+
+    fn find_unconsumed_approval(
+        &self,
+        person_id: &str,
+        channel_id: &str,
+        subject_id: &str,
+    ) -> Result<Option<ExecutorApproval>, RepositoryError> {
+        SqliteApprovalRepository::new(&self.conn)
+            .find_unconsumed_approval(person_id, channel_id, subject_id)
+    }
+
+    fn consume_approval(
+        &self,
+        approval_id: &str,
+        at: DateTime<Utc>,
+    ) -> Result<(), RepositoryError> {
+        SqliteApprovalRepository::new(&self.conn).consume_approval(approval_id, at)
     }
 }
 

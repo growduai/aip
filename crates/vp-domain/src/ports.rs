@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::artifact::{Artifact, Provenance};
 use crate::conversation::{Conversation, Message};
+use crate::executor::ExecutorApproval;
 use crate::expression_asset::{IdentityAsset, IdentityAssetKind};
 use crate::feedback::{FeedbackCategory, FeedbackEvent};
 use crate::governance::{
@@ -497,6 +498,29 @@ pub trait AuditRepository {
 
     /// 列出某个数字人的审计事件，按发生时间排列。
     fn list_events(&self, person_id: &str) -> Result<Vec<AuditEvent>, RepositoryError>;
+}
+
+/// 执行批准的仓储端口。
+///
+/// 批准是**一次性**的：用掉就不能再用——「批准发这一篇」不等于
+/// 「批准以后都发」（`kernel.md` §2.9.1）。
+pub trait ApprovalRepository {
+    /// 记一条批准。
+    fn save_approval(&self, approval: &ExecutorApproval) -> Result<(), RepositoryError>;
+
+    /// 找一条还没用掉的批准。
+    ///
+    /// 找不到就是没人点头——执行器要拦住它。
+    fn find_unconsumed_approval(
+        &self,
+        person_id: &str,
+        channel_id: &str,
+        subject_id: &str,
+    ) -> Result<Option<ExecutorApproval>, RepositoryError>;
+
+    /// 标记批准已用掉。
+    fn consume_approval(&self, approval_id: &str, at: DateTime<Utc>)
+        -> Result<(), RepositoryError>;
 }
 
 /// 发布记录端口。

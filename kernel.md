@@ -1365,7 +1365,7 @@ asset_id / asset_version / checksum
 | releases | 发布记录 |
 | audit_events | 审计事件 |
 
-### F. 能力和配置（7 张）
+### F. 能力和配置（8 张）
 
 | 表 | 职责 |
 |---|---|
@@ -1376,6 +1376,7 @@ asset_id / asset_version / checksum
 | capability_configs | 能力配置 |
 | tools | 工具注册：工具是什么、要什么权限、能不能用 |
 | tool_versions | 工具版本：某次执行用的是哪一版 |
+| executor_approvals | 执行批准：有人点头才能做的对外动作 |
 
 **`tools` 字段：**
 
@@ -1398,6 +1399,20 @@ tool_version_id / tool_id / version / created_at
 
 **执行上下文里的 `tool_versions` 记的是这次实际用到的工具与版本**，
 从注册表查。没有注册表就空着——宁可空着，也不要编一个版本号。
+
+**`executor_approvals` 字段：**
+
+```text
+approval_id / person_id / channel_id / subject_id
+approved_by / approved_at
+consumed_at                ← 用掉的时间；空 = 还没用
+```
+
+**批准是一次性的**：`consumed_at` 记下用掉的时间，用过的批准不能复用。
+批准「发这一篇」不等于「批准以后都发」——`subject_id` 就是「哪一件事」
+（产物标识、任务标识……）。
+
+找「还没用掉的批准」取最新一条：同一个人对同一件事点头多次，也就只够用一次。
 
 **注册表里停用的工具不注册进运行时**：「停用」得是真的停用，不能只是
 界面上写着一个停用、实际照跑。

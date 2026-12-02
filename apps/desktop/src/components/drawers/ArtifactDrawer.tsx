@@ -8,6 +8,7 @@ import {
   readArtifactContent,
 } from '../../services/studio';
 import { submitArtifactFeedback } from '../../services/evolution';
+import { approveAction, publishToWechat, 微信草稿通道 } from '../../services/executor';
 import type {
   Artifact,
   ArtifactContent,
@@ -53,6 +54,8 @@ export function ArtifactDrawer() {
   const [时间筛选, set时间筛选] = useState<'all' | '7d' | '30d'>('all');
   const [notice, setNotice] = useState('');
   const [编辑中, set编辑中] = useState(false);
+  /** 正在确认发布到公众号。确认之前不发。 */
+  const [确认发布中, set确认发布中] = useState(false);
   const [编辑内容, set编辑内容] = useState('');
   const [反馈已生成, set反馈已生成] = useState(false);
 
@@ -135,6 +138,24 @@ export function ArtifactDrawer() {
       set编辑内容('');
     } catch (错误) {
       setNotice(`提交反馈失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
+  }
+
+  /**
+   * 发到微信公众号的草稿箱。
+   *
+   * **先确认再发**：往外面的系统写东西是有副作用的动作，
+   * 人得点头（`kernel.md` §2.9.1）。批准是一次性的——发过这一篇，
+   * 不等于以后都能发。
+   */
+  async function 发到公众号(artifactId: string) {
+    setNotice('');
+    try {
+      await approveAction(微信草稿通道, artifactId, 'human:owner');
+      set确认发布中(false);
+      setNotice(await publishToWechat(artifactId));
+    } catch (错误) {
+      setNotice(`发到公众号失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
     }
   }
 
@@ -243,7 +264,28 @@ export function ArtifactDrawer() {
               >
                 编辑作品
               </button>
+              <button type="button" onClick={() => set确认发布中(true)}>
+                发到公众号
+              </button>
             </div>
+
+            {确认发布中 ? (
+              <div className="drawer-publish">
+                <p className="drawer-publish-note">
+                  这会把《{当前.title ?? '未命名'}》写进微信公众号的草稿箱——
+                  **草稿还在草稿箱里，发不发由你在公众号后台决定**。
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void 发到公众号(当前.artifact_id)}
+                >
+                  确认发到草稿箱
+                </button>
+                <button type="button" onClick={() => set确认发布中(false)}>
+                  算了
+                </button>
+              </div>
+            ) : null}
 
             {编辑中 ? (
               <div className="drawer-edit">

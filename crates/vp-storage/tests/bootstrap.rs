@@ -102,7 +102,7 @@ fn 再次启动后表结构不被重复应用() {
     ensure_instance(&root, "Growdu").expect("再次初始化");
 
     let conn = open_database(&root.join("data/vpeople.sqlite")).expect("打开数据库");
-    assert_eq!(user_tables(&conn).len(), 33, "重复启动不得产生额外表");
+    assert_eq!(user_tables(&conn).len(), 34, "重复启动不得产生额外表");
 }
 
 #[test]

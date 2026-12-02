@@ -1743,6 +1743,26 @@ body {
   color: var(--success);
 }
 
+/* 发到公众号的确认：有副作用的动作，人得点头。 */
+.drawer-publish {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm, 8px);
+  background: var(--bg-panel-alt);
+}
+
+.drawer-publish-note {
+  margin: 0 0 8px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.drawer-publish button {
+  margin-right: 8px;
+}
+
 /* ============================================================
    首页工作台（ui.md §4.1）
    ============================================================ */

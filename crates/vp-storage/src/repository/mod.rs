@@ -4,6 +4,7 @@
 
 pub mod artifact;
 pub mod conversation;
+pub mod executor;
 pub mod embedding;
 pub mod feedback;
 pub mod governance;
@@ -27,11 +28,13 @@ pub use feedback::SqliteFeedbackRepository;
 pub use governance::{
     SqliteAuditRepository, SqliteEvaluationRepository, SqliteReleaseRepository,
 };
+pub use executor::SqliteApprovalRepository;
 pub use identity_asset::FileIdentityAssetRepository;
 pub use knowledge::SqliteKnowledgeRepository;
 pub use memory::SqliteMemoryRepository;
 pub use owned::{
-    OwnedArtifactRepository, OwnedAuditRepository, OwnedConversationRepository,
+    OwnedApprovalRepository, OwnedArtifactRepository, OwnedAuditRepository,
+    OwnedConversationRepository,
     OwnedEmbeddingRepository, OwnedEvaluationRepository, OwnedFeedbackRepository,
     OwnedKnowledgeRepository,
     OwnedKnowledgeSearchRepository, OwnedMemoryRepository, OwnedPersonaRepository,

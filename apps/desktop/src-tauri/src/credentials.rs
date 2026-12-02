@@ -20,6 +20,11 @@
 //! [minimax.embedding]
 //! base_url = "https://api.minimax.io/v1/embeddings"
 //! model = "embo-01"
+//!
+//! [wechat]
+//! app_id = "wx..."
+//! app_secret = "..."
+//! thumb_media_id = "..."   # 封面素材：在公众号后台上传一次
 //! ```
 //!
 //! **权限**：文件应当只有本人可读（`chmod 600`）。别人能读的文件里
@@ -64,12 +69,32 @@ pub struct 供应方凭据 {
     pub embedding: 嵌入凭据,
 }
 
+/// 微信公众号的凭据。
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct 微信凭据 {
+    /// 公众号的 AppID。
+    #[serde(default)]
+    pub app_id: Option<String>,
+    /// 公众号的 AppSecret。
+    #[serde(default)]
+    pub app_secret: Option<String>,
+    /// 封面素材的 media_id。
+    ///
+    /// 草稿必须有封面（微信的 `draft/add` 要求 `thumb_media_id`）。
+    /// 用户在公众号后台上传一次封面，把 media_id 配进来。
+    #[serde(default)]
+    pub thumb_media_id: Option<String>,
+}
+
 /// 读到的全部凭据。
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct 凭据 {
     /// MiniMax 的凭据。
     #[serde(default)]
     pub minimax: 供应方凭据,
+    /// 微信公众号的凭据。
+    #[serde(default)]
+    pub wechat: 微信凭据,
 }
 
 /// 凭据文件默认位置。

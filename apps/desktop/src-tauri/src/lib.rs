@@ -11,6 +11,7 @@ pub mod credentials;
 pub mod diagnostics;
 pub mod governance;
 pub mod execution;
+pub mod executor;
 pub mod home;
 pub mod knowledge;
 pub mod memory;
@@ -34,7 +35,7 @@ use vp_provider::MockProvider;
 use vp_storage::bootstrap::{database_path, ensure_instance, InstanceInfo};
 use vp_storage::instance_lock::InstanceLock;
 use vp_storage::repository::{
-    FileIdentityAssetRepository, OwnedArtifactRepository, OwnedAuditRepository,
+    FileIdentityAssetRepository, OwnedArtifactRepository, OwnedApprovalRepository, OwnedAuditRepository,
     OwnedConversationRepository, OwnedEmbeddingRepository, OwnedEvaluationRepository,
     OwnedFeedbackRepository, OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository,
     OwnedMemoryRepository,
@@ -94,6 +95,8 @@ pub struct AppState {
     pub evaluations: Mutex<OwnedEvaluationRepository>,
     /// 审计事件仓储。
     pub audits: Mutex<OwnedAuditRepository>,
+    /// 执行批准仓储：有人点头才能做的对外动作。
+    pub approvals: Mutex<OwnedApprovalRepository>,
     /// 发布记录仓储。
     pub releases: Mutex<OwnedReleaseRepository>,
     /// 模型供应方。
@@ -179,6 +182,9 @@ impl AppState {
         skill::种下内置技能(&skills).map_err(StorageError::InvalidData)?;
         // 工具也得注册：技能的工作流引用工具，工具得在注册表里。
         vp_application::services::tool::种下内置工具(&tools).map_err(StorageError::InvalidData)?;
+        // 发布通道也要在注册表里：执行器的权限闸查的就是它。
+        // 它不进内置工具目录——技能的工作流引用它会被早失败拦下。
+        executor::种下发布通道(&tools).map_err(StorageError::InvalidData)?;
 
         Ok(Self {
             instance,
@@ -198,6 +204,7 @@ impl AppState {
             proposals: Mutex::new(OwnedProposalRepository::open(&db_path)?),
             evaluations: Mutex::new(OwnedEvaluationRepository::open(&db_path)?),
             audits: Mutex::new(OwnedAuditRepository::open(&db_path)?),
+            approvals: Mutex::new(OwnedApprovalRepository::open(&db_path)?),
             releases: Mutex::new(OwnedReleaseRepository::open(&db_path)?),
             provider: MockProvider::new(),
             text_provider: provider::选文本供应方从(&settings, &环境, &凭据),
@@ -281,6 +288,8 @@ pub fn run() {
             tool::list_tools,
             tool::toggle_tool,
             tool::list_tool_versions,
+            executor::approve_executor_action,
+            executor::publish_to_wechat,
             governance::list_governance_evaluations,
             governance::list_governance_releases,
             governance::rollback_governance_release,

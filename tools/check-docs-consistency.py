@@ -60,7 +60,7 @@ MEMORY_TYPES = [
     "preference", "experience", "project", "context", "interaction", "reflection",
 ]
 PERSONA_ASSETS = ["identity", "tone", "stance", "taste"]
-EXPECTED_TABLE_COUNT = 33
+EXPECTED_TABLE_COUNT = 34
 EXPECTED_NAV_PAGES = 8
 
 
@@ -2804,6 +2804,31 @@ def check_executor_gates_contract(root: Path, files: dict[str, str], rep: Report
         "kernel.md: 写明对外做事要单独授权",
     )
 
+    # 发布通道在注册表里（权限闸查它），但不在内置工具目录里
+    # （技能的工作流引用它会被早失败拦下）。
+    目录 = root / "crates" / "vp-domain" / "src" / "skill" / "tool.rs"
+    if 目录.exists():
+        内容 = 目录.read_text(encoding="utf-8")
+        目录块 = 内容[内容.find("pub const 内置工具目录"):]
+        rep.check(
+            "微信公众号工具名" not in 目录块,
+            "代码: 发布通道不在内置工具目录里",
+            "技能的工作流引用它会被早失败拦下——发布是产物级动作",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/skill/tool.rs")
+
+    桌面执行器 = root / "apps" / "desktop" / "src-tauri" / "src" / "executor.rs"
+    if 桌面执行器.exists():
+        内容 = 桌面执行器.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 种下发布通道" in 内容,
+            "代码: 启动时把发布通道种进注册表",
+            "执行器的权限闸查的就是注册表——不在里面就发不了",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/executor.rs")
+
     执行器 = root / "crates" / "vp-application" / "src" / "services" / "executor.rs"
     if 执行器.exists():
         内容 = 执行器.read_text(encoding="utf-8")
@@ -2813,7 +2838,7 @@ def check_executor_gates_contract(root: Path, files: dict[str, str], rep: Report
                 f"代码: 执行器有「{闸}」",
             )
         rep.check(
-            "self.记审计(&主体, &结果);" in 内容,
+            "self.记审计(&数字人, &主体, &结果);" in 内容,
             "代码: 审计在成败两条路上都走",
             "只记成功等于没记——出事查不到",
         )
@@ -2880,7 +2905,7 @@ def check_executor_ui_contract(root: Path, files: dict[str, str], rep: Report) -
         "ui.md: 写明执行通道要标出来",
     )
     rep.check(
-        "第一批只有只读的「浏览网页」通道" in ui,
+        "第一批是「浏览网页」与「公众号草稿箱」" in ui,
         "ui.md: 写明第一批有哪些通道",
         "不写清楚就成了「什么都有」——那是假的",
     )
@@ -2898,6 +2923,123 @@ def check_executor_ui_contract(root: Path, files: dict[str, str], rep: Report) -
         )
     else:
         rep.check(False, "代码: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
+
+
+def check_wechat_publish_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """公众号发布这条链：通道、批准、入口都要在。
+
+    依据 `kernel.md` §2.9.1 与 §6.1。
+
+    盯四件事：
+
+    - **通道存在**：有对外的公众号草稿通道，权限是 publish
+    - **批准是有记录的**：批准落自己的表，一次性的
+    - **批准是必需的**：执行器没有批准就不放行
+    - **入口在界面上**：作品上有「发到公众号」，且**先确认再发**
+    """
+    print("\n[57] 公众号发布（通道、批准、入口）")
+    kernel = files.get(KERNEL, "")
+
+    表清单 = section_body(kernel, "## 6.1 核心实体", "## 6.2 核心实体关系")
+    rep.check(
+        "| executor_approvals |" in 表清单,
+        "kernel.md: 表清单里有执行批准表",
+        "认的是 §6.1 的清单块——字段说明里也会提到表名",
+    )
+    rep.check(
+        "**批准是一次性的**" in kernel,
+        "kernel.md: 写明批准是一次性的",
+        "批准「发这一篇」不等于「批准以后都发」",
+    )
+
+    通道 = root / "crates" / "vp-executor-runtime" / "src" / "wechat.rs"
+    if 通道.exists():
+        内容 = 通道.read_text(encoding="utf-8")
+        rep.check(
+            '&["publish"]' in 内容,
+            "代码: 公众号通道要的是发布权限",
+        )
+        rep.check(
+            "fn 需人工确认(&self) -> bool {\n        // 写进草稿箱就是外部副作用——用户得点头。" in 内容,
+            "代码: 公众号通道声明要人点头",
+        )
+        rep.check(
+            "cgi-bin/draft/add" in 内容,
+            "代码: 只用 draft/add 建草稿",
+            "draft/update 会被 WAF 拦",
+        )
+        rep.check(
+            "&secret={}" in 内容 and "appsecret=" not in 内容,
+            "代码: 取 token 用 secret 参数",
+            "用 appsecret 微信会报 41004；`secret={}` 也是 `appsecret={}` 的子串，得带 & 前缀",
+        )
+        rep.check(
+            "access_token={}" in 内容,
+            "代码: access_token 放 query",
+            "放 body 微信会报 41001",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-executor-runtime/src/wechat.rs")
+
+    # 发布通道在注册表里（权限闸查它），但不在内置工具目录里
+    # （技能的工作流引用它会被早失败拦下）。
+    目录 = root / "crates" / "vp-domain" / "src" / "skill" / "tool.rs"
+    if 目录.exists():
+        内容 = 目录.read_text(encoding="utf-8")
+        目录块 = 内容[内容.find("pub const 内置工具目录"):]
+        rep.check(
+            "微信公众号工具名" not in 目录块,
+            "代码: 发布通道不在内置工具目录里",
+            "技能的工作流引用它会被早失败拦下——发布是产物级动作",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/skill/tool.rs")
+
+    桌面执行器 = root / "apps" / "desktop" / "src-tauri" / "src" / "executor.rs"
+    if 桌面执行器.exists():
+        内容 = 桌面执行器.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 种下发布通道" in 内容,
+            "代码: 启动时把发布通道种进注册表",
+            "执行器的权限闸查的就是注册表——不在里面就发不了",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/executor.rs")
+
+    执行器 = root / "crates" / "vp-application" / "src" / "services" / "executor.rs"
+    if 执行器.exists():
+        内容 = 执行器.read_text(encoding="utf-8")
+        rep.check(
+            "pub struct 批准确认闸" in 内容,
+            "代码: 有从批准表里找批准的闸",
+        )
+        rep.check(
+            "consume_approval" in 内容,
+            "代码: 执行成功后把批准用掉",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/executor.rs")
+
+    抽屉 = (
+        root / "apps" / "desktop" / "src" / "components" / "drawers" / "ArtifactDrawer.tsx"
+    )
+    if 抽屉.exists():
+        内容 = 抽屉.read_text(encoding="utf-8")
+        rep.check(
+            "发到公众号" in 内容,
+            "代码: 作品上有发到公众号的入口",
+        )
+        rep.check(
+            "确认发到草稿箱" in 内容,
+            "代码: 发之前要点一下确认",
+            "有副作用的动作不能一点就发",
+        )
+        rep.check(
+            "await approveAction(" in 内容,
+            "代码: 入口会先记批准",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/components/drawers/ArtifactDrawer.tsx")
 
 
 def main() -> int:
@@ -2972,6 +3114,7 @@ def main() -> int:
         check_executor_contract(root, files, rep)
         check_executor_gates_contract(root, files, rep)
         check_executor_ui_contract(root, files, rep)
+        check_wechat_publish_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

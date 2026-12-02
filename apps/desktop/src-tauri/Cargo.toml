@@ -19,6 +19,7 @@ tauri = { version = "2", features = [] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 vp-application = { workspace = true }
+vp-executor-runtime = { workspace = true }
 vp-domain = { workspace = true }
 vp-provider = { workspace = true }
 vp-persona-runtime = { workspace = true }

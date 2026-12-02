@@ -1,6 +1,6 @@
 //! SQLite schema 与迁移执行器的集成测试。
 //!
-//! 对应 `kernel.md` §6.1（33 张核心表）与 §6.2（ER 关系），
+//! 对应 `kernel.md` §6.1（34 张核心表）与 §6.2（ER 关系），
 //! 以及 `v-people-single-machine-architecture-v1.2.md` §6.1（数据库原则）。
 
 use std::collections::BTreeSet;
@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use vp_storage::sqlite::{
     migrations,apply_migrations, open_database, user_tables};
 
-/// kernel.md §6.1 规定的核心表全集，33 张。
+/// kernel.md §6.1 规定的核心表全集，34 张。
 const EXPECTED_TABLES: &[&str] = &[
     // A. 实例和人格（5）
     "app_meta",
@@ -49,6 +49,7 @@ const EXPECTED_TABLES: &[&str] = &[
     "capability_configs",
     "tools",
     "tool_versions",
+    "executor_approvals",
 ];
 
 fn 临时数据库() -> (tempfile::TempDir, rusqlite::Connection) {
@@ -58,7 +59,7 @@ fn 临时数据库() -> (tempfile::TempDir, rusqlite::Connection) {
 }
 
 #[test]
-fn 迁移后恰好有三十三张用户表() {
+fn 迁移后恰好有三十四张用户表() {
     let (_dir, conn) = 临时数据库();
     apply_migrations(&conn).expect("执行迁移");
 

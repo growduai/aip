@@ -6,7 +6,9 @@
 //! 这一层不碰存储，也不碰界面。
 
 pub mod channel;
+pub mod wechat;
 pub mod web;
 
 pub use channel::{执行通道, 通道错误};
+pub use wechat::{微信文章, 微信配置, 微信公众号通道};
 pub use web::{浏览网页通道, 网页抓取配置};

@@ -276,7 +276,7 @@ v-people-instance/
 6. 任务、反馈、审计和版本记录需要持久化。
 7. 备份时使用 SQLite Backup API 或一致性快照流程，不能只在数据库运行时随意复制主 `.sqlite` 文件而忽略 WAL。
 
-### 6.2 核心表（31 张）
+### 6.2 核心表（32 张）
 
 字段级定义以 `kernel.md` §6.1 为准，本节只规定表清单。
 
@@ -287,7 +287,7 @@ v-people-instance/
 | **C. 记忆** | `memory_items` `memory_events` `memory_snapshots` `memory_sources` |
 | **D. 任务与表达** | `tasks` `task_steps` `task_contexts` `conversations` `messages` `artifacts` `provenance` |
 | **E. 治理和反馈** | `feedback_events` `change_proposals` `evaluations` `releases` `audit_events` |
-| **F. 能力和配置** | `provider_configs` `model_profiles` `skills` `skill_versions` `capability_configs` `tools` `tool_versions` |
+| **F. 能力和配置** | `provider_configs` `model_profiles` `skills` `skill_versions` `capability_configs` `tools` `tool_versions` `executor_approvals` |
 
 ### 6.3 核心表关系
 

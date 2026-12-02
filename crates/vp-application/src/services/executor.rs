@@ -11,8 +11,11 @@
 use std::time::Duration;
 
 use vp_agent_runtime::{Tool, ToolContext, ToolError, ToolOutput};
+use vp_domain::executor::ExecutorApproval;
 use vp_domain::governance::AuditEvent;
-use vp_domain::ports::{AuditRepository, RepositoryError, SkillRepository, ToolRepository};
+use vp_domain::ports::{
+    ApprovalRepository, AuditRepository, RepositoryError, SkillRepository, ToolRepository,
+};
 use vp_executor_runtime::{执行通道, 通道错误};
 
 /// 执行器错误。
@@ -79,8 +82,75 @@ impl From<通道错误> for 执行器错误 {
 /// **一律跑不了**（见 [`执行器工具::过确认闸`]）：有副作用的动作不能因为
 /// 「还没做确认界面」就先放过去。
 pub trait 确认闸 {
-    /// 这个通道在这次执行里批准了吗。
-    fn 已批准(&self, 通道名: &str, 主体: &str) -> bool;
+    /// 这个通道对这件事批准了吗。
+    ///
+    /// * `数字人`：谁家的数字人
+    /// * `通道名`：要走的通道
+    /// * `主体`：哪一件事（产物标识、任务标识……）
+    fn 已批准(&self, 数字人: &str, 通道名: &str, 主体: &str) -> bool;
+}
+
+/// 从批准表里找批准的确认闸。
+///
+/// **批准是一次性的**（`kernel.md` §2.9.1）：执行成功后会把找到的批准
+/// 用掉，用过就不能再批同一件事。
+pub struct 批准确认闸<'a> {
+    批准: &'a dyn ApprovalRepository,
+}
+
+impl<'a> 批准确认闸<'a> {
+    /// 绑定批准仓储。
+    pub fn new(批准: &'a dyn ApprovalRepository) -> Self {
+        Self { 批准 }
+    }
+}
+
+impl 确认闸 for 批准确认闸<'_> {
+    fn 已批准(&self, 数字人: &str, 通道名: &str, 主体: &str) -> bool {
+        // 读不出来就当没人点头——宁可拦住，也不要因为一次读不到
+        // 就把有副作用的动作放过去。
+        matches!(
+            self.批准
+                .find_unconsumed_approval(数字人, 通道名, 主体),
+            Ok(Some(_))
+        )
+    }
+}
+
+/// 记一条批准。
+///
+/// 返回批准标识——执行成功后要拿它把批准用掉。
+pub fn 记批准(
+    批准仓储: &dyn ApprovalRepository,
+    数字人: &str,
+    通道名: &str,
+    主体: &str,
+    谁批的: &str,
+) -> Result<String, RepositoryError> {
+    let 标识 = format!("approval-{}", uuid::Uuid::new_v4());
+    let 批准 = ExecutorApproval::new(
+        标识.clone(),
+        数字人,
+        通道名,
+        主体,
+        谁批的,
+        chrono::Utc::now(),
+    );
+    批准仓储.save_approval(&批准)?;
+    Ok(标识)
+}
+
+/// 发布通道提供者。
+///
+/// 凭据在桌面层（凭据文件、钥匙串），应用层不读文件——所以这里是个
+/// 接口，具体实现由组合根给。
+///
+/// **通道会被注册进运行时**：技能的工作流可以引用它们，但确认闸会拦住
+/// 有副作用的动作（没有针对这件事的批准就跑不了）。不注册的话，
+/// 技能的工作流引用了它要到运行时才炸——太晚了。
+pub trait 发布通道提供者 {
+    /// 产出要注册进运行时的发布通道。
+    fn 通道(&self) -> Vec<(String, Box<dyn 执行通道>)>;
 }
 
 /// 执行器工具：让智能体运行时能调执行通道。
@@ -98,6 +168,8 @@ pub struct 执行器工具<'a> {
     审计: Option<&'a dyn AuditRepository>,
     /// 人工确认闸。没有它，声明了确认的通道跑不了。
     批准: Option<&'a dyn 确认闸>,
+    /// 批准仓储：执行成功后把批准用掉。
+    批准仓储: Option<&'a dyn ApprovalRepository>,
     /// 时限上限：通道声明的时限不能超过它。
     时限上限: Duration,
 }
@@ -111,6 +183,7 @@ impl<'a> 执行器工具<'a> {
             技能: None,
             审计: None,
             批准: None,
+            批准仓储: None,
             时限上限: Duration::from_secs(30),
         }
     }
@@ -136,6 +209,12 @@ impl<'a> 执行器工具<'a> {
     /// 挂上人工确认闸。
     pub fn with_approval(mut self, 批准: &'a dyn 确认闸) -> Self {
         self.批准 = Some(批准);
+        self
+    }
+
+    /// 挂上批准仓储（执行成功后把批准用掉）。
+    pub fn with_approvals(mut self, 批准仓储: &'a dyn ApprovalRepository) -> Self {
+        self.批准仓储 = Some(批准仓储);
         self
     }
 
@@ -222,21 +301,38 @@ impl<'a> 执行器工具<'a> {
     ///
     /// 通道声明了有外部副作用，就得有人点头。**确认闸没就绪时一律拒绝**——
     /// 有副作用的动作不能因为「还没做确认界面」就先放过去。
-    fn 过确认闸(&self, 主体: &str) -> Result<(), 执行器错误> {
+    ///
+    /// 返回用掉的批准标识：执行成功后要把这条批准标成用掉，
+    /// 下次再要发同一件事，得重新点头。
+    fn 过确认闸(
+        &self,
+        数字人: &str,
+        主体: &str,
+    ) -> Result<Option<String>, 执行器错误> {
         if !self.通道.需人工确认() {
-            return Ok(());
+            return Ok(None);
         }
         let Some(闸) = self.批准 else {
             return Err(执行器错误::NeedsApproval {
                 name: self.通道.名称().to_string(),
             });
         };
-        if !闸.已批准(self.通道.名称(), 主体) {
+        if !闸.已批准(数字人, self.通道.名称(), 主体) {
             return Err(执行器错误::NeedsApproval {
                 name: self.通道.名称().to_string(),
             });
         }
-        Ok(())
+        // 找到哪条批准，用掉的就是哪条。
+        let 标识 = self
+            .批准仓储
+            .and_then(|仓储| {
+                仓储
+                    .find_unconsumed_approval(数字人, self.通道.名称(), 主体)
+                    .ok()
+                    .flatten()
+            })
+            .map(|批准| 批准.approval_id);
+        Ok(标识)
     }
 
     /// 超时这一道闸。
@@ -257,7 +353,7 @@ impl<'a> 执行器工具<'a> {
     /// 留一条审计。
     ///
     /// **成败都留**：没留痕的对外动作等于没发生过。
-    fn 记审计(&self, 主体: &str, 结果: &Result<String, 执行器错误>) {
+    fn 记审计(&self, 数字人: &str, 主体: &str, 结果: &Result<String, 执行器错误>) {
         let Some(仓储) = self.审计 else {
             return;
         };
@@ -267,13 +363,16 @@ impl<'a> 执行器工具<'a> {
         ) else {
             return;
         };
-        事件.person_id = Some(主体.to_string());
+        事件.person_id = Some(数字人.to_string());
         事件.target = Some(self.通道.名称().to_string());
-        事件.detail = Some(match 结果 {
-            Ok(输出) => format!("成功：{}", 摘要(输出)),
-            Err(错误) => format!("失败：{错误}"),
-        });
-        事件.actor = Some(主体.to_string());
+        事件.detail = Some(format!(
+            "主体 {主体}：{}",
+            match 结果 {
+                Ok(输出) => format!("成功：{}", 摘要(输出)),
+                Err(错误) => format!("失败：{错误}"),
+            }
+        ));
+        事件.actor = Some(数字人.to_string());
         // 审计写不进去不该把执行本身拖垮——但也不该装作写成功了。
         let _ = 仓储.append_event(&事件);
     }
@@ -289,7 +388,8 @@ impl<'a> Tool<'a> for 执行器工具<'a> {
         input: &str,
         context: &ToolContext<'_>,
     ) -> Result<ToolOutput, ToolError> {
-        let 主体 = context.request.person_id.clone();
+        let 数字人 = context.request.person_id.clone();
+        let 主体 = 主体标识(input, context);
         let 调用技能: Vec<String> = context
             .request
             .skill_versions
@@ -299,12 +399,17 @@ impl<'a> Tool<'a> for 执行器工具<'a> {
 
         let 结果 = (|| {
             self.过权限闸(&调用技能)?;
-            self.过确认闸(&主体)?;
+            let 批准标识 = self.过确认闸(&数字人, &主体)?;
             self.过时限闸()?;
-            self.通道.执行(input).map_err(执行器错误::from)
+            let 输出 = self.通道.执行(input).map_err(执行器错误::from)?;
+            // 批准用掉：一次性的。发过这一篇，不等于以后都能发。
+            if let (Some(标识), Some(仓储)) = (批准标识, self.批准仓储) {
+                let _ = 仓储.consume_approval(&标识, chrono::Utc::now());
+            }
+            Ok(输出)
         })();
 
-        self.记审计(&主体, &结果);
+        self.记审计(&数字人, &主体, &结果);
 
         match 结果 {
             Ok(输出) => Ok(ToolOutput {
@@ -317,6 +422,22 @@ impl<'a> Tool<'a> for 执行器工具<'a> {
             }),
         }
     }
+}
+
+/// 从输入里取主体标识。
+///
+/// 通道的输入是 JSON 时，`subject_id` 就是「哪一件事」——
+/// 批准是对着它点的，没点错别的。没有就用任务标识。
+fn 主体标识(输入: &str, 上下文: &ToolContext<'_>) -> String {
+    serde_json::from_str::<serde_json::Value>(输入.trim())
+        .ok()
+        .and_then(|值| {
+            值.get("subject_id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| 上下文.request.task_id.clone())
 }
 
 /// 审计里的输出摘要：只留头一点，别把整页正文塞进审计表。

@@ -13,12 +13,18 @@ import {
   readArtifactContent,
 } from '../../services/studio';
 import { submitArtifactFeedback } from '../../services/evolution';
+import { approveAction, publishToWechat } from '../../services/executor';
 import type { Artifact, ArtifactContent, Provenance } from '../../services/model';
 import { ArtifactDrawer } from './ArtifactDrawer';
 
 vi.mock('../../services/evolution', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/evolution')>();
   return { ...actual, submitArtifactFeedback: vi.fn() };
+});
+
+vi.mock('../../services/executor', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/executor')>();
+  return { ...actual, approveAction: vi.fn(), publishToWechat: vi.fn() };
 });
 
 vi.mock('../../services/studio', async (importOriginal) => {
@@ -37,6 +43,8 @@ const artifactFeedbackMock = vi.mocked(submitArtifactFeedback);
 const provenanceMock = vi.mocked(fetchProvenance);
 const contentMock = vi.mocked(readArtifactContent);
 const exportMock = vi.mocked(exportArtifact);
+const approveMock = vi.mocked(approveAction);
+const publishMock = vi.mocked(publishToWechat);
 
 function 产物(overrides: Partial<Artifact> = {}): Artifact {
   return {
@@ -315,5 +323,70 @@ describe('作品抽屉的编辑', () => {
     expect(
       await screen.findByText('反馈已生成，原作品没有被改写。'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('发到公众号', () => {
+  it('先确认再发，确认之前不调用发布', async () => {
+    artifactsMock.mockResolvedValue([产物()]);
+    contentMock.mockResolvedValue({
+      artifact_id: 'art-1',
+      modality: 'text',
+      mime_type: 'text/plain',
+      path: '/tmp/art-1.txt',
+      size_bytes: 10,
+      text: '正文',
+      data_base64: null,
+    });
+
+    render(
+      <ArtifactDrawerProvider>
+        <触发器 />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+    await userEvent.click(await screen.findByRole('button', { name: '发到公众号' }));
+
+    // 确认之前什么都不该发生。
+    expect(approveMock).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
+
+    await userEvent.click(await screen.findByRole('button', { name: '确认发到草稿箱' }));
+
+    await waitFor(() => {
+      expect(approveMock).toHaveBeenCalledWith('wechat.draft', 'art-1', 'human:owner');
+    });
+    expect(publishMock).toHaveBeenCalledWith('art-1');
+  });
+
+  it('发布失败要把原因说清楚', async () => {
+    artifactsMock.mockResolvedValue([产物()]);
+    contentMock.mockResolvedValue({
+      artifact_id: 'art-1',
+      modality: 'text',
+      mime_type: 'text/plain',
+      path: '/tmp/art-1.txt',
+      size_bytes: 10,
+      text: '正文',
+      data_base64: null,
+    });
+    publishMock.mockRejectedValue(new Error('没配微信公众号凭据'));
+
+    render(
+      <ArtifactDrawerProvider>
+        <触发器 />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+    await userEvent.click(await screen.findByRole('button', { name: '发到公众号' }));
+    await userEvent.click(await screen.findByRole('button', { name: '确认发到草稿箱' }));
+
+    expect(await screen.findByText(/没配微信公众号凭据/)).toBeInTheDocument();
   });
 });

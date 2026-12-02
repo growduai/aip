@@ -1,0 +1,9 @@
+{
+  "commands": {
+    "approve": "approve_executor_action",
+    "publishToWechat": "publish_to_wechat"
+  },
+  "channels": {
+    "wechatDraft": "wechat.draft"
+  }
+}

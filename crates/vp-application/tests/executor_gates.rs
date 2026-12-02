@@ -8,12 +8,14 @@
 use std::time::Duration;
 
 use vp_agent_runtime::{Tool, ToolContext};
-use vp_application::services::executor::{确认闸, 执行器工具};
+use vp_application::services::executor::{确认闸, 批准确认闸, 执行器工具, 记批准};
 use vp_domain::ports::{AuditRepository, SkillRepository, ToolRepository};
 use vp_domain::skill::tool::{Tool as 工具模型, 浏览网页工具名};
 use vp_domain::skill::Skill;
 use vp_executor_runtime::{执行通道, 通道错误};
-use vp_storage::repository::{OwnedAuditRepository, OwnedSkillRepository, OwnedToolRepository};
+use vp_storage::repository::{
+    OwnedApprovalRepository, OwnedAuditRepository, OwnedSkillRepository, OwnedToolRepository,
+};
 use vp_storage::sqlite::{apply_migrations, open_database};
 
 /// 一个假通道：行为可调，用来验证四道闸。
@@ -70,7 +72,7 @@ struct 假确认闸 {
 }
 
 impl 确认闸 for 假确认闸 {
-    fn 已批准(&self, _: &str, _: &str) -> bool {
+    fn 已批准(&self, _: &str, _: &str, _: &str) -> bool {
         self.批准
     }
 }
@@ -386,4 +388,92 @@ fn 内置目录里的浏览网页是执行权限不是读权限() {
     let 说明 = vp_domain::skill::tool::查工具(浏览网页工具名).expect("目录里有浏览网页");
 
     assert_eq!(说明.权限, &["execute"]);
+}
+
+#[test]
+fn 没有批准就拦住有副作用的通道() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 批准仓储 = OwnedApprovalRepository::open(&路径).expect("开批准仓储");
+    登记工具(&工具仓储, "wechat.draft", r#"["publish"]"#);
+
+    let mut 通道 = 假通道::新("wechat.draft");
+    通道.权限 = vec!["publish"];
+    通道.需确认 = true;
+    let 闸 = 批准确认闸::new(&批准仓储);
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_approval(&闸)
+        .with_approvals(&批准仓储);
+
+    let 错误 = 工具
+        .invoke("写出去", 上下文(Vec::new()))
+        .expect_err("没人点头就不该跑");
+
+    assert!(错误.to_string().contains("点头"), "{错误}");
+}
+
+#[test]
+fn 批准只能用一次() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 批准仓储 = OwnedApprovalRepository::open(&路径).expect("开批准仓储");
+    登记工具(&工具仓储, "wechat.draft", r#"["publish"]"#);
+
+    // 有人点头了。
+    记批准(&批准仓储, "v-people-growdu", "wechat.draft", "art-1", "human:owner")
+        .expect("记批准");
+
+    let mut 通道 = 假通道::新("wechat.draft");
+    通道.权限 = vec!["publish"];
+    通道.需确认 = true;
+    let 闸 = 批准确认闸::new(&批准仓储);
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_approval(&闸)
+        .with_approvals(&批准仓储);
+
+    // 输入里带 subject_id——批准是对着「这一篇」点的。
+    let 输入 = r#"{"subject_id":"art-1","title":"这一篇","content":"正文"}"#;
+
+    // 第一次：放行。
+    工具
+        .invoke(输入, 上下文(Vec::new()))
+        .expect("批准过了就该放行");
+
+    // 第二次：批准已经用掉了，得重新点头。
+    let 错误 = 工具
+        .invoke(输入, 上下文(Vec::new()))
+        .expect_err("批准用掉了就不该再放行");
+
+    assert!(错误.to_string().contains("点头"), "{错误}");
+}
+
+#[test]
+fn 批准只对它批准的那件事有效() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 批准仓储 = OwnedApprovalRepository::open(&路径).expect("开批准仓储");
+    登记工具(&工具仓储, "wechat.draft", r#"["publish"]"#);
+
+    // 批准的是这一篇。
+    记批准(&批准仓储, "v-people-growdu", "wechat.draft", "art-1", "human:owner")
+        .expect("记批准");
+
+    let mut 通道 = 假通道::新("wechat.draft");
+    通道.权限 = vec!["publish"];
+    通道.需确认 = true;
+    let 闸 = 批准确认闸::new(&批准仓储);
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_approval(&闸)
+        .with_approvals(&批准仓储);
+
+    // 换一篇——没批准过，不该放行。
+    let 输入 = r#"{"subject_id":"art-2","title":"另一篇","content":"正文"}"#;
+    let 错误 = 工具
+        .invoke(输入, 上下文(Vec::new()))
+        .expect_err("批准的是另一篇，不该放行");
+
+    assert!(错误.to_string().contains("点头"), "{错误}");
 }
