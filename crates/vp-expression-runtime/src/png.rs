@@ -75,7 +75,7 @@ impl 位图 {
 
     /// 整张图填成一种颜色。
     pub fn 填色(&mut self, 色: [u8; 3]) {
-        for 像素 in self.像素.chunks_exact_mut(3) {
+        for 像素 in self.像素.as_chunks_mut::<3>().0.iter_mut() {
             像素.copy_from_slice(&色);
         }
     }

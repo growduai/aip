@@ -14,7 +14,7 @@ use vp_domain::artifact::Modality;
 use vp_domain::expression_asset::{
     AssetLicense, AssetParams, IdentityAsset, IdentityAssetKind, VisualParams, VoiceParams,
 };
-use vp_domain::ports::{IdentityAssetRepository, PersonaRepository, PersonRepository};
+use vp_domain::ports::{IdentityAssetRepository, PersonaRepository, PersonRepository, TaskRepository};
 use vp_provider::MockProvider;
 use vp_storage::repository::{
     FileIdentityAssetRepository, SqliteArtifactRepository, SqliteConversationRepository,
@@ -145,6 +145,7 @@ fn 一次表达产出多个模态的产物() {
         tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
+        events: None,
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
 
@@ -196,6 +197,7 @@ fn 所有产物共享同一份内容中间层() {
         tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
+        events: None,
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
 
@@ -251,6 +253,7 @@ fn 内容中间层落盘了() {
         tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
+        events: None,
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
 
@@ -306,6 +309,7 @@ fn 溯源记着人格版本与知识快照() {
         tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
+        events: None,
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
 
@@ -358,6 +362,7 @@ fn 语音产物是真的wav() {
         tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
+        events: None,
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
 
@@ -409,6 +414,7 @@ fn 图像产物是真的png() {
         tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
+        events: None,
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
 
@@ -469,6 +475,7 @@ fn 授权过期时不出活() {
         tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
+        events: None,
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
 
@@ -515,6 +522,7 @@ fn 命中禁止范围时不出活() {
         tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
+        events: None,
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
 
@@ -561,6 +569,7 @@ fn 空要求不表达() {
         tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
+        events: None,
     };
     let 服务 = MultimodalService::new(&env, &资产仓储);
 
@@ -573,4 +582,79 @@ fn 空要求不表达() {
     });
 
     assert!(结果.is_err(), "空要求不该表达");
+}
+
+#[test]
+fn 表达会开任务并把内容中间层记进执行上下文() {
+    // 多模态表达也是一个任务：产物挂在它下面，
+    // 执行上下文里记着这次用的内容中间层——
+    // `content_ir_id` 不再是「预留」（`kernel.md` §7.3、§2.10）。
+    let (dir, conn) = 实例!();
+    let provider = MockProvider::new();
+    let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);
+    let embedding = vp_provider::LocalEmbedding::new();
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let persona = vp_persona_runtime::runtime::PersonaRuntime::new(&persona_repo);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let artifact_repo = SqliteArtifactRepository::new(&conn);
+    let conversation_repo = SqliteConversationRepository::new(&conn);
+    let knowledge_repo = SqliteKnowledgeRepository::new(&conn);
+    let search_repo = SqliteKnowledgeSearchRepository::new(&conn);
+    let 资产仓储 = FileIdentityAssetRepository::new(dir.path().join("assets"));
+    装身份资产(&资产仓储);
+
+    let env = ExecutionEnv {
+        persona: &persona,
+        tasks: &task_repo,
+        artifacts: &artifact_repo,
+        conversations: &conversation_repo,
+        knowledge: &knowledge_repo,
+        knowledge_search: &search_repo,
+        provider: &provider,
+        text_provider: &provider,
+        embeddings: Some(&embeddings),
+        embedding: Some(&embedding),
+        tools: None,
+        rerank: None,
+        assets_dir: dir.path().join("assets"),
+        events: None,
+    };
+    let 服务 = MultimodalService::new(&env, &资产仓储);
+
+    let 结局 = 服务
+        .express(MultimodalRequest {
+            person_id: "v-people-growdu".into(),
+            task_id: None,
+            input: "讲讲逻辑解码".into(),
+            modalities: vec![Modality::Text],
+            scopes: vec![],
+        })
+        .expect("表达应当成功");
+
+    let 任务列表 = task_repo
+        .list_tasks("v-people-growdu", &[])
+        .expect("列出任务");
+    assert_eq!(任务列表.len(), 1, "表达要开一个任务");
+    let 任务 = &任务列表[0];
+    assert_eq!(任务.status, vp_domain::task::TaskStatus::Completed);
+    assert_eq!(任务.task_type, "multimodal");
+
+    let 快照 = task_repo
+        .load_context(&任务.task_id)
+        .expect("读快照")
+        .expect("执行上下文快照要在");
+    assert_eq!(
+        快照.content_ir_id.as_deref(),
+        Some(结局.ir.ir_id.as_str()),
+        "快照要记着这次用的内容中间层"
+    );
+
+    for 产物 in &结局.artifacts {
+        assert_eq!(
+            产物.task_id.as_deref(),
+            Some(任务.task_id.as_str()),
+            "产物要挂在任务下面"
+        );
+    }
 }

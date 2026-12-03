@@ -5,6 +5,7 @@
 
 use vp_agent_runtime::ExecutionRequest;
 use vp_domain::artifact::Artifact;
+use vp_domain::events::{任务事件, 事件名};
 use vp_domain::ports::{
     AuditRepository, MemoryRepository, RepositoryError, SettingsRepository, SkillRepository,
 };
@@ -150,6 +151,17 @@ impl<'a> StudioService<'a> {
         task.set_input(input);
         task.execution_options = options;
         self.env.tasks.save_task(&task)?;
+        // 任务建好了就说一声：界面上立刻能看到它，
+        // 不用等跑完才出现（`kernel.md` §9.2）。
+        if let Some(events) = self.env.events {
+            events.发布(&任务事件(
+                事件名::任务已创建,
+                &task.task_id,
+                &task.person_id,
+                &task.task_type,
+                task.status.as_str(),
+            ));
+        }
         Ok(task)
     }
 
@@ -170,6 +182,11 @@ impl<'a> StudioService<'a> {
         let planner = self.env.planner();
         // 工具按注册表来：停用的工具不注册——「停用」得是真的停用。
         let mut runtime = vp_agent_runtime::AgentRuntime::new(self.env.persona, self.env.tasks, &planner);
+        // 事件发布口挂上：创作任务是长活，界面得看得见它走到哪儿了
+        // （`kernel.md` §9.2）。
+        if let Some(events) = self.env.events {
+            runtime = runtime.with_events(events);
+        }
         if self.env.工具可用(vp_domain::skill::tool::知识检索工具名) {
             runtime = runtime.with_tool(Box::new(self.env.知识检索工具()));
         }
@@ -323,6 +340,8 @@ impl<'a> StudioService<'a> {
                 .unwrap_or_default(),
             tool_versions,
             privacy_policy_version: 隐私策略版本.to_string(),
+            // 创作任务走单体模态：产物没有共享的内容中间层。
+            content_ir_id: None,
             plan_override: 技能.and_then(|选中| 选中.计划),
         })
     }

@@ -3,15 +3,16 @@
 //! 命令逻辑放在 `*_of(&AppState)` 里，可被直接调用：
 //! Tauri 的 `State` 没有公开构造方式。
 
+use v_people_desktop_lib::chat::{create_conversation_of, send_message_of};
 use v_people_desktop_lib::memory::{
-    confirm_memory_of, detect_memory_conflicts_of, expire_memory_of, list_memories_of,
-    merge_memory_of, propose_memory_of, reject_memory_of, revise_memory_of,
-    ProposeMemoryRequest,
+    confirm_memory_of, delete_memory_of, detect_memory_conflicts_of, expire_memory_of,
+    extract_memory_candidates_of, list_memories_of, list_memory_events_of, merge_memory_of,
+    propose_memory_of, reject_memory_of, revise_memory_of, ProposeMemoryRequest,
 };
 mod common;
 
 use v_people_desktop_lib::AppState;
-use vp_domain::memory::{MemoryKind, MemoryStatus};
+use vp_domain::memory::{MemoryEventType, MemoryKind, MemoryStatus};
 use vp_memory_runtime::MemoryTriage;
 
 fn 状态(root: &std::path::Path) -> AppState {
@@ -102,6 +103,26 @@ fn 修订与失效都能走通() {
 }
 
 #[test]
+fn 删除记忆后落到已失效并留下删除事件() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let item = propose_memory_of(&state, 候选请求()).expect("候选应当生成成功");
+    let 删除后 = delete_memory_of(&state, item.memory_id.clone(), Some("editor-1".into()))
+        .expect("删除应当成功");
+
+    assert_eq!(删除后.status, MemoryStatus::Expired);
+
+    // 删除要能被事件记录：条目行留着，事件也在。
+    let 事件 = list_memory_events_of(&state, item.memory_id.clone()).expect("事件应当读得到");
+    assert!(
+        事件.iter().any(|事件| 事件.event_type == MemoryEventType::Deleted),
+        "删除应当留下一条 deleted 事件"
+    );
+    assert_eq!(事件.last().unwrap().actor.as_deref(), Some("editor-1"));
+}
+
+#[test]
 fn 外部事实不进记忆() {
     let root = tempfile::tempdir().expect("创建临时目录");
     let state = 状态(root.path());
@@ -181,4 +202,52 @@ fn 没有矛盾的记忆不报冲突() {
 
     let 冲突 = detect_memory_conflicts_of(&state).expect("冲突识别应当成功");
     assert!(冲突.is_empty());
+}
+
+#[test]
+fn 从会话提取记忆候选() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    // 这里要能发消息，所以用带人格的夹具。
+    let state = common::状态(root.path());
+
+    let conversation = create_conversation_of(&state, None).expect("开一段对话");
+    send_message_of(
+        &state,
+        conversation.conversation_id.clone(),
+        "我喜欢先给结论再解释".into(),
+    )
+    .expect("发送应当成功");
+
+    let 候选 = extract_memory_candidates_of(&state, conversation.conversation_id.clone())
+        .expect("提取应当成功");
+
+    assert_eq!(候选.len(), 1);
+    assert_eq!(候选[0].rule, "偏好陈述");
+    // 自动提取只落候选，不自动写进长期记忆（kernel.md §2.2.5）。
+    assert_eq!(候选[0].item.status, MemoryStatus::Candidate);
+    assert_eq!(候选[0].item.confirmed_by, None);
+
+    let 记忆列表 = list_memories_of(&state).expect("列表应当读得到");
+    assert_eq!(记忆列表.len(), 1);
+    assert_eq!(记忆列表[0].status, MemoryStatus::Candidate);
+}
+
+#[test]
+fn 外部事实不进提取() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    let conversation = create_conversation_of(&state, None).expect("开一段对话");
+    send_message_of(
+        &state,
+        conversation.conversation_id.clone(),
+        "PostgreSQL 的版本是 16".into(),
+    )
+    .expect("发送应当成功");
+
+    let 候选 = extract_memory_candidates_of(&state, conversation.conversation_id.clone())
+        .expect("提取应当成功");
+
+    assert!(候选.is_empty(), "外部事实归知识库，不该产候选");
+    assert!(list_memories_of(&state).expect("列表应当读得到").is_empty());
 }

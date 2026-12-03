@@ -76,3 +76,30 @@ export async function deleteTask(taskId: string): Promise<void> {
 export async function fetchRecoveryPlans(): Promise<RecoveryPlan[]> {
   return await invoke<RecoveryPlan[]>(contract.commands.recover);
 }
+
+/** 一次恢复的结果。 */
+export interface RecoveryResult {
+  task_id: string;
+  /** 恢复动作：resume / retry / needs_human / finished。 */
+  action: 'finished' | 'resume' | 'retry' | 'needs_human';
+  /** 任务现在的状态。 */
+  status: string;
+  /** 要不要人工处理。要的话机器就不动这个任务。 */
+  needs_human: boolean;
+  /** 为什么（需要人工处理时才有）。 */
+  reason?: string;
+  /** 恢复后从第几步接着跑。 */
+  next_step?: number;
+  /** 恢复后跑出来的正文（跑过了才有）。 */
+  output?: string;
+}
+
+/**
+ * 恢复一个任务：按步骤幂等性决定怎么恢复，然后接着跑。
+ *
+ * 需要人工处理的步骤机器不会替人拍板：那种情况下
+ * 返回 `needs_human` 与原因，任务原地不动。
+ */
+export async function recoverTask(taskId: string): Promise<RecoveryResult> {
+  return await invoke<RecoveryResult>(contract.commands.recoverOne, { taskId });
+}

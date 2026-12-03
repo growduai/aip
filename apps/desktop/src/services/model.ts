@@ -234,6 +234,34 @@ export interface ArtifactContent {
 }
 
 /**
+ * 产物的内容摘要。
+ *
+ * **只给摘要，不给全文**：详情页要一眼看出这是什么，
+ * 正文得单独调「读产物内容」。
+ */
+export interface ArtifactSummary {
+  mime_type: string;
+  size_bytes: number;
+  sha256: string | null;
+  /** 产物文件还在不在磁盘上。 */
+  file_exists: boolean;
+  /** 文本类产物的开头若干字。 */
+  text_preview: string | null;
+}
+
+/**
+ * 产物详情：产物本体 + 溯源 + 内容摘要。
+ *
+ * 溯源单列：产物溯源是 `kernel.md` §7.5 的硬要求，
+ * 详情页不带着它，用户就看不出这作品是谁做的。
+ */
+export interface ArtifactDetail {
+  artifact: Artifact;
+  provenance: Provenance | null;
+  content: ArtifactSummary;
+}
+
+/**
  * 模型供应方的种类。
  *
  * 六类服务：文本大模型、向量嵌入、语音转写、语音合成、
@@ -268,6 +296,28 @@ export interface ModelProfile {
   temperature: number | null;
   context_window: number | null;
   timeout_ms: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * 一个模型供应方的配置详情。
+ *
+ * **凭据不进来**：密钥引用本身也不带出去，只给「配了没有」——
+ * 钥匙串里那把钥匙叫什么，界面用不着知道（`kernel.md` §11.2）。
+ */
+export interface ProviderConfigDetail {
+  provider_id: string;
+  display_name: string;
+  kind: ProviderKind;
+  endpoint: string | null;
+  enabled: boolean;
+  /** 附加配置：长得像密钥的项已经被剔掉。 */
+  config: Record<string, string>;
+  /** 配了密钥引用没有。 */
+  has_api_key_ref: boolean;
+  /** 这个供应方名下挂了哪些模型。 */
+  model_ids: string[];
   created_at: string;
   updated_at: string;
 }

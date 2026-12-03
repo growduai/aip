@@ -1,73 +1,21 @@
-//! 任务命令：把前端意图翻译成编排层调用。
+//! 任务命令：Tauri 适配层。
 //!
-//! 依据 `ui.md` §4.6.4：任务列表要能查看详情、暂停、继续、取消、重试、
-//! 删除任务记录；启动时还要能扫描出未完成的任务并给出恢复决策
-//! （`kernel.md` §2.6.3）。
+//! 业务规则在 `vp_application::commands::task`（`kernel.md` §9）。
+//! 这一层只做三件事：取状态、装配依赖、转发。
 //!
 //! 每个命令分两层：带 `#[tauri::command]` 的薄壳只负责取状态，
 //! 真正的逻辑在 `*_of(&AppState)` 里——后者可以被测试直接调用
 //! （Tauri 的 `State` 没有公开构造方式）。
 
-use serde::Serialize;
 use tauri::State;
-use vp_application::services::task::{RecoveryPlan as 应用恢复计划, TaskService};
-use vp_domain::artifact::Artifact;
-use vp_domain::ports::ArtifactRepository;
-use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
-use vp_task_runtime::recovery::RecoveryDecision;
+use vp_application::commands::task::{任务命令, 任务详情命令, 恢复命令};
+use vp_domain::task::Task;
 
+use crate::execution::{人格运行时, 组装环境, 锁执行仓储};
 use crate::AppState;
 
-/// 任务详情。
-#[derive(Debug, Clone, Serialize)]
-pub struct TaskDetail {
-    /// 任务主记录。
-    pub task: Task,
-    /// 任务步骤，按步骤序号排列。
-    pub steps: Vec<TaskStep>,
-    /// 执行上下文快照：人格版本、模型、模板版本都在这里。
-    pub context: Option<TaskContextSnapshot>,
-    /// 这个任务产出的产物。
-    pub artifacts: Vec<Artifact>,
-}
-
-/// 恢复决策。
-///
-/// 任务恢复的依据是 SQLite 里的状态，不是事件（`kernel.md` §2.6.3）：
-/// 这里把运行时的决策翻译成前端能直接照着做的动作。
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "action", rename_all = "snake_case")]
-pub enum RecoveryAction {
-    /// 任务已经结束，不需要恢复。
-    Finished,
-    /// 从第几步继续执行。
-    Resume {
-        task_id: String,
-        next_step: i64,
-    },
-    /// 重试某一步。
-    Retry {
-        task_id: String,
-        step_id: String,
-        step_seq: i64,
-    },
-    /// 需要人工处理：这一步不能自动重跑。
-    NeedsHuman {
-        task_id: String,
-        step_id: String,
-        step_seq: i64,
-        reason: String,
-    },
-}
-
-/// 一个任务的恢复决策。
-#[derive(Debug, Clone, Serialize)]
-pub struct RecoveryPlan {
-    /// 未完成的任务。
-    pub task: Task,
-    /// 该怎么恢复。
-    pub action: RecoveryAction,
-}
+/// 三个 DTO 从命令层来——它们是前后端之间的词汇，改名要连着改契约。
+pub use vp_application::commands::task::{RecoveryAction, RecoveryPlan, TaskDetail, 恢复结果};
 
 /// 列出当前数字人的任务。
 ///
@@ -86,11 +34,8 @@ pub fn list_tasks_of(
     statuses: Option<Vec<String>>,
 ) -> Result<Vec<Task>, String> {
     let 仓储 = 锁任务仓储(state)?;
-    let 服务 = TaskService::new(&*仓储);
-    let person_id = state.instance.person_id.clone();
 
-    let 状态 = 解析状态(statuses)?;
-    服务.list(&person_id, &状态).map_err(to_string)
+    任务命令::new(&*仓储, &state.instance.person_id).列出任务(statuses)
 }
 
 /// 读出任务详情。
@@ -102,23 +47,13 @@ pub fn get_task_detail(state: State<'_, AppState>, task_id: String) -> Result<Ta
 /// 读出任务详情。
 pub fn get_task_detail_of(state: &AppState, task_id: String) -> Result<TaskDetail, String> {
     let 仓储 = 锁任务仓储(state)?;
-    let 服务 = TaskService::new(&*仓储);
-
-    let 详情 = 服务.detail(&task_id).map_err(to_string)?;
-
-    let artifacts = state
+    // 锁的顺序与执行仓储一致（任务在前、产物在后），两把锁不会互相等待。
+    let 产物仓储 = state
         .artifacts
         .lock()
-        .map_err(|_| "产物仓储不可用".to_string())?
-        .list_artifacts(&详情.task.person_id, Some(&详情.task.task_id))
-        .map_err(to_string)?;
+        .map_err(|_| "产物仓储不可用".to_string())?;
 
-    Ok(TaskDetail {
-        task: 详情.task,
-        steps: 详情.steps,
-        context: 详情.context,
-        artifacts,
-    })
+    任务详情命令::new(&*仓储, &*产物仓储).读出详情(task_id)
 }
 
 /// 暂停任务。
@@ -130,8 +65,8 @@ pub fn pause_task(state: State<'_, AppState>, task_id: String) -> Result<Task, S
 /// 暂停任务。
 pub fn pause_task_of(state: &AppState, task_id: String) -> Result<Task, String> {
     let 仓储 = 锁任务仓储(state)?;
-    let 服务 = TaskService::new(&*仓储);
-    服务.pause(&task_id).map_err(to_string)
+
+    任务命令::new(&*仓储, &state.instance.person_id).暂停任务(task_id)
 }
 
 /// 继续任务。
@@ -143,8 +78,8 @@ pub fn resume_task(state: State<'_, AppState>, task_id: String) -> Result<Task, 
 /// 继续任务。
 pub fn resume_task_of(state: &AppState, task_id: String) -> Result<Task, String> {
     let 仓储 = 锁任务仓储(state)?;
-    let 服务 = TaskService::new(&*仓储);
-    服务.resume(&task_id).map_err(to_string)
+
+    任务命令::new(&*仓储, &state.instance.person_id).继续任务(task_id)
 }
 
 /// 取消任务。
@@ -156,8 +91,8 @@ pub fn cancel_task(state: State<'_, AppState>, task_id: String) -> Result<Task, 
 /// 取消任务。
 pub fn cancel_task_of(state: &AppState, task_id: String) -> Result<Task, String> {
     let 仓储 = 锁任务仓储(state)?;
-    let 服务 = TaskService::new(&*仓储);
-    服务.cancel(&task_id).map_err(to_string)
+
+    任务命令::new(&*仓储, &state.instance.person_id).取消任务(task_id)
 }
 
 /// 重试任务。
@@ -169,8 +104,8 @@ pub fn retry_task(state: State<'_, AppState>, task_id: String) -> Result<Task, S
 /// 重试任务。
 pub fn retry_task_of(state: &AppState, task_id: String) -> Result<Task, String> {
     let 仓储 = 锁任务仓储(state)?;
-    let 服务 = TaskService::new(&*仓储);
-    服务.retry(&task_id).map_err(to_string)
+
+    任务命令::new(&*仓储, &state.instance.person_id).重试任务(task_id)
 }
 
 /// 删除任务记录。
@@ -184,8 +119,8 @@ pub fn delete_task(state: State<'_, AppState>, task_id: String) -> Result<(), St
 /// 删除任务记录。
 pub fn delete_task_of(state: &AppState, task_id: String) -> Result<(), String> {
     let 仓储 = 锁任务仓储(state)?;
-    let 服务 = TaskService::new(&*仓储);
-    服务.delete(&task_id).map_err(to_string)
+
+    任务命令::new(&*仓储, &state.instance.person_id).删除任务记录(task_id)
 }
 
 /// 扫描未完成的任务，给出每个任务的恢复决策。
@@ -197,55 +132,37 @@ pub fn recover_tasks(state: State<'_, AppState>) -> Result<Vec<RecoveryPlan>, St
 /// 扫描未完成的任务，给出每个任务的恢复决策。
 pub fn recover_tasks_of(state: &AppState) -> Result<Vec<RecoveryPlan>, String> {
     let 仓储 = 锁任务仓储(state)?;
-    let 服务 = TaskService::new(&*仓储);
-    let person_id = state.instance.person_id.clone();
 
-    let 计划 = 服务.recover(&person_id).map_err(to_string)?;
-    Ok(计划.into_iter().map(转成恢复计划).collect())
+    任务命令::new(&*仓储, &state.instance.person_id).扫描恢复()
 }
 
-/// 把编排层的恢复计划转成前端能照着做的动作。
-fn 转成恢复计划(计划: 应用恢复计划) -> RecoveryPlan {
-    RecoveryPlan {
-        task: 计划.task,
-        action: match 计划.decision {
-            RecoveryDecision::Finished => RecoveryAction::Finished,
-            RecoveryDecision::Resume { task_id, next_step } => {
-                RecoveryAction::Resume { task_id, next_step }
-            }
-            RecoveryDecision::Retry {
-                task_id,
-                step_id,
-                step_seq,
-            } => RecoveryAction::Retry {
-                task_id,
-                step_id,
-                step_seq,
-            },
-            RecoveryDecision::NeedsHuman {
-                task_id,
-                step_id,
-                step_seq,
-                reason,
-            } => RecoveryAction::NeedsHuman {
-                task_id,
-                step_id,
-                step_seq,
-                reason,
-            },
-        },
-    }
+/// 恢复一个任务：按步骤幂等性决定怎么恢复，然后接着跑。
+///
+/// 依据 `kernel.md` §2.6.3：应用异常退出后要能识别没做完的任务；
+/// 恢复时按任务步骤的幂等性决定是继续、重试还是要求人工处理，
+/// 不能盲目重复执行所有步骤。
+#[tauri::command]
+pub fn recover_task(state: State<'_, AppState>, task_id: String) -> Result<恢复结果, String> {
+    recover_task_of(&state, &task_id)
 }
 
-/// 解析前端传来的状态列表。
-fn 解析状态(statuses: Option<Vec<String>>) -> Result<Vec<TaskStatus>, String> {
-    let Some(statuses) = statuses else {
-        return Ok(Vec::new());
-    };
-    statuses
-        .iter()
-        .map(|text| TaskStatus::parse(text).map_err(|e| e.to_string()))
-        .collect()
+/// 恢复一个任务。
+pub fn recover_task_of(state: &AppState, task_id: &str) -> Result<恢复结果, String> {
+    // 恢复要接着跑任务，所以执行链上的仓储都得拿到。
+    let 仓储 = 锁执行仓储(state)?;
+    let 人格 = 人格运行时(&仓储);
+    let 环境 = 组装环境(&仓储, &人格, state);
+
+    恢复命令::new(
+        &环境,
+        &*仓储.skills,
+        &*仓储.memory,
+        &*仓储.settings,
+        &*仓储.audits,
+        &state.instance.person_id,
+    )
+    .挂上事件(&*state.events)
+    .恢复任务(task_id.to_string())
 }
 
 /// 锁住任务仓储。
@@ -253,9 +170,4 @@ fn 锁任务仓储(
     state: &AppState,
 ) -> Result<std::sync::MutexGuard<'_, vp_storage::repository::OwnedTaskRepository>, String> {
     state.tasks.lock().map_err(|_| "任务仓储不可用".to_string())
-}
-
-/// 把编排层错误转成前端可读的字符串。
-fn to_string<E: std::fmt::Display>(error: E) -> String {
-    error.to_string()
 }

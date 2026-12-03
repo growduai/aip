@@ -10,6 +10,7 @@
 //! 运行时只依赖 `vp_domain::ports` 里的仓储接口，不接触具体存储实现
 //! （`kernel.md` §8.1 约束 3）。
 
+use vp_domain::conversation::Message;
 use vp_domain::memory::{
     MemoryEvent, MemoryEventType, MemoryFilter, MemoryItem, MemoryItemError, MemoryKind,
     MemorySource, MemoryStatus,
@@ -17,6 +18,7 @@ use vp_domain::memory::{
 use vp_domain::ports::{MemoryRepository, RepositoryError};
 
 use crate::conflict::{detect_conflicts, MemoryConflict};
+use crate::extract::提取候选;
 
 /// 记忆运行时错误。
 #[derive(Debug, thiserror::Error)]
@@ -62,6 +64,21 @@ pub struct MemoryProposal {
     pub source: MemorySource,
 }
 
+/// 一次提取的结果。
+///
+/// 除了候选条目，还带着**命中的规则名**与**来源消息标识**：
+/// 事后回看这条候选是怎么来的，要能一眼看出命中了哪条规则、
+/// 出自哪条消息——溯源链不断。
+#[derive(Debug, Clone)]
+pub struct MemoryExtraction {
+    /// 落库的候选条目，状态是待确认。
+    pub item: MemoryItem,
+    /// 命中的规则名。
+    pub rule: String,
+    /// 来源消息标识。
+    pub source_message_id: String,
+}
+
 /// 记忆运行时。
 pub struct MemoryRuntime<'a> {
     repo: &'a dyn MemoryRepository,
@@ -105,6 +122,67 @@ impl<'a> MemoryRuntime<'a> {
         )?;
 
         Ok(item)
+    }
+
+    /// 从一段会话里提取记忆候选。
+    ///
+    /// 依据 `kernel.md` §2.2.5：自动提取允许，自动写入必须经人工确认——
+    /// 这里只把候选落成**待确认**条目，`confirm` 才让它进长期记忆。
+    ///
+    /// 已经存在的同样内容不再重复提：同一句话反复提取只会堆候选，
+    /// 记忆页上的待确认列表会被垃圾淹没。
+    pub fn 从消息提取(
+        &self,
+        person_id: &str,
+        messages: &[Message],
+    ) -> Result<Vec<MemoryExtraction>, MemoryError> {
+        let 候选列表 = 提取候选(messages);
+        if 候选列表.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let 已有 = self.repo.list_items(person_id, &MemoryFilter::new())?;
+        let mut 结果: Vec<MemoryExtraction> = Vec::new();
+
+        for 候选 in 候选列表 {
+            if 已有.iter().any(|条目| 条目.content == 候选.content) {
+                continue;
+            }
+
+            let memory_id = format!("m-{}", uuid::Uuid::new_v4());
+            let mut item = MemoryItem::new(
+                person_id.to_string(),
+                memory_id.clone(),
+                候选.memory_type,
+                候选.content.clone(),
+            )?;
+            item.confidence = Some(候选.confidence);
+
+            self.repo.save_item(&item)?;
+            self.repo.save_source(&MemorySource {
+                source_id: format!("{memory_id}:source"),
+                memory_id: memory_id.clone(),
+                // 来源类别是「对话」：候选出自哪段会话里的哪条消息。
+                kind: "conversation".to_string(),
+                reference: Some(候选.source_message_id.clone()),
+                occurred_at: 候选.occurred_at,
+            })?;
+            // 事件载荷写规则名：事后能看出这条候选命中了哪条规则。
+            self.append_event(
+                &memory_id,
+                MemoryEventType::Created,
+                Some(候选.rule.clone()),
+                Some("auto".to_string()),
+            )?;
+
+            结果.push(MemoryExtraction {
+                item,
+                rule: 候选.rule,
+                source_message_id: 候选.source_message_id,
+            });
+        }
+
+        Ok(结果)
     }
 
     /// 人工确认候选，写入长期记忆。
@@ -169,6 +247,33 @@ impl<'a> MemoryRuntime<'a> {
             Some(actor.to_string()),
         )?;
         Ok(())
+    }
+
+    /// 删除一条记忆：标记为已失效，并留下一条删除事件。
+    ///
+    /// **不物理删行**：记忆事件与来源对条目是级联删除的
+    /// （`migrations/001_initial.sql`），硬删会把「谁在什么时候删的」
+    /// 一起抹掉——删完就再也说不清了。删除落在 `expired` 状态上：
+    /// kernel 的记忆生命周期里没有物理删除态（`kernel.md` §4.4）。
+    ///
+    /// 事件类型记 `deleted`，跟「标记失效」的 `expired` 区分得开——
+    /// 记忆事件里能看出这条是用户主动删的。
+    ///
+    /// 删过一遍的记忆再删一次不算错：用户点两下不该红。
+    pub fn delete(&self, memory_id: &str, actor: &str) -> Result<MemoryItem, MemoryError> {
+        let mut item = self.load(memory_id)?;
+        if item.status == MemoryStatus::Expired {
+            return Ok(item);
+        }
+        item.mark_expired()?;
+        self.repo.save_item(&item)?;
+        self.append_event(
+            memory_id,
+            MemoryEventType::Deleted,
+            None,
+            Some(actor.to_string()),
+        )?;
+        Ok(item)
     }
 
     /// 合并记忆：把一条记忆标记为已被另一条取代。

@@ -9,8 +9,8 @@
 mod common;
 
 use v_people_desktop_lib::settings::{
-    get_capability_config_of, list_capability_configs_of, list_instance_paths_of,
-    list_model_profiles_of, list_provider_configs_of, save_model_profile_of,
+    get_capability_config_of, get_provider_config_of, list_capability_configs_of,
+    list_instance_paths_of, list_model_profiles_of, list_provider_configs_of, save_model_profile_of,
     save_provider_config_of, set_capability_switch_of,
 };
 use vp_domain::settings::{
@@ -37,6 +37,33 @@ fn 供应方配置能存能列() {
     assert_eq!(列表.len(), 1);
     assert_eq!(列表[0].provider_id, "openai");
     assert_eq!(列表[0].api_key_ref.as_deref(), Some("keychain:openai"));
+}
+
+#[test]
+fn 供应方详情只给非密信息() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    save_provider_config_of(&state, 供应方()).expect("保存供应方应当成功");
+
+    let 详情 = get_provider_config_of(&state, "openai").expect("读供应方详情应当成功");
+    assert_eq!(详情.provider_id, "openai");
+    assert_eq!(详情.endpoint.as_deref(), Some("https://api.openai.com/v1"));
+    // 密钥引用本身不出去，只说配了没有。
+    assert!(详情.has_api_key_ref);
+    let 序列化 = serde_json::to_string(&详情).expect("序列化应当成功");
+    assert!(
+        !序列化.contains("keychain:openai"),
+        "密钥引用不该出现在返回给前端的内容里：{序列化}"
+    );
+}
+
+#[test]
+fn 读不存在的供应方详情会报错() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    assert!(get_provider_config_of(&state, "没有这个供应方").is_err());
 }
 
 #[test]
@@ -205,6 +232,7 @@ fn 契约文件里的命令与注册的命令一一对应() {
 /// 壳里实际注册的设置命令。
 const REGISTERED_COMMANDS: &[&str] = &[
     "list_provider_configs",
+    "get_provider_config",
     "save_provider_config",
     "list_model_profiles",
     "save_model_profile",

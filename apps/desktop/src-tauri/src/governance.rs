@@ -1,28 +1,20 @@
-//! 治理命令：把前端意图翻译成编排层调用。
+//! 治理命令：Tauri 适配层。
 //!
-//! 覆盖 `ui.md` §4.7 人格进化页：反馈 → 提案 → 评测 → 审批 → 发布 → 回滚，
-//! 外加漂移检查与审计留痕。
+//! 业务规则在 `vp_application::commands::governance`（`kernel.md` §9）。
 //!
 //! 每个命令分两层：带 `#[tauri::command]` 的薄壳只负责取状态，
 //! 真正的逻辑在 `*_of(&AppState)` 里——后者可以被测试直接调用
 //! （Tauri 的 `State` 没有公开构造方式）。
 
-use serde::Serialize;
 use tauri::State;
-use vp_application::services::governance::{
-    GovernanceError, GovernanceService, 反馈落款, 治理仓储, 技能发布结果, 新建提案请求,
-    通过率与趋势,
-};
-use vp_application::services::persona::PersonaService;
+use vp_application::commands::governance::{治理仓储, 治理命令};
+use vp_application::events::事件发布器;
+use vp_application::services::governance::技能发布结果;
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent, FeedbackSource};
-use vp_domain::ports::ArtifactRepository;
 use vp_domain::governance::{
     AuditEvent, ChangeProposal, Evaluation, ProposalOperation, ProposalStatus, ReleaseRecord,
 };
-use vp_domain::persona::{PersonaContract, PersonaRelease};
-use vp_domain::ports::ConversationRepository;
-use vp_governance_runtime::drift::漂移结论;
-use vp_governance_runtime::gate::门禁报告;
+use vp_domain::persona::PersonaRelease;
 use vp_storage::repository::{
     OwnedArtifactRepository,
     OwnedAuditRepository, OwnedConversationRepository, OwnedEvaluationRepository,
@@ -33,130 +25,10 @@ use vp_storage::repository::{
 
 use crate::AppState;
 
-/// 评测集版本。
-///
-/// 评测结果要能说清用的是哪一版评测集（`ui.md` §4.7.5）。
-const 评测集版本: &str = "suite-v1";
-
-/// 人格进化页的概览。
-///
-/// 字段名用英文，跟其它页面的载荷保持一致——界面这一侧只有一套命名。
-#[derive(Debug, Clone, Serialize)]
-pub struct GovernanceOverview {
-    /// 当前生效的人格版本。
-    pub current_release: Option<String>,
-    /// 最近评测的通过率。没评测过就是空。
-    pub evaluation_pass_rate: Option<f64>,
-    /// 最近评测的通过率趋势，从旧到新。
-    pub evaluation_trend: Vec<f64>,
-    /// 漂移档位：normal / watch / out_of_bounds。
-    pub drift_tier: Option<String>,
-    /// 漂移的逐条说明。
-    pub drift_details: Vec<String>,
-    /// 还在等评测的提案数。
-    pub pending_evaluation_proposals: usize,
-    /// 在等人工审批的提案数。
-    pub pending_approval_proposals: usize,
-}
-
-/// 漂移检查结果。
-#[derive(Debug, Clone, Serialize)]
-pub struct DriftReport {
-    /// 档位：normal / watch / out_of_bounds。
-    pub tier: String,
-    /// 每一条漂移的中文说明。
-    pub details: Vec<String>,
-    /// 是否阻断自动发布。
-    pub blocks_auto_publish: bool,
-    /// 身份是否被改动。
-    pub identity_changed: bool,
-    /// 红线或安全约束是否被削弱。
-    pub redline_weakened: bool,
-    /// 核心立场是否被削弱或改写。
-    pub stance_weakened: bool,
-}
-
-impl DriftReport {
-    /// 把运行时的漂移结论翻成界面用的载荷。
-    fn from_结论(漂移: 漂移结论) -> Self {
-        Self {
-            tier: 漂移.档位.as_str().to_string(),
-            details: 漂移.明细,
-            blocks_auto_publish: 漂移.阻断自动发布,
-            identity_changed: 漂移.身份被改动,
-            redline_weakened: 漂移.红线被削弱,
-            stance_weakened: 漂移.立场被削弱,
-        }
-    }
-}
-
-/// 一项发布门禁的结论。
-#[derive(Debug, Clone, Serialize)]
-pub struct GateItem {
-    /// 门禁项：identity_check / redline_check / …
-    pub gate: String,
-    /// 结论：passed / failed / not_applicable。
-    pub outcome: String,
-    /// 这一项为什么是这个结论。
-    pub detail: String,
-}
-
-/// 发布门禁的结论。
-#[derive(Debug, Clone, Serialize)]
-pub struct GateReport {
-    /// 总体结论：passed / failed。
-    pub outcome: String,
-    /// 是否允许发布。
-    pub allows_publish: bool,
-    /// 是否允许自动发布。
-    pub allows_auto_publish: bool,
-    /// 逐项结论。
-    pub items: Vec<GateItem>,
-}
-
-impl GateReport {
-    /// 把运行时的门禁报告翻成界面用的载荷。
-    fn from_报告(门禁: 门禁报告) -> Self {
-        Self {
-            outcome: 门禁.结论.as_str().to_string(),
-            allows_publish: 门禁.允许发布,
-            allows_auto_publish: 门禁.允许自动发布,
-            items: 门禁
-                .明细
-                .into_iter()
-                .map(|项| GateItem {
-                    gate: 项.gate.as_str().to_string(),
-                    outcome: 项.outcome.as_str().to_string(),
-                    detail: 项.说明,
-                })
-                .collect(),
-        }
-    }
-}
-
-/// 一次评测的结论。
-#[derive(Debug, Clone, Serialize)]
-pub struct EvaluationOutcome {
-    /// 落库的评测记录。
-    pub evaluation: Evaluation,
-    /// 发布门禁的逐项结论。
-    pub gate: GateReport,
-    /// 提案应用后的候选人格。
-    pub candidate: PersonaContract,
-    /// 候选人格相对锚点的漂移。
-    pub drift: DriftReport,
-}
-
-/// 一次发布的结论。
-#[derive(Debug, Clone, Serialize)]
-pub struct ReleaseOutcome {
-    /// 治理侧的发布记录。
-    pub record: ReleaseRecord,
-    /// 人格侧的发布版本。
-    pub release: PersonaRelease,
-    /// 发布时的门禁结论。
-    pub gate: GateReport,
-}
+/// 治理命令的载荷从命令层来——它们就是前后端之间的词汇。
+pub use vp_application::commands::governance::{
+    DriftReport, EvaluationOutcome, GateItem, GateReport, GovernanceOverview, ReleaseOutcome,
+};
 
 // —— 反馈 ——
 
@@ -181,22 +53,9 @@ pub fn record_governance_feedback_of(
     actor: Option<&str>,
 ) -> Result<FeedbackEvent, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    let person_id = state.instance.person_id.clone();
-    let event_id = format!("feedback-{}", uuid::Uuid::new_v4());
 
-    service
-        .记录反馈(
-            &event_id,
-            &person_id,
-            event_type,
-            source,
-            text,
-            反馈落款 {
-                actor: actor.map(|a| a.to_string()),
-                ..Default::default()
-            },
-        )
+    命令(&repos, &*state.events, &state.instance.person_id)
+        .记录反馈(event_type, source, text, actor)
         .map_err(to_string)
 }
 
@@ -237,33 +96,9 @@ pub fn submit_answer_feedback_of(
     actor: Option<&str>,
 ) -> Result<FeedbackEvent, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
 
-    // 先找到那条回复：反馈要指回它来自哪次任务。
-    let 消息列表 = repos
-        .conversations
-        .list_messages(conversation_id)
-        .map_err(|e| e.to_string())?;
-    let 回复 = 消息列表
-        .into_iter()
-        .find(|m| m.message_id == message_id)
-        .ok_or_else(|| format!("找不到这条回复：{message_id}"))?;
-
-    let event_id = format!("feedback-{}", uuid::Uuid::new_v4());
-    service
-        .记录反馈(
-            &event_id,
-            &state.instance.person_id,
-            source.as_str(),
-            source,
-            text,
-            反馈落款 {
-                actor: actor.map(|a| a.to_string()),
-                task_id: 回复.task_id.clone(),
-                artifact_id: None,
-                persona_release_id: None,
-            },
-        )
+    命令(&repos, &*state.events, &state.instance.person_id)
+        .提交回复反馈(conversation_id, message_id, source, text, actor)
         .map_err(to_string)
 }
 
@@ -290,34 +125,9 @@ pub fn submit_artifact_feedback_of(
     actor: Option<&str>,
 ) -> Result<FeedbackEvent, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
 
-    // 先找到那个作品：反馈要指回它来自哪次任务。
-    let 产物 = repos
-        .artifacts
-        .load_artifact(&artifact_id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("找不到这个作品：{artifact_id}"))?;
-
-    if text.trim().is_empty() {
-        return Err("编辑内容不能为空".to_string());
-    }
-
-    let event_id = format!("feedback-{}", uuid::Uuid::new_v4());
-    service
-        .记录反馈(
-            &event_id,
-            &state.instance.person_id,
-            "artifact_edited",
-            FeedbackSource::ArtifactEdit,
-            &text,
-            反馈落款 {
-                actor: actor.map(|a| a.to_string()),
-                task_id: 产物.task_id.clone(),
-                artifact_id: Some(产物.artifact_id.clone()),
-                persona_release_id: None,
-            },
-        )
+    命令(&repos, &*state.events, &state.instance.person_id)
+        .提交作品反馈(&artifact_id, &text, actor)
         .map_err(to_string)
 }
 
@@ -336,11 +146,9 @@ pub fn list_governance_feedbacks_of(
     categories: Option<Vec<FeedbackCategory>>,
 ) -> Result<Vec<FeedbackEvent>, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    let person_id = state.instance.person_id.clone();
 
-    service
-        .列出反馈(&person_id, categories.as_deref().unwrap_or(&[]))
+    命令(&repos, &*state.events, &state.instance.person_id)
+        .列出反馈(categories.as_deref().unwrap_or(&[]))
         .map_err(to_string)
 }
 
@@ -363,9 +171,10 @@ pub fn correct_feedback_category_of(
     actor: &str,
 ) -> Result<FeedbackEvent, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
 
-    service.纠正分类(event_id, category, actor).map_err(to_string)
+    命令(&repos, &*state.events, &state.instance.person_id)
+        .纠正分类(event_id, category, actor)
+        .map_err(to_string)
 }
 
 // —— 提案 ——
@@ -387,11 +196,9 @@ pub fn generate_proposal_from_feedback_of(
     rationale: &str,
 ) -> Result<ChangeProposal, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    let proposal_id = format!("proposal-{}", uuid::Uuid::new_v4());
 
-    service
-        .生成提案(event_id, &proposal_id, rationale)
+    命令(&repos, &*state.events, &state.instance.person_id)
+        .生成提案(event_id, rationale)
         .map_err(to_string)
 }
 
@@ -418,20 +225,9 @@ pub fn create_governance_proposal_of(
     evidence: Option<&str>,
 ) -> Result<ChangeProposal, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    let person_id = state.instance.person_id.clone();
-    let proposal_id = format!("proposal-{}", uuid::Uuid::new_v4());
 
-    service
-        .新建提案(新建提案请求 {
-            proposal_id,
-            person_id,
-            target: target.to_string(),
-            operation,
-            value: value.to_string(),
-            rationale: rationale.to_string(),
-            evidence: evidence.map(|e| e.to_string()),
-        })
+    命令(&repos, &*state.events, &state.instance.person_id)
+        .新建提案(target, operation, value, rationale, evidence)
         .map_err(to_string)
 }
 
@@ -450,11 +246,9 @@ pub fn list_governance_proposals_of(
     statuses: Option<Vec<ProposalStatus>>,
 ) -> Result<Vec<ChangeProposal>, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    let person_id = state.instance.person_id.clone();
 
-    service
-        .列出提案(&person_id, statuses.as_deref().unwrap_or(&[]))
+    命令(&repos, &*state.events, &state.instance.person_id)
+        .列出提案(statuses.as_deref().unwrap_or(&[]))
         .map_err(to_string)
 }
 
@@ -473,19 +267,8 @@ pub fn submit_proposal_evaluation_of(
     proposal_id: &str,
 ) -> Result<EvaluationOutcome, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    let evaluation_id = format!("eval-{}", uuid::Uuid::new_v4());
 
-    let 结果 = service
-        .提交评测(proposal_id, &evaluation_id, 评测集版本)
-        .map_err(to_string)?;
-
-    Ok(EvaluationOutcome {
-        evaluation: 结果.evaluation,
-        gate: GateReport::from_报告(结果.门禁),
-        candidate: 结果.候选,
-        drift: DriftReport::from_结论(结果.漂移),
-    })
+    命令(&repos, &*state.events, &state.instance.person_id).提交评测(proposal_id).map_err(to_string)
 }
 
 /// 审批提案。
@@ -505,9 +288,10 @@ pub fn approve_governance_proposal_of(
     approver: &str,
 ) -> Result<ChangeProposal, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
 
-    service.审批提案(proposal_id, approver).map_err(to_string)
+    命令(&repos, &*state.events, &state.instance.person_id)
+        .审批提案(proposal_id, approver)
+        .map_err(to_string)
 }
 
 /// 发布提案。
@@ -525,18 +309,8 @@ pub fn publish_governance_proposal_of(
     proposal_id: &str,
 ) -> Result<ReleaseOutcome, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    let release_id = format!("release-{}", uuid::Uuid::new_v4());
 
-    let 结果 = service
-        .发布提案(proposal_id, &release_id)
-        .map_err(to_string)?;
-
-    Ok(ReleaseOutcome {
-        record: 结果.record,
-        release: 结果.release,
-        gate: GateReport::from_报告(结果.门禁),
-    })
+    命令(&repos, &*state.events, &state.instance.person_id).发布提案(proposal_id).map_err(to_string)
 }
 
 // —— 评测、发布、回滚 ——
@@ -550,10 +324,8 @@ pub fn list_governance_evaluations(state: State<'_, AppState>) -> Result<Vec<Eva
 /// 列出评测记录。
 pub fn list_governance_evaluations_of(state: &AppState) -> Result<Vec<Evaluation>, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    let person_id = state.instance.person_id.clone();
 
-    service.列出评测(&person_id).map_err(to_string)
+    命令(&repos, &*state.events, &state.instance.person_id).列出评测().map_err(to_string)
 }
 
 /// 列出发布记录。
@@ -565,10 +337,8 @@ pub fn list_governance_releases(state: State<'_, AppState>) -> Result<Vec<Releas
 /// 列出发布记录。
 pub fn list_governance_releases_of(state: &AppState) -> Result<Vec<ReleaseRecord>, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    let person_id = state.instance.person_id.clone();
 
-    service.列出发布(&person_id).map_err(to_string)
+    命令(&repos, &*state.events, &state.instance.person_id).列出发布().map_err(to_string)
 }
 
 /// 回滚到历史版本。
@@ -590,9 +360,8 @@ pub fn rollback_governance_release_of(
     evaluation_id: &str,
 ) -> Result<PersonaRelease, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
 
-    service
+    命令(&repos, &*state.events, &state.instance.person_id)
         .回滚发布(target_release_id, approved_by, evaluation_id)
         .map_err(to_string)
 }
@@ -608,11 +377,8 @@ pub fn check_persona_drift(state: State<'_, AppState>) -> Result<DriftReport, St
 /// 当前生效版本相对锚点的漂移。
 pub fn check_persona_drift_of(state: &AppState) -> Result<DriftReport, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    let person_id = state.instance.person_id.clone();
 
-    let 漂移 = service.漂移检查(&person_id).map_err(to_string)?;
-    Ok(DriftReport::from_结论(漂移))
+    命令(&repos, &*state.events, &state.instance.person_id).漂移检查().map_err(to_string)
 }
 
 /// 列出审计事件。
@@ -624,10 +390,8 @@ pub fn list_governance_audit_events(state: State<'_, AppState>) -> Result<Vec<Au
 /// 列出审计事件。
 pub fn list_governance_audit_events_of(state: &AppState) -> Result<Vec<AuditEvent>, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    let person_id = state.instance.person_id.clone();
 
-    service.列出审计(&person_id).map_err(to_string)
+    命令(&repos, &*state.events, &state.instance.person_id).列出审计().map_err(to_string)
 }
 
 /// 人格进化页的概览。
@@ -639,36 +403,8 @@ pub fn governance_overview(state: State<'_, AppState>) -> Result<GovernanceOverv
 /// 人格进化页的概览。
 pub fn governance_overview_of(state: &AppState) -> Result<GovernanceOverview, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    let person_id = state.instance.person_id.clone();
 
-    let 评测 = service.列出评测(&person_id).map_err(to_string)?;
-    let 提案 = service.列出提案(&person_id, &[]).map_err(to_string)?;
-
-    let (通过率, 趋势) = 通过率与趋势(&评测);
-
-    let 漂移 = service.漂移检查(&person_id).ok();
-    let 当前版本 = service
-        .当前发布版本(&person_id)
-        .ok()
-        .flatten()
-        .map(|r| r.release_id);
-
-    Ok(GovernanceOverview {
-        current_release: 当前版本,
-        evaluation_pass_rate: 通过率,
-        evaluation_trend: 趋势,
-        drift_tier: 漂移.as_ref().map(|d| d.档位.as_str().to_string()),
-        drift_details: 漂移.map(|d| d.明细).unwrap_or_default(),
-        pending_evaluation_proposals: 提案
-            .iter()
-            .filter(|p| p.status == ProposalStatus::Draft)
-            .count(),
-        pending_approval_proposals: 提案
-            .iter()
-            .filter(|p| p.status == ProposalStatus::PendingApproval)
-            .count(),
-    })
+    命令(&repos, &*state.events, &state.instance.person_id).概览().map_err(to_string)
 }
 
 // —— 内部 ——
@@ -690,19 +426,10 @@ pub fn propose_skill_from_task_of(
     state: &AppState,
     task_id: &str,
 ) -> Result<ChangeProposal, String> {
-    let 详情 = crate::task::get_task_detail_of(state, task_id.to_string())?;
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    let person_id = state.instance.person_id.clone();
 
-    service
-        .提出技能提案(
-            &person_id,
-            task_id,
-            &详情.task.task_type,
-            详情.task.status,
-            &详情.steps,
-        )
+    命令(&repos, &*state.events, &state.instance.person_id)
+        .提出技能提案(task_id)
         .map_err(to_string)
 }
 
@@ -724,24 +451,35 @@ pub fn publish_skill_proposal_of(
     proposal_id: &str,
 ) -> Result<技能发布结果, String> {
     let repos = lock(state)?;
-    let service = 服务(&repos);
-    service.发布技能提案(proposal_id).map_err(to_string)
+
+    命令(&repos, &*state.events, &state.instance.person_id)
+        .发布技能提案(proposal_id)
+        .map_err(to_string)
 }
 
-/// 装配治理服务。
-fn 服务<'a>(repos: &'a Repos<'_>) -> GovernanceService<'a> {
-    GovernanceService::new(
+/// 装配治理命令。
+fn 命令<'a>(
+    repos: &'a Repos<'_>,
+    events: &'a dyn 事件发布器,
+    person_id: &str,
+) -> 治理命令<'a> {
+    治理命令::new(
         治理仓储 {
             feedback: &*repos.feedback,
             proposals: &*repos.proposals,
             evaluations: &*repos.evaluations,
             audits: &*repos.audits,
             releases: &*repos.releases,
+            persona: &*repos.persona,
+            tasks: &*repos.tasks,
             skills: &*repos.skills,
             tools: &*repos.tools,
+            conversations: &*repos.conversations,
+            artifacts: &*repos.artifacts,
         },
-        PersonaService::new(&*repos.persona, &*repos.tasks),
+        person_id,
     )
+    .挂上事件(events)
 }
 
 /// 锁住治理与人格所需的仓储。
@@ -823,44 +561,6 @@ fn lock(state: &AppState) -> Result<Repos<'_>, String> {
 }
 
 /// 把治理错误翻成界面能显示的话。
-fn to_string(error: GovernanceError) -> String {
+fn to_string(error: impl std::fmt::Display) -> String {
     error.to_string()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn 评测(evaluation_id: &str, passed: bool) -> Evaluation {
-        let mut e = Evaluation::new(evaluation_id, "v-people-growdu", "suite-v1").expect("建评测");
-        e.set_outcome(Some(if passed { 1.0 } else { 0.0 }), passed);
-        e
-    }
-
-    #[test]
-    fn 没有评测时通过率是空() {
-        let (通过率, 趋势) = 通过率与趋势(&[]);
-
-        assert_eq!(通过率, None);
-        assert!(趋势.is_empty());
-    }
-
-    #[test]
-    fn 通过率是过了的比例() {
-        let 评测记录 = vec![评测("eval-1", true), 评测("eval-2", false)];
-
-        let (通过率, _) = 通过率与趋势(&评测记录);
-
-        assert_eq!(通过率, Some(0.5));
-    }
-
-    #[test]
-    fn 趋势按从旧到新排() {
-        // 仓储按时间倒序返回：最新的在前。
-        let 评测记录 = vec![评测("eval-2", false), 评测("eval-1", true)];
-
-        let (_, 趋势) = 通过率与趋势(&评测记录);
-
-        assert_eq!(趋势, vec![1.0, 0.0], "趋势要从旧排到新");
-    }
 }

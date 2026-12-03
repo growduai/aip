@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import contract from '../../contract/settings.json';
 import {
+  fetchProviderConfig,
   getCapabilityConfig,
   listCapabilityConfigs,
   listInstancePaths,
@@ -49,6 +50,49 @@ describe('设置服务', () => {
     await saveProviderConfig(provider);
 
     expect(invokeMock).toHaveBeenCalledWith(contract.commands.saveProviderConfig, { provider });
+  });
+
+  it('读供应方配置用驼峰传供应方标识', async () => {
+    invokeMock.mockResolvedValue({
+      provider_id: 'openai',
+      display_name: 'OpenAI',
+      kind: 'llm',
+      endpoint: 'https://api.openai.com/v1',
+      enabled: true,
+      config: { region: 'cn-north' },
+      has_api_key_ref: true,
+      model_ids: ['gpt-4o-mini'],
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    });
+
+    const 详情 = await fetchProviderConfig('openai');
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.getProviderConfig, {
+      providerId: 'openai',
+    });
+    expect(详情.has_api_key_ref).toBe(true);
+    expect(详情.model_ids).toEqual(['gpt-4o-mini']);
+  });
+
+  it('读供应方配置时不带密钥引用本身', async () => {
+    invokeMock.mockResolvedValue({
+      provider_id: 'openai',
+      display_name: 'OpenAI',
+      kind: 'llm',
+      endpoint: 'https://api.openai.com/v1',
+      enabled: true,
+      config: {},
+      has_api_key_ref: false,
+      model_ids: [],
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    });
+
+    const 详情 = await fetchProviderConfig('openai');
+
+    expect(详情.has_api_key_ref).toBe(false);
+    expect('api_key_ref' in 详情).toBe(false);
   });
 
   it('列模型档案时供应方用驼峰传', async () => {

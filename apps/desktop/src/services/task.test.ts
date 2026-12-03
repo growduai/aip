@@ -7,6 +7,7 @@ import {
   deleteTask,
   fetchRecoveryPlans,
   fetchTaskDetail,
+  recoverTask,
   fetchTasks,
   pauseTask,
   resumeTask,
@@ -22,6 +23,20 @@ const invokeMock = vi.mocked(invoke);
 describe('任务服务', () => {
   afterEach(() => {
     invokeMock.mockReset();
+  });
+
+  it('恢复任务时按驼峰传任务标识', async () => {
+    invokeMock.mockResolvedValue({
+      task_id: 't-1',
+      action: 'resume',
+      status: 'pending',
+      needs_human: false,
+      next_step: 1,
+    });
+
+    await recoverTask('t-1');
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.recoverOne, { taskId: 't-1' });
   });
 
   it('列任务不给状态时传空', async () => {

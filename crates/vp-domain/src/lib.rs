@@ -7,10 +7,12 @@
 pub mod artifact;
 pub mod content_ir;
 pub mod conversation;
+pub mod events;
 pub mod executor;
 pub mod expression_asset;
 pub mod feedback;
 pub mod governance;
+pub mod instance;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;

@@ -17,6 +17,13 @@ pub enum ToolError {
 
     #[error("工具 {name} 执行失败：{reason}")]
     Failed { name: String, reason: String },
+
+    /// 工具要等外部的东西回来：有人点头，或者外面系统给结果。
+    ///
+    /// **这不是失败**：任务得停在「等工具」上，等东西到了再接着跑
+    /// （`kernel.md` §2.6.1 的 `waiting_tool`）。
+    #[error("工具 {name} 要等外部确认或结果：{reason}")]
+    NeedsApproval { name: String, reason: String },
 }
 
 /// 工具的输出。

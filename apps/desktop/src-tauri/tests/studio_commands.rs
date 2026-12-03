@@ -9,7 +9,7 @@
 mod common;
 
 use v_people_desktop_lib::studio::{
-    create_studio_task_of, export_artifact_of, express_multimodal_of,
+    create_studio_task_of, export_artifact_of, express_multimodal_of, get_artifact_of,
     get_artifact_provenance_of, list_artifacts_of, list_identity_assets_of, read_artifact_content_of,
     run_studio_task_of,
 };
@@ -137,6 +137,35 @@ fn 读不存在的产物溯源不会报错但也没有内容() {
     assert!(溯源.is_none());
 }
 
+#[test]
+fn 产物详情带着本体溯源与内容摘要() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    let task = create_studio_task_of(&state, "article".into(), "写一篇讲逻辑解码的技术文章".into(), None)
+        .expect("创建任务应当成功");
+    let 结局 = run_studio_task_of(&state, task.task_id.clone()).expect("跑任务应当成功");
+
+    let 详情 = get_artifact_of(&state, 结局.artifacts[0].artifact_id.clone()).expect("读详情应当成功");
+
+    assert_eq!(详情.artifact.artifact_id, 结局.artifacts[0].artifact_id);
+    assert!(
+        详情.provenance.is_some(),
+        "详情要带着溯源——产物是谁做的得看得见"
+    );
+    assert!(详情.content.file_exists, "产物文件应当还在磁盘上");
+    assert!(详情.content.size_bytes > 0);
+    assert!(详情.content.text_preview.is_some(), "文本产物要给开头一段");
+}
+
+#[test]
+fn 读不存在的产物详情会报错() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    assert!(get_artifact_of(&state, "不存在的产物".into()).is_err());
+}
+
 /// 壳里实际注册的创作命令。
 const REGISTERED_COMMANDS: &[&str] = &[
     "create_studio_task",
@@ -144,6 +173,7 @@ const REGISTERED_COMMANDS: &[&str] = &[
     "express_multimodal",
     "list_identity_assets",
     "list_artifacts",
+    "get_artifact",
     "get_artifact_provenance",
     "read_artifact_content",
     "export_artifact",

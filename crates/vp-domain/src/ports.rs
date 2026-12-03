@@ -15,6 +15,7 @@ use crate::feedback::{FeedbackCategory, FeedbackEvent};
 use crate::governance::{
     AuditEvent, ChangeProposal, Evaluation, ProposalStatus, ReleaseRecord,
 };
+use crate::instance::{BackupInfo, DiagnosticReport, InstancePaths, LogEntry, SetupStatus};
 use crate::knowledge::{
     EmbeddingRecord, KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSnapshot,
     KnowledgeSource, SearchHit, SearchQuery,
@@ -536,4 +537,57 @@ pub trait ReleaseRepository {
 
     /// 列出某个数字人的发布记录，按发布时间倒序。
     fn list_releases(&self, person_id: &str) -> Result<Vec<ReleaseRecord>, RepositoryError>;
+}
+
+/// 首次启动向导端口。
+///
+/// 向导是**实例级**的事：该不该引导、标记完成、改显示名。
+/// 它不是某个聚合的属性，因此单独一个端口，不塞进别的仓储里
+/// （`kernel.md` §8.1 约束 3）。
+pub trait SetupRepository {
+    /// 读向导状态。纯读：不写库。
+    fn setup_status(&self) -> Result<SetupStatus, RepositoryError>;
+
+    /// 标记向导已完成。之后这个实例不再弹向导。
+    fn complete_setup(&self) -> Result<(), RepositoryError>;
+
+    /// 改数字人显示名。
+    ///
+    /// 两处都要改：`app_meta` 是启动时的真值来源，人数表是界面上
+    /// 实时读的地方——只改一处，下次启动就会被覆盖回去。
+    fn rename_person(&self, display_name: &str) -> Result<(), RepositoryError>;
+}
+
+/// 备份与诊断端口。
+///
+/// 备份、恢复与诊断说的是**整个实例**的状况，不是某一个聚合的状态。
+/// 诊断是只读的：它给人看现状，不给人改数据。
+pub trait MaintenanceRepository {
+    /// 建一份备份。
+    fn create_backup(&self) -> Result<BackupInfo, RepositoryError>;
+
+    /// 列出全部备份，按创建时间倒序。
+    fn list_backups(&self) -> Result<Vec<BackupInfo>, RepositoryError>;
+
+    /// 把某个备份摊到待恢复区，等下次启动应用。
+    ///
+    /// 恢复**不在运行中直接覆盖数据库**：应用开着数据库的时候
+    /// 把它换掉，连接会拿着旧文件继续跑。
+    fn stage_restore(&self, backup_id: &str) -> Result<(), RepositoryError>;
+
+    /// 出一份诊断报告。
+    fn diagnose(&self, app_version: &str, provider_id: &str)
+        -> Result<DiagnosticReport, RepositoryError>;
+
+    /// 写一条日志。
+    fn write_log(&self, level: &str, message: &str) -> Result<(), RepositoryError>;
+
+    /// 列出最近的日志。
+    fn read_logs(&self, limit: usize) -> Result<Vec<LogEntry>, RepositoryError>;
+
+    /// 列出实例的目录清单。
+    ///
+    /// 数据库文件的位置由存储层说了算——目录布局是存储层的事，
+    /// 上层不该自己拼一遍路径。
+    fn instance_paths(&self) -> Result<InstancePaths, RepositoryError>;
 }

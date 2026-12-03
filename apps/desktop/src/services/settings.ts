@@ -1,7 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
 
 import contract from '../../contract/settings.json';
-import type { CapabilityConfig, ModelProfile, ProviderConfig } from './model';
+import type {
+  CapabilityConfig,
+  ModelProfile,
+  ProviderConfig,
+  ProviderConfigDetail,
+} from './model';
 
 /**
  * 设置相关的数据结构与命令。
@@ -23,6 +28,20 @@ export interface InstancePaths {
 /** 列出全部模型供应方配置。 */
 export async function listProviderConfigs(): Promise<ProviderConfig[]> {
   return await invoke<ProviderConfig[]>(contract.commands.listProviderConfigs);
+}
+
+/**
+ * 读一个模型供应方的配置详情。
+ *
+ * **只有非密信息**：密钥引用本身不在这儿，只给「配了没有」
+ * （`kernel.md` §11.2）。
+ */
+export async function fetchProviderConfig(
+  providerId: string,
+): Promise<ProviderConfigDetail> {
+  return await invoke<ProviderConfigDetail>(contract.commands.getProviderConfig, {
+    providerId,
+  });
 }
 
 /** 保存一个模型供应方配置。 */

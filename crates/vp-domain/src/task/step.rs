@@ -254,6 +254,28 @@ impl TaskStep {
         self.finished_at = Some(Utc::now());
         Ok(())
     }
+
+    /// 把这一步退回待执行，等着重跑。
+    ///
+    /// 恢复出来的任务重跑前要先退一次（`kernel.md` §2.6.3）：
+    /// 上次停在 `running` 或 `failed` 的步骤不算做过。
+    ///
+    /// **已经是 `pending` 的也照退**：恢复流程先把失败的步骤退回
+    /// `pending`，重跑时再退一次——第二次不能报错，
+    /// 否则恢复出来的任务一跑就砸。
+    ///
+    /// 已完成的步骤不能退：那是已经交付出去的东西。
+    pub fn reset(&mut self) -> Result<(), TaskStepError> {
+        match self.status {
+            StepStatus::Pending | StepStatus::Running | StepStatus::Failed => {}
+            current => return Err(TaskStepError::UnexpectedStatus { current }),
+        }
+        self.status = StepStatus::Pending;
+        self.started_at = None;
+        self.finished_at = None;
+        self.error = None;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -291,5 +313,24 @@ mod tests {
         let 读回: TaskStep = serde_json::from_str(&json).unwrap();
         assert_eq!(读回.seq, 3);
         assert_eq!(读回.status, StepStatus::Completed);
+    }
+
+    #[test]
+    fn 待执行的步骤可以再退一次() {
+        // 恢复流程先退一次，重跑时再退一次——第二次不能报错。
+        let mut step = TaskStep::new("t-1", "s-1", 0, "检索").unwrap();
+        step.reset().unwrap();
+        step.reset().unwrap();
+        assert_eq!(step.status, StepStatus::Pending);
+    }
+
+    #[test]
+    fn 已完成的步骤不能重跑() {
+        let mut step = TaskStep::new("t-1", "s-1", 0, "检索").unwrap();
+        step.start().unwrap();
+        step.complete("输出").unwrap();
+
+        assert!(step.reset().is_err());
+        assert_eq!(step.status, StepStatus::Completed);
     }
 }

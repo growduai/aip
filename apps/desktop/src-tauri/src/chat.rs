@@ -1,35 +1,21 @@
-//! 对话命令：把前端意图翻译成编排层调用。
+//! 对话命令：Tauri 适配层。
 //!
-//! 依据 `ui.md` §4.2：对话页是多轮会话，每条数字人回复要能显示引用来源。
-//!
-//! 对话相关的 JSON 字段沿用领域模型的 snake_case，
-//! 与 `vp_domain::conversation` 的序列化结果逐字对应。
+//! 业务规则在 `vp_application::commands::chat`（`kernel.md` §9）。
+//! 这一层只做三件事：取状态、装配依赖、转发。
 //!
 //! 每个命令分两层：带 `#[tauri::command]` 的薄壳只负责取状态，
 //! 真正的逻辑在 `*_of(&AppState)` 里——后者可以被测试直接调用
 //! （Tauri 的 `State` 没有公开构造方式）。
 
-use serde::Serialize;
 use tauri::State;
-use vp_application::services::chat::ChatService;
+use vp_application::commands::chat::对话命令;
 use vp_domain::conversation::{Conversation, Message};
-use vp_domain::task::Task;
 
 use crate::execution::{组装环境, 锁执行仓储, 人格运行时};
 use crate::AppState;
 
-/// 一轮对话的结果。
-#[derive(Debug, Clone, Serialize)]
-pub struct ChatTurn {
-    /// 这一轮所属的会话。
-    pub conversation: Conversation,
-    /// 用户这一条。
-    pub user_message: Message,
-    /// 数字人这一条，带引用来源。
-    pub assistant_message: Message,
-    /// 这一轮跑出来的任务。
-    pub task: Task,
-}
+/// 一轮对话的结果从命令层来——它就是前后端之间的词汇。
+pub use vp_application::commands::chat::ChatTurn;
 
 /// 列出当前数字人的会话。
 #[tauri::command]
@@ -42,13 +28,15 @@ pub fn list_conversations_of(state: &AppState) -> Result<Vec<Conversation>, Stri
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
-    let 服务 = ChatService::new(&环境)
-        .with_skills(&*仓储.skills)
-        .with_memory(&*仓储.memory)
-        .with_audit(&*仓储.audits);
-    let person_id = state.instance.person_id.clone();
 
-    服务.conversations(&person_id).map_err(to_string)
+    对话命令::new(
+        &环境,
+        &*仓储.skills,
+        &*仓储.memory,
+        &*仓储.audits,
+        &state.instance.person_id,
+    )
+    .列出会话()
 }
 
 /// 开一段对话。
@@ -68,15 +56,15 @@ pub fn create_conversation_of(
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
-    let 服务 = ChatService::new(&环境)
-        .with_skills(&*仓储.skills)
-        .with_memory(&*仓储.memory)
-        .with_audit(&*仓储.audits);
-    let person_id = state.instance.person_id.clone();
 
-    服务
-        .create_conversation(&person_id, title.as_deref())
-        .map_err(to_string)
+    对话命令::new(
+        &环境,
+        &*仓储.skills,
+        &*仓储.memory,
+        &*仓储.audits,
+        &state.instance.person_id,
+    )
+    .开一段对话(title)
 }
 
 /// 读出某个会话的消息。
@@ -96,12 +84,15 @@ pub fn list_messages_of(
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
-    let 服务 = ChatService::new(&环境)
-        .with_skills(&*仓储.skills)
-        .with_memory(&*仓储.memory)
-        .with_audit(&*仓储.audits);
 
-    服务.messages(&conversation_id).map_err(to_string)
+    对话命令::new(
+        &环境,
+        &*仓储.skills,
+        &*仓储.memory,
+        &*仓储.audits,
+        &state.instance.person_id,
+    )
+    .读出消息(conversation_id)
 }
 
 /// 发一条消息。
@@ -139,25 +130,13 @@ pub fn send_message_with_skill_of(
     let 仓储 = 锁执行仓储(state)?;
     let 人格 = 人格运行时(&仓储);
     let 环境 = 组装环境(&仓储, &人格, state);
-    let 服务 = ChatService::new(&环境)
-        .with_skills(&*仓储.skills)
-        .with_memory(&*仓储.memory)
-        .with_audit(&*仓储.audits)
-        .with_skill(skill_id);
 
-    let 结局 = 服务
-        .send_message(&conversation_id, &content)
-        .map_err(to_string)?;
-
-    Ok(ChatTurn {
-        conversation: 结局.conversation,
-        user_message: 结局.user_message,
-        assistant_message: 结局.assistant_message,
-        task: 结局.task,
-    })
-}
-
-/// 把编排层错误转成前端可读的字符串。
-fn to_string<E: std::fmt::Display>(error: E) -> String {
-    error.to_string()
+    对话命令::new(
+        &环境,
+        &*仓储.skills,
+        &*仓储.memory,
+        &*仓储.audits,
+        &state.instance.person_id,
+    )
+    .发一条消息(conversation_id, content, skill_id)
 }

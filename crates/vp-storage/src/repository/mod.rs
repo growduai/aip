@@ -9,6 +9,7 @@ pub mod embedding;
 pub mod feedback;
 pub mod governance;
 pub mod identity_asset;
+pub mod instance;
 pub mod knowledge;
 pub mod memory;
 pub mod persona;
@@ -30,6 +31,7 @@ pub use governance::{
 };
 pub use executor::SqliteApprovalRepository;
 pub use identity_asset::FileIdentityAssetRepository;
+pub use instance::{OwnedMaintenanceRepository, OwnedSetupRepository};
 pub use knowledge::SqliteKnowledgeRepository;
 pub use memory::SqliteMemoryRepository;
 pub use owned::{

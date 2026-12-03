@@ -33,6 +33,7 @@
 | `docs/ui-debugging-guide.md` | 开发手册：环境准备、界面启动与调试流程（不是 SSOT） |
 | `docs/user-guide.md` | 用户手册：安装、配置、使用、隐私、备份、故障排查（不是 SSOT） |
 | `docs/contributing.md` | 参与贡献：规矩、流程、提交前自检清单（不是 SSOT） |
+| `AGENTS.md` | AI 编程助手的作业说明：读文档顺序、分层边界、风格、提交自检、本机环境坑（不是 SSOT） |
 | `docs/superpowers/specs/2026-11-30-ui-empowerment-redesign.md` | 设计提案：界面精简为「单一输入框 + 技能主线」（**未实施**，见下方说明） |
 | `docs/superpowers/specs/2026-11-30-ui-stage-a-prime-landing.md` | 落地文档：阶段 A′ 的结构定义、规范回写清单与守卫改法（**未实施**） |
 | `v-people-architecture-v1.0.md` | 历史参考，已降级为非 SSOT |

@@ -12,20 +12,24 @@
 
 use std::collections::BTreeMap;
 
+use chrono::Utc;
 use vp_agent_runtime::system_prompt;
 use vp_domain::artifact::{Artifact, KnowledgeClaimRef, Modality, Provenance};
 use vp_domain::content_ir::{ContentIr, IrSection};
+use vp_domain::events::{任务事件, 任务事件载荷, 任务进展事件, 事件名};
 use vp_domain::expression_asset::{IdentityAsset, IdentityAssetKind};
 use vp_domain::knowledge::SearchQuery;
 use vp_domain::ports::{IdentityAssetRepository, RepositoryError};
+use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus};
 use vp_expression_runtime::adapters::{ImageAdapter, TextAdapter, VideoAdapter, VoiceAdapter};
 use vp_expression_runtime::{
     AssetBundle, ExpressionError, ExpressionRequest, ExpressionRuntime, ModalityAdapter,
 };
 use vp_persona_runtime::PersonaError;
+use vp_task_runtime::lifecycle::TaskRuntime;
 
 use crate::services::chat::new_id;
-use crate::services::env::ExecutionEnv;
+use crate::services::env::{ExecutionEnv, 创作模板版本, 隐私策略版本};
 
 /// 多模态表达错误。
 #[derive(Debug, thiserror::Error)]
@@ -45,9 +49,27 @@ pub enum MultimodalError {
     #[error("要求为空")]
     EmptyInput,
 
+    /// 找不到任务。
+    #[error("找不到任务：{0}")]
+    TaskNotFound(String),
+
+    /// 任务运行时错误。
+    #[error("任务运行时错误：{0}")]
+    Task(#[from] vp_task_runtime::TaskRuntimeError),
+
+    /// 执行上下文快照不合法。
+    #[error("执行上下文快照不合法：{0}")]
+    Context(#[from] vp_domain::task::TaskContextError),
+
     #[error("没有这一模态的适配器：{0}")]
     UnsupportedModality(String),
 }
+
+/// 多模态表达用的任务类型。
+///
+/// 多模态表达也是一个任务：它有执行上下文，产物挂在它下面
+/// （`kernel.md` §7.3、§5.2）。
+pub const 多模态任务类型: &str = "multimodal";
 
 /// 一次多模态表达的要求。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +123,10 @@ impl<'a> MultimodalService<'a> {
     /// 顺序有讲究：先建 IR 并落盘，再逐个模态表达。
     /// 中间哪一个模态被授权拦下来，已经产出的那些照样算数——
     /// 它们各有各的出处，不会因为后一个失败就白做。
+    ///
+    /// **多模态表达也是一个任务**：它有自己的执行上下文快照，
+    /// 快照里记着这次用的内容中间层（`kernel.md` §7.3 的 `content_ir_id`
+    /// 从「预留」变成真在用），产物挂在任务下面。
     pub fn express(
         &self,
         request: MultimodalRequest,
@@ -113,11 +139,16 @@ impl<'a> MultimodalService<'a> {
         }
 
         // 人格版本要冻结：这次表达用的是哪一版人格，之后不能变。
-        let 人格 = self.env.persona.load_active(&request.person_id, "multimodal")?;
+        let 人格 = self.env.persona.load_active(&request.person_id, 多模态任务类型)?;
         let 提示 = system_prompt(&人格);
         let 知识快照 = self
             .env
             .freeze_knowledge_snapshot(&request.person_id, &new_id("ks"))?;
+
+        // 开任务：没有指定任务就自己开一个。
+        let mut task = self.开任务(&request)?;
+        let 任务运行时 = TaskRuntime::new(self.env.tasks);
+        self.推到运行中(&任务运行时, &mut task)?;
 
         let (ir, 引用) = self.构建中间层(&request)?;
         let 资产 = self.资产束()?;
@@ -125,6 +156,10 @@ impl<'a> MultimodalService<'a> {
         // IR 先落盘：产物要指回它，磁盘上也得摸得着。
         let runtime = ExpressionRuntime::new(self.env.provider, self.env.artifacts, &self.env.assets_dir);
         runtime.save_content_ir(&ir)?;
+
+        // 执行上下文冻结：这次用的是哪一版人格、哪份知识快照、
+        // 哪一份内容中间层，都记下来（`kernel.md` §7.3）。
+        self.存快照(&task, &ir, &人格.persona_release_id, &知识快照, request.modalities[0])?;
 
         let mut 产物 = Vec::new();
         let mut 溯源 = Vec::new();
@@ -137,17 +172,17 @@ impl<'a> MultimodalService<'a> {
             )
             .with_adapter(适配器);
 
-            let 结局 = runtime.express(ExpressionRequest {
+            let 结局 = match runtime.express(ExpressionRequest {
                 person_id: request.person_id.clone(),
                 provider_id: self.env.provider.provider_id().to_string(),
-                task_id: request.task_id.clone(),
+                task_id: Some(task.task_id.clone()),
                 artifact_id: format!("{}-{}", new_id("art"), 模态.as_str()),
                 title: Some(ir.title.clone()),
                 persona_release_id: Some(人格.persona_release_id.clone()),
                 knowledge_snapshot_id: Some(知识快照.clone()),
                 memory_selection: None,
                 skill_version_id: None,
-                prompt_template_version: Some(crate::services::env::创作模板版本.to_string()),
+                prompt_template_version: Some(创作模板版本.to_string()),
                 model_id: 模型标识(self.env.provider, *模态),
                 system_prompt: 提示.clone(),
                 user_prompt: String::new(),
@@ -157,17 +192,158 @@ impl<'a> MultimodalService<'a> {
                 ir: Some(ir.clone()),
                 assets: 资产.clone(),
                 scopes: request.scopes.clone(),
-            })?;
+            }) {
+                Ok(结局) => 结局,
+                Err(错误) => {
+                    // 有一个模态出不来，这次表达就不算做完：
+                    // 任务记失败。已经产出的那些照样留着，
+                    // 它们各有各的出处（`kernel.md` §5.2）。
+                    task.record_error(错误.to_string());
+                    self.标失败(&任务运行时, &mut task, &错误.to_string());
+                    return Err(MultimodalError::Expression(错误));
+                }
+            };
 
             产物.push(结局.artifact);
             溯源.push(结局.provenance);
         }
+
+        // 跑完了：过一遍复核就算完（`kernel.md` §2.6.1 的 reviewing）。
+        任务运行时.提交复核(&mut task)?;
+        任务运行时.复核通过(&mut task)?;
+        self.发任务事件(事件名::任务已完成, &task);
 
         Ok(MultimodalOutcome {
             ir,
             artifacts: 产物,
             provenance: 溯源,
         })
+    }
+
+    /// 开这次表达用的任务。
+    ///
+    /// 指定了任务就沿用那个，没指定就自己开一个——
+    /// 产物总得挂在某个任务下面，否则任务详情里看不见它。
+    fn 开任务(&self, request: &MultimodalRequest) -> Result<Task, MultimodalError> {
+        if let Some(task_id) = &request.task_id {
+            let task = self
+                .env
+                .tasks
+                .load_task(task_id)?
+                .ok_or_else(|| MultimodalError::TaskNotFound(task_id.clone()))?;
+            return Ok(task);
+        }
+
+        let mut task = Task::new(&request.person_id, new_id("t"), 多模态任务类型)
+            .map_err(|_| MultimodalError::EmptyInput)?;
+        task.set_input(request.input.clone());
+        self.env.tasks.save_task(&task)?;
+        self.发任务事件(事件名::任务已创建, &task);
+        Ok(task)
+    }
+
+    /// 把任务推到运行中。
+    ///
+    /// 走的是状态机允许的路（`kernel.md` §2.6.1）：
+    /// 新建的任务要过一遍校验才能排队。
+    fn 推到运行中(&self, 运行时: &TaskRuntime<'_>, task: &mut Task) -> Result<(), MultimodalError> {
+        match task.status {
+            TaskStatus::Created => {
+                运行时.开始校验(task)?;
+                运行时.advance(task, TaskStatus::Pending)?;
+                运行时.advance(task, TaskStatus::Running)?;
+            }
+            TaskStatus::Validating => {
+                运行时.advance(task, TaskStatus::Pending)?;
+                运行时.advance(task, TaskStatus::Running)?;
+            }
+            TaskStatus::Pending => {
+                运行时.advance(task, TaskStatus::Running)?;
+            }
+            TaskStatus::Running => {}
+            other => {
+                return Err(MultimodalError::Task(
+                    vp_task_runtime::TaskRuntimeError::Transition(
+                        vp_domain::task::TaskTransitionError {
+                            from: other,
+                            to: TaskStatus::Running,
+                        },
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// 冻结这次表达的执行上下文。
+    ///
+    /// 快照里记着内容中间层：这次产出说的是哪一份语义，
+    /// 事后翻出来才说得清（`kernel.md` §7.3、§2.10）。
+    fn 存快照(
+        &self,
+        task: &Task,
+        ir: &ContentIr,
+        persona_release_id: &str,
+        knowledge_snapshot_id: &str,
+        首个模态: Modality,
+    ) -> Result<(), MultimodalError> {
+        let (model_id, model_version) = 模型标识与版本(self.env.provider, 首个模态);
+        let snapshot = TaskContextSnapshot {
+            task_id: task.task_id.clone(),
+            persona_release_id: persona_release_id.to_string(),
+            knowledge_snapshot_id: knowledge_snapshot_id.to_string(),
+            memory_selection: Vec::new(),
+            skill_versions: Vec::new(),
+            prompt_template_version: 创作模板版本.to_string(),
+            provider_id: self.env.provider.provider_id().to_string(),
+            model_id,
+            model_version,
+            model_parameters: Default::default(),
+            tool_versions: Vec::new(),
+            privacy_policy_version: 隐私策略版本.to_string(),
+            content_ir_id: Some(ir.ir_id.clone()),
+            created_at: Utc::now(),
+        };
+        snapshot.validate()?;
+        self.env.tasks.save_context(&snapshot)?;
+        Ok(())
+    }
+
+    /// 标记任务失败。
+    fn 标失败(
+        &self,
+        运行时: &TaskRuntime<'_>,
+        task: &mut Task,
+        原因: &str,
+    ) {
+        // 状态转移被拒绝也不管：任务已经记下原因了，
+        // 不能因为一次转移失败就把这次失败吞掉。
+        let _ = 运行时.advance(task, TaskStatus::Failed);
+        if let Some(events) = self.env.events {
+            events.发布(&任务进展事件(
+                事件名::任务已失败,
+                任务事件载荷::基础(
+                    &task.task_id,
+                    &task.person_id,
+                    &task.task_type,
+                    task.status.as_str(),
+                )
+                .带进展(None, None, Some(原因)),
+            ));
+        }
+    }
+
+    /// 说一声「这个任务怎么样了」。
+    fn 发任务事件(&self, 名字: &'static str, task: &Task) {
+        if let Some(events) = self.env.events {
+            events.发布(&任务事件(
+                名字,
+                &task.task_id,
+                &task.person_id,
+                &task.task_type,
+                task.status.as_str(),
+            ));
+        }
     }
 
     /// 构建内容中间层。
@@ -249,6 +425,24 @@ fn 模型标识(provider: &dyn vp_provider::ModelAdapter, 模态: Modality) -> S
         .or_else(|| 模型列表.first())
         .map(|模型| 模型.model_id.clone())
         .unwrap_or_else(|| provider.provider_id().to_string())
+}
+
+/// 挑出这一模态用的模型与它的版本。
+///
+/// 记进执行上下文快照：这次产出是哪个模型做的，得答得上来
+/// （`kernel.md` §2.3.3）。
+fn 模型标识与版本(provider: &dyn vp_provider::ModelAdapter, 模态: Modality) -> (String, Option<String>) {
+    let 模型列表 = provider.models();
+    let 模型 = 模型列表
+        .iter()
+        .find(|模型| 模型.modalities.contains(&模态))
+        .or_else(|| 模型列表.first());
+    (
+        模型
+            .map(|模型| 模型.model_id.clone())
+            .unwrap_or_else(|| provider.provider_id().to_string()),
+        模型.and_then(|模型| 模型.model_version.clone()),
+    )
 }
 
 /// 挑出当前该用的那个资产：同一标识取最高版本。

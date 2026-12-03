@@ -7,7 +7,8 @@
     "cancel": "cancel_task",
     "retry": "retry_task",
     "remove": "delete_task",
-    "recover": "recover_tasks"
+    "recover": "recover_tasks",
+    "recoverOne": "recover_task"
   },
   "taskStatuses": [
     "created",

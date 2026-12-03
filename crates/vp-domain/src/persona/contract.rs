@@ -141,8 +141,6 @@ impl PersonaAsset {
     /// 发布版本记录校验和；加载方据此判断资产是否在发布之后被改动过。
     /// 写入与读取两侧必须用同一个实现，否则校验和无从比较。
     pub fn checksum(&self) -> String {
-        use sha2::{Digest, Sha256};
-
         let canonical = match self {
             PersonaAsset::Identity(value) => serde_json::to_vec(value),
             PersonaAsset::Tone(value) => serde_json::to_vec(value),
@@ -151,8 +149,7 @@ impl PersonaAsset {
         }
         .expect("资产可序列化");
 
-        let digest = Sha256::digest(&canonical);
-        digest.iter().map(|b| format!("{b:02x}")).collect()
+        vp_common::内容摘要(&canonical)
     }
 
     /// 取出身份资产；类别不匹配时返回 `None`。

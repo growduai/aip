@@ -14,6 +14,7 @@ import {
 import { fetchPersonaVersions, type PersonaVersion } from '../../services/persona';
 import { fetchKnowledgeItems } from '../../services/knowledge';
 import { listModelProfiles } from '../../services/settings';
+import { useTaskEvents } from '../../hooks/useTaskEvents';
 import {
   cancelTask,
   deleteTask,
@@ -21,6 +22,7 @@ import {
   fetchTaskDetail,
   fetchTasks,
   pauseTask,
+  recoverTask,
   resumeTask,
   retryTask,
   type RecoveryPlan,
@@ -152,6 +154,14 @@ export function StudioPage() {
     })();
   }, [刷新]);
 
+  // 任务在后台跑的时候，进程靠事件说（`kernel.md` §9.2）。
+  // 事件只说明「有动静了」，所以收到事件就重新读一遍列表——
+  // 拿事件里的字段当事实会读到过期状态。
+  const 收到任务事件 = useCallback(() => {
+    void 刷新();
+  }, [刷新]);
+  useTaskEvents(收到任务事件);
+
   // 身份资产单独读：它是授权说明，读不到不该把整页拖垮。
   useEffect(() => {
     void (async () => {
@@ -222,6 +232,30 @@ export function StudioPage() {
       await 刷新();
     } catch (错误) {
       setNotice(`操作失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
+  }
+
+  /**
+   * 恢复一个任务并接着跑。
+   *
+   * 恢复不是简单地改状态：得按任务步骤的幂等性决定是继续、重试，
+   * 还是这一步得人来处理（`kernel.md` §2.6.3）。所以走后台的
+   * 恢复命令，不自己拍板。
+   */
+  async function 恢复(taskId: string) {
+    setNotice('');
+    try {
+      const 结果 = await recoverTask(taskId);
+      if (结果.needs_human) {
+        setNotice(`这一步需要人工处理：${结果.reason ?? '原因未说明'}`);
+      } else if (结果.action === 'finished') {
+        setNotice('这个任务已经结束了，不需要恢复');
+      } else {
+        setNotice('已恢复并接着跑完');
+      }
+      await 刷新();
+    } catch (错误) {
+      setNotice(`恢复失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
     }
   }
 
@@ -433,20 +467,13 @@ export function StudioPage() {
                     </p>
                     <p className="studio-recovery-action">{恢复说明(plan)}</p>
                     <div className="studio-task-actions">
-                      {plan.action.action === 'resume' ? (
+                      {plan.action.action === 'resume' ||
+                      plan.action.action === 'retry' ? (
                         <button
                           type="button"
-                          onClick={() => void 操作(() => resumeTask(plan.task.task_id))}
+                          onClick={() => void 恢复(plan.task.task_id)}
                         >
-                          继续执行
-                        </button>
-                      ) : null}
-                      {plan.action.action === 'retry' ? (
-                        <button
-                          type="button"
-                          onClick={() => void 操作(() => retryTask(plan.task.task_id))}
-                        >
-                          重试这一步
+                          恢复并接着跑
                         </button>
                       ) : null}
                       <button

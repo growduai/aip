@@ -79,6 +79,7 @@ fn 创作任务能建出来并跑完() {
         tools: None,
         rerank: None,
         assets_dir: _dir.path().join("assets"),
+        events: None,
     };
     let service = StudioService::new(&env);
 
@@ -122,6 +123,7 @@ fn 创作完会有产物落盘并带上溯源() {
         tools: None,
         rerank: None,
         assets_dir: _dir.path().join("assets"),
+        events: None,
     };
     let service = StudioService::new(&env);
 
@@ -180,6 +182,7 @@ fn 我的作品能列出产物() {
         tools: None,
         rerank: None,
         assets_dir: _dir.path().join("assets"),
+        events: None,
     };
     let service = StudioService::new(&env);
 
@@ -242,6 +245,7 @@ fn 知识快照会记下当时的条目() {
         tools: None,
         rerank: None,
         assets_dir: _dir.path().join("assets"),
+        events: None,
     };
     let service = StudioService::new(&env);
 
@@ -295,6 +299,7 @@ fn 空的创作要求会被拒绝() {
         tools: None,
         rerank: None,
         assets_dir: _dir.path().join("assets"),
+        events: None,
     };
     let service = StudioService::new(&env);
 
@@ -332,6 +337,7 @@ fn 跑不存在的任务会报错() {
         tools: None,
         rerank: None,
         assets_dir: _dir.path().join("assets"),
+        events: None,
     };
     let service = StudioService::new(&env);
 

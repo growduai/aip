@@ -244,6 +244,7 @@ const REGISTERED_COMMANDS: &[&str] = &[
     "retry_task",
     "delete_task",
     "recover_tasks",
+    "recover_task",
 ];
 
 fn contract_path() -> std::path::PathBuf {

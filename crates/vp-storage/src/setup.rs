@@ -27,22 +27,10 @@ const 显示名键: &str = "display_name";
 const 数字人键: &str = "person_id";
 
 /// 首次启动向导的状态。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SetupStatus {
-    /// 是否已经不需要走向导了。
-    ///
-    /// 三种情况都算「不需要」：向导走过并标记了、实例里已经有内容
-    /// （说明它是向导出现之前就在用的旧实例）、或者本来就不是新实例。
-    pub setup_completed: bool,
-    /// 数字人当前显示名。
-    pub display_name: String,
-    /// 数字人标识。
-    pub person_id: String,
-    /// 实例根目录。
-    pub root: String,
-    /// 当前数据库 schema 版本。
-    pub schema_version: i64,
-}
+///
+/// 结构定义在领域层（`vp_domain::instance`）——端口接口要提到它，
+/// 而端口属于领域层。这里只是把它带出来。
+pub use vp_domain::instance::SetupStatus;
 
 /// 读向导状态。
 ///

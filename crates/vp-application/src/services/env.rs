@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use vp_agent_runtime::{PlanStep, StandardPlanner, TaskPlan};
+use vp_domain::events::事件发布器;
 use vp_domain::knowledge::{KnowledgeFilter, KnowledgeSnapshot};
 use vp_domain::task::ToolVersionRef;
 use vp_domain::ports::{
@@ -72,6 +73,10 @@ pub struct ExecutionEnv<'a> {
     pub tools: Option<&'a dyn ToolRepository>,
     /// 产物落盘的资产目录。
     pub assets_dir: PathBuf,
+    /// 事件发布口：任务跑到哪儿了，界面得看得见
+    /// （`kernel.md` §9.2）。没挂上就没有事件——
+    /// 但那只是界面少了个提示，不影响任务本身。
+    pub events: Option<&'a dyn 事件发布器>,
 }
 
 impl ExecutionEnv<'_> {

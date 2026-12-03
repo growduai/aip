@@ -8,6 +8,7 @@
 
 use vp_agent_runtime::ExecutionRequest;
 use vp_domain::conversation::{Conversation, Message, MessageRole};
+use vp_domain::events::{任务事件, 事件名};
 use vp_domain::ports::{AuditRepository, MemoryRepository, RepositoryError, SkillRepository};
 use vp_domain::task::Task;
 
@@ -25,6 +26,12 @@ pub enum ChatError {
 
     #[error("找不到会话：{0}")]
     ConversationNotFound(String),
+
+    #[error("找不到任务：{0}")]
+    TaskNotFound(String),
+
+    #[error("找不到这个任务对应的会话：{0}")]
+    ConversationOfTaskNotFound(String),
 
     #[error("消息内容为空")]
     EmptyContent,
@@ -161,6 +168,28 @@ impl<'a> ChatService<'a> {
         let 已有 = self.env.conversations.list_messages(conversation_id)?;
         let 下一个序号 = 已有.last().map(|m| m.seq + 1).unwrap_or(0);
 
+        // 任务标识先定下来：用户这条消息要指回这次任务，
+        // 应用崩在中间时，恢复才找得到它属于哪段对话。
+        let task_id = new_id("t");
+
+        // 任务先落库：消息要指回它，外键才不会悬空
+        // （`messages.task_id` 引用 `tasks.task_id`）。
+        let mut task = Task::new(&conversation.person_id, &task_id, "chat")
+            .map_err(|_| ChatError::EmptyContent)?;
+        task.set_input(content);
+        self.env.tasks.save_task(&task)?;
+        // 任务建好了就说一声：界面上立刻能看到它，
+        // 不用等跑完才出现（`kernel.md` §9.2）。
+        if let Some(events) = self.env.events {
+            events.发布(&任务事件(
+                事件名::任务已创建,
+                &task.task_id,
+                &task.person_id,
+                &task.task_type,
+                task.status.as_str(),
+            ));
+        }
+
         let user_message = Message::new(
             new_id("m"),
             conversation_id,
@@ -168,10 +197,10 @@ impl<'a> ChatService<'a> {
             content,
             下一个序号,
         )
-        .map_err(|_| ChatError::EmptyContent)?;
+        .map_err(|_| ChatError::EmptyContent)?
+        .with_task_id(&task_id);
         self.env.conversations.append_message(&user_message)?;
 
-        let task_id = new_id("t");
         let request = self.build_request(
             &conversation.person_id,
             &task_id,
@@ -180,33 +209,7 @@ impl<'a> ChatService<'a> {
             对话模板版本,
         )?;
 
-        let mut task = Task::new(&conversation.person_id, &task_id, "chat")
-            .map_err(|_| ChatError::EmptyContent)?;
-        task.set_input(content);
-        self.env.tasks.save_task(&task)?;
-
-        let planner = self.env.planner();
-        // 工具按注册表来：停用的工具不注册——「停用」得是真的停用。
-        let mut runtime = vp_agent_runtime::AgentRuntime::new(self.env.persona, self.env.tasks, &planner);
-        if self.env.工具可用(vp_domain::skill::tool::知识检索工具名) {
-            runtime = runtime.with_tool(Box::new(self.env.知识检索工具()));
-        }
-        if self.env.工具可用(vp_domain::skill::tool::浏览网页工具名) {
-            runtime = runtime.with_tool(Box::new(浏览网页工具(
-                self.env.tools,
-                self.skills,
-                self.audits,
-            )));
-        }
-        if self.env.工具可用(vp_domain::skill::tool::生成工具名) {
-            runtime = runtime.with_tool(Box::new(生成工具::new(
-                self.env.text_provider,
-                self.env.artifacts,
-                &self.env.assets_dir,
-            )));
-        }
-
-        let 结局 = runtime.execute_existing(task, request)?;
+        let 结局 = self.跑任务(task, request)?;
 
         // 消息要指回产生它的那次任务：对这条回复提的反馈得能追到出处。
         let assistant_message = Message::new(
@@ -235,6 +238,168 @@ impl<'a> ChatService<'a> {
             assistant_message,
             task: 结局.task,
         })
+    }
+
+    /// 恢复一个对话任务：接着上次没做完的地方跑。
+    ///
+    /// 依据 `kernel.md` §2.6.3：应用崩在中间时，任务要能接着跑，
+    /// 而不是从头再来一遍——做过的步骤复用，没做完的接着做。
+    ///
+    /// **已经答过的不再答一遍**：这次任务已经有数字人回复了，
+    /// 说明它当时其实跑完了，只是状态没来得及落库。
+    pub fn resume_task(&self, task_id: &str) -> Result<ChatOutcome, ChatError> {
+        let task = self
+            .env
+            .tasks
+            .load_task(task_id)?
+            .ok_or_else(|| ChatError::TaskNotFound(task_id.to_string()))?;
+
+        let conversation = self.找会话(task_id, &task.person_id)?;
+        let conversation_id = conversation.conversation_id.clone();
+
+        let 已有 = self.env.conversations.list_messages(&conversation_id)?;
+        let 下一个序号 = 已有.last().map(|m| m.seq + 1).unwrap_or(0);
+
+        // 已经答过就不重答：重复发同一条回复比不恢复更糟。
+        if 已有
+            .iter()
+            .any(|m| m.role == MessageRole::Assistant && m.task_id.as_deref() == Some(task_id))
+        {
+            let user_message = 已有
+                .iter()
+                .find(|m| m.task_id.as_deref() == Some(task_id))
+                .cloned()
+                .unwrap_or_else(|| {
+                    Message::new(
+                        new_id("m"),
+                        &conversation_id,
+                        MessageRole::User,
+                        "",
+                        下一个序号,
+                    )
+                    .unwrap_or_else(|_| {
+                        Message::new(new_id("m"), &conversation_id, MessageRole::User, "-", 0).unwrap()
+                    })
+                });
+            let assistant_message = 已有
+                .iter()
+                .find(|m| m.role == MessageRole::Assistant && m.task_id.as_deref() == Some(task_id))
+                .cloned()
+                .expect("上面刚确认过它在");
+            return Ok(ChatOutcome {
+                conversation,
+                user_message,
+                assistant_message,
+                task,
+            });
+        }
+
+        let content = task.input.clone().unwrap_or_default();
+        if content.trim().is_empty() {
+            return Err(ChatError::EmptyContent);
+        }
+
+        let request = self.build_request(
+            &task.person_id,
+            &task.task_id,
+            &task.task_type,
+            &content,
+            对话模板版本,
+        )?;
+
+        let task_id = task.task_id.clone();
+        let 结局 = self.跑任务(task, request)?;
+
+        let assistant_message = Message::new(
+            new_id("m"),
+            &conversation_id,
+            MessageRole::Assistant,
+            &结局.output,
+            下一个序号,
+        )
+        .map_err(|_| ChatError::EmptyContent)?
+        .with_task_id(&task_id)
+        .with_citations(结局.claim_refs.clone());
+        self.env
+            .conversations
+            .append_message(&assistant_message)?;
+
+        let user_message = 已有
+            .iter()
+            .find(|m| m.task_id.as_deref() == Some(task_id.as_str()))
+            .cloned()
+            .unwrap_or_else(|| {
+                Message::new(
+                    new_id("m"),
+                    &conversation_id,
+                    MessageRole::User,
+                    &content,
+                    下一个序号.saturating_sub(1),
+                )
+                .expect("消息内容不为空")
+            });
+
+        Ok(ChatOutcome {
+            conversation,
+            user_message,
+            assistant_message,
+            task: 结局.task,
+        })
+    }
+
+    /// 找出这次任务属于哪段对话。
+    ///
+    /// 任务与对话之间靠消息上的任务标识连着：任务本身不记会话，
+    /// 应用崩在中间时只能从消息反查。
+    fn 找会话(&self, task_id: &str, person_id: &str) -> Result<Conversation, ChatError> {
+        for conversation in self.env.conversations.list_conversations(person_id)? {
+            let 命中 = self
+                .env
+                .conversations
+                .list_messages(&conversation.conversation_id)?
+                .iter()
+                .any(|m| m.task_id.as_deref() == Some(task_id));
+            if 命中 {
+                return Ok(conversation);
+            }
+        }
+        Err(ChatError::ConversationOfTaskNotFound(task_id.to_string()))
+    }
+
+    /// 跑一个任务：装好工具，交给智能体运行时。
+    fn 跑任务(
+        &self,
+        task: Task,
+        request: vp_agent_runtime::ExecutionRequest,
+    ) -> Result<vp_agent_runtime::ExecutionOutcome, ChatError> {
+        let planner = self.env.planner();
+        // 工具按注册表来：停用的工具不注册——「停用」得是真的停用。
+        let mut runtime = vp_agent_runtime::AgentRuntime::new(self.env.persona, self.env.tasks, &planner);
+        // 事件发布口挂上：任务跑到第几步，界面得看得见
+        // （`kernel.md` §9.2）。没挂上就没有事件，
+        // 但任务本身照样跑完。
+        if let Some(events) = self.env.events {
+            runtime = runtime.with_events(events);
+        }
+        if self.env.工具可用(vp_domain::skill::tool::知识检索工具名) {
+            runtime = runtime.with_tool(Box::new(self.env.知识检索工具()));
+        }
+        if self.env.工具可用(vp_domain::skill::tool::浏览网页工具名) {
+            runtime = runtime.with_tool(Box::new(浏览网页工具(
+                self.env.tools,
+                self.skills,
+                self.audits,
+            )));
+        }
+        if self.env.工具可用(vp_domain::skill::tool::生成工具名) {
+            runtime = runtime.with_tool(Box::new(生成工具::new(
+                self.env.text_provider,
+                self.env.artifacts,
+                &self.env.assets_dir,
+            )));
+        }
+
+        Ok(runtime.execute_existing(task, request)?)
     }
 
     /// 造一份执行请求。
@@ -310,6 +475,8 @@ impl<'a> ChatService<'a> {
                 .unwrap_or_default(),
             tool_versions,
             privacy_policy_version: 隐私策略版本.to_string(),
+            // 对话回复是单体模态：没有共享的内容中间层。
+            content_ir_id: None,
             plan_override: 技能.and_then(|选中| 选中.计划),
         })
     }

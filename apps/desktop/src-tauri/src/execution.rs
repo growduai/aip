@@ -113,5 +113,8 @@ pub(crate) fn 组装环境<'a>(
         rerank: state.rerank.as_deref(),
         tools: Some(&*仓储.tools),
         assets_dir: state.assets_dir.clone(),
+        // 事件发布口挂上：任务跑到第几步，界面得看得见
+        // （`kernel.md` §9.2）。
+        events: Some(&*state.events),
     }
 }

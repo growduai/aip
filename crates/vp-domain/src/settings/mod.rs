@@ -238,6 +238,18 @@ impl ProviderConfig {
         开关值(self.config.get("local"))
     }
 
+    /// 剔掉像密钥的项之后的附加配置。
+    ///
+    /// 明文密钥混进 `config` 会被 `校验` 挡下来，但仓储层可以被绕过
+    /// 直接写——往界面递配置时这一道门再挡一次（`kernel.md` §11.2）。
+    pub fn 非密配置(&self) -> BTreeMap<String, String> {
+        self.config
+            .iter()
+            .filter(|(键, _)| !像密钥的键(键))
+            .map(|(键, 值)| (键.clone(), 值.clone()))
+            .collect()
+    }
+
     /// 启用这个供应方。
     pub fn enable(&mut self) {
         self.enabled = true;

@@ -5,6 +5,7 @@
     "expressMultimodal": "express_multimodal",
     "listIdentityAssets": "list_identity_assets",
     "listArtifacts": "list_artifacts",
+    "getArtifact": "get_artifact",
     "getProvenance": "get_artifact_provenance",
     "readArtifactContent": "read_artifact_content",
     "exportArtifact": "export_artifact"

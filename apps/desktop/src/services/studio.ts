@@ -4,6 +4,7 @@ import contract from '../../contract/studio.json';
 import type {
   Artifact,
   ArtifactContent,
+  ArtifactDetail,
   IdentityAsset,
   Modality,
   Provenance,
@@ -85,6 +86,18 @@ export async function fetchProvenance(
   artifactId: string,
 ): Promise<Provenance | null> {
   return await invoke<Provenance | null>(contract.commands.getProvenance, {
+    artifactId,
+  });
+}
+
+/**
+ * 读出一个产物的详情。
+ *
+ * 详情 = 产物本体 + 溯源 + 内容摘要。
+ * 正文不在这儿：要正文得单独调 `readArtifactContent`。
+ */
+export async function fetchArtifact(artifactId: string): Promise<ArtifactDetail> {
+  return await invoke<ArtifactDetail>(contract.commands.getArtifact, {
     artifactId,
   });
 }

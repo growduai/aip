@@ -147,8 +147,10 @@ fn 打包(向量: &[f32]) -> Vec<u8> {
 /// 把字节解回向量。
 fn 解包(字节: &[u8]) -> Vec<f32> {
     字节
-        .chunks_exact(4)
-        .map(|块| f32::from_le_bytes([块[0], 块[1], 块[2], 块[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|块| f32::from_le_bytes(*块))
         .collect()
 }
 

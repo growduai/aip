@@ -19,7 +19,6 @@ use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -76,21 +75,10 @@ pub enum BackupError {
 }
 
 /// 一份备份的说明。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BackupInfo {
-    /// 备份标识（也是文件名去掉 .zip）。
-    pub backup_id: String,
-    /// 创建时刻。
-    pub created_at: String,
-    /// 备份时的 schema 版本。
-    pub schema_version: i64,
-    /// 数据库快照的字节数。
-    pub database_bytes: u64,
-    /// 资产与配置的字节数。
-    pub asset_bytes: u64,
-    /// 备份包的绝对路径。
-    pub path: String,
-}
+///
+/// 结构定义在领域层（`vp_domain::instance`）——端口接口要提到它，
+/// 而端口属于领域层。这里只是把它带出来。
+pub use vp_domain::instance::BackupInfo;
 
 /// 备份包内的路径约定。
 const 数据库路径: &str = "database/vpeople.sqlite";
@@ -287,16 +275,10 @@ pub fn stage_restore(root: &Path, backup_id: &str) -> Result<(), BackupError> {
 }
 
 /// 恢复的结果。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct 恢复结果 {
-    /// 被应用的备份标识。
-    pub backup_id: String,
-    /// 引用完整性检查中缺失的文件。
-    ///
-    /// 空数组表示引用都完整。缺文件说明「恢复成功」并不完全——
-    /// 库里的产物指向的文件没回来，得让人知道。
-    pub 缺失文件: Vec<String>,
-}
+///
+/// 结构定义在领域层（`vp_domain::instance`）——端口接口要提到它，
+/// 而端口属于领域层。这里只是把它带出来。
+pub use vp_domain::instance::RestoreResult as 恢复结果;
 
 /// 应用待恢复的备份。
 ///
@@ -347,11 +329,11 @@ pub fn apply_pending_restore(root: &Path) -> Result<Option<恢复结果>, Backup
     // 第 5 步：检查文件引用完整性。
     // 库里的产物指向某个文件，那个文件得真的在。
     // 缺一个就是「恢复成功但数据不全」——比直接失败更坑。
-    let 缺失文件 = 检查文件引用完整性(root)?;
+    let missing_files = 检查文件引用完整性(root)?;
 
     Ok(Some(恢复结果 {
         backup_id: 备份标识,
-        缺失文件,
+        missing_files,
     }))
 }
 

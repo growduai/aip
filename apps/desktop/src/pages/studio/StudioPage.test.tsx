@@ -25,6 +25,7 @@ import {
   fetchTaskDetail,
   fetchTasks,
   pauseTask,
+  recoverTask,
   resumeTask,
   retryTask,
   type TaskDetail,
@@ -74,6 +75,7 @@ vi.mock('../../services/task', async (importOriginal) => {
     cancelTask: vi.fn(),
     retryTask: vi.fn(),
     deleteTask: vi.fn(),
+    recoverTask: vi.fn(),
   };
 });
 
@@ -95,6 +97,7 @@ const resumeMock = vi.mocked(resumeTask);
 const cancelMock = vi.mocked(cancelTask);
 const retryMock = vi.mocked(retryTask);
 const deleteMock = vi.mocked(deleteTask);
+const recoverMock = vi.mocked(recoverTask);
 
 function 任务(overrides: Partial<Task> = {}): Task {
   return {
@@ -646,7 +649,7 @@ describe('创作工坊页面', () => {
     expect(await screen.findByText('待恢复任务')).toBeInTheDocument();
     expect(screen.getByText('上次没写完的文章')).toBeInTheDocument();
     expect(screen.getByText('从第 2 步继续')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '继续执行' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '恢复并接着跑' })).toBeInTheDocument();
   });
 
   it('需要人工处理的任务把原因说清楚', async () => {
@@ -675,11 +678,11 @@ describe('创作工坊页面', () => {
         '第 2 步需要人工处理：这一步没有幂等键，自动重跑可能造成重复副作用',
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '继续执行' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '恢复并接着跑' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '取消任务' })).toBeInTheDocument();
   });
 
-  it('按恢复决策继续任务', async () => {
+  it('恢复任务走后端的恢复命令，由它按幂等性决定怎么接', async () => {
     plansMock.mockResolvedValue([
       {
         task: 任务({ task_id: 't-2', status: 'pending' }),
@@ -693,11 +696,42 @@ describe('创作工坊页面', () => {
         <ArtifactDrawer />
       </ArtifactDrawerProvider>,
     );
-    await userEvent.click(await screen.findByRole('button', { name: '继续执行' }));
+    await userEvent.click(await screen.findByRole('button', { name: '恢复并接着跑' }));
 
     await waitFor(() => {
-      expect(resumeMock).toHaveBeenCalledWith('t-2');
+      expect(recoverMock).toHaveBeenCalledWith('t-2');
     });
+    // 恢复不是简单改状态：机器不替人拍板，
+    // 所以恢复命令才说了算（`kernel.md` §2.6.3）。
+    expect(resumeMock).not.toHaveBeenCalled();
+  });
+
+  it('恢复后需要人工处理时把原因说清楚', async () => {
+    plansMock.mockResolvedValue([
+      {
+        task: 任务({ task_id: 't-2', status: 'running' }),
+        action: { action: 'resume', task_id: 't-2', next_step: 1 },
+      },
+    ]);
+    recoverMock.mockResolvedValue({
+      task_id: 't-2',
+      action: 'needs_human',
+      status: 'running',
+      needs_human: true,
+      reason: '这一步没有幂等键，自动重跑可能造成重复副作用',
+    });
+
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: '恢复并接着跑' }));
+
+    expect(
+      await screen.findByText('这一步需要人工处理：这一步没有幂等键，自动重跑可能造成重复副作用'),
+    ).toBeInTheDocument();
   });
 });
 

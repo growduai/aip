@@ -74,6 +74,52 @@ impl<'a> TaskRuntime<'a> {
         self.advance(task, TaskStatus::Pending)
     }
 
+    /// 进入校验：新建的任务先要过一遍合法性检查。
+    pub fn 开始校验(&self, task: &mut Task) -> Result<(), TaskRuntimeError> {
+        self.advance(task, TaskStatus::Validating)
+    }
+
+    /// 校验不通过：任务被判为不合法，直接结束。
+    ///
+    /// 终态，不再归档（`kernel.md` §2.6.1）。
+    pub fn 校验不通过(&self, task: &mut Task) -> Result<(), TaskRuntimeError> {
+        self.advance(task, TaskStatus::Rejected)
+    }
+
+    /// 等待外部工具：这一步要等外面的东西回来。
+    pub fn 等待工具(&self, task: &mut Task) -> Result<(), TaskRuntimeError> {
+        self.advance(task, TaskStatus::WaitingTool)
+    }
+
+    /// 工具回来了：接着跑。
+    pub fn 工具已返回(&self, task: &mut Task) -> Result<(), TaskRuntimeError> {
+        self.advance(task, TaskStatus::Running)
+    }
+
+    /// 提交复核：跑完了，但要过一遍复核才算完。
+    pub fn 提交复核(&self, task: &mut Task) -> Result<(), TaskRuntimeError> {
+        self.advance(task, TaskStatus::Reviewing)
+    }
+
+    /// 复核不通过：需要修订，回到运行中。
+    ///
+    /// 回到 `running` 而不是直接失败：修订就是再跑一遍。
+    pub fn 需要修订(&self, task: &mut Task) -> Result<(), TaskRuntimeError> {
+        self.advance(task, TaskStatus::Running)
+    }
+
+    /// 复核通过：任务完成。
+    pub fn 复核通过(&self, task: &mut Task) -> Result<(), TaskRuntimeError> {
+        self.advance(task, TaskStatus::Completed)
+    }
+
+    /// 归档：完成或取消的任务收进归档。
+    ///
+    /// `rejected` 是终态，不进归档（`kernel.md` §2.6.1）。
+    pub fn 归档(&self, task: &mut Task) -> Result<(), TaskRuntimeError> {
+        self.advance(task, TaskStatus::Archived)
+    }
+
     /// 保存任务步骤并推进任务的当前步骤。
     ///
     /// 步骤先落库，任务后落库：中途崩溃时步骤已经记下来了，

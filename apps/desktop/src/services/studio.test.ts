@@ -6,6 +6,7 @@ import {
   createStudioTask,
   exportArtifact,
   expressMultimodal,
+  fetchArtifact,
   fetchArtifacts,
   fetchProvenance,
   listIdentityAssets,
@@ -189,5 +190,42 @@ describe('创作服务', () => {
       artifactId: 'art-1',
     });
     expect(路径).toBe('/tmp/vpeople/data/exports/art-1-art-1.txt');
+  });
+
+  it('读产物详情用驼峰传产物标识', async () => {
+    invokeMock.mockResolvedValue({
+      artifact: {
+        artifact_id: 'art-1',
+        person_id: 'v-people-growdu',
+        task_id: 't-1',
+        modality: 'text',
+        title: '逻辑解码',
+        path: '/tmp/vpeople/data/assets/artifacts/art-1.txt',
+        sha256: 'a'.repeat(64),
+        size_bytes: 128,
+        mime_type: 'text/plain',
+        content_ir_id: null,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+      provenance: null,
+      content: {
+        mime_type: 'text/plain',
+        size_bytes: 128,
+        sha256: 'a'.repeat(64),
+        file_exists: true,
+        text_preview: '正文开头',
+      },
+    });
+
+    const 详情 = await fetchArtifact('art-1');
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.getArtifact, {
+      artifactId: 'art-1',
+    });
+    expect(详情.artifact.artifact_id).toBe('art-1');
+    expect(详情.content.file_exists).toBe(true);
+    expect(详情.content.text_preview).toBe('正文开头');
+    expect(详情.provenance).toBeNull();
   });
 });

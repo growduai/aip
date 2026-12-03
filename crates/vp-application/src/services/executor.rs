@@ -416,6 +416,12 @@ impl<'a> Tool<'a> for 执行器工具<'a> {
                 output: 输出,
                 claim_refs: Vec::new(),
             }),
+            // 等人点头不是失败：任务该停在「等工具」上，
+            // 点头之后接着跑，而不是被判成失败。
+            Err(执行器错误::NeedsApproval { name }) => Err(ToolError::NeedsApproval {
+                name,
+                reason: "这个通道有外部副作用，要有人点头才能执行".to_string(),
+            }),
             Err(错误) => Err(ToolError::Failed {
                 name: self.通道.名称().to_string(),
                 reason: 错误.to_string(),

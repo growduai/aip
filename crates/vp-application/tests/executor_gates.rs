@@ -127,6 +127,7 @@ fn 上下文(技能: Vec<&str>) -> &'static ToolContext<'static> {
             .collect(),
         tool_versions: Vec::new(),
         privacy_policy_version: "pp-1".to_string(),
+        content_ir_id: None,
         plan_override: None,
     }));
     let 人格: &'static vp_persona_runtime::context::PersonaRuntimeContext =

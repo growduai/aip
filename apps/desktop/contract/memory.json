@@ -6,11 +6,13 @@
     "reject": "reject_memory",
     "revise": "revise_memory",
     "expire": "expire_memory",
+    "delete": "delete_memory",
     "merge": "merge_memory",
     "conflicts": "detect_memory_conflicts",
     "resolveConflict": "resolve_memory_conflict",
     "events": "list_memory_events",
-    "sources": "list_memory_sources"
+    "sources": "list_memory_sources",
+    "extract": "extract_memory_candidates"
   },
   "memoryTypes": [
     "preference",

@@ -96,6 +96,7 @@ fn 请求() -> ExecutionRequest {
         skill_versions: Vec::new(),
         tool_versions: Vec::new(),
         privacy_policy_version: "privacy-001".to_string(),
+        content_ir_id: None,
         plan_override: None,
     }
 }
@@ -357,7 +358,9 @@ fn 计划里的工具不存在时直接拒绝() {
     let 结果 = runtime.execute(请求());
     assert!(结果.is_err(), "工具不存在不能开工");
     let task = tasks.任务("t-001").expect("任务已经落库");
-    assert_eq!(task.status, TaskStatus::Validating);
+    // 校验不通过就是 `rejected`：停在 `validating` 不动的话，
+    // 恢复扫描会一直把它当成没做完的任务（`kernel.md` §2.6.1）。
+    assert_eq!(task.status, TaskStatus::Rejected);
 }
 
 #[test]
@@ -371,6 +374,8 @@ fn 空计划被拒绝() {
 
     let 结果 = runtime.execute(请求());
     assert!(结果.is_err(), "空计划不能开工");
+    let task = tasks.任务("t-001").expect("任务已经落库");
+    assert_eq!(task.status, TaskStatus::Rejected);
 }
 
 #[test]
@@ -407,4 +412,80 @@ fn 没有幂等键的步骤不会瞎记() {
     let 步骤列表 = tasks.步骤("t-001");
     assert!(!步骤列表[0].has_idempotency_key());
     assert!(!步骤列表[1].has_idempotency_key());
+}
+
+/// 产出里带禁语的工具。
+struct 禁语工具;
+
+impl Tool<'_> for 禁语工具 {
+    fn name(&self) -> &str {
+        "expression.generate"
+    }
+
+    fn invoke(
+        &self,
+        _input: &str,
+        _context: &ToolContext<'_>,
+    ) -> Result<ToolOutput, ToolError> {
+        Ok(ToolOutput {
+            output: "这是未经证实的绝对化宣传".into(),
+            claim_refs: Vec::new(),
+        })
+    }
+}
+
+#[test]
+fn 产出出现禁语时任务不算完成() {
+    // 人格一致性检查要真的生效：禁语是用户自己定的硬约束，
+    // 产出踩了就不能当作做完了（`kernel.md` §2.1.3 第 6 条）。
+    let persona_repo = 人格仓储();
+    let persona = PersonaRuntime::new(&persona_repo);
+    let tasks = 假任务仓储::new();
+    let planner = 规划器();
+
+    let runtime = AgentRuntime::new(&persona, &tasks, &planner)
+        .with_tool(Box::new(回显工具::new("knowledge.search")))
+        .with_tool(Box::new(禁语工具));
+
+    let 错误 = runtime
+        .execute(请求())
+        .expect_err("出现禁语的产出不能算做完");
+
+    assert!(
+        matches!(错误, vp_agent_runtime::AgentError::Consistency(_)),
+        "实际错误是：{错误:?}"
+    );
+    assert!(
+        错误.to_string().contains("未经证实的绝对化宣传"),
+        "原因里要说得清是哪句禁语：{错误}"
+    );
+
+    let task = tasks.任务("t-001").expect("任务已经落库");
+    assert_eq!(task.status, TaskStatus::Failed, "违规的任务不能是完成");
+    assert!(task.error.is_some(), "任务要记下为什么失败");
+
+    // 出问题的是最后一步：中间检索到的原文里可能就写着那些词，
+    // 拿它当违规是误判。
+    let 步骤列表 = tasks.步骤("t-001");
+    assert_eq!(步骤列表[0].status, StepStatus::Completed);
+    assert_eq!(步骤列表[1].status, StepStatus::Failed);
+}
+
+#[test]
+fn 中间步骤出现禁语不算违规() {
+    // 只有给人看的最终产出要过关：中间步骤是过程，不是答案。
+    let persona_repo = 人格仓储();
+    let persona = PersonaRuntime::new(&persona_repo);
+    let tasks = 假任务仓储::new();
+    let planner = 规划器();
+
+    let runtime = AgentRuntime::new(&persona, &tasks, &planner)
+        .with_tool(Box::new(回显工具::new("knowledge.search")))
+        .with_tool(Box::new(回显工具::new("expression.generate")));
+
+    let 结局 = runtime
+        .execute(请求())
+        .expect("中间步骤带禁语不该拦住任务");
+
+    assert_eq!(结局.task.status, TaskStatus::Completed);
 }

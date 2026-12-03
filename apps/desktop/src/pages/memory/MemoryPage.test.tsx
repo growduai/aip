@@ -2,9 +2,11 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fetchConversations } from '../../services/chat';
 import {
   confirmMemory,
   expireMemory,
+  extractMemoryCandidates,
   fetchMemories,
   fetchMemoryConflicts,
   fetchMemorySources,
@@ -13,6 +15,7 @@ import {
   rejectMemory,
   resolveMemoryConflict,
   reviseMemory,
+  type ExtractedMemoryCandidate,
   type MemoryConflict,
   type MemoryItem,
 } from '../../services/memory';
@@ -32,6 +35,15 @@ vi.mock('../../services/memory', async (importOriginal) => {
     mergeMemory: vi.fn(),
     resolveMemoryConflict: vi.fn(),
     reviseMemory: vi.fn(),
+    extractMemoryCandidates: vi.fn(),
+  };
+});
+
+vi.mock('../../services/chat', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/chat')>();
+  return {
+    ...actual,
+    fetchConversations: vi.fn(),
   };
 });
 
@@ -45,6 +57,8 @@ const rejectMock = vi.mocked(rejectMemory);
 const expireMock = vi.mocked(expireMemory);
 const mergeMock = vi.mocked(mergeMemory);
 const reviseMock = vi.mocked(reviseMemory);
+const extractMock = vi.mocked(extractMemoryCandidates);
+const fetchConversationsMock = vi.mocked(fetchConversations);
 
 function 记忆(overrides: Partial<MemoryItem> = {}): MemoryItem {
   return {
@@ -69,6 +83,7 @@ beforeEach(() => {
   fetchMemoriesMock.mockResolvedValue([]);
   fetchConflictsMock.mockResolvedValue([]);
   fetchSourcesMock.mockResolvedValue([]);
+  fetchConversationsMock.mockResolvedValue([]);
   proposeMock.mockResolvedValue(记忆({ status: 'candidate', confirmed_by: null }));
   confirmMock.mockResolvedValue(记忆());
   rejectMock.mockResolvedValue(undefined);
@@ -76,7 +91,18 @@ beforeEach(() => {
   mergeMock.mockResolvedValue(undefined);
   reviseMock.mockResolvedValue(记忆());
   resolveConflictMock.mockResolvedValue(undefined);
+  extractMock.mockResolvedValue([]);
 });
+
+/** 提取出来的候选。 */
+function 提取候选(overrides: Partial<ExtractedMemoryCandidate> = {}): ExtractedMemoryCandidate {
+  return {
+    ...记忆({ memory_id: 'm-extracted', status: 'candidate', confirmed_by: null }),
+    rule: '偏好陈述',
+    source_message_id: 'msg-1',
+    ...overrides,
+  };
+}
 
 describe('记忆页面', () => {
   it('列出记忆并显示状态标签', async () => {
@@ -319,5 +345,82 @@ describe('记忆页面', () => {
       expect(screen.queryByText('用户喜欢喝咖啡')).not.toBeInTheDocument();
     });
     expect(await screen.findByText('暂未发现互相矛盾的记忆。')).toBeInTheDocument();
+  });
+
+  it('能从选中的会话里提取候选', async () => {
+    fetchConversationsMock.mockResolvedValue([
+      {
+        conversation_id: 'conv-1',
+        person_id: 'v-people-growdu',
+        title: '关于逻辑解码',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ]);
+    extractMock.mockResolvedValue([提取候选({ content: '我喜欢先给结论再解释' })]);
+
+    render(<MemoryPage />);
+    const 选择 = await screen.findByLabelText('会话');
+    await userEvent.selectOptions(选择, 'conv-1');
+    await userEvent.click(screen.getByRole('button', { name: '提取候选' }));
+
+    await waitFor(() => {
+      expect(extractMock).toHaveBeenCalledWith('conv-1');
+    });
+    expect(await screen.findByText('我喜欢先给结论再解释')).toBeInTheDocument();
+    expect(await screen.findByText(/规则 偏好陈述/)).toBeInTheDocument();
+  });
+
+  it('提取出的候选可以确认进长期记忆', async () => {
+    fetchConversationsMock.mockResolvedValue([
+      {
+        conversation_id: 'conv-1',
+        person_id: 'v-people-growdu',
+        title: null,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ]);
+    extractMock.mockResolvedValue([提取候选({ content: '我喜欢先给结论再解释' })]);
+
+    render(<MemoryPage />);
+    const 选择 = await screen.findByLabelText('会话');
+    await userEvent.selectOptions(选择, 'conv-1');
+    await userEvent.click(screen.getByRole('button', { name: '提取候选' }));
+
+    await userEvent.click(await screen.findByRole('button', { name: '确认入长期记忆' }));
+
+    await waitFor(() => {
+      expect(confirmMock).toHaveBeenCalledWith('m-extracted');
+    });
+  });
+
+  it('没选会话时不能提取', async () => {
+    render(<MemoryPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '提取候选' }));
+
+    expect(extractMock).not.toHaveBeenCalled();
+    expect(await screen.findByText('先选一段会话')).toBeInTheDocument();
+  });
+
+  it('没认出候选时给出说明', async () => {
+    fetchConversationsMock.mockResolvedValue([
+      {
+        conversation_id: 'conv-1',
+        person_id: 'v-people-growdu',
+        title: '空会话',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ]);
+    extractMock.mockResolvedValue([]);
+
+    render(<MemoryPage />);
+    const 选择 = await screen.findByLabelText('会话');
+    await userEvent.selectOptions(选择, 'conv-1');
+    await userEvent.click(screen.getByRole('button', { name: '提取候选' }));
+
+    expect(await screen.findByText('这段会话里没认出潜在记忆')).toBeInTheDocument();
   });
 });

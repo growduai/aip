@@ -78,6 +78,17 @@ export interface ProposeMemoryRequest {
   source_reference?: string | null;
 }
 
+/**
+ * 从会话里提取出来的记忆候选。
+ *
+ * 除了记忆条目本身，还带着**命中的规则名**与**来源消息标识**：
+ * 事后回看这条候选是怎么来的，要能一眼看出出自哪条消息。
+ */
+export interface ExtractedMemoryCandidate extends MemoryItem {
+  rule: string;
+  source_message_id: string;
+}
+
 /** 列出全部记忆。 */
 export async function fetchMemories(): Promise<MemoryItem[]> {
   return await invoke<MemoryItem[]>(contract.commands.list);
@@ -122,6 +133,24 @@ export async function expireMemory(memoryId: string, actor?: string): Promise<vo
   return await invoke<void>(contract.commands.expire, { memoryId, actor: actor ?? null });
 }
 
+/**
+ * 删除一条记忆。
+ *
+ * **删除不是抹掉**：记忆落到「已失效」状态，条目与事件都留着，
+ * 只是不再参与检索——硬删会把「谁在什么时候删的」一起抹掉。
+ *
+ * 返回删完之后的记忆条目，界面按它刷新状态。
+ */
+export async function deleteMemory(
+  memoryId: string,
+  actor?: string,
+): Promise<MemoryItem> {
+  return await invoke<MemoryItem>(contract.commands.delete, {
+    memoryId,
+    actor: actor ?? null,
+  });
+}
+
 /** 找出互相矛盾的记忆候选对。 */
 export async function fetchMemoryConflicts(): Promise<MemoryConflict[]> {
   return await invoke<MemoryConflict[]>(contract.commands.conflicts);
@@ -152,6 +181,20 @@ export async function fetchMemoryEvents(memoryId: string): Promise<MemoryEvent[]
 /** 读取记忆来源。 */
 export async function fetchMemorySources(memoryId: string): Promise<MemorySource[]> {
   return await invoke<MemorySource[]>(contract.commands.sources, { memoryId });
+}
+
+/**
+ * 从一段会话提取记忆候选。
+ *
+ * 依据 `kernel.md` §2.2.5：自动提取只产出**待确认**候选，
+ * 写入长期记忆仍然要人在记忆页上点「确认」。
+ */
+export async function extractMemoryCandidates(
+  conversationId: string,
+): Promise<ExtractedMemoryCandidate[]> {
+  return await invoke<ExtractedMemoryCandidate[]>(contract.commands.extract, {
+    conversationId,
+  });
 }
 
 /**

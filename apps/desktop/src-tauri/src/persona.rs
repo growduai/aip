@@ -1,40 +1,23 @@
-//! 人格命令：把前端意图翻译成编排层调用。
+//! 人格命令：Tauri 适配层。
 //!
-//! 人格相关的 JSON 字段沿用 `kernel.md` §2.1.1 的 snake_case，
-//! 与人格契约的权威示例一致。
+//! 这一层只做三件事：取状态、装配依赖、转发。
+//! 业务规则在 `vp_application::commands::persona`——前端不直接碰运行时，
+//! 桌面壳也不重复实现一遍（`kernel.md` §9）。
 //!
 //! 每个命令分两层：带 `#[tauri::command]` 的薄壳只负责取状态，
 //! 真正的逻辑在 `*_of(&AppState)` 里——后者可以被测试直接调用
 //! （Tauri 的 `State` 没有公开构造方式）。
 
-use serde::Serialize;
 use tauri::State;
-use vp_application::services::persona::{PersonaError, PersonaService};
-use vp_domain::persona::{PersonaContract, PersonaRelease, ReleaseStatus};
-use vp_persona_runtime::{FieldChange, PersonaAnchor};
+use vp_application::commands::persona::人格命令;
+use vp_domain::persona::{PersonaContract, PersonaRelease};
+use vp_persona_runtime::FieldChange;
 use vp_storage::repository::{OwnedPersonaRepository, OwnedTaskRepository};
 
 use crate::AppState;
 
-/// 人格详情：契约全量 + 版本信息 + 预览所需内容。
-#[derive(Debug, Clone, Serialize)]
-pub struct PersonaDetail {
-    /// 当前生效的发布版本。还没有发布时为空。
-    pub release_id: Option<String>,
-    /// 回滚目标：上一生效版本。还没有上一版时为空。
-    ///
-    /// `kernel.md` §7.3 说「回滚目标由 `persona_releases.previous_release_id`
-    /// 提供，保证『有明确回滚目标』不是空话」——界面上那一栏得显示它，
-    /// 不能拿当前版本顶替。
-    pub previous_release_id: Option<String>,
-    pub status: Option<ReleaseStatus>,
-    /// 人格契约全量。
-    pub contract: PersonaContract,
-    /// 红线约束。
-    pub redlines: Vec<String>,
-    /// Persona Anchor：身份与核心立场的基准。
-    pub anchor: Option<PersonaAnchor>,
-}
+/// 人格详情从命令层来——它就是前后端之间的词汇。
+pub use vp_application::commands::persona::PersonaDetail;
 
 /// 读取当前人格。
 #[tauri::command]
@@ -45,39 +28,10 @@ pub fn get_persona(state: State<'_, AppState>) -> Result<PersonaDetail, String> 
 /// 读取当前人格。
 pub fn get_persona_of(state: &AppState) -> Result<PersonaDetail, String> {
     let repos = lock(state)?;
-    let service = PersonaService::new(&*repos.persona, &*repos.tasks);
-    let person_id = state.instance.person_id.clone();
-
-    let Some(release) = service.active_release(&person_id).map_err(to_string)? else {
-        return Ok(PersonaDetail {
-            release_id: None,
-            previous_release_id: None,
-            status: None,
-            contract: PersonaContract {
-                person_id: person_id.clone(),
-                ..Default::default()
-            },
-            redlines: Vec::new(),
-            anchor: None,
-        });
-    };
-
-    let contract = service
-        .contract_of_release(&release.release_id)
-        .map_err(to_string)?;
-    let anchor = release
-        .anchor_snapshot
-        .as_deref()
-        .and_then(|snapshot| PersonaAnchor::from_snapshot(snapshot).ok());
-
-    Ok(PersonaDetail {
-        release_id: Some(release.release_id),
-        previous_release_id: release.previous_release_id.clone(),
-        status: Some(release.status),
-        redlines: contract.identity.redlines.clone(),
-        contract,
-        anchor,
-    })
+    人格命令::new(&*repos.persona, &*repos.tasks, &state.instance.person_id)
+        .挂上事件(&*state.events)
+        .读取当前人格()
+        .map_err(to_string)
 }
 
 /// 列出全部人格版本。
@@ -89,10 +43,10 @@ pub fn list_persona_versions(state: State<'_, AppState>) -> Result<Vec<PersonaRe
 /// 列出全部人格版本。
 pub fn list_persona_versions_of(state: &AppState) -> Result<Vec<PersonaRelease>, String> {
     let repos = lock(state)?;
-    let service = PersonaService::new(&*repos.persona, &*repos.tasks);
-    let person_id = state.instance.person_id.clone();
-
-    service.list_versions(&person_id).map_err(to_string)
+    人格命令::new(&*repos.persona, &*repos.tasks, &state.instance.person_id)
+        .挂上事件(&*state.events)
+        .列出全部版本()
+        .map_err(to_string)
 }
 
 /// 保存人格草稿。
@@ -112,20 +66,10 @@ pub fn save_persona_draft_of(
     contract: PersonaContract,
 ) -> Result<PersonaRelease, String> {
     let repos = lock(state)?;
-    let service = PersonaService::new(&*repos.persona, &*repos.tasks);
-    let person_id = state.instance.person_id.clone();
-
-    // 复用还没发布的草稿；已经发布的版本绝不能被草稿覆盖——
-    // 覆盖会让历史版本凭空消失。
-    let release_id = service
-        .list_versions(&person_id)
-        .map_err(to_string)?
-        .into_iter()
-        .find(|release| release.status == ReleaseStatus::Draft)
-        .map(|release| release.release_id)
-        .unwrap_or_else(|| format!("draft-{person_id}-{}", uuid::Uuid::new_v4()));
-
-    service.save_draft(&contract, &release_id).map_err(to_string)
+    人格命令::new(&*repos.persona, &*repos.tasks, &state.instance.person_id)
+        .挂上事件(&*state.events)
+        .保存草稿(contract)
+        .map_err(to_string)
 }
 
 /// 发布人格版本。
@@ -149,10 +93,9 @@ pub fn publish_persona_of(
     evaluation_id: &str,
 ) -> Result<PersonaRelease, String> {
     let repos = lock(state)?;
-    let service = PersonaService::new(&*repos.persona, &*repos.tasks);
-
-    service
-        .publish(release_id, approved_by, evaluation_id)
+    人格命令::new(&*repos.persona, &*repos.tasks, &state.instance.person_id)
+        .挂上事件(&*state.events)
+        .发布(release_id, approved_by, evaluation_id)
         .map_err(to_string)
 }
 
@@ -175,10 +118,9 @@ pub fn rollback_persona_of(
     evaluation_id: &str,
 ) -> Result<PersonaRelease, String> {
     let repos = lock(state)?;
-    let service = PersonaService::new(&*repos.persona, &*repos.tasks);
-
-    service
-        .rollback(target_release_id, approved_by, evaluation_id)
+    人格命令::new(&*repos.persona, &*repos.tasks, &state.instance.person_id)
+        .挂上事件(&*state.events)
+        .回滚(target_release_id, approved_by, evaluation_id)
         .map_err(to_string)
 }
 
@@ -199,10 +141,9 @@ pub fn compare_persona_versions_of(
     right_release_id: &str,
 ) -> Result<Vec<FieldChange>, String> {
     let repos = lock(state)?;
-    let service = PersonaService::new(&*repos.persona, &*repos.tasks);
-
-    service
-        .compare_versions(left_release_id, right_release_id)
+    人格命令::new(&*repos.persona, &*repos.tasks, &state.instance.person_id)
+        .挂上事件(&*state.events)
+        .比较版本(left_release_id, right_release_id)
         .map_err(to_string)
 }
 
@@ -228,6 +169,6 @@ fn lock(state: &AppState) -> Result<Repos<'_>, String> {
 }
 
 /// 把编排层错误转成前端可读的字符串。
-fn to_string(error: PersonaError) -> String {
+fn to_string(error: vp_application::services::persona::PersonaError) -> String {
     error.to_string()
 }

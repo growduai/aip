@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 
+import { fetchConversations, type Conversation } from '../../services/chat';
 import {
   confirmMemory,
   expireMemory,
+  extractMemoryCandidates,
   fetchMemories,
   fetchMemoryConflicts,
   fetchMemorySources,
@@ -11,6 +13,7 @@ import {
   rejectMemory,
   resolveMemoryConflict,
   reviseMemory,
+  type ExtractedMemoryCandidate,
   type MemoryConflict,
   type MemoryItem,
   type MemorySource,
@@ -83,6 +86,12 @@ export function MemoryPage() {
   const [合并中的, set合并中的] = useState<string | null>(null);
   /** 合并的目标记忆。 */
   const [合并目标, set合并目标] = useState('');
+  /** 会话列表：从会话里提取候选要先选一段会话。 */
+  const [会话列表, set会话列表] = useState<Conversation[]>([]);
+  /** 选中的会话标识。 */
+  const [选中的会话, set选中的会话] = useState('');
+  /** 刚提取出来的候选：确认或拒绝之前摆在这里。 */
+  const [提取出的候选, set提取出的候选] = useState<ExtractedMemoryCandidate[]>([]);
 
   useEffect(() => {
     void fetchMemories()
@@ -91,6 +100,9 @@ export function MemoryPage() {
     void fetchMemoryConflicts()
       .then(setConflicts)
       .catch(() => setConflicts([]));
+    void fetchConversations()
+      .then(set会话列表)
+      .catch(() => set会话列表([]));
   }, []);
 
   const visible = useMemo(() => {
@@ -131,14 +143,41 @@ export function MemoryPage() {
 
   async function 确认(memoryId: string) {
     await confirmMemory(memoryId);
+    set提取出的候选((当前) => 当前.filter((候选) => 候选.memory_id !== memoryId));
     await 刷新();
     setNotice('已确认，记忆进入长期记忆');
   }
 
   async function 拒绝(memoryId: string) {
     await rejectMemory(memoryId);
+    set提取出的候选((当前) => 当前.filter((候选) => 候选.memory_id !== memoryId));
     await 刷新();
     setNotice('已拒绝该候选');
+  }
+
+  /**
+   * 从选中的会话里提取记忆候选。
+   *
+   * 提取只产出候选：确认之前它们不在长期记忆里
+   * （`kernel.md` §2.2.5）。
+   */
+  async function 提取候选() {
+    if (选中的会话 === '') {
+      setNotice('先选一段会话');
+      return;
+    }
+    try {
+      const 候选 = await extractMemoryCandidates(选中的会话);
+      set提取出的候选(候选);
+      await 刷新();
+      setNotice(
+        候选.length === 0
+          ? '这段会话里没认出潜在记忆'
+          : `提取出 ${候选.length} 条候选，确认后才进长期记忆`,
+      );
+    } catch (错误) {
+      setNotice(`提取失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
   }
 
   async function 失效(memoryId: string) {
@@ -354,6 +393,55 @@ export function MemoryPage() {
 
         <section className="page-region" aria-label="治理设置">
           <h2 className="page-region-title">治理设置</h2>
+
+          <section className="memory-conflicts">
+            <h3 className="memory-conflicts-title">从会话提取候选</h3>
+            <p className="memory-hint">
+              自动提取只产出候选；确认之后才进长期记忆。
+            </p>
+            <div className="memory-merge">
+              <label htmlFor="memory-extract-conversation">会话</label>
+              <select
+                id="memory-extract-conversation"
+                value={选中的会话}
+                onChange={(event) => set选中的会话(event.target.value)}
+              >
+                <option value="">选一段会话</option>
+                {会话列表.map((会话) => (
+                  <option key={会话.conversation_id} value={会话.conversation_id}>
+                    {会话.title ?? 会话.conversation_id}
+                  </option>
+                ))}
+              </select>
+              <button type="button" onClick={() => void 提取候选()}>
+                提取候选
+              </button>
+            </div>
+            {提取出的候选.length === 0 ? null : (
+              <ul className="memory-conflict-list">
+                {提取出的候选.map((候选) => (
+                  <li key={候选.memory_id} className="memory-conflict">
+                    <p className="memory-conflict-kind">
+                      {TYPE_LABELS[候选.type]} · 规则 {候选.rule} · 来源消息{' '}
+                      {候选.source_message_id}
+                      {候选.confidence === null
+                        ? ''
+                        : ` · 置信度 ${候选.confidence.toFixed(2)}`}
+                    </p>
+                    <p className="memory-item-content">{候选.content}</p>
+                    <div className="memory-item-actions">
+                      <button type="button" onClick={() => void 确认(候选.memory_id)}>
+                        确认入长期记忆
+                      </button>
+                      <button type="button" onClick={() => void 拒绝(候选.memory_id)}>
+                        丢弃这条
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
           <section className="memory-conflicts">
             <h3 className="memory-conflicts-title">冲突候选</h3>

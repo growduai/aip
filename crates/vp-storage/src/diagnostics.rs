@@ -9,45 +9,20 @@
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
-use serde::{Deserialize, Serialize};
 
 use crate::error::StorageError;
 
 /// 一条日志。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LogEntry {
-    /// 级别：`info` / `warn` / `error`。
-    pub level: String,
-    /// 内容。
-    pub message: String,
-    /// 什么时候写的。
-    pub at: String,
-}
+///
+/// 结构定义在领域层（`vp_domain::instance`）——端口接口要提到它，
+/// 而端口属于领域层。这里只是把它带出来。
+pub use vp_domain::instance::LogEntry;
 
 /// 诊断报告。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DiagnosticReport {
-    /// 应用版本。
-    pub app_version: String,
-    /// 实例根目录。
-    pub root: String,
-    /// 数据库位置。
-    pub database: String,
-    /// 当前的 schema 版本。
-    pub schema_version: i64,
-    /// 内置迁移的最新版本。
-    pub latest_schema_version: i64,
-    /// 业务表数量。
-    pub table_count: usize,
-    /// 资产文件数。
-    pub asset_files: usize,
-    /// 资产字节数。
-    pub asset_bytes: u64,
-    /// 备份数量。
-    pub backup_count: usize,
-    /// 正在用的模型供应方。
-    pub provider_id: String,
-}
+///
+/// 结构定义在领域层（`vp_domain::instance`）——端口接口要提到它，
+/// 而端口属于领域层。这里只是把它带出来。
+pub use vp_domain::instance::DiagnosticReport;
 
 /// 单个日志文件的大小上限。超过就轮转。
 pub const 单文件上限: u64 = 5 * 1024 * 1024;

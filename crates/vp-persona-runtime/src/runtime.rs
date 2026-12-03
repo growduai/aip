@@ -11,6 +11,7 @@ use vp_domain::persona::{
 };
 use vp_domain::ports::{PersonaRepository, RepositoryError};
 
+use crate::anchor::{check_output, ConsistencyReport};
 use crate::context::PersonaRuntimeContext;
 use crate::policy::PersonaLoadPolicy;
 
@@ -97,6 +98,24 @@ impl<'a> PersonaRuntime<'a> {
             .load_release(release_id)?
             .ok_or_else(|| PersonaError::ReleaseNotFound(release_id.to_string()))?;
         self.build_context(&release, task_type)
+    }
+
+    /// 检查产出是否违反人格约束。
+    ///
+    /// 依据 `kernel.md` §2.1.3 第 6 条：人格运行时要对执行结果
+    /// 做一致性检查——这一步以前只写在文档里，运行时没人真的调它。
+    ///
+    /// 机械能判定的只有禁语：红线与安全约束是自然语言原则，
+    /// 交给评测集与人工审核（见 `anchor::check_output` 的说明）。
+    ///
+    /// 用契约的**全量**快照来查：禁语属于恒定加载层，
+    /// 任何任务类型都在场（`policy::ALWAYS_LOADED`）。
+    pub fn 检查产出(
+        &self,
+        上下文: &PersonaRuntimeContext,
+        产出: &str,
+    ) -> ConsistencyReport {
+        check_output(&上下文.contract, 产出)
     }
 
     /// 解析发布版本对应的契约。

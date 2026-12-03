@@ -6,10 +6,11 @@
 //! 候选与确认是两条分开的路：自动提取只产出待确认候选，
 //! 写入长期记忆必须由人工确认（`kernel.md` §2.2.5）。
 
+use vp_domain::conversation::Message;
 use vp_domain::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemoryKind, MemorySource};
 use vp_domain::ports::{MemoryRepository, RepositoryError};
 use vp_memory_runtime::{
-    MemoryConflict, MemoryError as RuntimeError, MemoryProposal, MemoryRuntime,
+    MemoryConflict, MemoryError as RuntimeError, MemoryExtraction, MemoryProposal, MemoryRuntime,
 };
 
 /// 记忆编排错误。
@@ -78,6 +79,14 @@ impl<'a> MemoryService<'a> {
         Ok(())
     }
 
+    /// 删除一条记忆。
+    ///
+    /// 删除落在「已失效」状态上并留一条删除事件，条目行留着——
+    /// 硬删会把事件与来源级联清掉，留不下「谁在什么时候删的」。
+    pub fn delete(&self, memory_id: &str, actor: &str) -> Result<MemoryItem, MemoryError> {
+        Ok(self.runtime().delete(memory_id, actor)?)
+    }
+
     /// 合并记忆。
     pub fn merge(&self, memory_id: &str, into_id: &str, actor: &str) -> Result<(), MemoryError> {
         self.runtime().merge(memory_id, into_id, actor)?;
@@ -120,5 +129,17 @@ impl<'a> MemoryService<'a> {
     /// 读取记忆来源。
     pub fn sources(&self, memory_id: &str) -> Result<Vec<MemorySource>, MemoryError> {
         Ok(self.memory.list_sources(memory_id)?)
+    }
+
+    /// 从一段会话里提取记忆候选。
+    ///
+    /// 依据 `kernel.md` §2.2.5：自动提取只产出待确认候选，
+    /// 进长期记忆仍然要人工确认。
+    pub fn 从消息提取(
+        &self,
+        person_id: &str,
+        messages: &[Message],
+    ) -> Result<Vec<MemoryExtraction>, MemoryError> {
+        Ok(self.runtime().从消息提取(person_id, messages)?)
     }
 }

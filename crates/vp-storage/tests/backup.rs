@@ -456,9 +456,9 @@ fn 恢复后要检查产物引用的文件在不在() {
 
     assert_eq!(结果.backup_id, 备份.backup_id);
     assert!(
-        结果.缺失文件.iter().any(|路径| 路径.contains("不存在的产物")),
+        结果.missing_files.iter().any(|路径| 路径.contains("不存在的产物")),
         "产物指向的文件没回来，要报出来：{:?}",
-        结果.缺失文件
+        结果.missing_files
     );
 }
 
@@ -475,5 +475,5 @@ fn 产物文件都在时恢复结果没有缺失() {
         .expect("应用待恢复的备份应当成功")
         .expect("应当有恢复结果");
 
-    assert!(结果.缺失文件.is_empty(), "文件都在就不该报缺失");
+    assert!(结果.missing_files.is_empty(), "文件都在就不该报缺失");
 }

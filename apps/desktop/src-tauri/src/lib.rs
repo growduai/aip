@@ -9,6 +9,7 @@ pub mod chat;
 pub mod commands;
 pub mod credentials;
 pub mod diagnostics;
+pub mod events;
 pub mod governance;
 pub mod execution;
 pub mod executor;
@@ -39,9 +40,10 @@ use vp_storage::repository::{
     FileIdentityAssetRepository, OwnedArtifactRepository, OwnedApprovalRepository, OwnedAuditRepository,
     OwnedConversationRepository, OwnedEmbeddingRepository, OwnedEvaluationRepository,
     OwnedFeedbackRepository, OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository,
-    OwnedMemoryRepository,
+    OwnedMaintenanceRepository, OwnedMemoryRepository,
     OwnedPersonaRepository, OwnedPersonRepository, OwnedProposalRepository, OwnedReleaseRepository,
-    OwnedSettingsRepository, OwnedSkillRepository, OwnedTaskRepository, OwnedToolRepository,
+    OwnedSettingsRepository, OwnedSetupRepository, OwnedSkillRepository, OwnedTaskRepository,
+    OwnedToolRepository,
 };
 use vp_storage::StorageError;
 
@@ -51,7 +53,10 @@ pub use commands::InstanceInfoDto;
 const DEFAULT_PERSON_NAME: &str = "v-people";
 
 /// 应用状态：当前实例信息与其仓储。
-#[derive(Debug)]
+///
+/// **不派生 `Debug`**：事件发布口是一个 trait 对象，
+/// 派生出来的 `Debug` 要求它也实现 `Debug`——
+/// 那只是为了让日志好看而给发布口加的约束，不该有。
 pub struct AppState {
     pub instance: InstanceInfo,
     /// 本次启动应用的恢复结果。
@@ -59,7 +64,7 @@ pub struct AppState {
     /// 没有恢复过就是空。恢复过就有——**包括缺失的文件**：
     /// 「恢复成功但数据不全」得让人知道（`v-people-single-machine-architecture-v1.2.md`
     /// §10.2 第 6 步：加载数字人并显示恢复结果）。
-    pub 恢复结果: Option<vp_storage::backup::恢复结果>,
+    pub 恢复结果: Option<vp_domain::instance::RestoreResult>,
     /// 实例锁：保证同一个数据目录只有一个进程在用。
     ///
     /// 持锁期间这个状态是活的；状态被丢弃时锁随之释放
@@ -137,6 +142,29 @@ pub struct AppState {
     /// （`kernel.md` §2.11）。它是无状态的，但读写要走同一把锁：
     /// 清单是整份覆盖写的。
     pub identity_assets: Mutex<FileIdentityAssetRepository>,
+    /// 事件发布口：把编排层的过程说给界面听。
+    ///
+    /// 启动时先挂一个静默的，等 Tauri 的句柄到手再换成真的
+    /// （组合根在 `setup` 里装配）。
+    pub events: Box<dyn vp_application::events::事件发布器>,
+    /// 首次启动向导端口：实例级的事，不锁——它自己开连接。
+    pub setup: OwnedSetupRepository,
+    /// 备份与诊断端口：实例级的事，不锁——它自己开连接。
+    pub maintenance: OwnedMaintenanceRepository,
+}
+
+impl std::fmt::Debug for AppState {
+    /// 只报关键路径，不报仓储内部。
+    ///
+    /// 状态里有事件发布口（trait 对象），派生 `Debug` 会要求它也实现
+    /// `Debug`——那只是给日志好看加的约束，不该有。
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppState")
+            .field("instance", &self.instance)
+            .field("assets_dir", &self.assets_dir)
+            .field("exports_dir", &self.exports_dir)
+            .finish_non_exhaustive()
+    }
 }
 
 impl AppState {
@@ -216,6 +244,9 @@ impl AppState {
             skills: Mutex::new(skills),
             settings: Mutex::new(settings),
             identity_assets: Mutex::new(FileIdentityAssetRepository::new(资产根目录(root))),
+            events: Box::new(vp_application::events::静默发布器),
+            setup: OwnedSetupRepository::new(root),
+            maintenance: OwnedMaintenanceRepository::new(root),
         })
     }
 }
@@ -310,11 +341,13 @@ pub fn run() {
             memory::reject_memory,
             memory::revise_memory,
             memory::expire_memory,
+            memory::delete_memory,
             memory::merge_memory,
             memory::detect_memory_conflicts,
             memory::resolve_memory_conflict,
             memory::list_memory_events,
             memory::list_memory_sources,
+            memory::extract_memory_candidates,
             chat::list_conversations,
             chat::create_conversation,
             chat::list_messages,
@@ -324,6 +357,7 @@ pub fn run() {
             studio::express_multimodal,
             studio::list_identity_assets,
             studio::list_artifacts,
+            studio::get_artifact,
             studio::get_artifact_provenance,
             studio::read_artifact_content,
             studio::export_artifact,
@@ -335,6 +369,7 @@ pub fn run() {
             task::retry_task,
             task::delete_task,
             task::recover_tasks,
+            task::recover_task,
             home::get_home_overview,
             backup::create_backup,
             backup::list_backups,
@@ -343,6 +378,7 @@ pub fn run() {
             diagnostics::get_diagnostics,
             diagnostics::list_logs,
             settings::list_provider_configs,
+            settings::get_provider_config,
             settings::save_provider_config,
             settings::list_model_profiles,
             settings::save_model_profile,
@@ -363,8 +399,10 @@ pub fn run() {
         .setup(|app| {
             // 一个应用实例对应一个独立的数据目录（kernel.md §11）。
             let root = app.path().app_data_dir()?;
-            let state = AppState::open(&root, DEFAULT_PERSON_NAME)
+            let mut state = AppState::open(&root, DEFAULT_PERSON_NAME)
                 .map_err(|错误| format!("v-people 启动失败：{错误}"))?;
+            // 句柄到手了，事件才发得出去：之前挂的是静默的。
+            state.events = Box::new(events::Tauri事件发布器::new(app.handle().clone()));
             app.manage(state);
             Ok(())
         })

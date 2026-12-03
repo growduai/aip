@@ -10,7 +10,9 @@
 //! （`kernel.md` §8.1 约束 3）。
 
 pub mod conflict;
+pub mod extract;
 pub mod runtime;
 
 pub use conflict::{detect_conflicts, detect_pair, ConflictKind, MemoryConflict};
-pub use runtime::{MemoryError, MemoryProposal, MemoryRuntime, MemoryTriage};
+pub use extract::{MemoryCandidate, 提取候选};
+pub use runtime::{MemoryError, MemoryExtraction, MemoryProposal, MemoryRuntime, MemoryTriage};

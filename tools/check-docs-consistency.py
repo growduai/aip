@@ -777,6 +777,19 @@ def check_topbar_contract(files: dict[str, str], rep: Report) -> None:
     )
 
 
+def 内置技能目录(root: Path) -> tuple[str, str]:
+    """读出内置技能目录所在的代码。
+
+    内置技能目录是**业务规则**，按分层住在命令层
+    （`crates/vp-application/src/commands/skill.rs`），不在桌面壳里。
+    桌面壳只是转接——它不重新声明一遍技能，免得两处目录对不上。
+    """
+    路径 = root / "crates" / "vp-application" / "src" / "commands" / "skill.rs"
+    if not 路径.exists():
+        return "", ""
+    return str(路径.relative_to(root)), 路径.read_text(encoding="utf-8")
+
+
 def check_builtin_skills_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """内置技能契约：新实例开箱就有能跑的技能。
 
@@ -797,16 +810,29 @@ def check_builtin_skills_contract(root: Path, files: dict[str, str], rep: Report
     rep.check("内置技能" in readme, "README: 讲了内置技能")
     rep.check("内置技能" in guide, "手册: 讲了内置技能")
 
-    代码路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "skill.rs"
-    if 代码路径.exists():
-        代码 = 代码路径.read_text(encoding="utf-8")
-        rep.check("种下内置技能" in 代码, "代码: 桌面壳会种下内置技能")
+    目录路径, 目录 = 内置技能目录(root)
+    if 目录:
+        rep.check(True, "代码: 存在 crates/vp-application/src/commands/skill.rs")
+        rep.check("种下内置技能" in 目录, "代码: 命令层会种下内置技能")
         for 标识 in ["knowledge-qa", "tech-article"]:
             rep.check(
-                f'"{标识}"' in 代码,
+                f'"{标识}"' in 目录,
                 f"代码: 有内置技能 {标识}",
                 "清单说「至少两个」，代码里至少要有这两个",
             )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/skill.rs")
+
+    # 桌面壳仍然要接上「种下内置技能」——启动时得有人真的把它叫起来。
+    桌面路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "skill.rs"
+    if 桌面路径.exists():
+        桌面 = 桌面路径.read_text(encoding="utf-8")
+        rep.check("种下内置技能" in 桌面, "代码: 桌面壳会种下内置技能")
+        rep.check(
+            "vp_application::commands::skill" in 桌面,
+            "代码: 桌面壳的技能命令走命令层",
+            "命令层是业务规则的住处，桌面壳不重写一遍",
+        )
     else:
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/skill.rs")
 
@@ -2065,9 +2091,10 @@ def check_rollback_target_contract(root: Path, files: dict[str, str], rep: Repor
         "kernel.md: 回滚目标由 previous_release_id 提供",
     )
 
-    桌面人格 = root / "apps" / "desktop" / "src-tauri" / "src" / "persona.rs"
-    if 桌面人格.exists():
-        内容 = 桌面人格.read_text(encoding="utf-8")
+    # 人格详情是前后端之间的词汇，定义在命令层（`kernel.md` §9）。
+    人格路径 = root / "crates" / "vp-application" / "src" / "commands" / "persona.rs"
+    if 人格路径.exists():
+        内容 = 人格路径.read_text(encoding="utf-8")
         rep.check(
             "pub previous_release_id: Option<String>" in 内容,
             "代码: 人格详情带着回滚目标",
@@ -2078,7 +2105,7 @@ def check_rollback_target_contract(root: Path, files: dict[str, str], rep: Repor
             "不能拿当前版本顶替——那不是回滚目标",
         )
     else:
-        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/persona.rs")
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/persona.rs")
 
     前端人格 = root / "apps" / "desktop" / "src" / "services" / "persona.ts"
     if 前端人格.exists():
@@ -2267,16 +2294,28 @@ def check_tool_version_contract(root: Path, files: dict[str, str], rep: Report) 
     else:
         rep.check(False, "代码: 存在 crates/vp-application/src/services/tool.rs")
 
+    # 工具视图与命令住在命令层；桌面壳只做转接（`kernel.md` §9）。
+    工具路径 = root / "crates" / "vp-application" / "src" / "commands" / "tool.rs"
+    if 工具路径.exists():
+        内容 = 工具路径.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 版本列表(" in 内容,
+            "代码: 命令层能列工具版本",
+            "存储层有方法，但没人调，等于没有",
+        )
+        rep.check(
+            "pub versions: Vec<String>" in 内容,
+            "代码: 工具那一项带着版本号",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/tool.rs")
+
     桌面工具 = root / "apps" / "desktop" / "src-tauri" / "src" / "tool.rs"
     if 桌面工具.exists():
         内容 = 桌面工具.read_text(encoding="utf-8")
         rep.check(
             "pub fn list_tool_versions(" in 内容,
             "代码: 桌面有列工具版本的命令",
-        )
-        rep.check(
-            "pub versions: Vec<String>" in 内容,
-            "代码: 工具那一项带着版本号",
         )
     else:
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/tool.rs")
@@ -2872,9 +2911,8 @@ def check_executor_gates_contract(root: Path, files: dict[str, str], rep: Report
     else:
         rep.check(False, "代码: 存在 crates/vp-domain/src/skill/tool.rs")
 
-    桌面技能 = root / "apps" / "desktop" / "src-tauri" / "src" / "skill.rs"
-    if 桌面技能.exists():
-        内容 = 桌面技能.read_text(encoding="utf-8")
+    目录路径, 内容 = 内置技能目录(root)
+    if 内容:
         rep.check(
             '"web-brief"' in 内容,
             "代码: 有内置技能用得上浏览网页",
@@ -2884,7 +2922,7 @@ def check_executor_gates_contract(root: Path, files: dict[str, str], rep: Report
             "代码: 内置技能的工作流真的引用了浏览网页",
         )
     else:
-        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/skill.rs")
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/skill.rs")
 
 
 def check_executor_ui_contract(root: Path, files: dict[str, str], rep: Report) -> None:
@@ -3242,7 +3280,8 @@ def check_user_guide_packaging_contract(root: Path, files: dict[str, str], rep: 
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/tauri.conf.json")
 
     # —— 后端：命令读手册，且读的是同一本 ——
-    帮助源码 = root / "apps" / "desktop" / "src-tauri" / "src" / "help.rs"
+    # 读法是业务规则，住在命令层；桌面壳只负责把资源目录的位置告诉它。
+    帮助源码 = root / "crates" / "vp-application" / "src" / "commands" / "help.rs"
     if 帮助源码.exists():
         内容 = 帮助源码.read_text(encoding="utf-8")
         内嵌 = re.search(r'include_str!\("([^"]+)"\)', 内容)
@@ -3255,13 +3294,24 @@ def check_user_guide_packaging_contract(root: Path, files: dict[str, str], rep: 
                 f"实际内嵌 {解析后}",
             )
         rep.check(
+            'const 手册文件名: &str = "user-guide.md";' in 内容,
+            "代码: 后端按打包后的文件名找手册",
+            "文件名的约定要跟打包配置一致",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/help.rs")
+
+    壳帮助 = root / "apps" / "desktop" / "src-tauri" / "src" / "help.rs"
+    if 壳帮助.exists():
+        内容 = 壳帮助.read_text(encoding="utf-8")
+        rep.check(
             "pub fn read_user_guide_of(" in 内容,
             "代码: 后端有读手册的命令",
         )
         rep.check(
-            'const 手册文件名: &str = "user-guide.md";' in 内容,
-            "代码: 后端按打包后的文件名找手册",
-            "文件名的约定要跟打包配置一致",
+            "vp_application::commands::help" in 内容,
+            "代码: 桌面壳读手册走命令层",
+            "读法是业务规则，壳里不重写一遍",
         )
     else:
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/help.rs")
@@ -3400,6 +3450,599 @@ def check_user_guide_packaging_contract(root: Path, files: dict[str, str], rep: 
     )
 
 
+def 取函数体(文本: str, 标记: str) -> str:
+    """截取某个函数体的文本（到下一个同缩进的函数为止）。
+
+    为什么要单独截：**函数名出现在文件里不等于它在那个函数里**。
+    比如「提取」这条路径里写了 `.confirm(`，八成是别处的确认逻辑
+    被人误读成了自动写入。认的是函数体，不是全文。
+    """
+    起点 = 文本.find(标记)
+    if 起点 < 0:
+        return ""
+    尾 = 文本[起点:]
+    下一个 = 尾.find("\n    pub fn ")
+    if 下一个 > 0:
+        尾 = 尾[:下一个]
+    return 尾
+
+
+def check_memory_extraction_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """记忆自动提取：规范、规则、运行时、命令与界面都要接上。
+
+    依据 `kernel.md` §2.2.5 与 §2.2.6。
+
+    「自动提取允许、自动写入必须人工确认」这条承诺最容易变成假话：
+    规范里画着「识别潜在记忆 → 生成候选」的流程图，代码里却只有
+    用户手点的「生成记忆」按钮——系统自己一个候选也不产。
+
+    守卫两头都抓：**只有规范没有实现**（假承诺）与
+    **只有实现没有规范**（野路子）。规则名还要逐条对上，
+    免得文档写一套、代码跑另一套。
+    """
+    print("\n[61] 记忆自动提取（规范 ↔ 规则 ↔ 接线）")
+
+    kernel = files.get(KERNEL, "")
+    提取节 = section_body(kernel, "### 2.2.6 记忆候选提取规则", "## 2.3 ")
+    rep.check(
+        提取节 != "",
+        "kernel.md: §2.2.6 写清自动提取的规则与边界",
+        "规范里没有这一节，实现就没有对照的凭据",
+    )
+
+    # 规范里点名的规则，实现里必须逐条有。
+    规则名 = [
+        "显式记住",
+        "偏好陈述",
+        "长期要求",
+        "项目背景",
+        "工具上下文",
+        "反复做法",
+        "自述属性",
+        "版本事实",
+        "官方文档",
+        "第三方陈述",
+    ]
+    for 名 in 规则名:
+        rep.check(
+            f"`{名}`" in 提取节,
+            f"kernel.md: §2.2.6 列出了规则 {名}",
+            "规则表缺一条：实现里认的句式与文档对不上",
+        )
+
+    提取器 = root / "crates" / "vp-memory-runtime" / "src" / "extract.rs"
+    if 提取器.exists():
+        提取器内容 = 提取器.read_text(encoding="utf-8")
+        for 名 in 规则名:
+            rep.check(
+                f'"{名}"' in 提取器内容,
+                f"代码: 提取器里有规则 {名}",
+                "规范里的规则在代码里找不到——文档与实现对不上",
+            )
+        rep.check(
+            "外部事实" in 提取器内容,
+            "代码: 提取器认得出外部事实",
+            "§2.2.2 说记忆不承载可独立核验的外部事实",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-memory-runtime/src/extract.rs")
+
+    运行时 = root / "crates" / "vp-memory-runtime" / "src" / "runtime.rs"
+    if 运行时.exists():
+        运行时内容 = 运行时.read_text(encoding="utf-8")
+        提取函数 = 取函数体(运行时内容, "pub fn 从消息提取")
+        rep.check(
+            提取函数 != "",
+            "代码: 记忆运行时有从消息提取的方法",
+            "§4.4 写着记忆运行时负责记忆候选提取",
+        )
+        rep.check(
+            ".confirm(" not in 提取函数,
+            "代码: 提取只落候选，不自动确认",
+            "提取路径里出现 confirm 就是自动写入了——§2.2.5 的红线",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-memory-runtime/src/runtime.rs")
+
+    命令层 = root / "crates" / "vp-application" / "src" / "commands" / "memory_extract.rs"
+    if 命令层.exists():
+        命令层内容 = 命令层.read_text(encoding="utf-8")
+        rep.check(
+            "从会话提取" in 命令层内容,
+            "代码: 命令层有从会话提取的入口",
+        )
+        rep.check(
+            "confirm" not in 命令层内容,
+            "代码: 提取命令不碰确认",
+            "提取命令里出现 confirm 就是绕过人工确认",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/memory_extract.rs")
+
+    壳 = root / "apps" / "desktop" / "src-tauri" / "src" / "memory.rs"
+    if 壳.exists():
+        壳内容 = 壳.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn extract_memory_candidates(" in 壳内容,
+            "代码: 桌面壳有提取候选的命令",
+        )
+        rep.check(
+            "pub fn extract_memory_candidates_of(" in 壳内容,
+            "代码: 桌面壳有提取候选的测试入口",
+            "壳里的命令按惯例要带一个 *_of(&AppState)，测试才进得去",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/memory.rs")
+
+    壳入口 = root / "apps" / "desktop" / "src-tauri" / "src" / "lib.rs"
+    if 壳入口.exists():
+        rep.check(
+            "memory::extract_memory_candidates" in 壳入口.read_text(encoding="utf-8"),
+            "代码: 桌面壳注册了提取候选的命令",
+            "命令没注册就是死命令，前端调不到",
+        )
+
+    契约 = root / "apps" / "desktop" / "contract" / "memory.json"
+    if 契约.exists():
+        契约内容 = 契约.read_text(encoding="utf-8")
+        rep.check(
+            "extract_memory_candidates" in 契约内容,
+            "契约: memory.json 里有提取候选的命令名",
+        )
+    else:
+        rep.check(False, "契约: 存在 apps/desktop/contract/memory.json")
+
+    前端服务 = root / "apps" / "desktop" / "src" / "services" / "memory.ts"
+    if 前端服务.exists():
+        前端服务内容 = 前端服务.read_text(encoding="utf-8")
+        rep.check(
+            "export async function extractMemoryCandidates(" in 前端服务内容,
+            "代码: 前端有提取候选的服务",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/services/memory.ts")
+
+    记忆页 = root / "apps" / "desktop" / "src" / "pages" / "memory" / "MemoryPage.tsx"
+    if 记忆页.exists():
+        记忆页内容 = 记忆页.read_text(encoding="utf-8")
+        rep.check(
+            "await extractMemoryCandidates(" in 记忆页内容,
+            "代码: 记忆页真的调了提取",
+            "认的是调用点，不是 import——import 了不调等于没接",
+        )
+        rep.check(
+            "提取候选" in 记忆页内容,
+            "代码: 记忆页有提取的入口",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/memory/MemoryPage.tsx")
+
+    界面规范 = files.get(UI, "")
+    治理节 = section_body(界面规范, "## 4.5.4 记忆治理", "# 4.6 ")
+    rep.check(
+        "- 从会话提取候选。" in 治理节,
+        "ui.md: 记忆页要能从会话提取候选",
+    )
+
+
+def check_command_wiring_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """命令接线：契约 → 后端注册 → 前端 service 调用，三段都得在。
+
+    规范里写着某个命令、契约文件里也留着它的键，但后端没注册、
+    前端没调——这条链就断在中间，界面上的按钮点了没反应。
+    守卫盯的正是**三段同时在**：契约 JSON 的 `commands` 表里有这个键、
+    壳的 `generate_handler!` 里注册了这条命令、前端 service 真的调了。
+
+    为什么不信「全文搜命令名」：**命令名出现在文件里不等于它在那一段里**。
+    这里认的是契约表里的确切键值、注册清单里的确切条目、
+    service 里 `contract.commands.<键>` 的调用点，以及命令层里的中文方法。
+
+    凭据单独判一条：`get_provider_config` 的返回结构里不许有
+    `api_key_ref` 字段，只有「配了没有」的布尔。
+    **认键名不认子串**——`has_api_key_ref` 里就带着 `api_key_ref`，
+    全文搜会把自己也搜出来。
+    """
+    print("\n[62] 命令接线（契约 ↔ 后端注册 ↔ 前端调用）")
+
+    接线 = [
+        {
+            "命令": "delete_memory",
+            "契约": "memory.json",
+            "键": "delete",
+            "模块": "memory",
+            "服务": "memory.ts",
+            "命令层方法": "删除记忆",
+            "类型": "MemoryItem",
+        },
+        {
+            "命令": "get_artifact",
+            "契约": "studio.json",
+            "键": "getArtifact",
+            "模块": "studio",
+            "服务": "studio.ts",
+            "命令层方法": "读产物详情",
+            "类型": "ArtifactDetail",
+        },
+        {
+            "命令": "get_provider_config",
+            "契约": "settings.json",
+            "键": "getProviderConfig",
+            "模块": "settings",
+            "服务": "settings.ts",
+            "命令层方法": "供应方详情",
+            "类型": "ProviderConfigDetail",
+        },
+    ]
+
+    kernel = files.get(KERNEL, "")
+    命令分类节 = section_body(kernel, "## 9.1 Command 分类", "## 9.2 ")
+
+    for 条 in 接线:
+        命令 = 条["命令"]
+        键 = 条["键"]
+        模块 = 条["模块"]
+
+        # 一、契约里有这个键，且指向这条命令。
+        契约路径 = root / "apps" / "desktop" / "contract" / 条["契约"]
+        契约命令: dict[str, str] = {}
+        if 契约路径.exists():
+            try:
+                契约数据 = json.loads(契约路径.read_text(encoding="utf-8"))
+                契约命令 = 契约数据.get("commands", {}) or {}
+            except json.JSONDecodeError:
+                契约命令 = {}
+        else:
+            rep.check(False, f"契约: 存在 apps/desktop/contract/{条['契约']}")
+        rep.check(
+            契约命令.get(键) == 命令,
+            f"契约: {条['契约']} 里 {键} 指向 {命令}",
+            "契约键与命令名对不上——前端按契约调，名字错了后端收不到",
+        )
+
+        # 二、后端注册了这条命令。
+        注册文件 = root / "apps" / "desktop" / "src-tauri" / "src" / "lib.rs"
+        注册清单 = 注册文件.read_text(encoding="utf-8") if 注册文件.exists() else ""
+        rep.check(
+            f"{模块}::{命令}," in 注册清单,
+            f"后端: 壳注册了 {模块}::{命令}",
+            "命令没进 generate_handler!——前端调了没人接",
+        )
+
+        # 三、壳里有命令本体，也有可测的 `_of` 函数。
+        壳文件 = root / "apps" / "desktop" / "src-tauri" / "src" / f"{模块}.rs"
+        壳内容 = 壳文件.read_text(encoding="utf-8") if 壳文件.exists() else ""
+        rep.check(
+            f"pub fn {命令}(" in 壳内容,
+            f"壳: {模块}.rs 有 {命令} 命令",
+        )
+        rep.check(
+            f"pub fn {命令}_of(" in 壳内容,
+            f"壳: {模块}.rs 有 {命令}_of 可测函数",
+        )
+
+        # 四、命令层里有对应的业务方法（壳只转发，不写业务）。
+        命令层文件 = root / "crates" / "vp-application" / "src" / "commands" / f"{模块}.rs"
+        命令层内容 = 命令层文件.read_text(encoding="utf-8") if 命令层文件.exists() else ""
+        rep.check(
+            f"fn {条['命令层方法']}(" in 命令层内容,
+            f"命令层: commands/{模块}.rs 有 {条['命令层方法']}",
+            "壳里写了业务、命令层没有——分层就破了",
+        )
+
+        # 五、前端 service 真的调了这条命令。
+        服务文件 = root / "apps" / "desktop" / "src" / "services" / 条["服务"]
+        服务内容 = 服务文件.read_text(encoding="utf-8") if 服务文件.exists() else ""
+        rep.check(
+            f"contract.commands.{键}" in 服务内容,
+            f"前端: services/{条['服务']} 调了 contract.commands.{键}",
+            "契约里有键、前端没调——这条命令没有调用点",
+        )
+
+        # 六、前端有对应的数据类型（DTO 类型名保持英文）。
+        # 类型可能写在 model.ts，也可能就在自己的 service 里——
+        # 认的是「声明过这个接口」，不认它住在哪个文件。
+        模型文件 = root / "apps" / "desktop" / "src" / "services" / "model.ts"
+        模型内容 = 模型文件.read_text(encoding="utf-8") if 模型文件.exists() else ""
+        rep.check(
+            f"interface {条['类型']}" in (模型内容 + 服务内容),
+            f"前端: 有 {条['类型']} 类型声明",
+        )
+        rep.check(
+            条["类型"] in 服务内容,
+            f"前端: services/{条['服务']} 用上了 {条['类型']}",
+        )
+
+        # 七、规范（kernel.md）里点着这条命令。
+        rep.check(
+            命令 in 命令分类节,
+            f"规范: kernel.md §9.1 列出了 {命令}",
+        )
+
+    # 记忆删除的口径：删的是状态，不是行；事件类型跟「标记失效」区分得开。
+    记忆节 = section_body(kernel, "## 4.4 Memory Runtime", "## 4.5 ")
+    rep.check(
+        "记忆删除。" in 记忆节,
+        "规范: kernel.md §4.4 写了记忆删除这项职责",
+    )
+    rep.check(
+        "`deleted`" in 记忆节 and "级联删除" in 记忆节,
+        "规范: kernel.md §4.4 写明删除不物理删行、事件记 deleted",
+        "删除的口径说不清，实现与规范就对不上",
+    )
+
+    # 产物详情：本体 + 溯源 + 内容摘要。
+    溯源节 = section_body(kernel, "## 7.5 产物溯源", "# 8. ")
+    rep.check(
+        "get_artifact" in 溯源节 and "溯源" in 溯源节,
+        "规范: kernel.md §7.5 写明读产物详情给本体、溯源与内容摘要",
+    )
+
+    # 供应方详情：只给非密信息，凭据不出接口。
+    凭据节 = section_body(kernel, "## 11.2 本地与远程推理边界", "# 12. ")
+    rep.check(
+        "get_provider_config" in 凭据节 and "非密" in 凭据节,
+        "规范: kernel.md §11.2 写明读供应方配置只给非密信息",
+    )
+
+    设置命令层 = root / "crates" / "vp-application" / "src" / "commands" / "settings.rs"
+    设置内容 = 设置命令层.read_text(encoding="utf-8") if 设置命令层.exists() else ""
+    结构起点 = 设置内容.find("pub struct ProviderConfigDetail")
+    if 结构起点 < 0:
+        rep.check(False, "代码: commands/settings.rs 有 ProviderConfigDetail 结构")
+    else:
+        结构 = 设置内容[结构起点:]
+        结构尾 = 结构.find("\n}")
+        结构 = 结构[:结构尾] if 结构尾 > 0 else 结构
+        rep.check(
+            "has_api_key_ref: bool" in 结构,
+            "代码: ProviderConfigDetail 有 has_api_key_ref 布尔",
+            "「配了没有」这个布尔不在，界面没法显示密钥状态",
+        )
+        # 认字段名，不认子串：has_api_key_ref 里就带着 api_key_ref。
+        字段名 = re.findall(r"^\s*pub (\w+):", 结构, re.M)
+        rep.check(
+            "api_key_ref" not in 字段名,
+            "代码: ProviderConfigDetail 没有 api_key_ref 字段",
+            "密钥引用本身不该出接口——只能给「配了没有」",
+        )
+
+
+def check_events_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """事件机制：规范 ↔ 领域层 ↔ 契约 ↔ 前端，四段都得在，且每个都得真发过。
+
+    依据 `kernel.md` §9.2：长任务不能靠一次 Command 同步返回结果，
+    过程靠事件说。这条链有五段：规范里的事件名清单、领域层的事件名常量、
+    桌面端的契约文件、前端的订阅服务，以及**真正发出事件的地方**。
+
+    为什么盯「真的发过」：事件名写进清单不等于有人发它。
+    一个从头到尾没人发的事件，前端订了也是白订——
+    界面上那个进度条永远不动，还没人知道是哪儿断了。
+
+    恢复执行器也在这一组里查：它跟事件是一对。
+    事件只负责通知，SQLite 里的任务状态才是恢复依据（§2.6.3），
+    所以恢复那一套必须落在**状态与步骤**上，不能靠重放事件。
+    """
+    print("\n[63] 事件机制与恢复执行器")
+
+    kernel = files.get(KERNEL, "")
+
+    # 一、规范里的事件名清单。
+    事件节 = section_body(kernel, "## 9.2 Event 分类", "# 10. ")
+    # 清单在 ```text 代码块里：只认那块。
+    # 整节里搜会把「kebab-case」这类说明文字也当成事件名。
+    清单块 = ""
+    if "```text" in 事件节:
+        块尾 = 事件节.split("```text", 1)[1]
+        清单块 = 块尾.split("```", 1)[0] if "```" in 块尾 else 块尾
+    规范事件 = sorted(set(re.findall(r"\b[a-z][a-z0-9]+(?:-[a-z0-9]+)+\b", 清单块)))
+    rep.check(
+        len(规范事件) == 21,
+        f"规范: kernel.md §9.2 列了 21 个事件名（实际 {len(规范事件)} 个）",
+        "事件名是 SSOT：数量变了，领域层与契约文件都要跟着变",
+    )
+
+    # 二、领域层的事件名常量。
+    领域文件 = root / "crates" / "vp-domain" / "src" / "events.rs"
+    领域内容 = 领域文件.read_text(encoding="utf-8") if 领域文件.exists() else ""
+    常量名到值: dict[str, str] = {}
+    for 中文名, 值 in re.findall(r'pub const (\S+): &str = "([^"]+)";', 领域内容):
+        常量名到值[中文名] = 值
+    领域事件 = sorted(常量名到值.values())
+    rep.check(
+        领域事件 == 规范事件,
+        "领域: vp-domain 的事件名清单与 kernel.md §9.2 一致",
+        f"领域有 {len(领域事件)} 个、规范有 {len(规范事件)} 个："
+        + "、".join(sorted(set(领域事件) ^ set(规范事件))[:5]),
+    )
+    rep.check(
+        "pub const 全部: &[&str]" in 领域内容,
+        "领域: vp-domain 有「全部事件名」清单供守卫核对",
+    )
+
+    # 三、桌面端契约文件。
+    契约路径 = root / "apps" / "desktop" / "contract" / "events.json"
+    契约事件: list[str] = []
+    if 契约路径.exists():
+        try:
+            契约事件 = json.loads(契约路径.read_text(encoding="utf-8")).get("events", [])
+        except json.JSONDecodeError:
+            契约事件 = []
+    else:
+        rep.check(False, "契约: 存在 apps/desktop/contract/events.json")
+    rep.check(
+        sorted(契约事件) == 规范事件,
+        "契约: contract/events.json 的事件名与 kernel.md §9.2 一致",
+        "前端按契约订事件，对不上就订了个不存在的名字",
+    )
+
+    # 四、前端订阅服务。
+    服务文件 = root / "apps" / "desktop" / "src" / "services" / "events.ts"
+    服务内容 = 服务文件.read_text(encoding="utf-8") if 服务文件.exists() else ""
+    rep.check(
+        "contract.events" in 服务内容,
+        "前端: services/events.ts 从契约文件取事件名",
+        "前端自己抄一份事件名，契约改了它不知道",
+    )
+    rep.check(
+        "订阅事件" in 服务内容 and "退订" in 服务内容,
+        "前端: services/events.ts 有订阅与退订",
+        "页面卸下不退订，回调会一直挂在旧页面上",
+    )
+
+    # 五、桌面壳把事件发出去。
+    壳事件文件 = root / "apps" / "desktop" / "src-tauri" / "src" / "events.rs"
+    壳事件内容 = 壳事件文件.read_text(encoding="utf-8") if 壳事件文件.exists() else ""
+    rep.check(
+        "impl 事件发布器 for" in 壳事件内容,
+        "壳: src-tauri/src/events.rs 实现了事件发布口",
+    )
+    rep.check(
+        ".emit(" in 壳事件内容,
+        "壳: 事件发布口真的把事件 emit 出去",
+    )
+    rep.check(
+        "事件只负责通知" in 事件节,
+        "规范: kernel.md §9.2 写明事件只负责通知",
+    )
+
+    # 六、每个事件都得有人真的发它。
+    发事件的源: list[str] = []
+    for 目录 in ("crates", "apps/desktop/src-tauri/src"):
+        根 = root / 目录
+        if not 根.exists():
+            continue
+        for 源文件 in 根.rglob("*.rs"):
+            if 源文件.name == "events.rs" and 源文件.parent.name == "vp-domain":
+                continue
+            发事件的源.append(源文件.read_text(encoding="utf-8"))
+    全部源码 = "\n".join(发事件的源)
+    for 中文名, 值 in sorted(常量名到值.items()):
+        rep.check(
+            f"事件名::{中文名}" in 全部源码,
+            f"代码: 事件 {值} 有地方真的发（事件名::{中文名}）",
+            "没人发这个事件，界面订了也是白订",
+        )
+
+    # 七、恢复执行器：四选一，且落在状态与步骤上。
+    恢复文件 = root / "crates" / "vp-task-runtime" / "src" / "recovery.rs"
+    恢复内容 = 恢复文件.read_text(encoding="utf-8") if 恢复文件.exists() else ""
+    rep.check(
+        "pub fn decide_recovery" in 恢复内容,
+        "代码: vp-task-runtime 有恢复决策 decide_recovery",
+    )
+    for 变体 in ("Finished", "Resume", "Retry", "NeedsHuman"):
+        rep.check(
+            变体 in 恢复内容,
+            f"代码: 恢复决策有 {变体} 分支",
+            "四选一少一个分支，任务就落不进任何一条路",
+        )
+    工作流文件 = root / "crates" / "vp-application" / "src" / "workflows" / "recovery.rs"
+    工作流内容 = 工作流文件.read_text(encoding="utf-8") if 工作流文件.exists() else ""
+    rep.check(
+        "pub fn 扫描" in 工作流内容 and "pub fn 执行" in 工作流内容,
+        "代码: workflows/recovery.rs 有扫描与执行两件事",
+        "只扫描不执行，扫出来也没人动",
+    )
+    恢复规范 = section_body(kernel, "### 2.6.3 任务恢复", "## 2.7 ")
+    for 决策 in ("finished", "resume", "retry", "needs_human"):
+        rep.check(
+            决策 in 恢复规范,
+            f"规范: kernel.md §2.6.3 写了 {决策} 这条恢复决策",
+        )
+    rep.check(
+        "幂等" in 恢复规范 and "pending" in 恢复规范,
+        "规范: kernel.md §2.6.3 写明重试要退回 pending 且退回是幂等的",
+    )
+
+    # 步骤退回：已经是 pending 的也要能再退一次。
+    步骤文件 = root / "crates" / "vp-domain" / "src" / "task" / "step.rs"
+    步骤内容 = 步骤文件.read_text(encoding="utf-8") if 步骤文件.exists() else ""
+    rep.check(
+        re.search(
+            r"StepStatus::Pending\s*\|\s*StepStatus::Running\s*\|\s*StepStatus::Failed",
+            步骤内容,
+        )
+        is not None,
+        "代码: TaskStep::reset 允许退回 pending/running/failed 三态",
+        "恢复流程先退一次、重跑时再退一次——第二次退了会报错，"
+        "恢复出来的任务一跑就砸",
+    )
+
+
+def check_runtime_behavior_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """运行时一致性：人格禁语检查、内容中间层、多模态任务，三件事都得落地。
+
+    这三条都写在规范里，但规范写「要」不等于运行时真的做。
+    守卫盯的是**规范说了，代码里也得有对应的调用**——
+    特别是人格一致性检查：它以前只停在文档里，运行时没人调。
+
+    `content_ir_id` 同理：快照里那一栏以前永远是空的，
+    说它是「预留」等于说它没实现。现在多模态表达真的用它了，
+    规范与实现都得跟着变。
+    """
+    print("\n[64] 运行时一致性（禁语检查、内容中间层、多模态任务）")
+
+    kernel = files.get(KERNEL, "")
+
+    # 一、人格一致性检查真的在运行时。
+    人格文件 = root / "crates" / "vp-persona-runtime" / "src" / "runtime.rs"
+    人格内容 = 人格文件.read_text(encoding="utf-8") if 人格文件.exists() else ""
+    rep.check(
+        "pub fn 检查产出" in 人格内容,
+        "代码: PersonaRuntime 有检查产出这一步",
+        "§2.1.3 第 6 条要求做一致性检查——运行时没人调它就等于没有",
+    )
+    智能体文件 = root / "crates" / "vp-agent-runtime" / "src" / "runtime.rs"
+    智能体内容 = 智能体文件.read_text(encoding="utf-8") if 智能体文件.exists() else ""
+    rep.check(
+        "检查产出(" in 智能体内容,
+        "代码: AgentRuntime 调了人格一致性检查",
+        "检查做出来了却没人调用，等于没做",
+    )
+    rep.check(
+        "Consistency(String)" in 智能体内容,
+        "代码: AgentError 有 Consistency 分支",
+        "违规的产出没有单独的失败理由，界面看不出是哪里出的问题",
+    )
+    人格机制节 = section_body(kernel, "### 2.1.3 人格运行机制", "## 2.2 ")
+    rep.check(
+        "禁语" in 人格机制节 and "最后一步" in 人格机制节,
+        "规范: kernel.md §2.1.3 写明查禁语、且只查最后一步",
+    )
+
+    # 二、content_ir_id 不再是「预留」。
+    快照节 = section_body(kernel, "## 7.3 执行上下文快照", "## 7.4 ")
+    rep.check(
+        "content_ir_id" in 快照节 and "预留" not in 快照节,
+        "规范: kernel.md §7.3 的 content_ir_id 不再是「预留」",
+        "多模态表达已经真的用它了，还写着预留，实现与规范就对不上",
+    )
+    rep.check(
+        "单体模态留空" in 快照节,
+        "规范: kernel.md §7.3 写清单体模态这一栏留空",
+    )
+    多模态文件 = root / "crates" / "vp-application" / "src" / "services" / "multimodal.rs"
+    多模态内容 = 多模态文件.read_text(encoding="utf-8") if 多模态文件.exists() else ""
+    rep.check(
+        "content_ir_id: Some(" in 多模态内容,
+        "代码: 多模态表达把 IR 标识写进执行上下文快照",
+    )
+    rep.check(
+        "pub content_ir_id: Option<String>" in 智能体内容,
+        "代码: ExecutionRequest 带 content_ir_id",
+    )
+
+    # 三、多模态表达也是一个任务。
+    rep.check(
+        'pub const 多模态任务类型: &str = "multimodal"' in 多模态内容,
+        "代码: 多模态表达有自己的任务类型",
+    )
+    rep.check(
+        "多模态表达也是一个任务" in section_body(kernel, "## 5.2 创作执行流程", "## 5.3 "),
+        "规范: kernel.md §5.2 写明多模态表达也是一个任务",
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="v-people 文档一致性校验")
     ap.add_argument("--cross", action="store_true", help="追加跨文档契约检查")
@@ -3476,6 +4119,10 @@ def main() -> int:
         check_user_guide_contract(root, files, rep)
         check_contributing_guide_contract(root, files, rep)
         check_user_guide_packaging_contract(root, files, rep)
+        check_memory_extraction_contract(root, files, rep)
+        check_command_wiring_contract(root, files, rep)
+        check_events_contract(root, files, rep)
+        check_runtime_behavior_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()

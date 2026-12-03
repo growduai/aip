@@ -1,62 +1,23 @@
-//! 记忆命令：把前端意图翻译成编排层调用。
+//! 记忆命令：Tauri 适配层。
 //!
-//! 记忆相关的 JSON 字段沿用领域模型的 snake_case。
+//! 业务规则在 `vp_application::commands::memory`（`kernel.md` §9）。
+//! 这一层只做三件事：取状态、装配依赖、转发。
 //!
-//! 写入长期记忆必须带确认人（`kernel.md` §2.2.5）：
-//! 确认命令拿不到确认人就会失败，前端也不该把这条路走通。
-//!
-//! 每个命令分两层：带 `#[tauri::command]` 的薄壳只负责取状态，
-//! 真正的逻辑在 `*_of(&AppState)` 里——后者可以被测试直接调用
-//! （Tauri 的 `State` 没有公开构造方式）。
+//! `*_of(&AppState)` 是给测试用的入口：Tauri 的 `State` 没有公开构造方式，
+//! 测试没法凭空造一个，只能从 `AppState` 里取。
 
-use serde::{Deserialize, Serialize};
 use tauri::State;
-use vp_application::services::memory::MemoryService;
-use vp_domain::memory::{MemoryEvent, MemoryItem, MemoryKind, MemorySource};
-use vp_domain::ports::MemoryRepository;
-use vp_memory_runtime::{MemoryProposal, MemoryTriage};
-use vp_storage::repository::OwnedMemoryRepository;
+use vp_application::commands::memory::记忆命令;
+use vp_application::commands::memory_extract::记忆提取命令;
+use vp_domain::memory::{MemoryEvent, MemoryItem, MemorySource};
 
 use crate::AppState;
 
-/// 默认操作人：本地用户在界面上做的动作。
-const DEFAULT_ACTOR: &str = "user";
+/// 记忆候选与冲突是前后端之间的词汇——原路径继续可用。
+pub use vp_application::commands::memory::{MemoryConflictDto, ProposeMemoryRequest};
 
-/// 记忆候选请求（来自前端）。
-#[derive(Debug, Clone, Deserialize)]
-pub struct ProposeMemoryRequest {
-    /// 记忆类型（六类之一）。
-    #[serde(rename = "type")]
-    pub memory_type: MemoryKind,
-    /// 记忆内容。
-    pub content: String,
-    /// 提取时给出的置信度。
-    #[serde(default)]
-    pub confidence: Option<f64>,
-    /// 分类结果：`experience` 进记忆，`external_fact` 走知识库。
-    #[serde(default)]
-    pub triage: MemoryTriage,
-    /// 来源类别。
-    pub source_kind: String,
-    /// 来源内的具体指向。
-    #[serde(default)]
-    pub source_reference: Option<String>,
-}
-
-/// 记忆冲突候选（前端展示用）。
-#[derive(Debug, Clone, Serialize)]
-pub struct MemoryConflictDto {
-    /// 左侧记忆。
-    pub left: MemoryItem,
-    /// 右侧记忆。
-    pub right: MemoryItem,
-    /// 冲突种类：`polarity` 或 `value`。
-    pub kind: String,
-    /// 相似度。
-    pub similarity: f64,
-    /// 为什么判为冲突。
-    pub note: String,
-}
+/// 提取出的记忆候选：前后端之间的词汇。
+pub use vp_application::commands::memory_extract::ExtractedMemoryCandidate;
 
 /// 列出当前数字人的全部记忆。
 #[tauri::command]
@@ -66,12 +27,9 @@ pub fn list_memories(state: State<'_, AppState>) -> Result<Vec<MemoryItem>, Stri
 
 /// 列出当前数字人的全部记忆。
 pub fn list_memories_of(state: &AppState) -> Result<Vec<MemoryItem>, String> {
-    let memory = lock(state)?;
-    let service = MemoryService::new(&*memory);
-    let person_id = state.instance.person_id.clone();
-
-    service
-        .list(&person_id, &Default::default())
+    let 仓储 = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
+    记忆命令::new(&*仓储, &state.instance.person_id)
+        .列出记忆()
         .map_err(to_string)
 }
 
@@ -89,25 +47,9 @@ pub fn propose_memory_of(
     state: &AppState,
     request: ProposeMemoryRequest,
 ) -> Result<MemoryItem, String> {
-    let memory = lock(state)?;
-    let service = MemoryService::new(&*memory);
-    let person_id = state.instance.person_id.clone();
-
-    service
-        .propose(MemoryProposal {
-            person_id,
-            memory_type: request.memory_type,
-            content: request.content,
-            confidence: request.confidence,
-            triage: request.triage,
-            source: MemorySource {
-                source_id: String::new(),
-                memory_id: String::new(),
-                kind: request.source_kind,
-                reference: request.source_reference,
-                occurred_at: None,
-            },
-        })
+    let 仓储 = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
+    记忆命令::new(&*仓储, &state.instance.person_id)
+        .提议记忆(request)
         .map_err(to_string)
 }
 
@@ -127,10 +69,10 @@ pub fn confirm_memory_of(
     memory_id: String,
     confirmed_by: Option<String>,
 ) -> Result<MemoryItem, String> {
-    let memory = lock(state)?;
-    let service = MemoryService::new(&*memory);
-    let confirmer = confirmed_by.unwrap_or_else(|| DEFAULT_ACTOR.to_string());
-    service.confirm(&memory_id, &confirmer).map_err(to_string)
+    let 仓储 = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
+    记忆命令::new(&*仓储, &state.instance.person_id)
+        .确认记忆(&memory_id, confirmed_by.as_deref())
+        .map_err(to_string)
 }
 
 /// 拒绝记忆候选。
@@ -149,10 +91,10 @@ pub fn reject_memory_of(
     memory_id: String,
     actor: Option<String>,
 ) -> Result<(), String> {
-    let memory = lock(state)?;
-    let service = MemoryService::new(&*memory);
-    let actor = actor.unwrap_or_else(|| DEFAULT_ACTOR.to_string());
-    service.reject(&memory_id, &actor).map_err(to_string)
+    let 仓储 = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
+    记忆命令::new(&*仓储, &state.instance.person_id)
+        .拒绝记忆(&memory_id, actor.as_deref())
+        .map_err(to_string)
 }
 
 /// 修订记忆内容。
@@ -173,11 +115,9 @@ pub fn revise_memory_of(
     content: String,
     actor: Option<String>,
 ) -> Result<MemoryItem, String> {
-    let memory = lock(state)?;
-    let service = MemoryService::new(&*memory);
-    let actor = actor.unwrap_or_else(|| DEFAULT_ACTOR.to_string());
-    service
-        .revise(&memory_id, &content, &actor)
+    let 仓储 = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
+    记忆命令::new(&*仓储, &state.instance.person_id)
+        .修订记忆(&memory_id, &content, actor.as_deref())
         .map_err(to_string)
 }
 
@@ -197,10 +137,35 @@ pub fn expire_memory_of(
     memory_id: String,
     actor: Option<String>,
 ) -> Result<(), String> {
-    let memory = lock(state)?;
-    let service = MemoryService::new(&*memory);
-    let actor = actor.unwrap_or_else(|| DEFAULT_ACTOR.to_string());
-    service.expire(&memory_id, &actor).map_err(to_string)
+    let 仓储 = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
+    记忆命令::new(&*仓储, &state.instance.person_id)
+        .失效记忆(&memory_id, actor.as_deref())
+        .map_err(to_string)
+}
+
+/// 删除一条记忆。
+///
+/// 删除落在「已失效」状态上并留一条删除事件，条目行留着——
+/// 硬删会把记忆事件与来源级联清掉，留不下「谁在什么时候删的」。
+#[tauri::command]
+pub fn delete_memory(
+    state: State<'_, AppState>,
+    memory_id: String,
+    actor: Option<String>,
+) -> Result<MemoryItem, String> {
+    delete_memory_of(&state, memory_id, actor)
+}
+
+/// 删除一条记忆。
+pub fn delete_memory_of(
+    state: &AppState,
+    memory_id: String,
+    actor: Option<String>,
+) -> Result<MemoryItem, String> {
+    let 仓储 = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
+    记忆命令::new(&*仓储, &state.instance.person_id)
+        .删除记忆(&memory_id, actor.as_deref())
+        .map_err(to_string)
 }
 
 /// 合并记忆：把一条记忆标记为被另一条取代。
@@ -221,10 +186,10 @@ pub fn merge_memory_of(
     into_id: String,
     actor: Option<String>,
 ) -> Result<(), String> {
-    let memory = lock(state)?;
-    let service = MemoryService::new(&*memory);
-    let actor = actor.unwrap_or_else(|| DEFAULT_ACTOR.to_string());
-    service.merge(&memory_id, &into_id, &actor).map_err(to_string)
+    let 仓储 = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
+    记忆命令::new(&*仓储, &state.instance.person_id)
+        .合并记忆(&memory_id, &into_id, actor.as_deref())
+        .map_err(to_string)
 }
 
 /// 找出互相矛盾的记忆候选对。
@@ -237,30 +202,10 @@ pub fn detect_memory_conflicts(state: State<'_, AppState>) -> Result<Vec<MemoryC
 ///
 /// 只做召回：冲突判定权归人，系统不自动改写也不自动删除任何记忆。
 pub fn detect_memory_conflicts_of(state: &AppState) -> Result<Vec<MemoryConflictDto>, String> {
-    let memory = lock(state)?;
-    let service = MemoryService::new(&*memory);
-    let person_id = state.instance.person_id.clone();
-
-    let 冲突 = service.detect_conflicts(&person_id).map_err(to_string)?;
-    let mut 结果 = Vec::with_capacity(冲突.len());
-    for 命中 in 冲突 {
-        let 左边 = memory
-            .load_item(&命中.left_id)
-            .map_err(to_string)?
-            .ok_or_else(|| format!("找不到记忆：{}", 命中.left_id))?;
-        let 右边 = memory
-            .load_item(&命中.right_id)
-            .map_err(to_string)?
-            .ok_or_else(|| format!("找不到记忆：{}", 命中.right_id))?;
-        结果.push(MemoryConflictDto {
-            left: 左边,
-            right: 右边,
-            kind: 命中.kind.as_str().to_string(),
-            similarity: 命中.similarity,
-            note: 命中.note,
-        });
-    }
-    Ok(结果)
+    let 仓储 = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
+    记忆命令::new(&*仓储, &state.instance.person_id)
+        .检出冲突()
+        .map_err(to_string)
 }
 
 /// 裁决一对冲突：保留 keep_id，处置另一条。
@@ -281,11 +226,9 @@ pub fn resolve_memory_conflict_of(
     drop_id: String,
     actor: Option<String>,
 ) -> Result<(), String> {
-    let memory = lock(state)?;
-    let service = MemoryService::new(&*memory);
-    let actor = actor.unwrap_or_else(|| DEFAULT_ACTOR.to_string());
-    service
-        .resolve_conflict(&keep_id, &drop_id, &actor)
+    let 仓储 = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
+    记忆命令::new(&*仓储, &state.instance.person_id)
+        .裁决冲突(&keep_id, &drop_id, actor.as_deref())
         .map_err(to_string)
 }
 
@@ -303,9 +246,10 @@ pub fn list_memory_events_of(
     state: &AppState,
     memory_id: String,
 ) -> Result<Vec<MemoryEvent>, String> {
-    let memory = lock(state)?;
-    let service = MemoryService::new(&*memory);
-    service.events(&memory_id).map_err(to_string)
+    let 仓储 = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
+    记忆命令::new(&*仓储, &state.instance.person_id)
+        .读取事件(&memory_id)
+        .map_err(to_string)
 }
 
 /// 读取记忆来源。
@@ -322,20 +266,41 @@ pub fn list_memory_sources_of(
     state: &AppState,
     memory_id: String,
 ) -> Result<Vec<MemorySource>, String> {
-    let memory = lock(state)?;
-    let service = MemoryService::new(&*memory);
-    service.sources(&memory_id).map_err(to_string)
+    let 仓储 = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
+    记忆命令::new(&*仓储, &state.instance.person_id)
+        .读取来源(&memory_id)
+        .map_err(to_string)
 }
 
-/// 锁住记忆仓储。
-fn lock(state: &AppState) -> Result<std::sync::MutexGuard<'_, OwnedMemoryRepository>, String> {
-    state
-        .memory
+/// 从会话提取记忆候选。
+///
+/// 依据 `kernel.md` §2.2.5：自动提取只产出**待确认**候选，
+/// 进长期记忆仍然要人在记忆页上点「确认」。
+#[tauri::command]
+pub fn extract_memory_candidates(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> Result<Vec<ExtractedMemoryCandidate>, String> {
+    extract_memory_candidates_of(&state, conversation_id)
+}
+
+/// 从会话提取记忆候选。
+pub fn extract_memory_candidates_of(
+    state: &AppState,
+    conversation_id: String,
+) -> Result<Vec<ExtractedMemoryCandidate>, String> {
+    // 会话仓储先锁、记忆仓储后锁：全局按这个顺序取锁，不会互相等。
+    let 会话仓储 = state
+        .conversations
         .lock()
-        .map_err(|_| "记忆仓储不可用".to_string())
+        .map_err(|_| "会话仓储不可用".to_string())?;
+    let 记忆仓储 = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
+    记忆提取命令::new(&*会话仓储, &*记忆仓储, &state.instance.person_id)
+        .从会话提取(&conversation_id)
+        .map_err(to_string)
 }
 
-/// 把编排层错误转成前端可读的字符串。
+/// 把错误转成前端可读的字符串。
 fn to_string<E: std::fmt::Display>(error: E) -> String {
     error.to_string()
 }

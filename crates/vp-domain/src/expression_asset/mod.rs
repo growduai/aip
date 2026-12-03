@@ -15,7 +15,6 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use crate::artifact::Modality;
 
 /// 身份资产类型。
@@ -292,13 +291,10 @@ impl IdentityAsset {
 }
 
 /// 参数的校验和：sha256 十六进制。
+///
+/// 摘要算法放在 `vp_common` 里：写入侧和读取侧必须用同一份实现，
+/// 各写一遍早晚会对不上（`kernel.md` §2.3.3）。
 fn 校验和(params: &AssetParams) -> String {
     let 文本 = serde_json::to_string(params).unwrap_or_default();
-    let mut hasher = Sha256::new();
-    hasher.update(文本.as_bytes());
-    hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    vp_common::文本摘要(&文本)
 }

@@ -1,32 +1,14 @@
-//! 首次启动向导命令。
+//! 首次启动向导命令：Tauri 适配层。
 //!
-//! 依据 `docs/design-alignment-v1.0.md` G-08：首版向导可简化。
-//!
-//! 文件级的事在存储层做（`vp_storage::setup`），这里只是把它接到
-//! 界面上——组合根知道实例根目录在哪。
+//! 规则在 `vp_application::commands::setup`（`kernel.md` §9）。
+//! 这一层只做三件事：取状态、装配依赖、转发。
 
-use serde::Serialize;
 use tauri::State;
-use vp_storage::setup::{self, SetupStatus};
 
 use crate::AppState;
 
-/// 向导状态。
-///
-/// 字段名沿用后端的 snake_case 序列化结果，与前端 TypeScript 接口同名。
-#[derive(Debug, Clone, Serialize)]
-pub struct SetupStatusDto {
-    /// 是否已经不需要走向导了。
-    pub setup_completed: bool,
-    /// 数字人当前显示名。
-    pub display_name: String,
-    /// 数字人标识。
-    pub person_id: String,
-    /// 实例根目录。
-    pub root: String,
-    /// 当前数据库 schema 版本。
-    pub schema_version: i64,
-}
+/// 向导状态从命令层来——它就是前后端之间的词汇。
+pub use vp_application::commands::setup::SetupStatusDto;
 
 /// 读向导状态。
 #[tauri::command]
@@ -36,8 +18,7 @@ pub fn get_setup_status(state: State<'_, AppState>) -> Result<SetupStatusDto, St
 
 /// 读向导状态。
 pub fn get_setup_status_of(state: &AppState) -> Result<SetupStatusDto, String> {
-    let 状态 = setup::setup_status(&state.instance.root).map_err(to_string)?;
-    Ok(to_dto(状态))
+    vp_application::commands::setup::向导命令::new(&state.setup).读状态()
 }
 
 /// 标记向导已完成。
@@ -48,7 +29,7 @@ pub fn complete_setup(state: State<'_, AppState>) -> Result<(), String> {
 
 /// 标记向导已完成。
 pub fn complete_setup_of(state: &AppState) -> Result<(), String> {
-    setup::complete_setup(&state.instance.root).map_err(to_string)
+    vp_application::commands::setup::向导命令::new(&state.setup).标记完成()
 }
 
 /// 改数字人显示名。
@@ -65,22 +46,5 @@ pub fn rename_person(
 
 /// 改数字人显示名。
 pub fn rename_person_of(state: &AppState, display_name: &str) -> Result<SetupStatusDto, String> {
-    setup::rename_person(&state.instance.root, display_name).map_err(to_string)?;
-    get_setup_status_of(state)
-}
-
-/// 向导状态转成前端要的形状。
-fn to_dto(状态: SetupStatus) -> SetupStatusDto {
-    SetupStatusDto {
-        setup_completed: 状态.setup_completed,
-        display_name: 状态.display_name,
-        person_id: 状态.person_id,
-        root: 状态.root,
-        schema_version: 状态.schema_version,
-    }
-}
-
-/// 把错误转成前端可读的字符串。
-fn to_string<E: std::fmt::Display>(error: E) -> String {
-    error.to_string()
+    vp_application::commands::setup::向导命令::new(&state.setup).改显示名(display_name)
 }
