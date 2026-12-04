@@ -223,7 +223,8 @@ impl 身份契约 {
     /// 判据逐字写死：`schema != 3` → `"schema"`；
     /// `person` 去空白后为空 → `"person"`；
     /// `voice.voice_id` 去空白后为空 → `"voice.voice_id"`。
-    /// **顺序就是上面这个顺序**——测试拿 `vec!["voice.voice_id"]` 逐字比。
+    /// **顺序就是上面这个顺序**——测试拿 `vec!["schema", "person", "voice.voice_id"]`
+    /// 逐字比整个向量。
     pub fn 硬缺项(&self) -> Vec<String> {
         let mut 缺 = Vec::new();
         if self.schema != 身份契约版本 {
@@ -451,6 +452,64 @@ mod tests {
         assert_eq!(
             品牌2.get("token").and_then(|v| v.as_str()),
             Some("#07C160"),
+            "{文本2}"
+        );
+    }
+
+    #[test]
+    fn 空的映射与列表也不写进json() {
+        // `BTreeMap` 与 `Vec` 也是「空就不写」——
+        // 只钉住可选项与空串，删掉这两类的 `skip_serializing_if` 照样全绿。
+        let 契约 = 身份契约::空("growdu");
+        let 文本 = 契约.to_json().expect("序列化");
+        let 顶层 = serde_json::from_str::<serde_json::Value>(&文本)
+            .expect("读回 JSON")
+            .as_object()
+            .expect("顶层是对象")
+            .clone();
+
+        let 身份 = 顶层.get("identity").and_then(|v| v.as_object()).expect("identity 是对象");
+        assert!(!身份.contains_key("taboos"), "空的列表不该写进去：{文本}");
+        let 声音 = 顶层.get("voice").and_then(|v| v.as_object()).expect("voice 是对象");
+        assert!(!声音.contains_key("measured"), "空的映射不该写进去：{文本}");
+        assert!(!声音.contains_key("pronunciation"), "空的映射不该写进去：{文本}");
+        let 品牌 = 顶层.get("brand").and_then(|v| v.as_object()).expect("brand 是对象");
+        assert!(!品牌.contains_key("colors"), "空的映射不该写进去：{文本}");
+        assert!(!品牌.contains_key("outro_labels"), "空的列表不该写进去：{文本}");
+
+        // 填了就写进去——两边都成立才算数。
+        let mut 填了 = 契约;
+        填了.identity.taboos = vec!["不谈政治".to_string()];
+        填了.voice.measured.insert("语速".to_string(), 1.0);
+        填了.brand.colors.insert("主色".to_string(), "#07C160".to_string());
+        填了.brand.outro_labels = vec!["结尾".to_string()];
+        let 文本2 = 填了.to_json().expect("序列化");
+        let 顶层2 = serde_json::from_str::<serde_json::Value>(&文本2)
+            .expect("读回 JSON")
+            .as_object()
+            .expect("顶层是对象")
+            .clone();
+        let 身份2 = 顶层2.get("identity").and_then(|v| v.as_object()).expect("identity 是对象");
+        assert_eq!(
+            身份2.get("taboos").and_then(|v| v.as_array()).map(|v| v.len()),
+            Some(1),
+            "{文本2}"
+        );
+        let 声音2 = 顶层2.get("voice").and_then(|v| v.as_object()).expect("voice 是对象");
+        assert_eq!(
+            声音2.get("measured").and_then(|v| v.get("语速")).and_then(|v| v.as_f64()),
+            Some(1.0),
+            "{文本2}"
+        );
+        let 品牌2 = 顶层2.get("brand").and_then(|v| v.as_object()).expect("brand 是对象");
+        assert_eq!(
+            品牌2.get("colors").and_then(|v| v.get("主色")).and_then(|v| v.as_str()),
+            Some("#07C160"),
+            "{文本2}"
+        );
+        assert_eq!(
+            品牌2.get("outro_labels").and_then(|v| v.as_array()).map(|v| v.len()),
+            Some(1),
             "{文本2}"
         );
     }
