@@ -226,6 +226,7 @@ v-people-instance/
 │   ├── vpeople.sqlite           # SQLite 主数据库
 │   ├── vpeople.sqlite-wal       # SQLite WAL（运行时文件）
 │   ├── vpeople.sqlite-shm       # SQLite SHM（运行时文件）
+│   ├── works/                   # 作品根：母稿树、身份契约、期节目录
 │   ├── assets/
 │   │   ├── imports/             # 导入原始资料
 │   │   ├── knowledge/           # 解析后的知识文件

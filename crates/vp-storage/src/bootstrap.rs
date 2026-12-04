@@ -25,8 +25,13 @@ const ASSET_DIRECTORIES: &[&str] = &[
     "artifacts",
 ];
 
+/// 数据目录（`kernel.md` §11）。
+///
+/// `works` 是平台自己的作品根：母稿树、导出的身份契约、期节目录都在里面。
+pub const WORKS_DIRECTORY: &str = "works";
+
 /// 数据目录下的其它子目录。
-const DATA_DIRECTORIES: &[&str] = &["models", "backups", "logs", "temp"];
+const DATA_DIRECTORIES: &[&str] = &["models", "backups", "logs", "temp", WORKS_DIRECTORY];
 
 /// 初始化结果。
 #[derive(Debug, Clone, PartialEq, Eq)]

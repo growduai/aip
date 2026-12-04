@@ -9,6 +9,7 @@ use vp_storage::sqlite::{open_database, user_tables};
 /// kernel.md §11 规定的数据目录结构。
 const EXPECTED_DIRECTORIES: &[&str] = &[
     "data",
+    "data/works",
     "data/assets",
     "data/assets/imports",
     "data/assets/knowledge",
