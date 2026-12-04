@@ -90,14 +90,20 @@ pub fn 种下内置技能<R: SkillRepository, T: ToolRepository>(
 ) -> Result<(), String> {
     for (标识, 显示名, 说明, 工作流) in 内置技能 {
         if let Some(已有) = 仓储.load_skill(标识).map_err(to_string)? {
-            // 已有技能：只在权限为空时补写。
-            if 已有
-                .permissions
-                .as_deref()
-                .map(str::trim)
-                .unwrap_or("")
-                .is_empty()
-            {
+            // 已有技能：只在**权限为空**时补写。
+            //
+            // **「空」有三种**：没有（None）、空串、以及 `[]`（空数组的文本）——
+            // 后者在语义上就是「没有权限」，与 None 是同一件事。
+            // **解析失败不算空**：证不出它是空，就不动它——
+            // 数据坏了不是这里要修的事，动了是把别人的东西改掉。
+            let 空权限 = match 已有.permissions.as_deref().map(str::trim) {
+                None => true,
+                Some("") => true,
+                Some(文本) => serde_json::from_str::<Vec<String>>(文本)
+                    .map(|权限| 权限.is_empty())
+                    .unwrap_or(false),
+            };
+            if 空权限 {
                 let mut 技能 = 已有;
                 技能.permissions = Some(工具权限(工作流, 工具仓储).map_err(to_string)?);
                 仓储.save_skill(&技能).map_err(to_string)?;
@@ -247,9 +253,97 @@ mod tests {
         let 权限: Vec<String> =
             serde_json::from_str(&技能.permissions.unwrap_or_default()).unwrap_or_default();
 
+        assert_eq!(
+            权限,
+            vec!["execute".to_string(), "write".to_string()],
+            "web-brief 的权限要正好是工作流里那两个工具要的：{权限:?}"
+        );
+    }
+
+    #[test]
+    fn 已有技能权限为空时要补上() {
+        let 仓储 = 测试仓储();
+        种下内置技能(&仓储.技能, &仓储.工具).expect("种技能");
+
+        // 模拟老装机：权限从来没写过（NULL）。
+        let mut 技能 = 仓储
+            .技能
+            .load_skill("web-brief")
+            .expect("读")
+            .expect("有");
+        技能.permissions = None;
+        仓储.技能.save_skill(&技能).expect("存");
+
+        种下内置技能(&仓储.技能, &仓储.工具).expect("再种");
+
+        let 读回 = 仓储
+            .技能
+            .load_skill("web-brief")
+            .expect("读")
+            .expect("有");
+        let 权限: Vec<String> =
+            serde_json::from_str(&读回.permissions.unwrap_or_default()).unwrap_or_default();
         assert!(
             权限.contains(&"execute".to_string()),
-            "web-brief 要能上网：{权限:?}"
+            "老装机的内置技能权限是空的，得补上：{权限:?}"
+        );
+    }
+
+    #[test]
+    fn 权限是空数组时要补上() {
+        let 仓储 = 测试仓储();
+        种下内置技能(&仓储.技能, &仓储.工具).expect("种技能");
+
+        // `[]` 在语义上就是「没有权限」，与 None 是同一件事。
+        let mut 技能 = 仓储
+            .技能
+            .load_skill("web-brief")
+            .expect("读")
+            .expect("有");
+        技能.permissions = Some("[]".to_string());
+        仓储.技能.save_skill(&技能).expect("存");
+
+        种下内置技能(&仓储.技能, &仓储.工具).expect("再种");
+
+        let 读回 = 仓储
+            .技能
+            .load_skill("web-brief")
+            .expect("读")
+            .expect("有");
+        let 权限: Vec<String> =
+            serde_json::from_str(&读回.permissions.unwrap_or_default()).unwrap_or_default();
+        assert_eq!(
+            权限,
+            vec!["execute".to_string(), "write".to_string()],
+            "`[]` 是「没有权限」，得补上：{权限:?}"
+        );
+    }
+
+    #[test]
+    fn 权限解析失败时不补写() {
+        let 仓储 = 测试仓储();
+        种下内置技能(&仓储.技能, &仓储.工具).expect("种技能");
+
+        // 解析失败：证不出它是空，就别动它。
+        let mut 技能 = 仓储
+            .技能
+            .load_skill("web-brief")
+            .expect("读")
+            .expect("有");
+        技能.permissions = Some("这不是 JSON".to_string());
+        仓储.技能.save_skill(&技能).expect("存");
+
+        种下内置技能(&仓储.技能, &仓储.工具).expect("再种");
+
+        let 读回 = 仓储
+            .技能
+            .load_skill("web-brief")
+            .expect("读")
+            .expect("有");
+        assert_eq!(
+            读回.permissions.as_deref(),
+            Some("这不是 JSON"),
+            "证不出权限是空，就别动它——数据坏了不是这里要修的事"
         );
     }
 
