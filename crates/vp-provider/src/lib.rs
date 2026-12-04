@@ -11,6 +11,7 @@ pub mod embedding;
 pub mod minimax;
 pub mod mock;
 pub mod rerank;
+pub mod tts;
 
 pub use adapter::{
     GenerationRequest, GenerationResponse, ModelAdapter, ModelDescriptor, ProviderError, Usage,
