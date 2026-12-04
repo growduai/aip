@@ -4123,10 +4123,118 @@ def main() -> int:
         check_command_wiring_contract(root, files, rep)
         check_events_contract(root, files, rep)
         check_runtime_behavior_contract(root, files, rep)
+        check_tts_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
 
 
+def check_tts_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """语音合成适配器：密钥从组合根来、没配就说没配、替换不碰原稿。
+
+    依据 `kernel.md` §2.5.4（语音合成适配器的契约）。
+
+    盯四件事：
+    - **密钥不进适配器**：适配器不读环境变量、不读钥匙串——「密钥从哪来」
+      是组合根的事。同一条 crate 里不该有一种「适配器自己找密钥」的例外。
+    - **没配与配错要分开**：没配显示「未启用（未配置音色）」，配错要报出原因。
+      把配错显示成「未启用」就是拿假值充数（`AGENTS.md` §9.1）。
+    - **替换只作用于送进引擎的文本**：口播稿、字幕表一个字都不改；
+      且「一行」这类词只在独立成词时才换。
+    - **音频要验头**：十六进制解码只验「是 hex」，base64 载荷恰好全是
+      hex 合法字符时会静默解成错字节。
+    """
+    print("\n[65] 语音合成（密钥从组合根来、没配就说没配、替换不碰原稿）")
+    kernel = files.get(KERNEL, "")
+
+    # 规范：§2.5.4 得在，且得说清那四件事。
+    rep.check(
+        "### 2.5.4 语音合成适配器的契约" in kernel,
+        "规范: kernel.md 有 §2.5.4 语音合成适配器的契约",
+    )
+    契约 = section_body(kernel, "### 2.5.4 语音合成适配器的契约", "## 2.6 ")
+    rep.check("密钥从组合根来" in 契约, "规范: §2.5.4 写了密钥从组合根来")
+    rep.check("没配就说没配" in 契约, "规范: §2.5.4 写了没配就说没配")
+    rep.check(
+        "替换只在独立成词时做" in 契约,
+        "规范: §2.5.4 写了替换只在独立成词时做",
+    )
+    rep.check("返回的音频要验头" in 契约, "规范: §2.5.4 写了返回的音频要验头")
+
+    # 适配器：接口 + MiniMax 实现 + 两个入口。
+    适配 = root / "crates" / "vp-provider" / "src" / "tts.rs"
+    if 适配.exists():
+        内容 = 适配.read_text(encoding="utf-8")
+        rep.check("pub trait TtsAdapter" in 内容, "代码: 有语音合成适配器接口")
+        rep.check("pub struct MiniMaxTts" in 内容, "代码: 有 MiniMax 语音合成实现")
+        rep.check(
+            "pub fn 选音色供应方按" in 内容,
+            "代码: 有按显式配置选供应方的入口",
+        )
+        rep.check("pub fn 解十六进制" in 内容, "代码: 有十六进制解码")
+        rep.check(
+            "缺少密钥" in 内容,
+            "代码: 构造器拒空白密钥",
+            "空白密钥在构造时就拒，与同层其它供应方同一契约",
+        )
+        rep.check(
+            "std::env::var" not in 内容,
+            "代码: 适配器不读环境变量",
+            "密钥从哪来是组合根的事，不是适配器的事",
+        )
+        rep.check(
+            '"***"' in 内容,
+            "代码: 配置的调试输出遮住密钥",
+            "密钥原文不能出现在诊断信息里",
+        )
+        rep.check(
+            '"<隐藏>"' in 内容,
+            "代码: 供应方的调试输出遮住密钥",
+            "密钥原文不能出现在诊断信息里",
+        )
+        rep.check(
+            "独立成词才替换" in 内容 and "复合前缀" in 内容,
+            "代码: 多音字替换只在独立成词时做",
+        )
+        # 这两条钉的是口径本身，不是「有这个常量」：
+        # 把「一行」从独立成词表里拿掉，规则就反了。
+        rep.check(
+            '独立成词才替换: [&str; 1] = ["一行"]' in 内容,
+            "代码: 独立成词的词照抄 aiv 口径",
+            "「一行」在表里，空表等于把规则反了",
+        )
+        rep.check(
+            '复合前缀: &str = "每哪同这那某上好另第整"' in 内容,
+            "代码: 复合前缀照抄 aiv 口径",
+            "前缀表变了，「每一行」就会被替换",
+        )
+        rep.check(
+            "pub fn 选音色供应方按(配置: 音色配置) -> Result<Option<Box<dyn TtsAdapter>>, ProviderError>"
+            in 内容,
+            "代码: 选供应方分得清「没配」与「配错」",
+            "配错了要报出原因，不能显示成「未启用」",
+        )
+        rep.check(
+            ".text =" not in 内容,
+            "代码: 适配器不改口播稿本身",
+            "替换只作用于送进引擎的文本",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-provider/src/tts.rs")
+
+    # 释放：调用方得能拿到入口。
+    库 = root / "crates" / "vp-provider" / "src" / "lib.rs"
+    if 库.exists():
+        内容 = 库.read_text(encoding="utf-8")
+        rep.check(
+            "pub use tts::" in 内容 and "选音色供应方按" in 内容,
+            "代码: vp-provider 释放了语音合成适配器",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-provider/src/lib.rs")
+
+
 if __name__ == "__main__":
     sys.exit(main())
+
+
