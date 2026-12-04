@@ -208,7 +208,7 @@ impl AppState {
             // 权限过宽、格式不对——写进日志，设置页能看到。
             let _ = vp_storage::diagnostics::write_log(root, "warn", 警告);
         }
-        skill::种下内置技能(&skills).map_err(StorageError::InvalidData)?;
+        skill::种下内置技能(&skills, &tools).map_err(StorageError::InvalidData)?;
         // 工具也得注册：技能的工作流引用工具，工具得在注册表里。
         vp_application::services::tool::种下内置工具(&tools).map_err(StorageError::InvalidData)?;
         // 发布通道也要在注册表里：执行器的权限闸查的就是它。

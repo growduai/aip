@@ -6,9 +6,10 @@
 
 use serde::Serialize;
 use vp_agent_runtime::plan::SkillWorkflow;
-use vp_domain::ports::SkillRepository;
+use vp_domain::ports::{SkillRepository, ToolRepository};
 use vp_domain::skill::{Skill, SkillVersion};
 
+use crate::services::governance::工具权限;
 use crate::services::skill::{SkillService, SkillServiceError};
 
 /// 供前端消费的技能视图。
@@ -79,13 +80,33 @@ const 内置技能: &[(&str, &str, &str, &str)] = &[
 ///
 /// **只在技能不存在时种**：用户改过的内置技能不能被下次启动覆盖回去。
 /// 这是幂等的——重复启动不会重复建，也不会盖掉用户的改动。
-pub fn 种下内置技能<R: SkillRepository>(仓储: &R) -> Result<(), String> {
+///
+/// **权限按工作流算出来写进去**（设计的 P10）：不写权限，
+/// 权限闸查调用方技能那一半永远不通过，三条通道一步也跑不了。
+/// **已有技能只在权限为空时补写**——用户改过的不能被覆盖。
+pub fn 种下内置技能<R: SkillRepository, T: ToolRepository>(
+    仓储: &R,
+    工具仓储: &T,
+) -> Result<(), String> {
     for (标识, 显示名, 说明, 工作流) in 内置技能 {
-        if 仓储.load_skill(标识).map_err(to_string)?.is_some() {
+        if let Some(已有) = 仓储.load_skill(标识).map_err(to_string)? {
+            // 已有技能：只在权限为空时补写。
+            if 已有
+                .permissions
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+                .is_empty()
+            {
+                let mut 技能 = 已有;
+                技能.permissions = Some(工具权限(工作流, 工具仓储).map_err(to_string)?);
+                仓储.save_skill(&技能).map_err(to_string)?;
+            }
             continue;
         }
 
-        let 技能 = Skill::new(*标识, *显示名, *说明).map_err(to_string)?;
+        let mut 技能 = Skill::new(*标识, *显示名, *说明).map_err(to_string)?;
+        技能.permissions = Some(工具权限(工作流, 工具仓储).map_err(to_string)?);
         仓储.save_skill(&技能).map_err(to_string)?;
 
         let mut 版本 = SkillVersion::new(format!("{标识}-v1.0.0"), *标识, "1.0.0")
@@ -174,11 +195,90 @@ fn to_string<E: std::fmt::Display>(错误: E) -> String {
 mod tests {
     use super::*;
 
+    use vp_storage::repository::{OwnedSkillRepository, OwnedToolRepository};
+    use vp_storage::sqlite::{apply_migrations, open_database};
+
     /// 运行时认识的工具名。
     ///
     /// 写死在这里，不从被测代码里 import：工具名改了要有人来改这里，
     /// 悄悄跟着变就等于没检查。
     const 已知工具: &[&str] = &["knowledge.search", "web.fetch", "expression.generate"];
+
+    /// 测试用的仓储：技能仓储与工具仓储，指向同一个临时数据库。
+    ///
+    /// **schema 得先建好**：`Owned*Repository::open` 只开连接、不跑迁移，
+    /// 所以顺序是「先 `open_database` + `apply_migrations`，再开那两个仓储」。
+    struct 测试仓储 {
+        /// 临时目录：得留着，掉了数据库文件就没了。
+        _目录: tempfile::TempDir,
+        /// 技能仓储。
+        技能: OwnedSkillRepository,
+        /// 工具仓储。
+        工具: OwnedToolRepository,
+    }
+
+    /// 造一套指向同一个临时数据库的技能仓储与工具仓储。
+    ///
+    /// **工具注册表是空的**：内置技能种下去那一刻通道还没注册，
+    /// 所以权限只能从内置工具目录兜底——这正是要验的那条路。
+    fn 测试仓储() -> 测试仓储 {
+        let 目录 = tempfile::tempdir().expect("创建临时目录");
+        let 路径 = 目录.path().join("vpeople.sqlite");
+        let conn = open_database(&路径).expect("打开数据库");
+        apply_migrations(&conn).expect("执行迁移");
+
+        测试仓储 {
+            技能: OwnedSkillRepository::open(&路径).expect("开技能仓储"),
+            工具: OwnedToolRepository::open(&路径).expect("开工具仓储"),
+            _目录: 目录,
+        }
+    }
+
+    #[test]
+    fn 种下内置技能会写上权限() {
+        let 仓储 = 测试仓储();
+        种下内置技能(&仓储.技能, &仓储.工具).expect("种技能");
+
+        let 技能 = 仓储
+            .技能
+            .load_skill("web-brief")
+            .expect("读")
+            .expect("有");
+        let 权限: Vec<String> =
+            serde_json::from_str(&技能.permissions.unwrap_or_default()).unwrap_or_default();
+
+        assert!(
+            权限.contains(&"execute".to_string()),
+            "web-brief 要能上网：{权限:?}"
+        );
+    }
+
+    #[test]
+    fn 已有技能权限不为空时不覆盖() {
+        let 仓储 = 测试仓储();
+        种下内置技能(&仓储.技能, &仓储.工具).expect("种技能");
+
+        let mut 技能 = 仓储
+            .技能
+            .load_skill("web-brief")
+            .expect("读")
+            .expect("有");
+        技能.permissions = Some("[\"read\"]".to_string());
+        仓储.技能.save_skill(&技能).expect("存");
+
+        种下内置技能(&仓储.技能, &仓储.工具).expect("再种");
+
+        let 读回 = 仓储
+            .技能
+            .load_skill("web-brief")
+            .expect("读")
+            .expect("有");
+        assert_eq!(
+            读回.permissions.as_deref(),
+            Some("[\"read\"]"),
+            "用户改过的内置技能不能被下次启动覆盖回去"
+        );
+    }
 
     #[test]
     fn 内置技能至少两个() {
