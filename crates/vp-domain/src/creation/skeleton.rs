@@ -76,7 +76,10 @@ impl<'de> Deserialize<'de> for 角色 {
     where
         D: serde::Deserializer<'de>,
     {
-        let 文本 = String::deserialize(解析器)?;
+        // 类型不对也自己造中文错：serde 原来的英文错里
+        // 只有 `expected a string`，既不说是哪个字段，
+        // 也不该直接进界面（界面是中文的）。
+        let 文本 = String::deserialize(解析器).map_err(|错| 中文类型错(错, "role"))?;
         角色::全部
             .iter()
             .copied()
@@ -99,7 +102,8 @@ impl<'de> Deserialize<'de> for 视觉类别 {
     where
         D: serde::Deserializer<'de>,
     {
-        let 文本 = String::deserialize(解析器)?;
+        // 同 `角色`：类型不对要说中文、要点名是哪个字段。
+        let 文本 = String::deserialize(解析器).map_err(|错| 中文类型错(错, "visual.kind"))?;
         视觉类别::全部
             .iter()
             .copied()
@@ -114,6 +118,26 @@ impl<'de> Deserialize<'de> for 视觉类别 {
                         .join("、")
                 ))
             })
+    }
+}
+
+/// 类型不对时自己造一句中文错；**缺字段那条错原样留着**。
+///
+/// 两条错路得分开：
+/// - **缺字段**（模型没给这个字段）→ 错里是 `missing field \`role\``，
+///   得留给 `翻报错` 翻成「缺字段 role（模型给的骨架不完整）」——
+///   换成「不是字符串」就分不清「没给」和「给错了」；
+/// - **类型不对**（给了个数字）→ serde 的英文错里只有 `expected a string`，
+///   既不说是哪个字段，也不该直接进界面（界面是中文的），
+///   这里换成一句点名字段的中文。
+fn 中文类型错<E>(错: E, 字段: &str) -> E
+where
+    E: serde::de::Error,
+{
+    if 错.to_string().contains("missing field") {
+        错
+    } else {
+        E::custom(format!("{字段} 不是字符串"))
     }
 }
 
@@ -276,7 +300,8 @@ impl 骨架 {
         let mut 见过的id = BTreeSet::new();
         for (序号, 段) in self.segments.iter().enumerate() {
             if 段.id.trim().is_empty() {
-                return Err(骨架错误::没有id(序号));
+                // 序号从 1 起：「第 0 段没有 id」进界面别扭。
+                return Err(骨架错误::没有id(序号 + 1));
             }
             if !见过的id.insert(段.id.as_str()) {
                 return Err(骨架错误::重复id(段.id.clone()));
@@ -385,6 +410,52 @@ mod tests {
          "visual": {"kind": "scene", "renderer": "pyv.generic.gen_scene", "params": {}}}
       ]
     }"#;
+
+    /// 夹具二：**两段**，第二段带 `ref` 与**非空** `params`。
+    ///
+    /// 单段那个夹具抓不到 `ref` / `params` 这两个键：
+    /// `params` 为空时 `skip_serializing_if` 会让它**根本不出现在 YAML 里**，
+    /// `ref` 又只在 `kind` 需要引用时才带得出来——
+    /// 键名清单照着空夹具列，列出来的键根本不会出现。
+    /// 所以另造一份夹具：第二段 `kind=code`、带 `ref`、带非空 `params`。
+    const 带块的骨架文本: &str = r#"{
+      "source": "docs/我的分类/一篇文章.md",
+      "episode": "数字创作人/我的分类/一篇文章",
+      "title": "一篇文章",
+      "segments": [
+        {"id": "s01", "role": "hook",
+         "narration": ["今天讲一个内核里的事。"],
+         "subtitles": ["今天讲一个内核里的事"],
+         "visual": {"kind": "scene", "renderer": "pyv.generic.gen_scene", "params": {}}},
+        {"id": "s02", "role": "mechanism",
+         "narration": ["第二段讲机制。"],
+         "subtitles": ["第二段讲机制"],
+         "visual": {"kind": "code",
+                    "params": {"language": "rust", "caption": "一段代码"},
+                    "ref": {"doc": "docs/我的分类/一篇文章.md", "nth": 1}}}
+      ]
+    }"#;
+
+    /// 造一份只有一段的骨架，口播与字幕换成给的 JSON 数组字面量。
+    ///
+    /// 替换串跟夹具逐字对上——对不上就当场报错，
+    /// 别让一条用例因为「没替换上」而假绿。
+    fn 造单段骨架(narration: &str, subtitles: &str) -> 骨架 {
+        let 文本 = 骨架文本
+            .replace(
+                r#""narration": ["今天讲一个内核里的事。"],"#,
+                &format!(r#""narration": {narration},"#),
+            )
+            .replace(
+                r#""subtitles": ["今天讲一个内核里的事"]"#,
+                &format!(r#""subtitles": {subtitles}"#),
+            );
+        assert!(
+            !文本.contains("今天讲一个内核里的事"),
+            "口播/字幕没替换上，夹具跟替换串对不上：{文本}"
+        );
+        骨架::from_json(&文本).expect("解析")
+    }
 
     #[test]
     fn 读得懂平台写出的骨架() {
@@ -591,7 +662,9 @@ mod tests {
     #[test]
     fn 写出的yaml键名照aiv的键() {
         // aiv 读的是键名——键名差一个字母 aiv 就读不出来。
-        let 骨架 = 骨架::from_json(骨架文本).expect("解析");
+        // `ref` 恰恰是**需要显式 serde rename 才能对上 aiv 的那个键**
+        // （Rust 字段叫 `引用`，线上键必须叫 `ref`），最该钉的一个键不能漏。
+        let 骨架 = 骨架::from_json(带块的骨架文本).expect("解析");
         let yaml = 骨架.to_yaml().expect("写 yaml");
         for 键 in [
             "source:",
@@ -605,10 +678,114 @@ mod tests {
             "visual:",
             "kind:",
             "renderer:",
+            "params:",
+            "ref:",
+            "doc:",
+            "nth:",
         ] {
             assert!(yaml.contains(键), "yaml 里该有 {键}：{yaml}");
         }
     }
+
+    #[test]
+    fn params与ref的值不能丢() {
+        // 光有键名不够：`ref` 整个丢掉，光靠「键名清单」抓不住，
+        // 得看**值**还在不在。
+        let 骨架 = 骨架::from_json(带块的骨架文本).expect("解析");
+        let yaml = 骨架.to_yaml().expect("写 yaml");
+        assert!(yaml.contains("language: rust"), "params 的值丢了：{yaml}");
+        assert!(
+            yaml.contains("doc: docs/我的分类/一篇文章.md"),
+            "ref 里的 doc 丢了：{yaml}"
+        );
+        assert!(yaml.contains("nth: 1"), "ref 里的 nth 丢了：{yaml}");
+    }
+
+    #[test]
+    fn 口播和字幕都空要报错() {
+        // 两边都空 → 句数相等（0 == 0）→ **不触发 `句数不等`**。
+        // 少了这条检查，这样的段会静默过体检，一路走到配音之后才炸。
+        let 骨架 = 造单段骨架("[]", "[]");
+        let 错 = 骨架.体检().expect_err("口播与字幕都空不行");
+        assert!(错.to_string().contains("没有口播"), "{错}");
+        assert!(!错.to_string().contains("不一致"), "错路要分清：{错}");
+    }
+
+    #[test]
+    fn 口播空字幕不空要报错() {
+        // 句数不等（0 句 vs 1 行）会把「没口播」这一条顶替掉——
+        // 所以要断言错里**不含**「不一致」。
+        let 骨架 = 造单段骨架("[]", r#"["一行字幕"]"#);
+        let 错 = 骨架.体检().expect_err("口播空了不行");
+        assert!(错.to_string().contains("没有口播"), "{错}");
+        assert!(!错.to_string().contains("不一致"), "错路要分清：{错}");
+    }
+
+    #[test]
+    fn 口播不空字幕空要报错() {
+        let 骨架 = 造单段骨架(r#"["一句口播"]"#, "[]");
+        let 错 = 骨架.体检().expect_err("字幕空了不行");
+        assert!(错.to_string().contains("没有字幕"), "{错}");
+        assert!(!错.to_string().contains("不一致"), "错路要分清：{错}");
+    }
+
+    #[test]
+    fn 宽度正好14的字幕算过() {
+        // aiv 的判据是 `>`：正好 14.0 算过。
+        // 14 个全角字是最常见的字幕长度——
+        // 判据要是被改成 `>=`，平台会在配音前误杀一批本来能出的片子
+        // （而 aiv 那边是放行的），两边口径就反了。
+        let 骨架 = 造单段骨架(r#"["一句口播。"]"#, r#"["一二三四五六七八九十甲乙丙丁"]"#);
+        assert_eq!(显示宽度("一二三四五六七八九十甲乙丙丁"), 14.0);
+        assert!(骨架.超宽字幕().is_empty(), "正好 14.0 不该超宽：{:?}", 骨架.超宽字幕());
+        assert!(骨架.体检().is_ok(), "正好 14.0 要放行：{:?}", 骨架.体检());
+    }
+
+    #[test]
+    fn 宽度14点5的字幕要挑出来() {
+        let 骨架 = 造单段骨架(r#"["一句口播。"]"#, r#"["一二三四五六七八九十甲乙丙丁a"]"#);
+        assert_eq!(显示宽度("一二三四五六七八九十甲乙丙丁a"), 14.5);
+        assert_eq!(骨架.超宽字幕().len(), 1, "14.5 该被挑出来：{:?}", 骨架.超宽字幕());
+        let 错 = 骨架.体检().expect_err("14.5 要拦住");
+        assert!(错.to_string().contains("超过"), "{错}");
+    }
+
+    #[test]
+    fn role给成数字的报错是中文的且点名role() {
+        // 类型不对也要点名是哪个字段：半英文的
+        // 「expected a string」既看不懂也不知道该改哪儿。
+        let 文本 = 骨架文本.replace(r#""role": "hook""#, r#""role": 3"#);
+        assert_ne!(文本, 骨架文本, "替换没生效：夹具跟替换串对不上");
+        let 错 = 骨架::from_json(&文本).expect_err("role 给成数字要炸");
+        let 话 = 错.to_string();
+        assert!(话.contains("role"), "{话}");
+        assert!(!话.contains("expected a string"), "英文原文不该进界面：{话}");
+    }
+
+    #[test]
+    fn visual_kind给成数字的报错是中文的且点名visual_kind() {
+        let 文本 = 骨架文本.replace(r#""kind": "scene""#, r#""kind": 3"#);
+        assert_ne!(文本, 骨架文本, "替换没生效：夹具跟替换串对不上");
+        let 错 = 骨架::from_json(&文本).expect_err("kind 给成数字要炸");
+        let 话 = 错.to_string();
+        assert!(话.contains("visual.kind"), "{话}");
+        assert!(!话.contains("expected a string"), "英文原文不该进界面：{话}");
+    }
+
+    #[test]
+    fn 字段类型不对的报错是中文的() {
+        // `segments` 给成数字：serde 自己不带字段路径，这一支点不出字段名，
+        // 所以只断言中文前缀——不许断言它带字段名（那会假红）。
+        let 错 = 骨架::from_json(r#"{"segments": 3}"#).expect_err("segments 给成数字要炸");
+        assert!(错.to_string().contains("字段类型不对"), "{错}");
+    }
+
+    #[test]
+    fn 没有id的段序号从1起() {
+        // 界面上的「第 0 段没有 id」别扭——第 1 段。
+        let mut 骨架 = 造单段骨架(r#"["一句口播。"]"#, r#"["一行字幕"]"#);
+        骨架.segments[0].id = String::new();
+        let 错 = 骨架.体检().expect_err("空 id 要炸");
+        assert!(错.to_string().contains("第 1 段没有 id"), "{错}");
+    }
 }
-
-
