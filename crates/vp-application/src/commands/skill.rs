@@ -320,6 +320,38 @@ mod tests {
     }
 
     #[test]
+    fn 权限是空串时要补上() {
+        // 空串与纯空白都算「权限为空」——判据那边是 trim 过的。
+        for 原值 in ["", "   "] {
+            let 仓储 = 测试仓储();
+            种下内置技能(&仓储.技能, &仓储.工具).expect("种技能");
+
+            let mut 技能 = 仓储
+                .技能
+                .load_skill("web-brief")
+                .expect("读")
+                .expect("有");
+            技能.permissions = Some(原值.to_string());
+            仓储.技能.save_skill(&技能).expect("存");
+
+            种下内置技能(&仓储.技能, &仓储.工具).expect("再种");
+
+            let 读回 = 仓储
+                .技能
+                .load_skill("web-brief")
+                .expect("读")
+                .expect("有");
+            let 权限: Vec<String> =
+                serde_json::from_str(&读回.permissions.unwrap_or_default()).unwrap_or_default();
+            assert_eq!(
+                权限,
+                vec!["execute".to_string(), "write".to_string()],
+                "权限是空串（{原值:?}）时得补上：{权限:?}"
+            );
+        }
+    }
+
+    #[test]
     fn 权限解析失败时不补写() {
         let 仓储 = 测试仓储();
         种下内置技能(&仓储.技能, &仓储.工具).expect("种技能");
