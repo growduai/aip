@@ -475,6 +475,9 @@ mod tests {
         assert!(!声音.contains_key("pronunciation"), "空的映射不该写进去：{文本}");
         let 品牌 = 顶层.get("brand").and_then(|v| v.as_object()).expect("brand 是对象");
         assert!(!品牌.contains_key("colors"), "空的映射不该写进去：{文本}");
+        assert!(!品牌.contains_key("clips"), "空的映射不该写进去：{文本}");
+        assert!(!品牌.contains_key("audio"), "空的映射不该写进去：{文本}");
+        assert!(!品牌.contains_key("backgrounds"), "空的映射不该写进去：{文本}");
         assert!(!品牌.contains_key("outro_labels"), "空的列表不该写进去：{文本}");
 
         // 填了就写进去——两边都成立才算数。
@@ -482,6 +485,9 @@ mod tests {
         填了.identity.taboos = vec!["不谈政治".to_string()];
         填了.voice.measured.insert("语速".to_string(), 1.0);
         填了.brand.colors.insert("主色".to_string(), "#07C160".to_string());
+        填了.brand.clips.insert("开场".to_string(), "a.mp4".to_string());
+        填了.brand.audio.insert("片头".to_string(), "b.mp3".to_string());
+        填了.brand.backgrounds.insert("主背景".to_string(), "c.png".to_string());
         填了.brand.outro_labels = vec!["结尾".to_string()];
         let 文本2 = 填了.to_json().expect("序列化");
         let 顶层2 = serde_json::from_str::<serde_json::Value>(&文本2)
@@ -505,6 +511,21 @@ mod tests {
         assert_eq!(
             品牌2.get("colors").and_then(|v| v.get("主色")).and_then(|v| v.as_str()),
             Some("#07C160"),
+            "{文本2}"
+        );
+        assert_eq!(
+            品牌2.get("clips").and_then(|v| v.get("开场")).and_then(|v| v.as_str()),
+            Some("a.mp4"),
+            "{文本2}"
+        );
+        assert_eq!(
+            品牌2.get("audio").and_then(|v| v.get("片头")).and_then(|v| v.as_str()),
+            Some("b.mp3"),
+            "{文本2}"
+        );
+        assert_eq!(
+            品牌2.get("backgrounds").and_then(|v| v.get("主背景")).and_then(|v| v.as_str()),
+            Some("c.png"),
             "{文本2}"
         );
         assert_eq!(
