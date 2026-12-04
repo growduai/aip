@@ -14,3 +14,7 @@ apps/desktop/src-tauri/gen/schemas/
 
 # 设计讨论期的可视化 mockup（不入库）
 .superpowers/
+
+# 隔离的 git worktree（git worktree add .worktrees/<分支>）。
+# 不入库，免得 worktree 的检出内容被当成仓库内容。
+.worktrees/
