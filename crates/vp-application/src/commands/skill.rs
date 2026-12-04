@@ -283,8 +283,9 @@ mod tests {
             .expect("有");
         let 权限: Vec<String> =
             serde_json::from_str(&读回.permissions.unwrap_or_default()).unwrap_or_default();
-        assert!(
-            权限.contains(&"execute".to_string()),
+        assert_eq!(
+            权限,
+            vec!["execute".to_string(), "write".to_string()],
             "老装机的内置技能权限是空的，得补上：{权限:?}"
         );
     }
