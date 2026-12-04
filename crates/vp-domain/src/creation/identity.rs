@@ -338,6 +338,7 @@ mod tests {
     fn 硬缺项只认aim读不了的那几样() {
         // aim 的 aimkit/model.py:validate() 只硬要这几样。
         // 缺了它们 aim 直接退出码 2（契约读不了），别的都还能降级。
+        // 清单逐字比：少一项、多一项、换个顺序，都该红。
         let 契约 = 身份契约::空("growdu");
         let 硬缺 = 契约.硬缺项();
         assert_eq!(硬缺, vec!["voice.voice_id".to_string()], "{硬缺:?}");
@@ -345,27 +346,127 @@ mod tests {
         let mut 齐 = 契约;
         齐.voice.voice_id = "Chinese (Mandarin)_Radio_Host".into();
         assert!(齐.硬缺项().is_empty(), "{:?}", 齐.硬缺项());
+
+        // 三样都缺时的完整清单：顺序就是 schema → person → voice.voice_id。
+        let mut 全缺 = 身份契约::空("growdu");
+        全缺.schema = 0;
+        全缺.person = String::new();
+        assert_eq!(
+            全缺.硬缺项(),
+            vec![
+                "schema".to_string(),
+                "person".to_string(),
+                "voice.voice_id".to_string()
+            ],
+            "{:?}", 全缺.硬缺项()
+        );
     }
 
     #[test]
     fn 软缺项列出没填但还能降级的字段() {
         let 契约 = 身份契约::空("growdu");
         let 软缺 = 契约.软缺项();
-        assert!(软缺.iter().any(|项| 项.contains("identity.name")), "{软缺:?}");
-        assert!(软缺.iter().any(|项| 项.contains("look")), "{软缺:?}");
-        assert!(!软缺.iter().any(|项| 项.contains("voice.voice_id")), "{软缺:?}");
+        // 十一项，逐字比：多报一项（`assets.*` 混进来）也该红。
+        assert_eq!(
+            软缺,
+            vec![
+                "identity.name".to_string(),
+                "identity.role".to_string(),
+                "identity.positioning".to_string(),
+                "identity.audience".to_string(),
+                "look".to_string(),
+                "persona".to_string(),
+                "look_spec.vest_color".to_string(),
+                "look_spec.headset".to_string(),
+                "brand.token".to_string(),
+                "brand.tagline".to_string(),
+                "brand.site".to_string(),
+            ],
+            "{软缺:?}"
+        );
+
+        // 填了一样就少报一样——清单跟着内容走，不是固定的一张表。
+        let mut 填了一个 = 契约;
+        填了一个.identity.name = "Growdu".into();
+        let 少一项 = 填了一个.软缺项();
+        assert_eq!(少一项.len(), 10, "{少一项:?}");
+        assert!(!少一项.contains(&"identity.name".to_string()), "{少一项:?}");
+    }
+
+    #[test]
+    fn 空的东西不写进json() {
+        // 空的字段不写进 JSON：aim 那边看到的是「没这项」，不是「这项是空的」。
+        let 契约 = 身份契约::空("growdu");
+        let 文本 = 契约.to_json().expect("序列化");
+        let 顶层 = serde_json::from_str::<serde_json::Value>(&文本)
+            .expect("读回 JSON")
+            .as_object()
+            .expect("顶层是对象")
+            .clone();
+
+        // 没填的可选项：不写。
+        assert!(!顶层.contains_key("look"), "空的 look 不该写进去：{文本}");
+        assert!(!顶层.contains_key("persona"), "空的 persona 不该写进去：{文本}");
+        // 没填的空字符串：也不写（`identity.name` / `brand.token` 都是空串）。
+        let 身份 = 顶层
+            .get("identity")
+            .and_then(|v| v.as_object())
+            .expect("identity 是对象");
+        assert!(!身份.contains_key("name"), "空串不该写进去：{文本}");
+        let 品牌 = 顶层
+            .get("brand")
+            .and_then(|v| v.as_object())
+            .expect("brand 是对象");
+        assert!(!品牌.contains_key("token"), "空串不该写进去：{文本}");
+
+        // 填了就写进去——两条规则得同时成立，才不是「什么都没写」。
+        let mut 填了 = 契约;
+        填了.look = Some("白衬衫".into());
+        填了.identity.name = "Growdu".into();
+        填了.brand.token = "#07C160".into();
+        let 文本2 = 填了.to_json().expect("序列化");
+        let 顶层2 = serde_json::from_str::<serde_json::Value>(&文本2)
+            .expect("读回 JSON")
+            .as_object()
+            .expect("顶层是对象")
+            .clone();
+        assert_eq!(
+            顶层2.get("look").and_then(|v| v.as_str()),
+            Some("白衬衫"),
+            "{文本2}"
+        );
+        let 身份2 = 顶层2
+            .get("identity")
+            .and_then(|v| v.as_object())
+            .expect("identity 是对象");
+        assert_eq!(
+            身份2.get("name").and_then(|v| v.as_str()),
+            Some("Growdu"),
+            "{文本2}"
+        );
+        let 品牌2 = 顶层2
+            .get("brand")
+            .and_then(|v| v.as_object())
+            .expect("brand 是对象");
+        assert_eq!(
+            品牌2.get("token").and_then(|v| v.as_str()),
+            Some("#07C160"),
+            "{文本2}"
+        );
     }
 
     #[test]
     fn 耳麦是文字不是布尔() {
         // aim 的契约要求 look_spec.headset 是文字——写成布尔 aim doctor 会抓出来。
         // 平台读契约时也不该把布尔当成「没填」放过去：宁可读不了，也不能悄悄降级。
-        let 错 = serde_json::from_str::<身份契约>(
+        let 错 = 身份契约::from_json(
             r#"{"schema":3,"person":"p","identity":{"name":"n","role":"r","positioning":"p","audience":"a","taboos":[]},
                  "voice":{"voice_id":"v","voice_name":"vn"},
                  "look_spec":{"headset":true}}"#,
         )
         .expect_err("耳麦写成布尔，契约就该读不了");
-        assert!(!错.to_string().is_empty(), "读不了要说读不了");
+        // 走 `from_json` 而不是 serde——界面上的话是 `身份契约错误` 说的，
+        // 那句中文得有人钉住。
+        assert!(错.to_string().contains("契约读不了"), "读不了要说读不了：{错}");
     }
 }
