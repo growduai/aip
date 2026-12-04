@@ -1636,6 +1636,7 @@ persona_release_id / knowledge_snapshot_id / memory_selection
 skill_version_id / prompt_template_version
 provider_id / model_id / model_version / model_parameters
 content_ir_id            ← 预留，P5 启用
+identity_contract_version ← 身份契约版本（model.json 的内容哈希）
 claim_refs / evaluation_id / created_at
 ```
 

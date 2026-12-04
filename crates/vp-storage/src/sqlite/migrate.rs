@@ -48,6 +48,11 @@ pub fn migrations() -> &'static [Migration] {
             name: "executor_approvals",
             sql: include_str!("../../../../migrations/006_executor_approvals.sql"),
         },
+        Migration {
+            version: 7,
+            name: "provenance_identity_version",
+            sql: include_str!("../../../../migrations/007_provenance_identity_version.sql"),
+        },
     ]
 }
 

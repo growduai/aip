@@ -53,6 +53,7 @@ fn 溯源(artifact_id: &str) -> Provenance {
         model_parameters: Some("{\"temperature\":0.7}".into()),
         claim_refs: Vec::new(),
         evaluation_id: None,
+        identity_contract_version: None,
         created_at: Utc::now(),
     }
 }
@@ -289,6 +290,76 @@ fn 溯源按数字人列出() {
     let 全部 = repo.list_provenance(人).expect("列出应当成功");
     assert_eq!(全部.len(), 2);
     assert!(全部.iter().all(|p| p.traces_model()));
+}
+
+#[test]
+fn 溯源能存住身份契约版本() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteArtifactRepository::new(&conn);
+    repo.save_artifact(&产物("art-001", "/tmp/out/a.md"))
+        .expect("保存产物应当成功");
+
+    let mut p = 溯源("art-001");
+    p.identity_contract_version = Some("a".repeat(64));
+    repo.save_provenance(&p).expect("保存溯源应当成功");
+
+    let 读回 = repo
+        .load_provenance("art-001")
+        .expect("读取应当成功")
+        .expect("溯源还在");
+    let 期望 = "a".repeat(64);
+    assert_eq!(读回.identity_contract_version.as_deref(), Some(期望.as_str()));
+}
+
+#[test]
+fn 列出来的溯源也带着身份契约版本() {
+    // 列表是**另一条 SELECT**——只改读写那一对，这一列在这儿就是空的。
+    let (_dir, conn) = 数据库();
+    let repo = SqliteArtifactRepository::new(&conn);
+    repo.save_artifact(&产物("art-001", "/tmp/out/a.md"))
+        .expect("保存产物应当成功");
+
+    let mut p = 溯源("art-001");
+    p.identity_contract_version = Some("b".repeat(64));
+    repo.save_provenance(&p).expect("保存溯源应当成功");
+
+    let 全部 = repo.list_provenance(人).expect("列出应当成功");
+    assert_eq!(全部.len(), 1);
+    let 期望 = "b".repeat(64);
+    assert_eq!(
+        全部[0].identity_contract_version.as_deref(),
+        Some(期望.as_str()),
+        "列表那条路也要带得上：{:?}",
+        全部[0].identity_contract_version
+    );
+}
+
+#[test]
+fn 覆盖保存会改掉身份契约版本() {
+    // 覆盖保存走的是 `ON CONFLICT DO UPDATE SET`——那一段漏了新列，
+    // 旧值就会留在库里，「这次用的是哪版人设」查出来是上一次的。
+    let (_dir, conn) = 数据库();
+    let repo = SqliteArtifactRepository::new(&conn);
+    repo.save_artifact(&产物("art-001", "/tmp/out/a.md"))
+        .expect("保存产物应当成功");
+
+    let mut p = 溯源("art-001");
+    p.identity_contract_version = Some("a".repeat(64));
+    repo.save_provenance(&p).expect("保存溯源应当成功");
+
+    // 覆盖保存用一份「没有身份契约版本」的溯源：新值要盖掉旧值，
+    // 跟 persona_release_id、model_id 这些列一个规矩。
+    let 无版本 = 溯源("art-001");
+    repo.save_provenance(&无版本).expect("覆盖保存应当成功");
+
+    let 读回 = repo
+        .load_provenance("art-001")
+        .expect("读取应当成功")
+        .expect("溯源还在");
+    assert_eq!(
+        读回.identity_contract_version, None,
+        "覆盖保存后要是这一版溯源自己带的身份契约版本，不能留上一次的"
+    );
 }
 
 #[test]

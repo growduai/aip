@@ -235,6 +235,9 @@ pub struct Provenance {
     /// 评测记录标识。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evaluation_id: Option<String>,
+    /// 生成产物时固定的身份契约版本（`model.json` 的内容哈希）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_contract_version: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -353,6 +356,7 @@ mod tests {
             model_parameters: None,
             claim_refs: Vec::new(),
             evaluation_id: None,
+            identity_contract_version: None,
             created_at: Utc::now(),
         };
         assert!(基准.validate().is_ok());
@@ -388,6 +392,7 @@ mod tests {
             model_parameters: None,
             claim_refs: Vec::new(),
             evaluation_id: None,
+            identity_contract_version: None,
             created_at: Utc::now(),
         };
         assert!(!p.traces_persona());

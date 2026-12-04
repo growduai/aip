@@ -121,20 +121,22 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
                 "INSERT INTO provenance
                     (artifact_id, persona_release_id, knowledge_snapshot_id, memory_selection,
                      skill_version_id, prompt_template_version, provider_id, model_id,
-                     model_version, model_parameters, claim_refs, evaluation_id, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                     model_version, model_parameters, claim_refs, evaluation_id, created_at,
+                     identity_contract_version)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
                  ON CONFLICT(artifact_id) DO UPDATE SET
-                    persona_release_id      = excluded.persona_release_id,
-                    knowledge_snapshot_id   = excluded.knowledge_snapshot_id,
-                    memory_selection        = excluded.memory_selection,
-                    skill_version_id        = excluded.skill_version_id,
-                    prompt_template_version = excluded.prompt_template_version,
-                    provider_id             = excluded.provider_id,
-                    model_id                = excluded.model_id,
-                    model_version           = excluded.model_version,
-                    model_parameters        = excluded.model_parameters,
-                    claim_refs              = excluded.claim_refs,
-                    evaluation_id           = excluded.evaluation_id",
+                    persona_release_id         = excluded.persona_release_id,
+                    knowledge_snapshot_id      = excluded.knowledge_snapshot_id,
+                    memory_selection           = excluded.memory_selection,
+                    skill_version_id           = excluded.skill_version_id,
+                    prompt_template_version    = excluded.prompt_template_version,
+                    provider_id                = excluded.provider_id,
+                    model_id                   = excluded.model_id,
+                    model_version              = excluded.model_version,
+                    model_parameters           = excluded.model_parameters,
+                    claim_refs                 = excluded.claim_refs,
+                    evaluation_id              = excluded.evaluation_id,
+                    identity_contract_version  = excluded.identity_contract_version",
                 rusqlite::params![
                     provenance.artifact_id,
                     provenance.persona_release_id,
@@ -149,6 +151,7 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
                     to_json(&provenance.claim_refs)?,
                     provenance.evaluation_id,
                     format_time(provenance.created_at),
+                    provenance.identity_contract_version,
                 ],
             )
             .map_err(storage_err)?;
@@ -161,7 +164,8 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
             .prepare(
                 "SELECT artifact_id, persona_release_id, knowledge_snapshot_id, memory_selection,
                         skill_version_id, prompt_template_version, provider_id, model_id,
-                        model_version, model_parameters, claim_refs, evaluation_id, created_at
+                        model_version, model_parameters, claim_refs, evaluation_id, created_at,
+                        identity_contract_version
                  FROM provenance WHERE artifact_id = ?1",
             )
             .map_err(storage_err)?;
@@ -182,7 +186,7 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
                 "SELECT p.artifact_id, p.persona_release_id, p.knowledge_snapshot_id,
                         p.memory_selection, p.skill_version_id, p.prompt_template_version,
                         p.provider_id, p.model_id, p.model_version, p.model_parameters,
-                        p.claim_refs, p.evaluation_id, p.created_at
+                        p.claim_refs, p.evaluation_id, p.created_at, p.identity_contract_version
                  FROM provenance p
                  JOIN artifacts a ON a.artifact_id = p.artifact_id
                  WHERE a.person_id = ?1
@@ -242,6 +246,9 @@ fn read_provenance(row: &rusqlite::Row<'_>) -> Result<Provenance, RepositoryErro
             None => Vec::new(),
         },
         evaluation_id: row.get(11).map_err(storage_err)?,
+        // 新列加在末尾（第 14 列，索引 13）：前 13 个列号不动，
+        // 插在中间的话每个 row.get 的索引都得跟着挪，漏一个就读到别的列。
+        identity_contract_version: row.get(13).map_err(storage_err)?,
         created_at: parse_time(&created_at)?,
     })
 }

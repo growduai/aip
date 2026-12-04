@@ -345,6 +345,7 @@ impl<'a> ExpressionRuntime<'a> {
             model_parameters: 参数转json(&request.parameters)?,
             claim_refs: request.claim_refs.clone(),
             evaluation_id: None,
+            identity_contract_version: None,
             created_at: Utc::now(),
         };
 
