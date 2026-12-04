@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`f8ba57549e1a1327a16f2ec27dda8f598da3d583`
+- 提交：`3773a853596a72d68a22526bda1bd6b53654cea1`
 - 分支：`main`
-- 运行：47247936134（第 1 次尝试）
-- 时间：2026-12-04T02:03:05Z
+- 运行：47447769068（第 1 次尝试）
+- 时间：2026-12-04T23:37:20Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -140,7 +140,7 @@ OK: 704 项检查全部通过
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-[1m[92m     Running[0m tests/task_lifecycle.rs (target/debug/build/vp-task-runtime/5e94c7631266f038/out/task_lifecycle-5e94c7631266f038)
+[1m[92m     Running[0m tests/task_lifecycle.rs (target/debug/build/vp-task-runtime/ff74293de0689ab9/out/task_lifecycle-ff74293de0689ab9)
 
 running 9 tests
 test 保存步骤会推进当前步骤并落库 ... ok
@@ -150,12 +150,12 @@ test 取消任务会记下取消状态 ... ok
 test 推进状态会落库 ... ok
 test 暂停任务会记下暂停状态 ... ok
 test 运行时错误能透出仓储失败 ... ok
-test 非法转移不改变状态也不落库 ... ok
 test 重试任务会计上重试次数 ... ok
+test 非法转移不改变状态也不落库 ... ok
 
 test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-[1m[92m     Running[0m tests/task_recovery.rs (target/debug/build/vp-task-runtime/d5169417e9130660/out/task_recovery-d5169417e9130660)
+[1m[92m     Running[0m tests/task_recovery.rs (target/debug/build/vp-task-runtime/a1aae64979798919/out/task_recovery-a1aae64979798919)
 
 running 12 tests
 test 失败的步骤要重试 ... ok
@@ -177,7 +177,7 @@ test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 0 tests
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
 
 [1m[92m   Doc-tests[0m vp_agent_runtime
 
@@ -289,7 +289,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-joj3DMJI.css  [39m[1m[2m 31.02 kB[22m[1m[22m[2m │ gzip:   5.11 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-Cfm5llVm.js   [39m[1m[2m382.47 kB[22m[1m[22m[2m │ gzip: 115.51 kB[22m
-[32m✓ built in 1.79s[39m
+[32m✓ built in 1.47s[39m
 ```
 
 ## vitest.log
@@ -402,17 +402,17 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 245[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 185[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
  [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
  [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m34 passed[39m[22m[90m (34)[39m
 [2m      Tests [22m [1m[32m318 passed[39m[22m[90m (318)[39m
-[2m   Start at [22m 01:58:42
-[2m   Duration [22m 36.23s[2m (transform 957ms, setup 1.51s, collect 3.41s, tests 11.95s, environment 11.71s, prepare 3.17s)[22m
+[2m   Start at [22m 23:34:15
+[2m   Duration [22m 30.45s[2m (transform 774ms, setup 1.15s, collect 2.88s, tests 10.87s, environment 9.18s, prepare 2.42s)[22m
 
 ```
 
