@@ -1215,6 +1215,18 @@ Agent Runtime 必须通过 Persona Runtime 获取人格上下文。
 
 **不能自行构造另一套人格定义。**
 
+### creation 技能
+
+用户点一下就能启动的那条流水线。三步：
+
+| 步 | 工具 | 输入 | 产物 |
+|---|---|---|---|
+| 写母稿 | `draft.write` | `{request}` | `data/works/docs/<分类>/<文档>.md` |
+| 图文编译 | `aid.compile` | `{history}` | 内容单元目录 + 图文件 |
+| 成片 | `aiv.render` | `{history}` | `skeleton.yaml` + 口播稿 + 契约 + 配音 + 片子 |
+
+**每步的输出是单行 JSON**（M17）——步骤之间靠 `{history}` 按行切开传字段。
+
 ## 4.3 Knowledge Runtime
 
 职责：

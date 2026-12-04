@@ -74,6 +74,12 @@ const 内置技能: &[(&str, &str, &str, &str)] = &[
         "先把网页正文抓下来，再据它回答。",
         r#"{"task_types": ["web"], "steps": [{"name": "抓取网页", "tool": "web.fetch", "input": "{request}"}, {"name": "生成回答", "tool": "expression.generate", "input": "{request}\n{history}"}]}"#,
     ),
+    (
+        "creation",
+        "数字创作人",
+        "写母稿 → 图文 → 成片，一条龙跑完；每一步的产物都能单独重跑。",
+        r#"{"task_types": ["creation"], "steps": [{"name": "写母稿", "tool": "draft.write", "input": "{request}"}, {"name": "图文编译", "tool": "aid.compile", "input": "{history}"}, {"name": "成片", "tool": "aiv.render", "input": "{history}"}]}"#,
+    ),
 ];
 
 /// 种下内置技能。
@@ -201,14 +207,9 @@ fn to_string<E: std::fmt::Display>(错误: E) -> String {
 mod tests {
     use super::*;
 
+    use vp_domain::skill::tool::内置工具名;
     use vp_storage::repository::{OwnedSkillRepository, OwnedToolRepository};
     use vp_storage::sqlite::{apply_migrations, open_database};
-
-    /// 运行时认识的工具名。
-    ///
-    /// 写死在这里，不从被测代码里 import：工具名改了要有人来改这里，
-    /// 悄悄跟着变就等于没检查。
-    const 已知工具: &[&str] = &["knowledge.search", "web.fetch", "expression.generate"];
 
     /// 测试用的仓储：技能仓储与工具仓储，指向同一个临时数据库。
     ///
@@ -428,11 +429,34 @@ mod tests {
             assert!(!解析.steps.is_empty(), "{标识} 要有步骤");
             for 步 in &解析.steps {
                 assert!(
-                    已知工具.contains(&步.tool.as_str()),
+                    内置工具名().contains(&步.tool.as_str()),
                     "{标识} 用了运行时没有的工具：{}",
                     步.tool
                 );
             }
+        }
+    }
+
+    #[test]
+    fn creation技能的三步是写母稿图文编译成片() {
+        let 工作流 = 内置技能
+            .iter()
+            .find(|(标识, ..)| *标识 == "creation")
+            .expect("有 creation")
+            .3;
+        let 解析 = SkillWorkflow::parse(工作流).expect("解析");
+        let 步骤: Vec<&str> = 解析.steps.iter().map(|步| 步.tool.as_str()).collect();
+        assert_eq!(步骤, vec!["draft.write", "aid.compile", "aiv.render"]);
+        assert!(解析.steps[0].input.contains("{request}"), "第 1 步要拿用户原话");
+        assert!(解析.steps[1].input.contains("{history}"), "第 2 步要拿前一步的输出");
+        assert!(解析.steps[2].input.contains("{history}"), "第 3 步要拿前两步的输出");
+        // 三个工具都得在运行时的工具目录里——不在，技能的工作流检查会早失败。
+        for 工具 in ["draft.write", "aid.compile", "aiv.render"] {
+            assert!(
+                内置工具名().contains(&工具),
+                "运行时的工具目录里没有 {工具}：{目录:?}",
+                目录 = 内置工具名()
+            );
         }
     }
 
