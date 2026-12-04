@@ -59,10 +59,12 @@ npm --prefix apps/desktop run tauri:dev
 <实例根目录>/
 ├── data/
 │   ├── vpeople.sqlite      ← 数据库：人格、知识、记忆、任务、产物、审计
+│   ├── works/              ← 作品根：母稿树、身份契约、期节目录
 │   ├── assets/             ← 产物文件（文章、音频、图片……）
 │   ├── models/             ← 模型缓存
 │   ├── logs/               ← 运行日志
 │   ├── backups/            ← 备份包
+│   ├── temp/               ← 临时文件
 │   └── restore-pending/    ← 待恢复区（恢复发起后、重启前）
 └── config/                 ← 实例配置
 ```

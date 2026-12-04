@@ -33,6 +33,7 @@ fn 溯源() -> Provenance {
         model_parameters: Some("{}".into()),
         claim_refs: Vec::new(),
         evaluation_id: None,
+        identity_contract_version: None,
         created_at: Utc::now(),
     }
 }

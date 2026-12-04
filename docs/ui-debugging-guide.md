@@ -784,6 +784,7 @@ Rust 侧有测试断言「**契约文件里列的命令 == 已注册的命令**�
   data/
     vpeople.sqlite        实例数据库（31 张表）
     instance.lock         实例锁：保证这个目录只被一个进程打开
+    works/                作品根：母稿树、身份契约、期节目录
     assets/
       imports/            导入的原始文件
       knowledge/          知识条目的落盘资产

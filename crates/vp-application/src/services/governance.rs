@@ -907,7 +907,10 @@ fn 任务类型(target: &str) -> String {
 /// 从工作流推出这个技能要什么权限。
 ///
 /// 权限跟着工具走：调了要写的工具，技能就是要写。
-fn 工具权限(
+///
+/// **crate 内可见**：命令层种内置技能时也要用它——权限是同一条算法，
+/// 两处各算一遍会漂。
+pub(crate) fn 工具权限(
     workflow: &str,
     注册表: &dyn ToolRepository,
 ) -> Result<String, serde_json::Error> {

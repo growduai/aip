@@ -7,6 +7,7 @@
 pub mod artifact;
 pub mod content_ir;
 pub mod conversation;
+pub mod creation;
 pub mod events;
 pub mod executor;
 pub mod expression_asset;

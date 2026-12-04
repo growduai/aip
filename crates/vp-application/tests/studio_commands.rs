@@ -60,6 +60,7 @@ fn 溯源() -> Provenance {
         model_parameters: None,
         claim_refs: Vec::new(),
         evaluation_id: None,
+        identity_contract_version: None,
         created_at: Utc::now(),
     }
 }

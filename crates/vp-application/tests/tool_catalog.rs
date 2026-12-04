@@ -13,7 +13,7 @@ use vp_storage::repository::{OwnedArtifactRepository, SqliteKnowledgeSearchRepos
 use vp_storage::sqlite::{apply_migrations, open_database};
 
 #[test]
-fn 目录里的工具就是实际注册的那三个() {
+fn 目录里的工具就是实际注册的那些() {
     let dir = tempfile::tempdir().expect("创建临时目录");
     let conn = open_database(&dir.path().join("vpeople.sqlite")).expect("打开数据库");
     apply_migrations(&conn).expect("执行迁移");
@@ -31,6 +31,9 @@ fn 目录里的工具就是实际注册的那三个() {
         检索工具.name().to_string(),
         浏览网页工具(None, None, None).name().to_string(),
         生成工具实例.name().to_string(),
+        vp_domain::skill::tool::母稿工具名.to_string(),
+        vp_domain::skill::tool::图文工具名.to_string(),
+        vp_domain::skill::tool::成片工具名.to_string(),
     ];
     let 目录里的: Vec<String> = 内置工具目录.iter().map(|工具| 工具.名称.to_string()).collect();
 
