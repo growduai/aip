@@ -2258,3 +2258,88 @@ body {
   border: 0;
   border-top: 1px solid var(--border);
 }
+
+/* ---------- 创作流时间线（主界面的对话流区域里，ui.md §2.1） ---------- */
+
+.creation-flow {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel-alt);
+}
+
+.creation-flow-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.creation-flow-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--size-caption);
+}
+
+.creation-flow-step-name {
+  font-size: var(--size-body);
+}
+
+.creation-flow-step-status {
+  color: var(--text-secondary);
+}
+
+.creation-flow-step-error {
+  color: var(--danger);
+}
+
+.creation-flow-artifact {
+  color: var(--accent);
+  word-break: break-all;
+}
+
+.creation-flow-rerun,
+.creation-flow-retry {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 8px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: var(--size-caption);
+  cursor: pointer;
+}
+
+.creation-flow-notice {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: var(--size-caption);
+}
+
+/* 输入框的去处：派活／聊天（同一个输入框有两种去处，默认聊天）。 */
+
+.main-input-modes {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.main-input-modes button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 10px;
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+  cursor: pointer;
+}
+
+.main-input-modes button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--bg-panel-alt);
+}

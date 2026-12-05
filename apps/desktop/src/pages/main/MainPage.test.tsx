@@ -9,6 +9,7 @@ import {
   fetchMessages,
   sendMessage,
 } from '../../services/chat';
+import { rerunCreationStep, startCreation } from '../../services/creation';
 import { proposeSkillFromTask } from '../../services/evolution';
 import { getHomeOverview } from '../../services/home';
 import { fetchInstanceInfo } from '../../services/instance';
@@ -26,6 +27,18 @@ vi.mock('../../services/chat', async (importOriginal) => {
     fetchConversations: vi.fn(),
     fetchMessages: vi.fn(),
     sendMessage: vi.fn(),
+  };
+});
+
+vi.mock('../../services/creation', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/creation')>();
+  // **三个都得 mock**：留着真函数的话，它一被调到就会去调 Tauri 的
+  // `invoke`（jsdom 里没有 `window.__TAURI_INTERNALS__`），测试直接炸。
+  return {
+    ...actual,
+    startCreation: vi.fn(),
+    fetchIdentityDoctor: vi.fn(),
+    rerunCreationStep: vi.fn(),
   };
 });
 
@@ -77,6 +90,8 @@ const overviewMock = vi.mocked(getHomeOverview);
 const instanceMock = vi.mocked(fetchInstanceInfo);
 const proposeMock = vi.mocked(proposeSkillFromTask);
 const versionsMock = vi.mocked(listSkillVersions);
+const startMock = vi.mocked(startCreation);
+const rerunMock = vi.mocked(rerunCreationStep);
 
 /** 一段会话。 */
 const 会话 = {
@@ -125,6 +140,11 @@ describe('主界面', () => {
     instanceMock.mockReset();
     proposeMock.mockReset();
     versionsMock.mockReset();
+    startMock.mockReset();
+    rerunMock.mockReset();
+
+    startMock.mockResolvedValue('t-creat-1');
+    rerunMock.mockResolvedValue(undefined);
 
     conversationsMock.mockResolvedValue([会话]);
     createMock.mockResolvedValue(会话);
@@ -459,5 +479,109 @@ describe('主界面', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '不指定' }));
     await waitFor(() => expect(screen.queryByText(/当前技能：知识问答/)).toBeNull());
+  });
+
+  it('输入框也能派活', async () => {
+    detailMock.mockResolvedValue({
+      task: { ...任务, task_id: 't-creat-1', task_type: 'creation', status: 'running' },
+      steps: [
+        {
+          step_id: 't-creat-1-s0',
+          task_id: 't-creat-1',
+          seq: 0,
+          name: '写母稿',
+          status: 'completed',
+          tool: 'draft.write',
+          idempotency_key: null,
+          payload: null,
+          output: null,
+          error: null,
+          started_at: null,
+          finished_at: null,
+        },
+      ],
+      context: null,
+      artifacts: [],
+    } as never);
+    渲染主界面();
+
+    await screen.findByText('知识问答');
+
+    // 切到「派活」再提交。
+    await userEvent.click(screen.getByRole('button', { name: '派活' }));
+    const 输入框 = screen.getByLabelText('派个活，或说句话');
+    await userEvent.type(输入框, '写一篇讲逻辑解码的文章');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await waitFor(() =>
+      expect(startMock).toHaveBeenCalledWith('写一篇讲逻辑解码的文章'),
+    );
+    // 派出去以后，界面上要看得见这个任务的创作流。
+    expect(await screen.findByText('写母稿')).toBeInTheDocument();
+  });
+
+  it('默认还是聊天：不切模式就说话，走的是发消息', async () => {
+    sendMock.mockResolvedValue({ task: 任务, steps: [], context: null, artifacts: [] } as never);
+    渲染主界面();
+
+    const 输入框 = await screen.findByLabelText('派个活，或说句话');
+    await userEvent.type(输入框, '读一遍这个仓库');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await waitFor(() => expect(sendMock).toHaveBeenCalled());
+    // **派活是新增的一条路，不是把旧的那条换掉**。
+    expect(startMock).not.toHaveBeenCalled();
+  });
+
+  it('派活失败要说出来', async () => {
+    startMock.mockRejectedValue(new Error('这个人还没有生效的人格版本'));
+    渲染主界面();
+
+    await screen.findByText('知识问答');
+
+    await userEvent.click(screen.getByRole('button', { name: '派活' }));
+    const 输入框 = screen.getByLabelText('派个活，或说句话');
+    await userEvent.type(输入框, '写一篇讲逻辑解码的文章');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    // **不许静默**：界面不能看着像没反应。
+    expect(await screen.findByText(/派活失败：这个人还没有生效的人格版本/)).toBeInTheDocument();
+  });
+
+  it('时间线上失败的那一步能重跑', async () => {
+    detailMock.mockResolvedValue({
+      task: { ...任务, task_id: 't-creat-1', task_type: 'creation', status: 'failed' },
+      steps: [
+        {
+          step_id: 't-creat-1-s2',
+          task_id: 't-creat-1',
+          seq: 2,
+          name: '成片',
+          status: 'failed',
+          tool: 'aiv.render',
+          idempotency_key: null,
+          payload: null,
+          output: null,
+          error: '未启用（未配置音色）',
+          started_at: null,
+          finished_at: null,
+        },
+      ],
+      context: null,
+      artifacts: [],
+    } as never);
+    渲染主界面();
+
+    await screen.findByText('知识问答');
+
+    await userEvent.click(screen.getByRole('button', { name: '派活' }));
+    const 输入框 = screen.getByLabelText('派个活，或说句话');
+    await userEvent.type(输入框, '写一篇讲逻辑解码的文章');
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+
+    await userEvent.click(await screen.findByRole('button', { name: '重跑这一步' }));
+
+    // 重跑要的是这条流水线里的第几步：成片是第三步，序从 0 起是 2。
+    await waitFor(() => expect(rerunMock).toHaveBeenCalledWith('t-creat-1', 2));
   });
 });

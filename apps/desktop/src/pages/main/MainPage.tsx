@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { GlobalInput } from '../../components/layout/GlobalInput';
 import { 格式化版本列表 } from '../../app/executionVersions';
 import { fetchConversations, type Conversation } from '../../services/chat';
+import { rerunCreationStep, startCreation } from '../../services/creation';
 import { proposeSkillFromTask } from '../../services/evolution';
 import { getHomeOverview, type HomeOverview } from '../../services/home';
 import { fetchInstanceInfo } from '../../services/instance';
@@ -14,6 +15,7 @@ import { fetchTasks } from '../../services/task';
 import type { Task, TaskStatus } from '../../services/model';
 import type { SkillVersion } from '../../services/model';
 import { MessageFeedback } from '../chat/MessageFeedback';
+import { CreationFlow } from './CreationFlow';
 import { SkillDetail } from './SkillDetail';
 import { useChat } from '../chat/useChat';
 
@@ -44,7 +46,8 @@ const 进行中状态: TaskStatus[] = [
  * 三块：
  *
  * - **左栏**：「它会什么」（技能）与「历史」（会话、进行中的任务、最近活动）
- * - **对话流**：消息与全局唯一输入框
+ * - **对话流**：消息、创作流时间线与全局唯一输入框
+ *   （输入框有两种去处：派活／聊天，默认聊天）
  * - **详情面板**：「它是谁」（只读快照 + 「去编辑」）、关键数据与「本次」
  *
  * **详情页保留表单**：主界面解决「该去哪一页」，不解决「怎么改数据」。
@@ -67,6 +70,15 @@ export function MainPage() {
   /** 选中的技能：null 表示没选，右栏显示「它是谁」。 */
   const [选中技能, set选中技能] = useState<string | null>(null);
   const [版本列表, set版本列表] = useState<SkillVersion[]>([]);
+  /**
+   * 输入框的两种去处：派活，还是聊天。
+   *
+   * **默认是聊天**：今天的提交就是聊天，既有行为一个字不改；
+   * 派活是新增的一条路，不是把旧的那条换掉。
+   */
+  const [输入模式, set输入模式] = useState<'派活' | '聊天'>('聊天');
+  /** 当前这次创作的任务标识：null = 没在创作。 */
+  const [创作任务标识, set创作任务标识] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -165,6 +177,38 @@ export function MainPage() {
     }
   };
   const 名字 = 概览?.display_name ?? 人格?.contract.identity.display_name ?? '';
+
+  /**
+   * 派活：起一个创作任务。
+   *
+   * **失败要说出来**：界面不能看着像没反应。
+   */
+  const 派活 = async (文本参数: string) => {
+    const 文本 = 文本参数.trim();
+    if (文本 === '') {
+      return;
+    }
+    try {
+      set创作任务标识(await startCreation(文本));
+      chat.setInput('');
+    } catch (错误) {
+      set提示(`派活失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
+  };
+
+  /**
+   * 重跑某一步。
+   *
+   * `seq` 是这条流水线里的第几步（0 写母稿、1 图文编译、2 成片）。
+   */
+  const 重跑某步 = (seq: number) => {
+    if (创作任务标识 === null) {
+      return;
+    }
+    void rerunCreationStep(创作任务标识, seq).catch((错误: unknown) => {
+      set提示(`重跑失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    });
+  };
 
   return (
     <div className="page page-main">
@@ -265,6 +309,10 @@ export function MainPage() {
             ))}
           </ul>
 
+          {创作任务标识 !== null ? (
+            <CreationFlow taskId={创作任务标识} onRerun={重跑某步} />
+          ) : null}
+
           {当前技能 !== null ? (
             <p className="main-current-skill">
               当前技能：{技能.find((一项) => 一项.skill_id === 当前技能)?.display_name ?? 当前技能}
@@ -274,13 +322,38 @@ export function MainPage() {
             </p>
           ) : null}
 
+          <div className="main-input-modes" role="group" aria-label="输入框的去处">
+            <button
+              type="button"
+              aria-pressed={输入模式 === '派活'}
+              onClick={() => set输入模式('派活')}
+            >
+              派活
+            </button>
+            <button
+              type="button"
+              aria-pressed={输入模式 === '聊天'}
+              onClick={() => set输入模式('聊天')}
+            >
+              聊天
+            </button>
+          </div>
+
           <GlobalInput
             id="main-input"
             label="派个活，或说句话"
             placeholder="让它读一个仓库、写一篇文章，或者只是问一句"
             value={chat.input}
             onChange={chat.setInput}
-            onSubmit={(event) => void chat.发送(event)}
+            onSubmit={(event) => {
+              // **同一个输入框有两种去处**：派活，还是聊天。
+              if (输入模式 === '派活') {
+                event.preventDefault();
+                void 派活(chat.input);
+                return;
+              }
+              void chat.发送(event);
+            }}
             sending={chat.sending}
           />
         </section>
