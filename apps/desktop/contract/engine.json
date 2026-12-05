@@ -1,0 +1,8 @@
+{
+  "commands": {
+    "engineGetConfig": "engine_get_config",
+    "engineSaveConfig": "engine_save_config",
+    "engineGetStatus": "engine_get_status",
+    "engineCheck": "engine_check"
+  }
+}

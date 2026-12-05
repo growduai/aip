@@ -139,7 +139,7 @@ pub fn start_creation_task_of(state: &AppState, 请求: String) -> Result<String
     // 引擎仓路径与音色：**在主线程上问清楚**。
     // 放到后台线程里的话，界面只会看到任务没跑起来，
     // 用户不知道该去配什么（`AGENTS.md` §9.1：说的话要有后台依据）。
-    let 引擎 = 引擎路径::从环境().map_err(|错| 错.to_string())?;
+    let 引擎 = 解析引擎路径(state)?;
     let 音色 = 选音色供应方按(音色配置 {
         密钥: 读音色密钥(state),
         ..Default::default()
@@ -229,7 +229,7 @@ pub fn rerun_creation_step(
 
 /// 重跑某一步。
 pub fn rerun_creation_step_of(state: &AppState, 任务标识: String, 步序: i64) -> Result<(), String> {
-    let 引擎 = 引擎路径::从环境().map_err(|错| 错.to_string())?;
+    let 引擎 = 解析引擎路径(state)?;
     let 音色 = 选音色供应方按(音色配置 {
         密钥: 读音色密钥(state),
         ..Default::default()
@@ -301,9 +301,7 @@ pub fn creation_identity_doctor(state: State<'_, AppState>) -> Result<身份体�
 
 /// 身份体检：契约齐不齐。
 pub fn creation_identity_doctor_of(state: &AppState) -> Result<身份体检Dto, String> {
-    let aim仓 = 引擎路径::从环境()
-        .map_err(|错| 错.to_string())?
-        .aim;
+    let aim仓 = 解析引擎路径(state)?.aim;
     creation_identity_doctor_with(state, aim仓)
 }
 
@@ -350,6 +348,28 @@ fn 拼人格提示(state: &AppState, person_id: &str, 作品: &Path) -> Result<S
         format!("这个人还没有生效的人格版本（person_id={person_id}），先在人格页发布一版再创作：{错}")
     })?;
     Ok(母稿人格提示(&人格上下文, 作品))
+}
+
+/// 解析三个引擎仓的路径。
+///
+/// **界面配置优先，环境变量兜底**（`kernel.md` §2.12）：用户在设置页
+/// 手填的路径是他明确表达的意图；环境变量是给没有界面的人
+/// （CI、脚本）留的口子。
+///
+/// **缺一个就报错，报错要指路到设置页**：只甩一个环境变量名，
+/// 刚装上应用的人不知道该干什么。
+fn 解析引擎路径(state: &AppState) -> Result<引擎路径, String> {
+    let 仓储 = state
+        .settings
+        .lock()
+        .map_err(|_| "配置仓储不可用".to_string())?;
+    let 命令 = vp_application::commands::engine::引擎命令::new(
+        &*仓储,
+        &vp_application::services::engine::系统环境,
+    );
+    let 状态 = 命令.状态()?;
+    let (aim, aid, aiv) = vp_application::services::engine::解析仓路径(&状态)?;
+    Ok(引擎路径::new(aim, aid, aiv))
 }
 
 /// 读音色密钥。

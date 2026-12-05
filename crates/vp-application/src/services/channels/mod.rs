@@ -50,27 +50,13 @@ pub struct 引擎路径 {
 }
 
 impl 引擎路径 {
-    /// 从环境变量读：`VP_AIM_DIR` / `VP_AID_DIR` / `VP_AIV_DIR`。
+    /// 用给定的三个路径造一个。
     ///
-    /// 缺一个就报「没配 X 仓的路径」，**不许**用默认值兜底。
-    pub fn 从环境() -> Result<Self, 通道错误> {
-        Ok(Self {
-            aim: 引擎路径::判定(std::env::var("VP_AIM_DIR").ok().map(PathBuf::from))
-                .map_err(|_| 通道错误::Failed {
-                    name: "引擎路径".into(),
-                    reason: "没配 aim 仓的路径（设 VP_AIM_DIR）".into(),
-                })?,
-            aid: 引擎路径::判定(std::env::var("VP_AID_DIR").ok().map(PathBuf::from))
-                .map_err(|_| 通道错误::Failed {
-                    name: "引擎路径".into(),
-                    reason: "没配 aid 仓的路径（设 VP_AID_DIR）".into(),
-                })?,
-            aiv: 引擎路径::判定(std::env::var("VP_AIV_DIR").ok().map(PathBuf::from))
-                .map_err(|_| 通道错误::Failed {
-                    name: "引擎路径".into(),
-                    reason: "没配 aiv 仓的路径（设 VP_AIV_DIR）".into(),
-                })?,
-        })
+    /// **路径从哪来由调用方定**：界面配置与环境变量两档的解析在
+    /// `services::engine`（`kernel.md` §2.12）。这一层只管拿着路径干活——
+    /// 猜一个目录然后在别人的仓库里乱写，比停下来问一句糟得多。
+    pub fn new(aim: PathBuf, aid: PathBuf, aiv: PathBuf) -> Self {
+        Self { aim, aid, aiv }
     }
 
     /// 判定一个路径配没配。空路径算没配。

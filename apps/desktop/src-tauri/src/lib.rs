@@ -10,6 +10,7 @@ pub mod commands;
 pub mod creation;
 pub mod credentials;
 pub mod diagnostics;
+pub mod engine;
 pub mod events;
 pub mod governance;
 pub mod execution;
@@ -381,6 +382,10 @@ pub fn run() {
             backup::get_restore_result,
             diagnostics::get_diagnostics,
             diagnostics::list_logs,
+            engine::engine_get_config,
+            engine::engine_save_config,
+            engine::engine_get_status,
+            engine::engine_check,
             settings::list_provider_configs,
             settings::get_provider_config,
             settings::save_provider_config,

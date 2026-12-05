@@ -1,0 +1,637 @@
+//! 引擎的获取与体检。
+//!
+//! 三个引擎仓（aim / aid / aiv）**在平台外面**——安装包里没有它们，
+//! 路径靠「界面配置 → 环境变量」两档解析（方案
+//! `docs/superpowers/specs/2026-12-05-引擎分发与体检-design.md` §5.1）。
+//!
+//! **两档的顺序是有讲究的**：界面配置在前。用户在应用里手填的路径是
+//! 他明确表达的意图，环境变量是给没有界面的人（CI、脚本）留的口子。
+//! 环境变量仍然认，是为了让老用户那套 `VP_AIM_DIR` 的口径不变。
+//!
+//! **体检只读**：跑探针、读仓、比对版本。不装东西、不改用户的引擎目录、
+//! 不写用户的引擎仓。每一项结论都要有真实依据——跑不出来就说跑不出来，
+//! 不许拿「应该可以」充数（`kernel.md` §9.1）。
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use vp_domain::ports::{RepositoryError, SettingsRepository};
+use vp_domain::settings::{CapabilityConfig, SettingsError};
+
+use super::channels::{子进程结果, 缺省解释器};
+
+/// 引擎配置存在哪项能力配置里。
+///
+/// **用能力配置而不是新开一张表**：引擎路径就是一组键值对，
+/// `capability_configs.config` 本来就是干这个的
+/// （`kernel.md` §6.1 F 组）。
+pub const 引擎能力名: &str = "engine";
+
+/// 体检跑子进程的时间上限。
+///
+/// **短**：体检是给用户看的一行一行结论，不是长任务。
+/// 解释器探针正常是毫秒级的，20 秒足够慢机器上跑完一次 import。
+const 体检时限: Duration = Duration::from_secs(20);
+
+/// 产品核对过的引擎提交号。
+///
+/// **只钉核对过的**：没核对过的仓不钉——钉一个没核对过的号，体检就会
+/// 拿它当标准，那是在拿没依据的话当依据（`kernel.md` §9.1）。
+///
+/// aiv 钉的是计划 A 合并进 `main` 的那个提交（计划 §Scope Check），
+/// 平台与它的 CLI 形状是对着它核对的。
+pub const 核对过的提交: &[(&str, &str)] = &[("aiv", "ba5e63f")];
+
+/// 四个路径各自的环境变量名。
+pub const 环境变量名: &[(&str, &str)] = &[
+    ("aim", "VP_AIM_DIR"),
+    ("aid", "VP_AID_DIR"),
+    ("aiv", "VP_AIV_DIR"),
+    ("python", "VP_PYTHON"),
+];
+
+/// 引擎服务错误。
+#[derive(Debug, thiserror::Error)]
+pub enum 引擎错误 {
+    /// 仓储操作失败。
+    #[error("仓储操作失败：{0}")]
+    Repository(#[from] RepositoryError),
+
+    /// 配置不合法。
+    #[error("配置不合法：{0}")]
+    Invalid(#[from] SettingsError),
+}
+
+/// 引擎配置：三个仓的路径与解释器的路径。
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct 引擎配置 {
+    /// aim 仓：身份契约与形象素材。
+    pub aim: String,
+    /// aid 仓：图文编译。
+    pub aid: String,
+    /// aiv 仓：出片流水线。
+    pub aiv: String,
+    /// 跑引擎脚本的解释器。
+    pub python: String,
+}
+
+impl 引擎配置 {
+    /// 从能力配置里读出引擎配置。
+    pub fn 从能力配置(配置: &CapabilityConfig) -> Self {
+        Self {
+            aim: 配置.文本("aim").unwrap_or_default().to_string(),
+            aid: 配置.文本("aid").unwrap_or_default().to_string(),
+            aiv: 配置.文本("aiv").unwrap_or_default().to_string(),
+            python: 配置.文本("python").unwrap_or_default().to_string(),
+        }
+    }
+
+    /// 把引擎配置写进能力配置。
+    pub fn 写进(&self, 配置: &mut CapabilityConfig) {
+        for (键, 值) in [
+            ("aim", &self.aim),
+            ("aid", &self.aid),
+            ("aiv", &self.aiv),
+            ("python", &self.python),
+        ] {
+            配置.设文本(键, 值);
+        }
+    }
+}
+
+/// 读环境变量的口子。
+///
+/// **做成 trait 是为了能测**：体检要验证「界面配的优先于环境变量」，
+/// 而真实环境变量在并行跑的测试里改不得（会互相踩）。
+pub trait 环境读取 {
+    /// 读一个环境变量。没设或设成空串都当没设。
+    fn 读(&self, 键: &str) -> Option<String>;
+}
+
+/// 真实环境。
+pub struct 系统环境;
+
+impl 环境读取 for 系统环境 {
+    fn 读(&self, 键: &str) -> Option<String> {
+        std::env::var(键)
+            .ok()
+            .filter(|值| !值.trim().is_empty())
+    }
+}
+
+/// 一个路径从哪来、现在生效的是哪个。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct 路径来源 {
+    /// 界面里配的值。
+    pub 界面: String,
+    /// 环境变量里的值。
+    pub 环境: String,
+    /// 实际生效的值。没配就是空串。
+    pub 生效: String,
+    /// 生效值来自哪儿：「界面配置」/「环境变量」/「缺省路径」/「未配」。
+    pub 来自: String,
+}
+
+/// 引擎状态：四个路径各自的情况。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct 引擎状态 {
+    pub aim: 路径来源,
+    pub aid: 路径来源,
+    pub aiv: 路径来源,
+    pub python: 路径来源,
+}
+
+/// 体检一项的结论。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct 体检项 {
+    /// 这一项查的是什么。
+    pub 项: String,
+    /// 结论：「通过」/「不通过」/「提醒」。
+    ///
+    /// **分三档而不是两档**：版本对不上不等于装坏了，
+    /// 把它算成「不通过」会让人以为流水线跑不了。
+    pub 结论: String,
+    /// 依据：跑了什么、退出码多少、看到什么。
+    pub 详情: String,
+}
+
+impl 体检项 {
+    /// 一项通过的结论。
+    fn 通过(项: &str, 详情: impl Into<String>) -> Self {
+        Self {
+            项: 项.to_string(),
+            结论: "通过".to_string(),
+            详情: 详情.into(),
+        }
+    }
+
+    /// 一项不通过的结论。
+    fn 不通过(项: &str, 详情: impl Into<String>) -> Self {
+        Self {
+            项: 项.to_string(),
+            结论: "不通过".to_string(),
+            详情: 详情.into(),
+        }
+    }
+
+    /// 一条提醒。
+    fn 提醒(项: &str, 详情: impl Into<String>) -> Self {
+        Self {
+            项: 项.to_string(),
+            结论: "提醒".to_string(),
+            详情: 详情.into(),
+        }
+    }
+}
+
+/// 体检报告。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct 体检报告 {
+    /// 逐项结论。
+    pub 项: Vec<体检项>,
+}
+
+impl 体检报告 {
+    /// 有没有不通过的项。
+    pub fn 有不通过(&self) -> bool {
+        self.项.iter().any(|项| 项.结论 == "不通过")
+    }
+}
+
+/// 引擎服务：配置读写与体检。
+pub struct 引擎服务<'a> {
+    设置: &'a dyn SettingsRepository,
+}
+
+impl<'a> 引擎服务<'a> {
+    /// 绑定配置仓储。
+    pub fn new(设置: &'a dyn SettingsRepository) -> Self {
+        Self { 设置 }
+    }
+
+    /// 读引擎配置。没配过就是全空。
+    pub fn 读配置(&self) -> Result<引擎配置, 引擎错误> {
+        let 能力 = self.读能力配置()?;
+        Ok(引擎配置::从能力配置(&能力))
+    }
+
+    /// 存引擎配置。
+    pub fn 存配置(&self, 配置: &引擎配置) -> Result<引擎配置, 引擎错误> {
+        let mut 能力 = self.读能力配置()?;
+        配置.写进(&mut 能力);
+        self.设置.save_capability_config(&能力)?;
+        Ok(配置.clone())
+    }
+
+    /// 读（或现造）那项能力配置。
+    ///
+    /// **没配过就现造一份空的，但先不落库**——读一下不该往库里塞东西
+    /// （与设置服务 `能力配置` 同一路口径）。
+    fn 读能力配置(&self) -> Result<CapabilityConfig, 引擎错误> {
+        match self.设置.load_capability_config(引擎能力名)? {
+            Some(配置) => Ok(配置),
+            None => Ok(CapabilityConfig::new(引擎能力名, 引擎能力名)?),
+        }
+    }
+
+    /// 算出生效的路径状态。
+    ///
+    /// **界面配置优先，环境变量兜底**（方案 §5.1）。
+    /// 解释器多一档缺省路径——三个引擎仓的脚本要 3.7+，
+    /// 而缺省路径是本机那一个（`channels::缺省解释器`）。
+    pub fn 状态(&self, 配置: &引擎配置, 环境: &dyn 环境读取) -> 引擎状态 {
+        引擎状态 {
+            aim: 路径来源::算(&配置.aim, 环境, "VP_AIM_DIR", false),
+            aid: 路径来源::算(&配置.aid, 环境, "VP_AID_DIR", false),
+            aiv: 路径来源::算(&配置.aiv, 环境, "VP_AIV_DIR", false),
+            python: 路径来源::算(&配置.python, 环境, "VP_PYTHON", true),
+        }
+    }
+
+    /// 体检：解释器、依赖、三个仓、版本。
+    pub fn 体检(&self, 配置: &引擎配置, 环境: &dyn 环境读取) -> 体检报告 {
+        let 状态 = self.状态(配置, 环境);
+        let mut 项: Vec<体检项> = Vec::new();
+
+        // 解释器：版本够不够、能不能跑起来。
+        let 解释器 = 状态.python.生效.clone();
+        let 解释器可用 = if 解释器.trim().is_empty() {
+            项.push(体检项::不通过("解释器", "没配解释器"));
+            false
+        } else {
+            match 跑探针(&解释器, "import sys; print('%d.%d.%d' % sys.version_info[:3])") {
+                Ok(结果) if 结果.退出码 == 0 => {
+                    let 版本 = 结果.标准输出.trim().to_string();
+                    if 版本.starts_with("3.") {
+                        let 够 = 版本
+                            .split('.')
+                            .nth(1)
+                            .and_then(|小版本| 小版本.parse::<u32>().ok())
+                            .map(|小版本| 小版本 >= 7)
+                            .unwrap_or(false);
+                        if 够 {
+                            项.push(体检项::通过("解释器", format!("{解释器}（Python {版本}）")));
+                            true
+                        } else {
+                            项.push(体检项::不通过(
+                                "解释器",
+                                format!("{解释器} 是 Python {版本}，引擎脚本要 3.7 以上"),
+                            ));
+                            false
+                        }
+                    } else {
+                        项.push(体检项::不通过(
+                            "解释器",
+                            format!("{解释器} 的版本看不出来是不是 3.7 以上"),
+                        ));
+                        false
+                    }
+                }
+                Ok(结果) => {
+                    项.push(体检项::不通过(
+                        "解释器",
+                        format!(
+                            "{解释器} 不是 3.7 以上（{}）",
+                            crate::services::channels::失败说明(&结果)
+                        ),
+                    ));
+                    false
+                }
+                Err(错) => {
+                    项.push(体检项::不通过("解释器", format!("{解释器} 跑不起来：{错}")));
+                    false
+                }
+            }
+        };
+
+        // 两个第三方依赖：aid 的校验脚本要 yaml，aiv 的 CLI 要 numpy。
+        for (项名, 模块, 谁要) in [
+            ("PyYAML", "yaml", "aid 的校验脚本要它"),
+            ("numpy", "numpy", "aiv 的 CLI 要它"),
+        ] {
+            if !解释器可用 {
+                项.push(体检项::不通过(
+                    项名,
+                    "解释器跑不起来，这一项没查",
+                ));
+                continue;
+            }
+            match 跑探针(&解释器, &format!("import {模块}")) {
+                Ok(结果) if 结果.退出码 == 0 => {
+                    项.push(体检项::通过(项名, format!("{解释器} 能 import {模块}")));
+                }
+                Ok(结果) => {
+                    项.push(体检项::不通过(
+                        项名,
+                        format!(
+                            "{解释器} import {模块} 失败（{}）：{谁要}",
+                            crate::services::channels::失败说明(&结果)
+                        ),
+                    ));
+                }
+                Err(错) => {
+                    项.push(体检项::不通过(项名, format!("{解释器} 跑不起来：{错}")));
+                }
+            }
+        }
+
+        // 三个仓：目录在不在、关键入口在不在。
+        for (仓名, 键, 入口) in [
+            ("aim 仓", "aim", "scripts/doctor.py"),
+            ("aid 仓", "aid", "tools/validate-tree.py"),
+            ("aiv 仓", "aiv", "video/pipeline/pyv/cli.py"),
+        ] {
+            let 路径 = 状态
+                .按键(键)
+                .生效
+                .clone();
+            if 路径.trim().is_empty() {
+                项.push(体检项::不通过(仓名, "没配这个仓的路径"));
+                continue;
+            }
+            let 目录 = Path::new(&路径);
+            if !目录.is_dir() {
+                项.push(体检项::不通过(仓名, format!("{路径} 不是个目录")));
+                continue;
+            }
+            if !目录.join(入口).exists() {
+                项.push(体检项::不通过(
+                    仓名,
+                    format!("{路径} 里没有 {入口}（不是那个仓，或版本不对）"),
+                ));
+                continue;
+            }
+            项.push(体检项::通过(仓名, format!("{路径}（{入口} 在）")));
+        }
+
+        // 版本：能读出提交号就报出来；钉了期望值的顺便比一比。
+        for 仓名 in ["aim", "aid", "aiv"] {
+            let 路径 = 状态.按键(仓名).生效.clone();
+            if 路径.trim().is_empty() {
+                项.push(体检项::提醒(
+                    &format!("{仓名} 版本"),
+                    "这个仓没配路径，版本没查",
+                ));
+                continue;
+            }
+            let 目录 = Path::new(&路径);
+            match 读提交号(目录) {
+                None => 项.push(体检项::提醒(
+                    &format!("{仓名} 版本"),
+                    format!("{路径} 不是 git 仓（或读不出提交号），版本没法核对"),
+                )),
+                Some(本地) => {
+                    let 期望 = 核对过的提交
+                        .iter()
+                        .find(|(仓, _)| *仓 == 仓名)
+                        .map(|(_, 提交)| *提交);
+                    match 期望 {
+                        Some(期望) if 提交号相同(&本地, 期望) => 项.push(体检项::通过(
+                            &format!("{仓名} 版本"),
+                            format!("{本地}（与产品核对过的版本一致）"),
+                        )),
+                        Some(期望) => 项.push(体检项::提醒(
+                            &format!("{仓名} 版本"),
+                            format!("你手上是 {本地}，产品核对过的是 {期望}"),
+                        )),
+                        None => 项.push(体检项::提醒(
+                            &format!("{仓名} 版本"),
+                            format!("{本地}（产品没钉这个仓的版本，没法核对）"),
+                        )),
+                    }
+                }
+            }
+        }
+
+        体检报告 { 项 }
+    }
+}
+
+impl 引擎状态 {
+    /// 按键取一个路径状态。
+    pub fn 按键(&self, 键: &str) -> &路径来源 {
+        match 键 {
+            "aim" => &self.aim,
+            "aid" => &self.aid,
+            "aiv" => &self.aiv,
+            "python" => &self.python,
+            _ => &self.python,
+        }
+    }
+}
+
+impl 路径来源 {
+    /// 算一个路径的来源与生效值。
+    ///
+    /// `有缺省` 为真时（只有解释器）多一档缺省路径。
+    fn 算(界面: &str, 环境: &dyn 环境读取, 变量: &str, 有缺省: bool) -> Self {
+        let 界面值 = 界面.trim().to_string();
+        let 环境值 = 环境.读(变量).unwrap_or_default();
+        let (生效, 来自) = if !界面值.is_empty() {
+            (界面值.clone(), "界面配置")
+        } else if !环境值.trim().is_empty() {
+            (环境值.clone(), "环境变量")
+        } else if 有缺省 {
+            (缺省解释器.to_string(), "缺省路径")
+        } else {
+            (String::new(), "未配")
+        };
+        Self {
+            界面: 界面值,
+            环境: 环境值,
+            生效,
+            来自: 来自.to_string(),
+        }
+    }
+}
+
+/// 解析三个仓的路径。
+///
+/// **缺一个就报错，报错要指路**：只甩一个环境变量名，
+/// 刚装上应用的人不知道该干什么（方案 §5.4）。
+pub fn 解析仓路径(状态: &引擎状态) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+    let 取 = |键: &str, 仓名: &str, 变量: &str| -> Result<PathBuf, String> {
+        let 来源 = 状态.按键(键);
+        if 来源.生效.trim().is_empty() {
+            return Err(format!(
+                "没配 {仓名} 仓的路径（去设置页的「引擎」那一节填；老用户也可以设 {变量}）"
+            ));
+        }
+        Ok(PathBuf::from(&来源.生效))
+    };
+    Ok((
+        取("aim", "aim", "VP_AIM_DIR")?,
+        取("aid", "aid", "VP_AID_DIR")?,
+        取("aiv", "aiv", "VP_AIV_DIR")?,
+    ))
+}
+
+/// 跑一个解释器探针。
+fn 跑探针(解释器: &str, 代码: &str) -> Result<子进程结果, String> {
+    let 目录 = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    crate::services::channels::跑python(解释器, &目录, &["-c", 代码], &[], 体检时限)
+        .map_err(|错| 错.to_string())
+}
+
+/// 读一个 git 仓的提交号。
+///
+/// **只读 `.git` 里的文件，不跑 git**：跑 git 得先装 git，
+/// 而引擎仓不一定是 git 仓（用户可能直接拷了一份目录过去）。
+fn 读提交号(仓: &Path) -> Option<String> {
+    let git = git目录(仓)?;
+    let head = std::fs::read_to_string(git.join("HEAD")).ok()?;
+    let head = head.trim();
+    if let Some(引用) = head.strip_prefix("ref: ") {
+        let 引用 = 引用.trim();
+        if let Ok(内容) = std::fs::read_to_string(git.join(引用)) {
+            return Some(内容.trim().to_string());
+        }
+        // 引用可能被打包进 packed-refs。
+        let 打包 = std::fs::read_to_string(git.join("packed-refs")).ok()?;
+        for 行 in 打包.lines() {
+            let 行 = 行.trim();
+            if 行.is_empty() || 行.starts_with('#') {
+                continue;
+            }
+            let mut 段 = 行.split_whitespace();
+            let (Some(提交), Some(名字)) = (段.next(), 段.next()) else {
+                continue;
+            };
+            if 名字 == 引用 {
+                return Some(提交.to_string());
+            }
+        }
+        None
+    } else if 看起来像提交号(head) {
+        Some(head.to_string())
+    } else {
+        None
+    }
+}
+
+/// 找 `.git` 目录。
+///
+/// **`.git` 可能是文件**：子模块与 worktree 里它是
+/// `gitdir: ../.git/modules/xxx` 这样一个指路文件。
+fn git目录(仓: &Path) -> Option<PathBuf> {
+    let git = 仓.join(".git");
+    if git.is_dir() {
+        return Some(git);
+    }
+    if git.is_file() {
+        let 文本 = std::fs::read_to_string(&git).ok()?;
+        let 指向 = 文本.trim().strip_prefix("gitdir: ")?.trim();
+        let 路径 = PathBuf::from(指向);
+        return Some(if 路径.is_absolute() {
+            路径
+        } else {
+            仓.join(路径)
+        });
+    }
+    None
+}
+
+/// 看起来像提交号吗。
+fn 看起来像提交号(文本: &str) -> bool {
+    文本.len() >= 7 && 文本.chars().all(|字| 字.is_ascii_hexdigit())
+}
+
+/// 两个提交号是不是同一个。
+///
+/// **按前缀比**：产品钉的是短提交号（7 位），本地读出来的是全串。
+fn 提交号相同(本地: &str, 期望: &str) -> bool {
+    let 长度 = 本地.len().min(期望.len());
+    本地[..长度].eq_ignore_ascii_case(&期望[..长度])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 假环境：按给的键值对回答。
+    struct 假环境 {
+        值: Vec<(String, String)>,
+    }
+
+    impl 环境读取 for 假环境 {
+        fn 读(&self, 键: &str) -> Option<String> {
+            self.值
+                .iter()
+                .find(|(名, _)| 名 == 键)
+                .map(|(_, 值)| 值.clone())
+        }
+    }
+
+    #[test]
+    fn 界面配置优先于环境变量() {
+        let 环境 = 假环境 {
+            值: vec![("VP_AIM_DIR".to_string(), "/环境里的/aim".to_string())],
+        };
+        let 状态 = 引擎状态 {
+            aim: 路径来源::算("/界面里的/aim", &环境, "VP_AIM_DIR", false),
+            aid: 路径来源::算("", &环境, "VP_AID_DIR", false),
+            aiv: 路径来源::算("", &环境, "VP_AIV_DIR", false),
+            python: 路径来源::算("", &环境, "VP_PYTHON", true),
+        };
+        assert_eq!(状态.aim.生效, "/界面里的/aim");
+        assert_eq!(状态.aim.来自, "界面配置");
+        // 没配界面值的走环境变量。
+        assert_eq!(状态.aid.生效, "");
+        assert_eq!(状态.aid.来自, "未配");
+    }
+
+    #[test]
+    fn 解释器没有界面值时用环境变量再退缺省() {
+        let 环境 = 假环境 {
+            值: vec![("VP_PYTHON".to_string(), "/环境里的/python".to_string())],
+        };
+        let 有环境 = 路径来源::算("", &环境, "VP_PYTHON", true);
+        assert_eq!(有环境.生效, "/环境里的/python");
+        assert_eq!(有环境.来自, "环境变量");
+
+        let 空环境 = 假环境 { 值: vec![] };
+        let 没环境 = 路径来源::算("", &空环境, "VP_PYTHON", true);
+        assert_eq!(没环境.生效, 缺省解释器);
+        assert_eq!(没环境.来自, "缺省路径");
+    }
+
+    #[test]
+    fn 缺一个仓就报带指路的错() {
+        let 状态 = 引擎状态 {
+            aim: 路径来源 {
+                界面: "/有".to_string(),
+                环境: String::new(),
+                生效: "/有".to_string(),
+                来自: "界面配置".to_string(),
+            },
+            aid: 路径来源 {
+                界面: String::new(),
+                环境: String::new(),
+                生效: String::new(),
+                来自: "未配".to_string(),
+            },
+            aiv: 路径来源 {
+                界面: String::new(),
+                环境: String::new(),
+                生效: String::new(),
+                来自: "未配".to_string(),
+            },
+            python: 路径来源 {
+                界面: String::new(),
+                环境: String::new(),
+                生效: 缺省解释器.to_string(),
+                来自: "缺省路径".to_string(),
+            },
+        };
+        let 错 = 解析仓路径(&状态).expect_err("缺仓要报错");
+        assert!(错.contains("设置页"), "{错}");
+        assert!(错.contains("VP_AID_DIR"), "{错}");
+    }
+
+    #[test]
+    fn 提交号按前缀比() {
+        assert!(提交号相同("ba5e63fabc1234", "ba5e63f"));
+        assert!(提交号相同("ba5e63f", "ba5e63fabc1234"));
+        assert!(!提交号相同("895c044abc", "ba5e63f"));
+    }
+}

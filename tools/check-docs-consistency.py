@@ -4134,6 +4134,7 @@ def main() -> int:
         check_creation_skill_workflow_contract(root, files, rep)
         check_asset_protocol_contract(root, files, rep)
         check_test_interpreter_contract(root, files, rep)
+        check_engine_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -4721,6 +4722,139 @@ def check_test_interpreter_contract(root: Path, files: dict[str, str], rep: Repo
         "代码: 三条跑解释器的用例都走那个助手",
         f"出现了 {测试段.count('测试解释器()')} 次（一个助手 + 三条用例）",
     )
+
+
+def check_engine_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """引擎的获取与体检：路径两档、体检逐项、版本只钉核对过的。
+
+    **三个引擎仓在平台外面**——它们不在安装包里。平台这一侧
+    能做的是配路径、查依赖、看版本对不对。这几件事一旦没做，
+    用户装完应用点「开始创作」，撞到的第一句话就是
+    「没配 aiv 仓的路径」。
+
+    **体检必须是真的**：跑探针、读目录、读提交号，每一项都要有
+    实际执行的结果。拿静态文案冒充体检，等于把「看着能用其实不能」
+    这件事又做了一遍。
+    """
+    print("\n[76] 引擎的获取与体检")
+
+    正文 = section_body(files[KERNEL], "## 2.12 引擎的获取与体检", "# 3. 核心设计架构")
+    rep.check(
+        len(正文) > 0,
+        "规范: kernel.md 有「引擎的获取与体检」一节",
+        "引擎在平台外面，路径怎么来、体检查什么，得写进领域 SSOT",
+    )
+    rep.check(
+        "界面配置" in 正文 and "环境变量" in 正文,
+        "规范: §2.12 写明路径从界面配置与环境变量两档来",
+        "两档解析是这一节的骨架",
+    )
+    rep.check(
+        "不猜目录" in 正文,
+        "规范: §2.12 写明引擎仓不猜目录",
+        "猜一个目录然后在别人的仓库里乱写，比停下来问一句糟得多",
+    )
+    rep.check(
+        "PyYAML" in 正文 and "numpy" in 正文,
+        "规范: §2.12 的体检项里有 PyYAML 与 numpy",
+        "aid 的校验脚本要 yaml、aiv 的 CLI 要 numpy——缺一个就跑不了",
+    )
+    rep.check(
+        "通过" in 正文 and "不通过" in 正文 and "提醒" in 正文,
+        "规范: §2.12 写明体检结论分三档",
+        "版本对不上是提醒不是不通过，算成不通过会让人以为流水线跑不了",
+    )
+    rep.check(
+        "只钉" in 正文 and "核对过" in 正文,
+        "规范: §2.12 写明版本只钉核对过的仓",
+        "钉一个没核对过的号，就是拿没依据的话当依据",
+    )
+    rep.check(
+        "设置页" in 正文,
+        "规范: §2.12 写明缺引擎的报错要指路到设置页",
+        "只甩一个环境变量名，刚装上应用的人不知道该干什么",
+    )
+
+    服务 = root / "crates" / "vp-application" / "src" / "services" / "engine.rs"
+    if not 服务.exists():
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/engine.rs")
+        return
+    内容 = 服务.read_text(encoding="utf-8")
+    rep.check(
+        "pub fn 体检" in 内容 and "pub fn 状态" in 内容,
+        "代码: 引擎服务有体检与状态两个入口",
+        "体检与生效状态是这一节对外的两件事",
+    )
+    rep.check(
+        "import {模块}" in 内容 and '"yaml"' in 内容 and '"numpy"' in 内容,
+        "代码: 体检真的去 import 两个第三方依赖",
+        "缺一个就要在跑之前说清楚，不能等引擎自己报 ModuleNotFoundError",
+    )
+    rep.check(
+        '".git"' in 内容 and "packed-refs" in 内容,
+        "代码: 读提交号走 .git 目录（含 packed-refs）",
+        "只读文件不跑 git——引擎仓不一定是 git 仓",
+    )
+    rep.check(
+        # 这里查的是**报错文案本身**，不是文件里有没有「设置页」三个字——
+        # 单元测试的断言里也有这两个字，拿它当证据等于没查。
+        "没配" in 内容 and "去设置页" in 内容,
+        "代码: 缺仓的报错指路到设置页",
+        "报错要指路",
+    )
+
+    界面 = files.get(UI, "")
+    rep.check(
+        "### 引擎" in 界面,
+        "界面: ui.md 设置页有「引擎」这一块",
+        "引擎路径与体检的入口在设置页",
+    )
+    rep.check(
+        "不在安装包里" in 界面,
+        "界面: ui.md 写明引擎不在安装包里",
+        "界面不许让人以为自带了引擎",
+    )
+
+    设置页 = (root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx")
+    if 设置页.exists():
+        设置内容 = 设置页.read_text(encoding="utf-8")
+        rep.check(
+            "settings-subtitle\">引擎" in 设置内容,
+            "界面: 设置页有「引擎」分组",
+            "路径与体检的入口要真在页面上",
+        )
+        rep.check(
+            "体检引擎" in 设置内容 and "checkEngine" in 设置内容,
+            "界面: 设置页调的是真的体检命令",
+            "界面上的「体检」得真的去跑，不许是静态文案",
+        )
+    else:
+        rep.check(False, "界面: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
+
+    契约 = root / "apps" / "desktop" / "contract" / "engine.json"
+    if 契约.exists():
+        契约文本 = 契约.read_text(encoding="utf-8")
+        for 命令 in ["engine_get_config", "engine_save_config", "engine_get_status", "engine_check"]:
+            rep.check(
+                命令 in 契约文本,
+                f"契约: engine.json 里有 {命令}",
+                "前后端要认同一个命令名",
+            )
+    else:
+        rep.check(False, "契约: 存在 apps/desktop/contract/engine.json")
+
+    # **用户手册不在文档清单里**（`files` 装的是 SSOT 与开发手册），
+    # 这一段从磁盘读——手册是用户装完应用后第一本该翻的东西。
+    手册路径 = root / "docs" / "user-guide.md"
+    if 手册路径.exists():
+        手册 = 手册路径.read_text(encoding="utf-8")
+        rep.check(
+            "不在安装包里" in 手册,
+            "手册: 用户手册写明引擎不在安装包里",
+            "手册是用户装完应用后第一本该翻的东西",
+        )
+    else:
+        rep.check(False, "手册: 存在 docs/user-guide.md")
 
 
 if __name__ == "__main__":

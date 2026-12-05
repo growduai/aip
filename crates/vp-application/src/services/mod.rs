@@ -3,6 +3,7 @@
 pub mod channels;
 pub mod chat;
 pub mod creation;
+pub mod engine;
 pub mod env;
 pub mod executor;
 pub mod governance;

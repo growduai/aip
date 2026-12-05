@@ -12,6 +12,15 @@ import {
 } from '../../services/settings';
 import { listSkills, listSkillVersions, toggleSkill, type SkillView } from '../../services/skill';
 import { listTools, listToolVersions, toggleTool, type Tool } from '../../services/tool';
+import {
+  checkEngine,
+  getEngineConfig,
+  getEngineStatus,
+  saveEngineConfig,
+  type EngineCheckReport,
+  type EngineConfig,
+  type EngineStatus,
+} from '../../services/engine';
 import { 解析工作流步骤 } from '../../app/skillWorkflow';
 import {
   createBackup,
@@ -116,6 +125,23 @@ export function SettingsPage() {
   const [notice, setNotice] = useState('');
   const [待确认L2, set待确认L2] = useState(false);
 
+  /**
+   * 引擎配置的表单值。
+   *
+   * **单独一份，不跟着刷新走**：刷新是为了更新读回来的数据，
+   * 而用户正在填的表单不能被刷新冲掉（跟「新供应方」那些字段一个道理）。
+   */
+  const [引擎表单, set引擎表单] = useState<EngineConfig>({
+    aim: '',
+    aid: '',
+    aiv: '',
+    python: '',
+  });
+  /** 当前生效的引擎路径状态。 */
+  const [引擎状态, set引擎状态] = useState<EngineStatus | null>(null);
+  /** 体检结果：没点过就是空。 */
+  const [引擎体检, set引擎体检] = useState<EngineCheckReport | null>(null);
+
   const [新供应方标识, set新供应方标识] = useState('');
   const [新供应方显示名, set新供应方显示名] = useState('');
   const [新供应方种类, set新供应方种类] = useState<ProviderKind>('llm');
@@ -148,8 +174,51 @@ export function SettingsPage() {
       } catch (错误) {
         setNotice(`读取失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
       }
+      try {
+        await 加载引擎();
+      } catch (错误) {
+        setNotice(`读取引擎配置失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+      }
     })();
   }, [刷新]);
+
+  /**
+   * 读引擎配置与生效状态。
+   *
+   * **配置填进表单，状态单放**：表单是用户正在改的，
+   * 状态是后台算出来的「现在用的是哪一个」——两回事。
+   */
+  async function 加载引擎() {
+    set引擎表单(await getEngineConfig());
+    set引擎状态(await getEngineStatus());
+  }
+
+  /** 存引擎配置，再把生效状态刷新一遍。 */
+  async function 保存引擎配置() {
+    setNotice('');
+    try {
+      await saveEngineConfig(引擎表单);
+      setNotice('引擎配置已保存');
+      set引擎状态(await getEngineStatus());
+    } catch (错误) {
+      setNotice(`保存失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
+  }
+
+  /**
+   * 体检。
+   *
+   * **这一条是真的去跑**：探针、目录、版本都要有实际执行的结果。
+   * 跑不出来就说跑不出来，不许拿静态结论充数。
+   */
+  async function 体检引擎() {
+    setNotice('');
+    try {
+      set引擎体检(await checkEngine());
+    } catch (错误) {
+      setNotice(`体检跑不起来：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
+  }
 
   async function 执行(action: () => Promise<unknown>, 成功提示?: string) {
     setNotice('');
@@ -513,6 +582,81 @@ export function SettingsPage() {
             <strong>但目前没有改它们的入口</strong>
             ——身份资产那一栏只显示授权与模态，不是这些参数。
           </p>
+
+          <h3 className="settings-subtitle">引擎</h3>
+          <p className="settings-note">
+            「数字创作人」这条流水线要三个引擎仓（aim / aid / aiv）。
+            <strong>它们不在安装包里</strong>，要另外装——这里填它们在本机的路径。
+          </p>
+          <div className="settings-form">
+            <label htmlFor="engine-aim">aim 仓（形象契约与素材）</label>
+            <input
+              id="engine-aim"
+              value={引擎表单.aim}
+              onChange={(event) =>
+                set引擎表单((当前) => ({ ...当前, aim: event.target.value }))
+              }
+            />
+            <label htmlFor="engine-aid">aid 仓（图文编译）</label>
+            <input
+              id="engine-aid"
+              value={引擎表单.aid}
+              onChange={(event) =>
+                set引擎表单((当前) => ({ ...当前, aid: event.target.value }))
+              }
+            />
+            <label htmlFor="engine-aiv">aiv 仓（出片流水线）</label>
+            <input
+              id="engine-aiv"
+              value={引擎表单.aiv}
+              onChange={(event) =>
+                set引擎表单((当前) => ({ ...当前, aiv: event.target.value }))
+              }
+            />
+            <label htmlFor="engine-python">解释器（3.7 以上）</label>
+            <input
+              id="engine-python"
+              value={引擎表单.python}
+              onChange={(event) =>
+                set引擎表单((当前) => ({ ...当前, python: event.target.value }))
+              }
+            />
+            <button type="button" onClick={() => void 保存引擎配置()}>
+              保存引擎配置
+            </button>
+            <button type="button" onClick={() => void 体检引擎()}>
+              体检
+            </button>
+          </div>
+          {引擎状态 !== null ? (
+            <ul className="settings-profile-list">
+              <li>
+                aim：{引擎状态.aim.生效 === '' ? '未配' : 引擎状态.aim.生效}（
+                {引擎状态.aim.来自}）
+              </li>
+              <li>
+                aid：{引擎状态.aid.生效 === '' ? '未配' : 引擎状态.aid.生效}（
+                {引擎状态.aid.来自}）
+              </li>
+              <li>
+                aiv：{引擎状态.aiv.生效 === '' ? '未配' : 引擎状态.aiv.生效}（
+                {引擎状态.aiv.来自}）
+              </li>
+              <li>
+                解释器：{引擎状态.python.生效 === '' ? '未配' : 引擎状态.python.生效}（
+                {引擎状态.python.来自}）
+              </li>
+            </ul>
+          ) : null}
+          {引擎体检 !== null ? (
+            <ul className="settings-profile-list">
+              {引擎体检.项.map((项) => (
+                <li key={项.项}>
+                  {项.项}：{项.结论} —— {项.详情}
+                </li>
+              ))}
+            </ul>
+          ) : null}
 
           <h3 className="settings-subtitle">技能管理</h3>
           <ul className="settings-skill-list">
