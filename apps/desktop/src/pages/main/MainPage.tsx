@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { GlobalInput } from '../../components/layout/GlobalInput';
+import { IdentityDoctorPanel } from '../../components/panels/IdentityDoctorPanel';
 import { 格式化版本列表 } from '../../app/executionVersions';
 import { fetchConversations, type Conversation } from '../../services/chat';
 import { rerunCreationStep, startCreation } from '../../services/creation';
@@ -405,6 +406,9 @@ export function MainPage() {
               <Link to="/settings">去编辑</Link>
             </dd>
           </dl>
+
+          <h3 className="page-region-subtitle">形象体检</h3>
+          <IdentityDoctorPanel />
 
           <h3 className="page-region-subtitle">关键数据</h3>
           <dl className="main-detail">

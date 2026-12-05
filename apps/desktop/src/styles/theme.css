@@ -2343,3 +2343,34 @@ body {
   color: var(--accent);
   background: var(--bg-panel-alt);
 }
+
+/* 形象体检：直接显示 doctor 的报告（不另编一套口径）。 */
+
+.identity-doctor {
+  margin: 0 0 12px;
+}
+
+.identity-doctor-note {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
+.identity-doctor-error {
+  margin: 6px 0 0;
+  color: var(--danger);
+  font-size: var(--size-caption);
+}
+
+.identity-doctor-state {
+  margin: 6px 0 0;
+  font-size: var(--size-caption);
+}
+
+.identity-doctor-lines {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+}

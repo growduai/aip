@@ -9,7 +9,7 @@ import {
   fetchMessages,
   sendMessage,
 } from '../../services/chat';
-import { rerunCreationStep, startCreation } from '../../services/creation';
+import { fetchIdentityDoctor, rerunCreationStep, startCreation } from '../../services/creation';
 import { proposeSkillFromTask } from '../../services/evolution';
 import { getHomeOverview } from '../../services/home';
 import { fetchInstanceInfo } from '../../services/instance';
@@ -92,6 +92,7 @@ const proposeMock = vi.mocked(proposeSkillFromTask);
 const versionsMock = vi.mocked(listSkillVersions);
 const startMock = vi.mocked(startCreation);
 const rerunMock = vi.mocked(rerunCreationStep);
+const doctorMock = vi.mocked(fetchIdentityDoctor);
 
 /** 一段会话。 */
 const 会话 = {
@@ -142,9 +143,11 @@ describe('主界面', () => {
     versionsMock.mockReset();
     startMock.mockReset();
     rerunMock.mockReset();
+    doctorMock.mockReset();
 
     startMock.mockResolvedValue('t-creat-1');
     rerunMock.mockResolvedValue(undefined);
+    doctorMock.mockResolvedValue({ exit_code: 1, ready: false, lines: ['缺 1 处。'] });
 
     conversationsMock.mockResolvedValue([会话]);
     createMock.mockResolvedValue(会话);
@@ -290,6 +293,19 @@ describe('主界面', () => {
     expect(screen.getAllByText('12 条')).toHaveLength(2);
     expect(screen.getByText('7')).toBeInTheDocument();
     expect(screen.getByText('还没评过分')).toBeInTheDocument();
+  });
+
+  it('详情面板里能体检形象，报告原样显示', async () => {
+    渲染主界面();
+
+    // 面板在详情面板这个区域里——**不新增区域**（`ui.md` §2.1 的区域数不变）。
+    expect(screen.getByRole('region', { name: '详情面板' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '体检形象' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '体检形象' }));
+
+    expect(await screen.findByText('缺 1 处。')).toBeInTheDocument();
+    expect(screen.getByText(/退出码 1/)).toBeInTheDocument();
   });
 
   it('发过消息后详情面板显示本次用的模型', async () => {
