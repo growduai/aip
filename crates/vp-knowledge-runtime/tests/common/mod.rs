@@ -99,7 +99,7 @@ impl KnowledgeRepository for 假知识仓储 {
             })
             .cloned()
             .collect();
-        items.sort_by_key(|item| std::cmp::Reverse(item.updated_at));
+        items.sort_by_key(|项| std::cmp::Reverse(项.updated_at));
         if let Some(limit) = filter.limit {
             items.truncate(limit);
         }

@@ -33,7 +33,7 @@ describe('事件服务', () => {
   });
 
   it('订阅一个事件时按名字注册', async () => {
-    const 退订 = vi.fn();
+    const 退订 = vi.fn<() => void>();
     listenMock.mockResolvedValue(退订);
 
     await 订阅事件('task-created', () => {});
@@ -45,7 +45,7 @@ describe('事件服务', () => {
     const 收到: unknown[] = [];
     listenMock.mockImplementation(async (_名字, 处理器) => {
       处理器?.({ event: 'task-created', id: 1, payload: { task_id: 't-1' } });
-      return vi.fn();
+      return vi.fn<() => void>();
     });
 
     await 订阅事件('task-created', (载荷) => 收到.push(载荷));
@@ -54,7 +54,7 @@ describe('事件服务', () => {
   });
 
   it('订阅任务事件会把十一个任务事件都订阅上', async () => {
-    listenMock.mockResolvedValue(vi.fn());
+    listenMock.mockResolvedValue(vi.fn<() => void>());
 
     const 退订 = await 订阅任务事件(() => {});
 
@@ -86,7 +86,7 @@ describe('事件服务', () => {
           progress: 0.5,
         },
       });
-      return vi.fn();
+      return vi.fn<() => void>();
     });
 
     await 订阅事件<任务事件载荷>('task-progress', (载荷) => 收到.push(载荷));
