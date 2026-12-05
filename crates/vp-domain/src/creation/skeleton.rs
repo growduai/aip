@@ -185,6 +185,15 @@ pub enum 骨架错误 {
     没字幕(String),
     #[error("段 {0} 的 kind={1} 但没有 ref")]
     缺引用(String, String),
+    /// 段压根没有 `visual`。
+    ///
+    /// **与「有 `visual` 但形状不对」是两回事**：aiv 的 `pyv/derive.py`
+    /// 两种都炸（前者抛「段 X 没有 visual」），平台要**在配音之前**拦住。
+    ///
+    /// 文案里**「视觉」与 `visual` 都留着**：界面是中文的，
+    /// 而下游按 `visual` 这个键名找问题——少哪个都有一头看不懂。
+    #[error("段 {0} 没有视觉（visual）")]
+    缺视觉(String),
     #[error("段 {0} 的 kind=scene 但没有 renderer")]
     缺渲染器(String),
     #[error("字幕 {0:?} 宽 {1}，超过 {2}")]
@@ -289,6 +298,9 @@ impl 骨架 {
     /// aiv 不报这个（`pyv/derive.py` 对空的段落列表不炸，只派生出空口播稿），
     /// 但空骨架等于白跑一趟模型，平台要在生成时就拦住。
     ///
+    /// 再加一条：**每段都要有 `visual`**。
+    /// aiv 要到 `pyv/derive.py` 才炸，那时配音的钱已经花掉了。
+    ///
     /// **role 与 `visual.kind` 认不认得，不在这里查**——
     /// 它们是枚举，反序列化时不认识的值直接读不了
     /// （跟 aiv 的 `parse_skeleton` 一个口径：
@@ -318,6 +330,12 @@ impl 骨架 {
                     段.narration.len(),
                     段.subtitles.len(),
                 ));
+            }
+            if 段.visual.is_none() {
+                // **每段都要有视觉**——一段没画面的片子等于白配音。
+                // aiv 在 `pyv/derive.py` 里才炸（抛「段 X 没有 visual」），
+                // 那时候配音的钱已经花掉了；平台要在生成时就拦住。
+                return Err(骨架错误::缺视觉(段.id.clone()));
             }
             if let Some(视觉) = &段.visual {
                 if 视觉.kind.需要引用() && 视觉.引用.is_none() {
@@ -512,6 +530,19 @@ mod tests {
         let mut 双份 = 骨架.clone();
         双份.segments.push(骨架.segments[0].clone());
         assert!(双份.体检().is_err(), "重复 id 要炸");
+    }
+
+    #[test]
+    fn 段没有visual也要炸() {
+        // 一段没画面的片子等于白配音——平台要在生成时就拦住，
+        // 而不是等到 aiv 的 `pyv/derive.py` 才炸（那时钱已经花掉了）。
+        let 文本 = 骨架文本.replace(
+            r#""visual": {"kind": "scene", "renderer": "pyv.generic.gen_scene", "params": {}}"#,
+            r#""visual": null"#,
+        );
+        assert_ne!(文本, 骨架文本, "替换没生效：夹具跟替换串对不上");
+        let 骨架 = 骨架::from_json(&文本).expect("解析");
+        assert!(骨架.体检().is_err(), "没有 visual 要炸");
     }
 
     #[test]

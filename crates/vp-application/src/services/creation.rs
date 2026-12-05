@@ -5,3 +5,6 @@
 
 pub mod identity_export;
 pub mod skeleton_writer;
+
+#[cfg(test)]
+pub(crate) mod test_support;

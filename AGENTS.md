@@ -176,7 +176,7 @@ UI → Application → Domain + Runtime → Infrastructure
 
 改了 `kernel.md` / `ui.md` / schema，就要有对应的实现；
 改了实现，就要有对应的规范。文档一致性守卫
-（`tools/check-docs-consistency.py`，当前 **723 项检查**）两头都查。
+（`tools/check-docs-consistency.py`，当前 **730 项检查**）两头都查。
 
 **「文档先写、实现后补」分两条提交**——只要其中一条还在树上，守卫就会红。
 
@@ -328,7 +328,7 @@ git commit -C <原提交>        # 保留原提交信息
 | **`node_modules` 没装** | `npm run test` 报找不到 vitest | 先 `cd apps/desktop && npm ci`（约 1–2 分钟，registry 可达） |
 | 装依赖会改 `package-lock.json` | `git status` 里冒出来 | `npm ci` 不会改它；若真改了，别带进提交 |
 
-**已知的环境偏差**：`python3.11` 跑守卫是 **723 项全通过**，
+**已知的环境偏差**：`python3.11` 跑守卫是 **730 项全通过**，
 `npm run typecheck` 干净、`npm run test` **34 个测试文件 / 318 个用例全过**。
 
 ---

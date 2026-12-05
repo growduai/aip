@@ -4124,6 +4124,7 @@ def main() -> int:
         check_events_contract(root, files, rep)
         check_runtime_behavior_contract(root, files, rep)
         check_tts_contract(root, files, rep)
+        check_skeleton_shape_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -4232,6 +4233,88 @@ def check_tts_contract(root: Path, files: dict[str, str], rep: Report) -> None:
         )
     else:
         rep.check(False, "代码: 存在 crates/vp-provider/src/lib.rs")
+
+
+def check_skeleton_shape_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """骨架的形状判据：规范里那几条，代码里也得一条不少。
+
+    依据 `docs/superpowers/specs/2026-12-03-数字创作人-design.md` §8.2.1
+    的规则表（照抄 aiv 的 `pyv/skeleton.py` 与 `pyv/derive.py`）。
+
+    盯三件事：
+
+    - **每段都要有 `visual`**：aiv 的 `_segment_visual()` 没它就抛
+      「段 X 没有 visual」。这一条**以前没人查**——平台的体检只在
+      `visual` **存在**时才查它的形状，于是「压根没有 visual」漏了过去，
+      要到出片中途才炸（那时配音的钱已经花掉了）。
+    - **判据只有一份**：形状是**领域层**的属性
+      （`vp-domain` 的 `骨架::体检()`），应用层只许调它，
+      不许自己再实现一遍——两份判据以后一定会漂。
+    - **平台自己先体检**：骨架交给 aiv 之前，平台得先自己体检一遍；
+      别用「aiv 会报错」当校验手段。
+    """
+    print("\n[66] 骨架形状（规范说 aiv 会炸的，平台得先炸）")
+
+    设计 = root / "docs" / "superpowers" / "specs" / "2026-12-03-数字创作人-design.md"
+    if 设计.exists():
+        内容 = 设计.read_text(encoding="utf-8")
+        rep.check(
+            "每一段都必须有 `visual`" in 内容,
+            "规范: 设计文档 §8.2.1 写了每段都要有 visual",
+        )
+        rep.check(
+            "`_segment_visual()`" in 内容,
+            "规范: §8.2.1 那条规矩点出了 aiv 的出处",
+            "出处要能让人自己去核——不然规矩没人信",
+        )
+    else:
+        rep.check(False, "代码: 存在 docs/superpowers/specs/2026-12-03-数字创作人-design.md")
+
+    # 领域层：判据住这儿。
+    领域 = root / "crates" / "vp-domain" / "src" / "creation" / "skeleton.rs"
+    if 领域.exists():
+        内容 = 领域.read_text(encoding="utf-8")
+        rep.check(
+            "缺视觉" in 内容,
+            "代码: 骨架错误里有「缺视觉」这一条",
+            "aiv 的 derive 没 visual 就抛——平台也得有对应的一条",
+        )
+        rep.check(
+            "段.visual.is_none()" in 内容,
+            "代码: 骨架体检查「段压根没有 visual」",
+            "这一条以前漏了：要到出片中途才炸",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/creation/skeleton.rs")
+
+    # 应用层：只许调领域层那份判据。
+    应用 = (
+        root
+        / "crates"
+        / "vp-application"
+        / "src"
+        / "services"
+        / "creation"
+        / "skeleton_writer.rs"
+    )
+    if 应用.exists():
+        内容 = 应用.read_text(encoding="utf-8")
+        rep.check(
+            "骨架.体检()" in 内容,
+            "代码: 骨架生成器调的是领域层那份体检",
+            "形状判据是领域的属性，两份判据以后一定会漂",
+        )
+        rep.check(
+            "定路径(" in 内容,
+            "代码: 骨架的路径由平台定",
+            "模型不知道母稿相对路径与期目录，瞎猜的路径比没有更糟",
+        )
+        rep.check(
+            "skeleton.yaml" in 内容,
+            "代码: 骨架写盘落在 skeleton.yaml",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/creation/skeleton_writer.rs")
 
 
 if __name__ == "__main__":
