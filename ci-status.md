@@ -1,16 +1,16 @@
 # CI 流水线结果
 
-- 提交：`34e66eadfb0bf19431229dcde2ff8c3dd4147bc9`
+- 提交：`8c1667f0b7c2d7939dee644362baf99fc8a6dbe0`
 - 分支：`main`
-- 运行：47548558754（第 1 次尝试）
-- 时间：2026-12-05T17:37:06Z
+- 运行：47549413284（第 1 次尝试）
+- 时间：2026-12-05T17:45:54Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
 | Rust 测试 | success | cargo test = success |
 | 前端类型检查与测试 | success | typecheck = success / vitest = success / build = success |
 | 文档一致性守卫 | success | guard = success / guard tests = success |
-| 静态检查 | success | clippy = success / rustfmt = failure（差异 1098 处，只报告不拦截） |
+| 静态检查 | success | clippy = success / rustfmt = failure（差异 1085 处，只报告不拦截） |
 | 依赖审计 | success | cargo audit = success / npm audit = success |
 | 桌面安装包打包 | success | tauri build = success |
 
@@ -97,7 +97,7 @@
 [1m[92m    Checking[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
 [1m[92m    Checking[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
 [1m[92m    Checking[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
-[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 24.64s
+[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 25.59s
 ```
 
 ## docs-guard.log
@@ -285,7 +285,7 @@ test_干净源码放行 (test_check_docs_consistency.替换字符检查.test_干
 test_有替换字符会红 (test_check_docs_consistency.替换字符检查.test_有替换字符会红) ... ok
 
 ----------------------------------------------------------------------
-Ran 39 tests in 0.329s
+Ran 39 tests in 0.194s
 
 OK
 ```
@@ -321,8 +321,8 @@ test 执行中且有幂等键的步骤要重试 ... ok
 test 执行中且没有幂等键的步骤要人工处理 ... ok
 test 扫描只找可恢复的任务 ... ok
 test 扫描只看当前数字人的任务 ... ok
-test 找不到当前步骤时退回最后一步 ... ok
 test 扫描给出每个任务的恢复决策 ... ok
+test 找不到当前步骤时退回最后一步 ... ok
 test 没有步骤时从当前步骤继续 ... ok
 test 跳过的步骤之后从下一步继续 ... ok
 
@@ -416,6 +416,58 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ## rustfmt.log
 ```
+     assert_eq!(读到.method, "GET");
+     assert_eq!(读到.url, "https://example.com/api");
+Diff in /home/runner/work/v-people/v-people/crates/vp-storage/tests/user_tool_repository.rs:67:
+     工具.url = "https://example.com/v2".to_string();
+     仓储.save_user_tool(&工具).expect("改一次");
+ 
+-    let 读到 = 仓储.load_user_tool("my.api").expect("读取").expect("工具在");
++    let 读到 = 仓储
++        .load_user_tool("my.api")
++        .expect("读取")
++        .expect("工具在");
+     assert_eq!(读到.method, "POST");
+     assert_eq!(读到.url, "https://example.com/v2");
+-    assert_eq!(仓储.list_user_tools().expect("列表").len(), 1, "不该多出一行");
++    assert_eq!(
++        仓储.list_user_tools().expect("列表").len(),
++        1,
++        "不该多出一行"
++    );
+ }
+ 
+ #[test]
+Diff in /home/runner/work/v-people/v-people/crates/vp-storage/tests/user_tool_repository.rs:98:
+     SqliteToolRepository::new(&conn)
+         .save_tool(&Tool::new("my.api", "我的接口", "说明", r#"["execute"]"#).expect("造工具"))
+         .expect("写工具");
+-    仓储.save_user_tool(&用户工具("my.api", "GET")).expect("保存");
++    仓储
++        .save_user_tool(&用户工具("my.api", "GET"))
++        .expect("保存");
+ 
+     仓储.delete_user_tool("my.api").expect("删除");
+ 
+Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/src/lifecycle.rs:47:
+     /// 把任务推进到下一个状态并落库。
+     ///
+     /// 非法转移会被拒绝，任务状态保持原样，也不会落库。
+-    pub fn advance(
+-        &self,
+-        task: &mut Task,
+-        next: TaskStatus,
+-    ) -> Result<(), TaskRuntimeError> {
++    pub fn advance(&self, task: &mut Task, next: TaskStatus) -> Result<(), TaskRuntimeError> {
+         task.transition_to(next)?;
+         self.repo.save_task(task)?;
+         Ok(())
+Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/src/recovery.rs:17:
+     Finished,
+ 
+     /// 从第几步继续执行。
+-    Resume {
+-        task_id: String,
 -        next_step: i64,
 -    },
 +    Resume { task_id: String, next_step: i64 },
@@ -431,32 +483,6 @@ Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/tests/common/
  
  /// 内存任务仓储。
  pub struct 假任务仓储 {
-Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/tests/common/mod.rs:126:
-             .filter(|t| t.person_id == person_id)
-             .filter_map(|t| {
-                 let 快照 = 上下文.get(&t.task_id)?;
--                let 命中 = 快照.skill_versions.iter().find(|项| 项.skill_id == skill_id)?;
-+                let 命中 = 快照
-+                    .skill_versions
-+                    .iter()
-+                    .find(|项| 项.skill_id == skill_id)?;
-                 Some(任务命中 {
-                     task: t.clone(),
-                     version: Some(命中.version.clone()),
-Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/tests/common/mod.rs:151:
-             .filter_map(|t| {
-                 let 登记版本 = 上下文
-                     .get(&t.task_id)
--                    .and_then(|快照| {
--                        快照
--                            .tool_versions
--                            .iter()
--                            .find(|项| 项.tool_id == tool_id)
--                    })
-+                    .and_then(|快照| 快照.tool_versions.iter().find(|项| 项.tool_id == tool_id))
-                     .map(|项| 项.version.clone());
-                 let executed = 步骤
-                     .get(&t.task_id)
 Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/tests/task_lifecycle.rs:147:
      let mut step = TaskStep::new("t-001", "step-2", 2, "检索知识").expect("步骤参数应当合法");
      step.start().expect("步骤应当可以开始");
@@ -488,32 +514,6 @@ Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/tests/common/
  
  /// 内存任务仓储。
  pub struct 假任务仓储 {
-Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/tests/common/mod.rs:126:
-             .filter(|t| t.person_id == person_id)
-             .filter_map(|t| {
-                 let 快照 = 上下文.get(&t.task_id)?;
--                let 命中 = 快照.skill_versions.iter().find(|项| 项.skill_id == skill_id)?;
-+                let 命中 = 快照
-+                    .skill_versions
-+                    .iter()
-+                    .find(|项| 项.skill_id == skill_id)?;
-                 Some(任务命中 {
-                     task: t.clone(),
-                     version: Some(命中.version.clone()),
-Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/tests/common/mod.rs:151:
-             .filter_map(|t| {
-                 let 登记版本 = 上下文
-                     .get(&t.task_id)
--                    .and_then(|快照| {
--                        快照
--                            .tool_versions
--                            .iter()
--                            .find(|项| 项.tool_id == tool_id)
--                    })
-+                    .and_then(|快照| 快照.tool_versions.iter().find(|项| 项.tool_id == tool_id))
-                     .map(|项| 项.version.clone());
-                 let executed = 步骤
-                     .get(&t.task_id)
 Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/tests/task_recovery.rs:19:
  }
  
@@ -566,22 +566,22 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-DU5iZRdR.css  [39m[1m[2m 33.13 kB[22m[1m[22m[2m │ gzip:   5.36 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-DJCK3WeY.js   [39m[1m[2m403.74 kB[22m[1m[22m[2m │ gzip: 121.72 kB[22m
-[32m✓ built in 2.30s[39m
+[32m✓ built in 1.77s[39m
 [1m[92m   Compiling[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
 [1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
 [1m[92m   Compiling[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
 [1m[92m   Compiling[0m vp-persona-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-persona-runtime)
 [1m[92m   Compiling[0m vp-provider v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-provider)
 [1m[92m   Compiling[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
-[1m[92m   Compiling[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
 [1m[92m   Compiling[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
+[1m[92m   Compiling[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
 [1m[92m   Compiling[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
 [1m[92m   Compiling[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
 [1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
 [1m[92m   Compiling[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
-[1m[92m   Compiling[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
 [1m[92m   Compiling[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
-[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 42s
+[1m[92m   Compiling[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 30s
        Built application at: /home/runner/work/v-people/v-people/target/release/v-people-desktop
         Info Patching /home/runner/work/v-people/v-people/target/release/v-people-desktop with bundle type information: deb
     Bundling v-people_0.1.0_amd64.deb (/home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb)
@@ -620,7 +620,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-DU5iZRdR.css  [39m[1m[2m 33.13 kB[22m[1m[22m[2m │ gzip:   5.36 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-DJCK3WeY.js   [39m[1m[2m403.74 kB[22m[1m[22m[2m │ gzip: 121.72 kB[22m
-[32m✓ built in 2.35s[39m
+[32m✓ built in 1.79s[39m
 ```
 
 ## vitest.log
@@ -732,18 +732,18 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 345[2mms[22m[39m
- [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 9[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 9[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 258[2mms[22m[39m
+ [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m37 passed[39m[22m[90m (37)[39m
 [2m      Tests [22m [1m[32m389 passed[39m[22m[90m (389)[39m
-[2m   Start at [22m 17:34:03
-[2m   Duration [22m 55.88s[2m (transform 1.99s, setup 3.44s, import 6.13s, tests 23.93s, environment 16.65s)[22m
+[2m   Start at [22m 17:42:57
+[2m   Duration [22m 41.82s[2m (transform 1.58s, setup 2.49s, import 4.60s, tests 17.76s, environment 12.61s)[22m
 
 ```
 
