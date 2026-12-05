@@ -3,7 +3,14 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { listSkills, listSkillVersions, toggleSkill, type SkillView } from '../../services/skill';
-import { listTools, listToolVersions, toggleTool, type Tool } from '../../services/tool';
+import {
+  listTools,
+  listToolVersions,
+  setToolQuota,
+  toggleTool,
+  toolQuotaUsage,
+  type Tool,
+} from '../../services/tool';
 import {
   createBackup,
   listBackups,
@@ -51,6 +58,8 @@ vi.mock('../../services/tool', async (importOriginal) => {
     listTools: vi.fn(),
     listToolVersions: vi.fn(),
     toggleTool: vi.fn(),
+    setToolQuota: vi.fn(),
+    toolQuotaUsage: vi.fn(),
   };
 });
 
@@ -83,6 +92,8 @@ const toggleSkillMock = vi.mocked(toggleSkill);
 const toolsMock = vi.mocked(listTools);
 const toolVersionsMock = vi.mocked(listToolVersions);
 const toggleToolMock = vi.mocked(toggleTool);
+const setToolQuotaMock = vi.mocked(setToolQuota);
+const toolQuotaUsageMock = vi.mocked(toolQuotaUsage);
 const createBackupMock = vi.mocked(createBackup);
 const getDiagnosticsMock = vi.mocked(getDiagnostics);
 const listLogsMock = vi.mocked(listLogs);
@@ -167,6 +178,13 @@ beforeEach(() => {
   versionsMock.mockResolvedValue([]);
   toolsMock.mockResolvedValue([]);
   toolVersionsMock.mockResolvedValue([]);
+  toolQuotaUsageMock.mockResolvedValue({
+    tool_id: 'web.fetch',
+    quota_limit: null,
+    quota_window_seconds: null,
+    used: 0,
+    remaining: null,
+  });
   toggleSkillMock.mockResolvedValue({
     skill_id: 'skill-article',
     display_name: '文章创作',
@@ -520,6 +538,8 @@ describe('工具注册表', () => {
       description: '检索知识库',
       permissions: '["read"]',
       enabled: true,
+      quota_limit: null,
+      quota_window_seconds: null,
       versions: ['1.0.0'],
       created_at: '2026-11-30T00:00:00Z',
       updated_at: '2026-11-30T00:00:00Z',
@@ -540,6 +560,8 @@ describe('工具注册表', () => {
       description: '检索知识库',
       permissions: '["read"]',
       enabled: true,
+      quota_limit: null,
+      quota_window_seconds: null,
       versions: ['1.0.0'],
       created_at: '2026-11-30T00:00:00Z',
       updated_at: '2026-11-30T00:00:00Z',
@@ -563,6 +585,8 @@ describe('工具注册表', () => {
       description: '抓一个网页，取出正文',
       permissions: '["execute"]',
       enabled: true,
+      quota_limit: null,
+      quota_window_seconds: null,
       versions: ['1.0.0'],
       created_at: '2026-11-30T00:00:00Z',
       updated_at: '2026-11-30T00:00:00Z',
@@ -582,6 +606,8 @@ describe('工具注册表', () => {
       description: '检索知识库',
       permissions: '["read"]',
       enabled: true,
+      quota_limit: null,
+      quota_window_seconds: null,
       versions: ['1.0.0'],
       created_at: '2026-11-30T00:00:00Z',
       updated_at: '2026-11-30T00:00:00Z',
@@ -601,6 +627,8 @@ describe('工具注册表', () => {
       description: '检索知识库',
       permissions: '["read"]',
       enabled: true,
+      quota_limit: null,
+      quota_window_seconds: null,
       versions: ['1.1.0', '1.0.0'],
       created_at: '2026-11-30T00:00:00Z',
       updated_at: '2026-11-30T00:00:00Z',
@@ -620,6 +648,8 @@ describe('工具注册表', () => {
       description: '检索知识库',
       permissions: '["read"]',
       enabled: true,
+      quota_limit: null,
+      quota_window_seconds: null,
       versions: ['1.1.0'],
       created_at: '2026-11-30T00:00:00Z',
       updated_at: '2026-11-30T00:00:00Z',
@@ -641,5 +671,106 @@ describe('工具注册表', () => {
       expect(toolVersionsMock).toHaveBeenCalledWith('knowledge.search');
     });
     expect(await screen.findByText(/1\.1\.0 · 2026-12-01/)).toBeInTheDocument();
+  });
+  it('执行通道能设配额', async () => {
+    const 工具: Tool = {
+      tool_id: 'web.fetch',
+      display_name: '浏览网页',
+      description: '抓一个网页，取出正文',
+      permissions: '["execute"]',
+      enabled: true,
+      quota_limit: null,
+      quota_window_seconds: null,
+      versions: ['1.0.0'],
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+    setToolQuotaMock.mockResolvedValue(工具);
+
+    render(<SettingsPage />);
+
+    const 限额 = await screen.findByLabelText(/窗口内最多调/);
+    const 窗口 = screen.getByLabelText(/窗口（秒）/);
+    await userEvent.type(限额, '5');
+    await userEvent.type(窗口, '3600');
+    await userEvent.click(screen.getByRole('button', { name: '保存配额' }));
+
+    await waitFor(() =>
+      expect(setToolQuotaMock).toHaveBeenCalledWith('web.fetch', 5, 3600),
+    );
+  });
+
+  it('配额只填一个不许保存', async () => {
+    const 工具: Tool = {
+      tool_id: 'web.fetch',
+      display_name: '浏览网页',
+      description: '抓一个网页，取出正文',
+      permissions: '["execute"]',
+      enabled: true,
+      quota_limit: null,
+      quota_window_seconds: null,
+      versions: ['1.0.0'],
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+
+    render(<SettingsPage />);
+
+    // 只填限额说不清「多久调几次」——当场说清，不替用户猜默认值。
+    await userEvent.type(await screen.findByLabelText(/窗口内最多调/), '5');
+    await userEvent.click(screen.getByRole('button', { name: '保存配额' }));
+
+    expect(await screen.findByText(/限额与窗口一起填/)).toBeInTheDocument();
+    expect(setToolQuotaMock).not.toHaveBeenCalled();
+  });
+
+  it('配额余量是后端给的数', async () => {
+    const 工具: Tool = {
+      tool_id: 'web.fetch',
+      display_name: '浏览网页',
+      description: '抓一个网页，取出正文',
+      permissions: '["execute"]',
+      enabled: true,
+      quota_limit: 5,
+      quota_window_seconds: 3600,
+      versions: ['1.0.0'],
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+    toolQuotaUsageMock.mockResolvedValue({
+      tool_id: 'web.fetch',
+      quota_limit: 5,
+      quota_window_seconds: 3600,
+      used: 3,
+      remaining: 2,
+    });
+
+    render(<SettingsPage />);
+
+    // **数字是后端数出来的**：界面上不许自己编一个「还剩 N 次」。
+    expect(await screen.findByText(/已发起 3 次 · 还剩 2 次/)).toBeInTheDocument();
+  });
+
+  it('没配配额就写「不限」', async () => {
+    const 工具: Tool = {
+      tool_id: 'web.fetch',
+      display_name: '浏览网页',
+      description: '抓一个网页，取出正文',
+      permissions: '["execute"]',
+      enabled: true,
+      quota_limit: null,
+      quota_window_seconds: null,
+      versions: ['1.0.0'],
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+
+    render(<SettingsPage />);
+
+    expect(await screen.findByText('配额：不限')).toBeInTheDocument();
   });
 });

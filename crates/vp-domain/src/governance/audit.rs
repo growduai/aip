@@ -17,6 +17,15 @@ pub enum AuditError {
     EmptyAction,
 }
 
+/// 审计动作：执行器调了一个通道。
+///
+/// **配额从这里数**（`kernel.md` §2.9.1）：执行器每调一次通道就留一条
+/// 这个动作的事件，工具配额数的就是它。
+///
+/// **定在领域层**：留痕的地方与数配额的地方都得认这一个名字——
+/// 两处各写一个字串，早晚会漂。
+pub const 通道调用动作: &str = "executor.channel_called";
+
 /// 一条审计记录。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuditEvent {

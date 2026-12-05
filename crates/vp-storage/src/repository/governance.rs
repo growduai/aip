@@ -3,6 +3,7 @@
 //! 依据 `kernel.md` §2.4.4 人格发布规则、§4.6 治理运行时职责、§12.2 发布门禁：
 //! 评测要能追踪版本，治理动作要留痕，发布要留下可回溯的凭据。
 
+use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use vp_domain::governance::{
     AuditEvent, Evaluation, ReleaseKind, ReleaseRecord, ReleaseStatus,
@@ -178,6 +179,33 @@ impl AuditRepository for SqliteAuditRepository<'_> {
             事件列表.push(读成审计(row)?);
         }
         Ok(事件列表)
+    }
+
+    fn count_events(
+        &self,
+        person_id: &str,
+        action: &str,
+        target: &str,
+        since: DateTime<Utc>,
+    ) -> Result<u64, RepositoryError> {
+        // **按发生时间比，不按插入顺序**：事件可以补写，补写的那条
+        // 发生时间在窗口外，就不该算进这个窗口。
+        let 次数: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM audit_events
+                 WHERE person_id = ?1 AND action = ?2 AND target = ?3
+                   AND occurred_at >= ?4",
+                rusqlite::params![
+                    person_id,
+                    action,
+                    target,
+                    format_time(since),
+                ],
+                |row| row.get(0),
+            )
+            .map_err(storage_err)?;
+        Ok(次数.max(0) as u64)
     }
 }
 

@@ -11,7 +11,7 @@ import {
   type InstancePaths,
 } from '../../services/settings';
 import { listSkills, listSkillVersions, toggleSkill, type SkillView } from '../../services/skill';
-import { listTools, listToolVersions, toggleTool, type Tool } from '../../services/tool';
+import { listTools, listToolVersions, setToolQuota, toggleTool, toolQuotaUsage, type Tool, type ToolQuotaUsage } from '../../services/tool';
 import {
   checkEngine,
   getEngineConfig,
@@ -122,6 +122,20 @@ export function SettingsPage() {
   const [展开的工具, set展开的工具] = useState<string | null>(null);
   /** 每个工具的版本历史，按工具分开存。 */
   const [工具版本缓存, set工具版本缓存] = useState<Record<string, ToolVersion[]>>({});
+  /**
+   * 每个工具的配额余量。
+   *
+   * **数字是后端从审计表数出来的**：不是界面上记的——
+   * 界面上记的数会跟真实调用次数漂（`kernel.md` §9.1）。
+   */
+  const [配额余量缓存, set配额余量缓存] = useState<Record<string, ToolQuotaUsage>>({});
+  /**
+   * 正在填的配额表单，按工具分开存。
+   *
+   * **单独一份，不跟着刷新走**：刷新是为了更新读回来的数据，
+   * 而用户正在填的表单不能被刷新冲掉。
+   */
+  const [配额表单, set配额表单] = useState<Record<string, { 限额: string; 窗口秒: string }>>({});
   const [notice, setNotice] = useState('');
   const [待确认L2, set待确认L2] = useState(false);
 
@@ -161,7 +175,9 @@ export function SettingsPage() {
     set核验配置(await getCapabilityConfig(能力_知识核验));
     set隐私配置(await getCapabilityConfig(能力_隐私));
     setSkills(await listSkills(false));
-    setTools(await listTools());
+    const 工具列表 = await listTools();
+    setTools(工具列表);
+    await 刷新配额余量(工具列表);
     setBackups(await listBackups());
     setReport(await getDiagnostics());
     setLogs(await listLogs(50));
@@ -191,6 +207,24 @@ export function SettingsPage() {
   async function 加载引擎() {
     set引擎表单(await getEngineConfig());
     set引擎状态(await getEngineStatus());
+  }
+
+  /**
+   * 读每个工具的配额余量。
+   *
+   * **数不出来就不显示**：宁可少说一句，也不拿一个猜的数填上去
+   * （`kernel.md` §9.1）。
+   */
+  async function 刷新配额余量(工具列表: Tool[]) {
+    const 余量: Record<string, ToolQuotaUsage> = {};
+    for (const 工具 of 工具列表) {
+      try {
+        余量[工具.tool_id] = await toolQuotaUsage(工具.tool_id);
+      } catch {
+        // 读不出来就不给这个工具显示余量——空着比编一个强。
+      }
+    }
+    set配额余量缓存(余量);
   }
 
   /** 存引擎配置，再把生效状态刷新一遍。 */
@@ -293,6 +327,34 @@ export function SettingsPage() {
 
   async function 切换隐私开关(键: string, 值: boolean) {
     await 执行(() => setCapabilitySwitch(能力_隐私, undefined, 键, 值));
+  }
+
+  /**
+   * 保存配额。
+   *
+   * **限额与窗口一起填**：只填一个说不清「多久调几次」——
+   * 自己猜一个默认值不是用户的意思。
+   */
+  async function 保存配额(toolId: string) {
+    const 表单 = 配额表单[toolId];
+    const 限额文本 = 表单?.限额 ?? 限额初值(工具按标识(tools, toolId));
+    const 窗口文本 = 表单?.窗口秒 ?? 窗口初值(工具按标识(tools, toolId));
+    const 限额 = 限额文本.trim() === '' ? null : Number(限额文本);
+    const 窗口秒 = 窗口文本.trim() === '' ? null : Number(窗口文本);
+
+    if ((限额 === null) !== (窗口秒 === null)) {
+      setNotice('配额要连限额与窗口一起填：只填一个说不清「多久调几次」');
+      return;
+    }
+    if (限额 !== null && (!Number.isInteger(限额) || 限额 <= 0)) {
+      setNotice('配额限额要是正整数');
+      return;
+    }
+    if (窗口秒 !== null && (!Number.isInteger(窗口秒) || 窗口秒 <= 0)) {
+      setNotice('配额窗口要是正整数秒');
+      return;
+    }
+    await 执行(() => setToolQuota(toolId, 限额, 窗口秒), '配额已保存');
   }
 
   async function 确认开启L2() {
@@ -743,6 +805,58 @@ export function SettingsPage() {
                 {是执行通道(tool.permissions) ? (
                   <p className="settings-skill-out">执行通道 · 会走出本机</p>
                 ) : null}
+                {是执行通道(tool.permissions) ? (
+                  <div className="settings-quota">
+                    <p className="settings-skill-meta">
+                      配额：{配额说明(tool, 配额余量缓存[tool.tool_id])}
+                    </p>
+                    <label className="settings-skill-meta">
+                      窗口内最多调
+                      <input
+                        type="number"
+                        min={1}
+                        value={配额表单[tool.tool_id]?.限额 ?? 限额初值(tool)}
+                        onChange={(事件) =>
+                          set配额表单((当前) => ({
+                            ...当前,
+                            [tool.tool_id]: {
+                              限额: 事件.target.value,
+                              窗口秒:
+                                当前[tool.tool_id]?.窗口秒 ?? 窗口初值(tool),
+                            },
+                          }))
+                        }
+                      />
+                    </label>
+                    <label className="settings-skill-meta">
+                      窗口（秒）
+                      <input
+                        type="number"
+                        min={1}
+                        value={配额表单[tool.tool_id]?.窗口秒 ?? 窗口初值(tool)}
+                        onChange={(事件) =>
+                          set配额表单((当前) => ({
+                            ...当前,
+                            [tool.tool_id]: {
+                              限额: 当前[tool.tool_id]?.限额 ?? 限额初值(tool),
+                              窗口秒: 事件.target.value,
+                            },
+                          }))
+                        }
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void 保存配额(tool.tool_id)}
+                    >
+                      保存配额
+                    </button>
+                    <p className="settings-skill-meta">
+                      两个都留空 = 不限。限额的次数从审计表数出来——
+                      成功失败都算，因为额度花出去的是一次机会。
+                    </p>
+                  </div>
+                ) : null}
                 <p className="settings-skill-meta">
                   版本：{tool.versions.length > 0 ? tool.versions.join('、') : '无'}
                 </p>
@@ -922,4 +1036,41 @@ export function SettingsPage() {
  */
 function 是执行通道(权限: string): boolean {
   return 权限.includes('execute');
+}
+
+/** 按标识找工具；找不到就是没有。 */
+function 工具按标识(tools: Tool[], toolId: string): Tool | undefined {
+  return tools.find((工具) => 工具.tool_id === toolId);
+}
+
+/** 限额输入框的初值：没配就是空。 */
+function 限额初值(工具: Tool | undefined): string {
+  return 工具?.quota_limit === null || 工具?.quota_limit === undefined
+    ? ''
+    : String(工具.quota_limit);
+}
+
+/** 窗口输入框的初值：没配就是空。 */
+function 窗口初值(工具: Tool | undefined): string {
+  return 工具?.quota_window_seconds === null || 工具?.quota_window_seconds === undefined
+    ? ''
+    : String(工具.quota_window_seconds);
+}
+
+/**
+ * 配额说明：把后端给的数字说出来。
+ *
+ * **数不出来就不说数字**：没有余量数据就只说配了什么，
+ * 不拿一个猜的「还剩 N 次」填上去（`kernel.md` §9.1）。
+ */
+function 配额说明(工具: Tool, 余量: ToolQuotaUsage | undefined): string {
+  if (工具.quota_limit === null || 工具.quota_window_seconds === null) {
+    return '不限';
+  }
+  const 配好的 = `${工具.quota_window_seconds} 秒内最多 ${工具.quota_limit} 次`;
+  if (余量 === undefined) {
+    return 配好的;
+  }
+  const 剩 = 余量.remaining === null ? '—' : String(余量.remaining);
+  return `${配好的} · 已发起 ${余量.used} 次 · 还剩 ${剩} 次`;
 }

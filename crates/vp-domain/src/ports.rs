@@ -507,6 +507,21 @@ pub trait AuditRepository {
 
     /// 列出某个数字人的审计事件，按发生时间排列。
     fn list_events(&self, person_id: &str) -> Result<Vec<AuditEvent>, RepositoryError>;
+
+    /// 数一数某个数字人在某段时间里对某个目标做过多少件事。
+    ///
+    /// **配额从这里数**（`kernel.md` §2.9.1）：配额管的是「调了多少次」，
+    /// 不是「成功了几次」——成功失败都算，所以这里数的是**全部事件**，
+    /// 不看明细里写的是成是败。
+    ///
+    /// * `since`：只数这段时间**之后**发生的（含这一刻）。
+    fn count_events(
+        &self,
+        person_id: &str,
+        action: &str,
+        target: &str,
+        since: DateTime<Utc>,
+    ) -> Result<u64, RepositoryError>;
 }
 
 /// 执行批准的仓储端口。

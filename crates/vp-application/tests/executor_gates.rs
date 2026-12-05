@@ -1,4 +1,4 @@
-//! 执行器四道闸的测试。
+//! 执行器闸的测试。
 //!
 //! 依据 `kernel.md` §2.9.1：权限、人工确认、超时、审计。
 //!
@@ -18,7 +18,7 @@ use vp_storage::repository::{
 };
 use vp_storage::sqlite::{apply_migrations, open_database};
 
-/// 一个假通道：行为可调，用来验证四道闸。
+/// 一个假通道：行为可调，用来验证闸。
 struct 假通道 {
     名称: String,
     权限: Vec<&'static str>,

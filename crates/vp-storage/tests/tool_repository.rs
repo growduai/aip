@@ -84,3 +84,49 @@ fn 重复保存同一个工具是覆盖写入() {
     assert_eq!(读到.permissions, r#"["read","write"]"#);
     assert_eq!(仓储.list_tools(false).expect("列工具").len(), 1, "不该多出工具");
 }
+
+#[test]
+fn 配额能存取() {
+    let (_dir, conn) = 临时数据库();
+    let 仓储 = SqliteToolRepository::new(&conn);
+
+    let mut 带配额的 = 工具("web.fetch");
+    带配额的.设配额(Some(5), Some(3600)).expect("设配额");
+    仓储.save_tool(&带配额的).expect("保存工具");
+
+    let 读到 = 仓储.load_tool("web.fetch").expect("读取工具").expect("工具在");
+    assert_eq!(读到.quota_limit, Some(5));
+    assert_eq!(读到.quota_window_seconds, Some(3600));
+    assert_eq!(读到.配额(), Some((5, 3600)));
+}
+
+#[test]
+fn 没配配额的读出来是空() {
+    let (_dir, conn) = 临时数据库();
+    let 仓储 = SqliteToolRepository::new(&conn);
+
+    仓储.save_tool(&工具("web.fetch")).expect("保存工具");
+
+    let 读到 = 仓储.load_tool("web.fetch").expect("读取工具").expect("工具在");
+    assert_eq!(读到.quota_limit, None, "没配就是不限");
+    assert_eq!(读到.quota_window_seconds, None);
+    assert_eq!(读到.配额(), None);
+}
+
+#[test]
+fn 清掉配额就是回到不限() {
+    let (_dir, conn) = 临时数据库();
+    let 仓储 = SqliteToolRepository::new(&conn);
+
+    let mut 带配额的 = 工具("web.fetch");
+    带配额的.设配额(Some(5), Some(3600)).expect("设配额");
+    仓储.save_tool(&带配额的).expect("保存工具");
+
+    // 清掉：两个都空 = 不限。
+    带配额的.设配额(None, None).expect("清配额");
+    仓储.save_tool(&带配额的).expect("保存工具");
+
+    let 读到 = 仓储.load_tool("web.fetch").expect("读取工具").expect("工具在");
+    assert_eq!(读到.quota_limit, None);
+    assert_eq!(读到.quota_window_seconds, None);
+}

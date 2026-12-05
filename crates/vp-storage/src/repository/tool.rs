@@ -31,13 +31,16 @@ impl ToolRepository for SqliteToolRepository<'_> {
             .execute(
                 "INSERT INTO tools
                     (tool_id, display_name, description, permissions, enabled,
+                     quota_limit, quota_window_seconds,
                      created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  ON CONFLICT(tool_id) DO UPDATE SET
                     display_name = excluded.display_name,
                     description  = excluded.description,
                     permissions  = excluded.permissions,
                     enabled      = excluded.enabled,
+                    quota_limit  = excluded.quota_limit,
+                    quota_window_seconds = excluded.quota_window_seconds,
                     updated_at   = excluded.updated_at",
                 rusqlite::params![
                     tool.tool_id,
@@ -45,6 +48,8 @@ impl ToolRepository for SqliteToolRepository<'_> {
                     tool.description,
                     tool.permissions,
                     i64::from(tool.enabled),
+                    tool.quota_limit,
+                    tool.quota_window_seconds,
                     format_time(tool.created_at),
                     format_time(tool.updated_at),
                 ],
@@ -58,6 +63,7 @@ impl ToolRepository for SqliteToolRepository<'_> {
             .conn
             .prepare(
                 "SELECT tool_id, display_name, description, permissions, enabled,
+                        quota_limit, quota_window_seconds,
                         created_at, updated_at
                  FROM tools WHERE tool_id = ?1",
             )
@@ -76,11 +82,13 @@ impl ToolRepository for SqliteToolRepository<'_> {
         // 参数化查询要求占位符个数固定。
         let sql = if enabled_only {
             "SELECT tool_id, display_name, description, permissions, enabled,
+                    quota_limit, quota_window_seconds,
                     created_at, updated_at
              FROM tools WHERE enabled = 1
              ORDER BY created_at DESC, tool_id"
         } else {
             "SELECT tool_id, display_name, description, permissions, enabled,
+                    quota_limit, quota_window_seconds,
                     created_at, updated_at
              FROM tools
              ORDER BY created_at DESC, tool_id"
@@ -160,8 +168,10 @@ impl ToolRepository for SqliteToolRepository<'_> {
 /// 从一行结果读出工具。
 fn read_tool(row: &rusqlite::Row<'_>) -> Result<Tool, RepositoryError> {
     let enabled: i64 = row.get(4).map_err(storage_err)?;
-    let created_at: String = row.get(5).map_err(storage_err)?;
-    let updated_at: String = row.get(6).map_err(storage_err)?;
+    let quota_limit: Option<i64> = row.get(5).map_err(storage_err)?;
+    let quota_window_seconds: Option<i64> = row.get(6).map_err(storage_err)?;
+    let created_at: String = row.get(7).map_err(storage_err)?;
+    let updated_at: String = row.get(8).map_err(storage_err)?;
 
     Ok(Tool {
         tool_id: row.get(0).map_err(storage_err)?,
@@ -169,6 +179,8 @@ fn read_tool(row: &rusqlite::Row<'_>) -> Result<Tool, RepositoryError> {
         description: row.get(2).map_err(storage_err)?,
         permissions: row.get(3).map_err(storage_err)?,
         enabled: enabled != 0,
+        quota_limit,
+        quota_window_seconds,
         created_at: parse_time(&created_at)?,
         updated_at: parse_time(&updated_at)?,
     })

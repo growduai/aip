@@ -2,7 +2,9 @@
 //!
 //! 覆盖 `ui.md` §4.8 的「工具」模块：首次启动有内置工具、启停会被记住。
 
-use v_people_desktop_lib::tool::{list_tool_versions_of, list_tools_of, toggle_tool_of};
+use v_people_desktop_lib::tool::{
+    list_tool_versions_of, list_tools_of, set_tool_quota_of, toggle_tool_of, tool_quota_usage_of,
+};
 use v_people_desktop_lib::AppState;
 
 mod common;
@@ -97,4 +99,58 @@ fn 没有的工具没有版本() {
     let 版本 = list_tool_versions_of(&state, "没有这个工具").expect("列版本");
 
     assert!(版本.is_empty(), "没有的工具不该编出版本来：{版本:?}");
+}
+
+#[test]
+fn 配额设了会记住() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let 设好的 = set_tool_quota_of(&state, "web.fetch", Some(5), Some(3600)).expect("设配额");
+    assert_eq!(设好的.quota_limit, Some(5));
+    assert_eq!(设好的.quota_window_seconds, Some(3600));
+
+    // **重新读一遍还是它**：配额存进注册表了，不是只在内存里。
+    let 再列 = list_tools_of(&state).expect("列工具");
+    let 那条 = 再列
+        .iter()
+        .find(|工具| 工具.tool_id == "web.fetch")
+        .expect("浏览网页在");
+    assert_eq!(那条.quota_limit, Some(5));
+    assert_eq!(那条.quota_window_seconds, Some(3600));
+}
+
+#[test]
+fn 配额只填一半会报错() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let 错误 = set_tool_quota_of(&state, "web.fetch", Some(5), None).expect_err("只填限额该报错");
+
+    assert!(错误.contains("窗口"), "要说清缺哪个：{错误}");
+}
+
+#[test]
+fn 配额余量是真的数出来的() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    set_tool_quota_of(&state, "web.fetch", Some(5), Some(3600)).expect("设配额");
+
+    let 余量 = tool_quota_usage_of(&state, "web.fetch").expect("查余量");
+    assert_eq!(余量.quota_limit, Some(5));
+    assert_eq!(余量.quota_window_seconds, Some(3600));
+    assert_eq!(余量.used, 0, "还没调过就是 0：{余量:?}");
+    assert_eq!(余量.remaining, Some(5), "还剩 5 次：{余量:?}");
+}
+
+#[test]
+fn 没配配额的工具余量是空的() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let 余量 = tool_quota_usage_of(&state, "knowledge.search").expect("查余量");
+
+    assert_eq!(余量.quota_limit, None);
+    assert_eq!(余量.remaining, None, "不限就是没有「还剩几次」：{余量:?}");
 }

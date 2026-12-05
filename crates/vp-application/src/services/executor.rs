@@ -1,7 +1,7 @@
-//! 执行器：把通道与四道闸串起来。
+//! 执行器：把通道与五道闸串起来。
 //!
 //! 依据 `kernel.md` §2.9.1：执行通道走出这个进程，会碰到外面的人和系统，
-//! 因此比普通工具多四道闸——权限、人工确认、超时、审计。
+//! 因此比普通工具多五道闸——权限、配额、人工确认、超时、审计。
 //!
 //! **审计永远要留**：成了败了都留。没留痕的对外动作等于没发生过。
 //!
@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use vp_agent_runtime::{Tool, ToolContext, ToolError, ToolOutput};
 use vp_domain::executor::ExecutorApproval;
-use vp_domain::governance::AuditEvent;
+use vp_domain::governance::{AuditEvent, 通道调用动作};
 use vp_domain::ports::{
     ApprovalRepository, AuditRepository, RepositoryError, SkillRepository, ToolRepository,
 };
@@ -48,6 +48,23 @@ pub enum 执行器错误 {
         limit: u64,
         cap: u64,
     },
+
+    /// 超配额。
+    #[error("通道 {name} 超配额：{window_seconds} 秒内最多调 {limit} 次，已经调了 {used} 次")]
+    QuotaExceeded {
+        name: String,
+        limit: i64,
+        used: u64,
+        window_seconds: i64,
+    },
+
+    /// 配额没配全。
+    #[error("通道 {name} 的配额没配全（缺窗口长度），不能放行")]
+    QuotaIncomplete { name: String },
+
+    /// 配额数不出来。
+    #[error("通道 {name} 的配额数不出来，不能放行")]
+    QuotaUncountable { name: String },
 }
 
 impl From<通道错误> for 执行器错误 {
@@ -182,7 +199,7 @@ impl<'a> 通道来源<'a> {
 /// 执行器工具：让智能体运行时能调执行通道。
 ///
 /// 运行时只认 `Tool` 接口，不认具体实现——所以执行通道对运行时来说
-/// 就是一个工具；它与普通工具的区别全在这四道闸里。
+/// 就是一个工具；它与普通工具的区别全在这五道闸里。
 pub struct 执行器工具<'a> {
     /// 通道。见 [`通道来源`]。
     通道: 通道来源<'a>,
@@ -392,6 +409,54 @@ impl<'a> 执行器工具<'a> {
         Ok(())
     }
 
+    /// 配额这一道闸。
+    ///
+    /// **配额管的是「调了多少次」**：次数从审计表数——成功失败都算，
+    /// 因为额度花出去的是**一次机会**，不是一次成功。
+    ///
+    /// **窗口是滚动的**：最近 N 秒里调过几次。
+    ///
+    /// **数不出来就拦住**：有配额却数不出用了多少，等于没有配额——
+    /// 那正是「界面上写着有配额，实际照跑」。
+    fn 过配额闸(&self, 数字人: &str) -> Result<(), 执行器错误> {
+        let 名字 = self.通道.取().名称().to_string();
+        let Some(注册表) = self.注册表 else {
+            return Ok(());
+        };
+        // 注册表里读不到这个工具 → 权限闸会拦，这里不重复拦。
+        let Ok(Some(工具)) = 注册表.load_tool(&名字) else {
+            return Ok(());
+        };
+
+        let Some((限额, 窗口秒)) = 工具.配额() else {
+            // **配额只填了一半**：说不清的配额不放行——
+            // 当成「不限」就是给了一个看着有、其实没有的配额。
+            if 工具.quota_limit.is_some() || 工具.quota_window_seconds.is_some() {
+                return Err(执行器错误::QuotaIncomplete { name: 名字 });
+            }
+            return Ok(());
+        };
+
+        let Some(审计) = self.审计 else {
+            return Err(执行器错误::QuotaUncountable { name: 名字 });
+        };
+        let 起点 = chrono::Utc::now() - Duration::from_secs(窗口秒.max(0) as u64);
+        let 已用 = 审计
+            .count_events(数字人, 通道调用动作, &名字, 起点)
+            .map_err(|_| 执行器错误::QuotaUncountable {
+                name: 名字.clone(),
+            })?;
+        if 已用 >= 限额 as u64 {
+            return Err(执行器错误::QuotaExceeded {
+                name: 名字,
+                limit: 限额,
+                used: 已用,
+                window_seconds: 窗口秒,
+            });
+        }
+        Ok(())
+    }
+
     /// 留一条审计。
     ///
     /// **成败都留**：没留痕的对外动作等于没发生过。
@@ -401,7 +466,7 @@ impl<'a> 执行器工具<'a> {
         };
         let Ok(mut 事件) = AuditEvent::new(
             uuid::Uuid::new_v4().to_string(),
-            "executor.channel_called",
+            通道调用动作,
         ) else {
             return;
         };
@@ -441,6 +506,9 @@ impl<'a> Tool<'a> for 执行器工具<'a> {
 
         let 结果 = (|| {
             self.过权限闸(&调用技能)?;
+            // **配额在确认之前问**：先让人点头再发现超配额，
+            // 那次点头就白点了——人已经知道了，下次还得再点。
+            self.过配额闸(&数字人)?;
             let 批准标识 = self.过确认闸(&数字人, &主体)?;
             self.过时限闸()?;
             let 输出 = self.通道.取().执行(input).map_err(执行器错误::from)?;

@@ -129,6 +129,13 @@ pub struct Tool {
     pub permissions: String,
     /// 能不能用。停用的工具不该被技能引用。
     pub enabled: bool,
+    /// 配额窗口内最多调几次。空 = 不限。
+    ///
+    /// **只对执行通道有意义**：配额挂在执行器上（`kernel.md` §2.9.1）。
+    /// 内部工具不走执行器，给它配额就是「看着能管其实管不着」。
+    pub quota_limit: Option<i64>,
+    /// 配额窗口多长（秒）。空 = 没有窗口。
+    pub quota_window_seconds: Option<i64>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -174,9 +181,55 @@ impl Tool {
             description,
             permissions,
             enabled: true,
+            quota_limit: None,
+            quota_window_seconds: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         })
+    }
+
+    /// 设配额：窗口内最多调几次。
+    ///
+    /// **限额与窗口要一起填**：只填一个说不清「多久调几次」——
+    /// 自己猜一个默认值不是用户的意思，那是在替用户做决定。
+    /// 两个都不填 = 不限。
+    pub fn 设配额(
+        &mut self,
+        限额: Option<i64>,
+        窗口秒: Option<i64>,
+    ) -> Result<(), ToolError> {
+        match (限额, 窗口秒) {
+            (None, None) => {}
+            (Some(限额), Some(窗口秒)) => {
+                if 限额 <= 0 {
+                    return Err(ToolError::QuotaInvalid(format!(
+                        "配额限额要是正数（现在 {限额}）"
+                    )));
+                }
+                if 窗口秒 <= 0 {
+                    return Err(ToolError::QuotaInvalid(format!(
+                        "配额窗口要是正数秒（现在 {窗口秒}）"
+                    )));
+                }
+            }
+            (Some(_), None) => return Err(ToolError::QuotaIncomplete("窗口长度")),
+            (None, Some(_)) => return Err(ToolError::QuotaIncomplete("限额")),
+        }
+        self.quota_limit = 限额;
+        self.quota_window_seconds = 窗口秒;
+        Ok(())
+    }
+
+    /// 这个工具有没有配额。
+    ///
+    /// **两个都填了才算有**：只填一个的状态进不来（设的时候就被拦了），
+    /// 真进来了也是**拦住**而不是当不限——那等于把一个说不清的配额
+    /// 悄悄放过去。
+    pub fn 配额(&self) -> Option<(i64, i64)> {
+        match (self.quota_limit, self.quota_window_seconds) {
+            (Some(限额), Some(窗口秒)) => Some((限额, 窗口秒)),
+            _ => None,
+        }
     }
 }
 
@@ -238,4 +291,12 @@ pub enum ToolError {
 
     #[error("工具版本缺少版本号")]
     EmptyVersion,
+
+    /// 配额只填了一半。
+    #[error("配额要连{0}一起填：只填一半说不清「多久调几次」")]
+    QuotaIncomplete(&'static str),
+
+    /// 配额的值不合法。
+    #[error("配额不合法：{0}")]
+    QuotaInvalid(String),
 }

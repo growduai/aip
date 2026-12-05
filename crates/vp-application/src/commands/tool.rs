@@ -4,7 +4,7 @@
 //! 改权限、停用某个工具——技能的工作流引用的工具得是注册表里有的。
 
 use serde::Serialize;
-use vp_domain::ports::ToolRepository;
+use vp_domain::ports::{AuditRepository, ToolRepository};
 use vp_domain::skill::tool::{Tool, ToolVersion};
 
 use crate::services::tool::{ToolService, ToolServiceError};
@@ -26,6 +26,10 @@ pub struct ToolDto {
     pub permissions: String,
     /// 能不能用。停用的工具不该被技能引用。
     pub enabled: bool,
+    /// 配额窗口内最多调几次。空 = 不限。
+    pub quota_limit: Option<i64>,
+    /// 配额窗口多长（秒）。
+    pub quota_window_seconds: Option<i64>,
     /// 版本号列表，从新到旧。
     pub versions: Vec<String>,
 }
@@ -33,17 +37,29 @@ pub struct ToolDto {
 /// 工具注册表命令。
 pub struct 工具命令<'a> {
     tools: &'a dyn ToolRepository,
+    /// 审计仓储：数配额用了多少次。
+    audits: Option<&'a dyn AuditRepository>,
 }
 
 impl<'a> 工具命令<'a> {
     /// 造一个工具注册表命令。
     pub fn new(tools: &'a dyn ToolRepository) -> Self {
-        Self { tools }
+        Self { tools, audits: None }
+    }
+
+    /// 挂上审计仓储（数配额用了多少次）。
+    pub fn with_audit(mut self, audits: &'a dyn AuditRepository) -> Self {
+        self.audits = Some(audits);
+        self
     }
 
     /// 工具服务。
     fn service(&self) -> ToolService<'_> {
-        ToolService::new(self.tools)
+        let 服务 = ToolService::new(self.tools);
+        match self.audits {
+            Some(审计) => 服务.with_audit(审计),
+            None => 服务,
+        }
     }
 
     /// 列出注册表里的工具。
@@ -74,6 +90,30 @@ impl<'a> 工具命令<'a> {
     pub fn 版本列表(&self, tool_id: &str) -> Result<Vec<ToolVersion>, ToolServiceError> {
         self.service().版本列表(tool_id)
     }
+
+    /// 设配额：窗口内最多调几次。
+    ///
+    /// **限额与窗口要一起填**：只填一个说不清「多久调几次」。
+    pub fn 设配额(
+        &self,
+        tool_id: &str,
+        限额: Option<i64>,
+        窗口秒: Option<i64>,
+    ) -> Result<ToolDto, ToolServiceError> {
+        let service = self.service();
+        let 工具 = service.设配额(tool_id, 限额, 窗口秒)?;
+        let 版本 = service.版本列表(tool_id)?;
+        Ok(转成_dto(工具, 版本))
+    }
+
+    /// 配额余量：窗口里已经发起过几次、还剩几次。
+    pub fn 配额余量(
+        &self,
+        tool_id: &str,
+        数字人: &str,
+    ) -> Result<crate::services::tool::配额余量, ToolServiceError> {
+        self.service().配额余量(tool_id, 数字人)
+    }
 }
 
 /// 把工具与它的版本拼成界面要的那一项。
@@ -84,6 +124,8 @@ fn 转成_dto(工具: Tool, 版本: Vec<ToolVersion>) -> ToolDto {
         description: 工具.description,
         permissions: 工具.permissions,
         enabled: 工具.enabled,
+        quota_limit: 工具.quota_limit,
+        quota_window_seconds: 工具.quota_window_seconds,
         versions: 版本.into_iter().map(|版本| 版本.version).collect(),
     }
 }

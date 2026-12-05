@@ -2,6 +2,8 @@
   "commands": {
     "listTools": "list_tools",
     "toggleTool": "toggle_tool",
-    "listToolVersions": "list_tool_versions"
+    "listToolVersions": "list_tool_versions",
+    "setToolQuota": "set_tool_quota",
+    "toolQuotaUsage": "tool_quota_usage"
   }
 }

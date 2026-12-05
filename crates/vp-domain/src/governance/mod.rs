@@ -11,7 +11,7 @@ pub mod evaluation;
 pub mod proposal;
 pub mod release;
 
-pub use audit::{AuditError, AuditEvent};
+pub use audit::{AuditError, AuditEvent, 通道调用动作};
 pub use evaluation::{
     Evaluation, EvaluationError, EvaluationSuite, EvaluationSuiteParseError, GateOutcome,
     ReleaseGate, ReleaseGateParseError, SuiteResult,

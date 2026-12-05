@@ -325,6 +325,8 @@ pub fn run() {
             tool::list_tools,
             tool::toggle_tool,
             tool::list_tool_versions,
+            tool::set_tool_quota,
+            tool::tool_quota_usage,
             executor::approve_executor_action,
             executor::publish_to_wechat,
             governance::list_governance_evaluations,

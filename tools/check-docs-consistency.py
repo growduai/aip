@@ -4138,6 +4138,7 @@ def main() -> int:
         check_voice_params_contract(root, files, rep)
         check_voice_asset_save_contract(root, files, rep)
         check_identity_export_contract(root, files, rep)
+        check_tool_quota(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -5486,6 +5487,344 @@ def check_identity_export_contract(root: Path, files: dict[str, str], rep: Repor
         "规范: ui.md 形象体检写明体检前先导出",
         "体检的是当前身份该有的样子，不是上一次留下的旧文件",
     )
+
+
+def check_tool_quota(root: Path, files: dict[str, str], rep: Report) -> None:
+    """工具配额：执行器上的第五道闸。
+
+    依据 `kernel.md` §2.9.1（配额是第五道闸）与 §6.1（`tools` 的配额字段）。
+
+    盯五件事：
+    - **配额闸真的存在**：挂在执行器上，窗口内调过几次不能超过限额。
+    - **次数从审计表数出来**：成功失败都算——配额管的是「调了多少次」。
+    - **数不出来就拦住**：有配额却数不出用了多少，等于没有配额。
+    - **表数不变**：只加两列，不加表（表数仍是 34）。
+    - **界面上的余量是后端给的数**：不是界面上自己记的。
+    """
+    print("\n[80] 工具配额")
+
+    正文 = section_body(files[KERNEL], "### 2.9.1 执行器：对外做事的通道", "## 2.10 ")
+    rep.check(
+        "配额是第五道闸" in 正文,
+        "规范: §2.9.1 写明配额是第五道闸",
+        "配额挂在执行器上——不给内部工具配额入口",
+    )
+    rep.check(
+        "次数从审计表数出来" in 正文,
+        "规范: §2.9.1 写明次数从审计表数出来",
+        "界面上自己记的数会跟真实调用次数漂",
+    )
+    rep.check(
+        "成功失败都算" in 正文,
+        "规范: §2.9.1 写明成功失败都算",
+        "额度花出去的是一次机会，不是一次成功",
+    )
+    rep.check(
+        "限额与窗口要一起填" in 正文,
+        "规范: §2.9.1 写明限额与窗口要一起填",
+        "只填一个说不清「多久调几次」",
+    )
+    rep.check(
+        "数不出来就拦住" in 正文,
+        "规范: §2.9.1 写明数不出来就拦住",
+        "有配额却数不出用了多少，等于没有配额",
+    )
+    rep.check(
+        "配额只填了一半也不放行" in 正文,
+        "规范: §2.9.1 写明配额只填一半也不放行",
+        "说不清的配额悄悄放过去，等于给了一个看着有、其实没有的配额",
+    )
+
+    实体节 = section_body(files[KERNEL], "## 6.1 核心实体", "## 6.2 核心实体关系")
+    rep.check(
+        "quota_limit" in 实体节 and "quota_window_seconds" in 实体节,
+        "规范: §6.1 写明 tools 的配额字段",
+        "改了实现就要有对应的规范",
+    )
+    rep.check(
+        "配额两个字段要一起填" in 实体节,
+        "规范: §6.1 写明配额两个字段要一起填",
+    )
+
+    # 迁移：只加两列，不加表。
+    迁移 = root / "migrations" / "008_tool_quota.sql"
+    if 迁移.exists():
+        迁移内容 = 迁移.read_text(encoding="utf-8")
+        rep.check(
+            "ALTER TABLE tools ADD COLUMN quota_limit" in 迁移内容,
+            "迁移: tools 加了 quota_limit 列",
+        )
+        rep.check(
+            "ALTER TABLE tools ADD COLUMN quota_window_seconds" in 迁移内容,
+            "迁移: tools 加了 quota_window_seconds 列",
+        )
+        rep.check(
+            "CREATE TABLE" not in 迁移内容.upper(),
+            "迁移: 配额不加表（表数仍是 34）",
+            "加了表，表数就变了",
+        )
+        rep.check(
+            "表数仍然是 34" in 迁移内容,
+            "迁移: 写明表数仍然是 34",
+        )
+    else:
+        rep.check(False, "迁移: 存在 migrations/008_tool_quota.sql")
+
+    # 端口：审计仓储要能数窗口内的次数。
+    端口文件 = root / "crates" / "vp-domain" / "src" / "ports.rs"
+    if 端口文件.exists():
+        端口内容 = 端口文件.read_text(encoding="utf-8")
+        审计段 = ""
+        起点 = 端口内容.find("pub trait AuditRepository {")
+        if 起点 >= 0:
+            尾 = 端口内容.find("\n}", 起点)
+            审计段 = 端口内容[起点:尾] if 尾 > 起点 else 端口内容[起点:]
+        rep.check(
+            "fn count_events(" in 审计段,
+            "代码: 审计仓储能数窗口内的次数",
+            "配额从这里数——没有计数就只剩一个整数",
+        )
+        rep.check(
+            "since: DateTime<Utc>" in 审计段,
+            "代码: 计数带一个时间起点",
+            "不按发生时间算，补写的那条会算错",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/ports.rs")
+
+    # 领域：配额两个字段与校验。
+    领域文件 = root / "crates" / "vp-domain" / "src" / "skill" / "tool.rs"
+    if 领域文件.exists():
+        领域内容 = 领域文件.read_text(encoding="utf-8")
+        rep.check(
+            "pub quota_limit: Option<i64>" in 领域内容,
+            "代码: 工具模型有配额限额字段",
+        )
+        rep.check(
+            "pub quota_window_seconds: Option<i64>" in 领域内容,
+            "代码: 工具模型有配额窗口字段",
+        )
+        rep.check(
+            "pub fn 设配额(" in 领域内容,
+            "代码: 设配额的入口在领域层",
+            "范围与「一起填」那把尺子在领域层",
+        )
+        rep.check(
+            "QuotaIncomplete" in 领域内容,
+            "代码: 只填一半的配额被拦",
+            "只填一个说不清「多久调几次」",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/skill/tool.rs")
+
+    # 存储：配额两列要存得进去、读得出来。
+    存储文件 = root / "crates" / "vp-storage" / "src" / "repository" / "tool.rs"
+    if 存储文件.exists():
+        存储内容 = 存储文件.read_text(encoding="utf-8")
+        rep.check(
+            "quota_limit" in 存储内容 and "quota_window_seconds" in 存储内容,
+            "代码: 工具仓储读写配额两列",
+        )
+        读段 = ""
+        起点 = 存储内容.find("fn read_tool(")
+        if 起点 >= 0:
+            尾 = 存储内容.find("\n}", 起点)
+            读段 = 存储内容[起点:尾] if 尾 > 起点 else 存储内容[起点:]
+        rep.check(
+            "quota_limit" in 读段 and "quota_window_seconds" in 读段,
+            "代码: 读工具时把配额两列读出来",
+            "读不出来的话配额永远是不限",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/repository/tool.rs")
+
+    # 执行器：第五道闸。
+    执行器文件 = root / "crates" / "vp-application" / "src" / "services" / "executor.rs"
+    if 执行器文件.exists():
+        执行器内容 = 执行器文件.read_text(encoding="utf-8")
+        rep.check(
+            "fn 过配额闸(" in 执行器内容,
+            "代码: 执行器有配额这一道闸",
+            "配额挂在执行器上——不给内部工具配额入口",
+        )
+        配额段 = ""
+        起点 = 执行器内容.find("fn 过配额闸(")
+        if 起点 >= 0:
+            尾 = 执行器内容.find("\n    }\n", 起点)
+            配额段 = 执行器内容[起点:尾] if 尾 > 起点 else 执行器内容[起点:]
+        rep.check(
+            "count_events(" in 配额段,
+            "代码: 配额从审计表数次数",
+            "界面上自己记的数会跟真实调用次数漂",
+        )
+        rep.check(
+            "QuotaExceeded" in 配额段,
+            "代码: 超配额有专门的错",
+            "用户得知道是超了配额，不是别的毛病",
+        )
+        rep.check(
+            "QuotaUncountable" in 配额段,
+            "代码: 数不出配额就不放行",
+            "有配额却数不出用了多少，等于没有配额",
+        )
+        rep.check(
+            "QuotaIncomplete" in 配额段,
+            "代码: 配额没配全就不放行",
+            "说不清的配额不能悄悄放过去",
+        )
+        # 查的是**执行这一段**：闸的定义在别处，
+        # 全文搜「过配额闸」连定义带调用一起搜到了，等于没查。
+        调用段 = ""
+        起点 = 执行器内容.find("fn invoke(")
+        if 起点 >= 0:
+            尾 = 执行器内容.find("\n    }\n", 起点)
+            调用段 = 执行器内容[起点:尾] if 尾 > 起点 else 执行器内容[起点:]
+        rep.check(
+            "self.过配额闸(" in 调用段,
+            "代码: 执行通道时真的过了配额闸",
+            "闸写了不调用等于没有",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/executor.rs")
+
+    # 应用层服务：设配额与查余量。
+    服务文件 = root / "crates" / "vp-application" / "src" / "services" / "tool.rs"
+    if 服务文件.exists():
+        服务内容 = 服务文件.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 设配额(" in 服务内容,
+            "代码: 工具服务能设配额",
+        )
+        rep.check(
+            "pub fn 配额余量(" in 服务内容,
+            "代码: 工具服务能查配额余量",
+        )
+        rep.check(
+            "count_events(" in 服务内容,
+            "代码: 余量从审计表数出来",
+            "界面上自己记的数会跟真实调用次数漂",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/tool.rs")
+
+    # 命令层：DTO 要带配额，命令要能设与查。
+    命令文件 = root / "crates" / "vp-application" / "src" / "commands" / "tool.rs"
+    if 命令文件.exists():
+        命令全文 = 命令文件.read_text(encoding="utf-8")
+        # 查的是**DTO 这一段**：文件里另有命令方法。
+        dto段 = ""
+        起点 = 命令全文.find("pub struct ToolDto {")
+        if 起点 >= 0:
+            尾 = 命令全文.find("\n}", 起点)
+            dto段 = 命令全文[起点:尾] if 尾 > 起点 else 命令全文[起点:]
+        rep.check(
+            "quota_limit" in dto段 and "quota_window_seconds" in dto段,
+            "代码: 工具 DTO 带配额两列",
+            "界面上要看得见配了什么",
+        )
+        rep.check(
+            "pub fn 设配额(" in 命令全文 and "pub fn 配额余量(" in 命令全文,
+            "代码: 命令层能设配额与查余量",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/tool.rs")
+
+    # 壳：两个命令。
+    壳文件 = root / "apps" / "desktop" / "src-tauri" / "src" / "tool.rs"
+    if 壳文件.exists():
+        壳内容 = 壳文件.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn set_tool_quota(" in 壳内容,
+            "壳: 有设配额的命令",
+        )
+        rep.check(
+            "pub fn tool_quota_usage(" in 壳内容,
+            "壳: 有查配额余量的命令",
+        )
+    else:
+        rep.check(False, "壳: 存在 apps/desktop/src-tauri/src/tool.rs")
+
+    契约文件 = root / "apps" / "desktop" / "contract" / "tool.json"
+    if 契约文件.exists():
+        契约内容 = 契约文件.read_text(encoding="utf-8")
+        rep.check(
+            "set_tool_quota" in 契约内容 and "tool_quota_usage" in 契约内容,
+            "契约: tool.json 登记了两个配额命令",
+        )
+    else:
+        rep.check(False, "契约: 存在 apps/desktop/contract/tool.json")
+
+    # 前端：函数与界面。
+    服务文件前端 = root / "apps" / "desktop" / "src" / "services" / "tool.ts"
+    if 服务文件前端.exists():
+        前端内容 = 服务文件前端.read_text(encoding="utf-8")
+        rep.check(
+            "export async function setToolQuota(" in 前端内容,
+            "前端: 有设配额的调用",
+        )
+        rep.check(
+            "export async function toolQuotaUsage(" in 前端内容,
+            "前端: 有查余量的调用",
+        )
+        rep.check(
+            "quota_limit" in 前端内容,
+            "前端: 工具类型带配额字段",
+        )
+    else:
+        rep.check(False, "前端: 存在 apps/desktop/src/services/tool.ts")
+
+    设置页 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
+    if 设置页.exists():
+        设置页内容 = 设置页.read_text(encoding="utf-8")
+        rep.check(
+            "保存配额" in 设置页内容,
+            "前端: 界面上能保存配额",
+        )
+        rep.check(
+            "toolQuotaUsage(" in 设置页内容,
+            "前端: 余量是后端给的数",
+            "界面上自己编一个「还剩 N 次」就是拿假话充数",
+        )
+        rep.check(
+            "已发起" in 设置页内容,
+            "前端: 余量说的是「已发起」不是「已成功」",
+            "额度花出去的是一次机会，失败的那次也算",
+        )
+    else:
+        rep.check(False, "前端: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
+
+    界面规范 = files.get(UI, "")
+    工具节 = section_body(界面规范, "### 工具", "### 执行通道")
+    rep.check(
+        "执行通道能设配额" in 工具节,
+        "规范: ui.md 写明执行通道能设配额",
+        "只给执行通道这个入口——内部工具不走执行器",
+    )
+    rep.check(
+        "剩余次数是后端数出来的" in 工具节,
+        "规范: ui.md 写明剩余次数是后端数出来的",
+        "界面不许说没后台依据的话（§9.1）",
+    )
+
+    # 用例：钉住行为的用例得在。
+    用例文件 = root / "crates" / "vp-application" / "tests" / "tool_quota.rs"
+    if 用例文件.exists():
+        用例内容 = 用例文件.read_text(encoding="utf-8")
+        for 名字 in (
+            "窗口内调超限额就拦住",
+            "超配额时通道一次都没跑",
+            "次数是从审计表数出来的",
+            "配额数不出来就不放行",
+            "配额没配全就不放行",
+            "余量是从审计表数出来的",
+        ):
+            rep.check(
+                名字 in 用例内容,
+                f"用例: 有用例钉住「{名字}」",
+            )
+    else:
+        rep.check(False, "用例: 存在 crates/vp-application/tests/tool_quota.rs")
+
 
 
 if __name__ == "__main__":

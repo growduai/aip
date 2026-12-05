@@ -676,6 +676,16 @@ impl AuditRepository for OwnedAuditRepository {
     fn list_events(&self, person_id: &str) -> Result<Vec<AuditEvent>, RepositoryError> {
         SqliteAuditRepository::new(&self.conn).list_events(person_id)
     }
+
+    fn count_events(
+        &self,
+        person_id: &str,
+        action: &str,
+        target: &str,
+        since: DateTime<Utc>,
+    ) -> Result<u64, RepositoryError> {
+        SqliteAuditRepository::new(&self.conn).count_events(person_id, action, target, since)
+    }
 }
 
 /// 自持连接的发布记录仓储。

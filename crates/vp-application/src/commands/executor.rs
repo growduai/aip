@@ -8,7 +8,7 @@
 //! **发布是产物级动作**：用户在作品上点「发到公众号」→ 确认 → 执行。
 //! 不是聊天里的一句话——文本只能说「我要发」，不能自己发。
 //!
-//! 四道闸的编排规则在 `vp_application::services::executor`；
+//! 五道闸的编排规则在 `vp_application::services::executor`；
 //! 这一层只做两件事：装配依赖、把结果摆成前后端之间的词汇。
 
 use vp_agent_runtime::{ExecutionRequest, Tool, ToolContext};
@@ -78,7 +78,7 @@ impl<'a> 执行器命令<'a> {
 
 /// 发布命令：把产物发进对外通道。
 ///
-/// 依赖一次带齐：发布要过权限、确认、时限、审计四道闸
+/// 依赖一次带齐：发布要过权限、配额、确认、时限、审计五道闸
 /// （`kernel.md` §2.9.1），每道闸各要一个仓储。
 pub struct 发布命令<'a> {
     artifacts: &'a dyn ArtifactRepository,
