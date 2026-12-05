@@ -1,0 +1,756 @@
+//! 成片通道：母稿 → 骨架 → 配音 → 分镜 → 渲染 → 合成。
+//!
+//! **这是三步流水线的第 3 步**：平台把母稿变成一条片子。
+//! 中间五道活儿（派生、人格体检、配音、分镜、渲染合成）**一半在 aiv 里、
+//! 一半在平台里**：配音平台自己做（音色是平台的人设资产，
+//! 走的是平台的 TTS 适配器），其余四道调 aiv 的 CLI。
+//!
+//! **平台与 aiv 的缝是两个环境变量**（设计的 §5.3）：
+//! `AIK_DOCS` 指 `<作品目录>/docs`、`AIM_MODEL` 指 `<作品目录>/model.json`——
+//! **调 aiv 的每一条命令都要带**，少一条不是「aiv 报错」，
+//! 是「aiv 悄悄读错」或「aiv 连启动都做不到」。
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use vp_domain::creation::episode::期路径;
+use vp_domain::creation::identity::身份契约;
+use vp_executor_runtime::{执行通道, 通道错误};
+use vp_provider::adapter::ModelAdapter;
+use vp_provider::tts::{TtsAdapter, 配音请求};
+
+use super::{子进程结果, 单行json, 引擎路径, 解释器, 解析历史, 跑python};
+use crate::services::creation::skeleton_writer::骨架生成器;
+
+/// 成片通道的时限。
+///
+/// **渲染那几步是最慢的**：一条片子跑几分钟是常事。
+/// 上限由人定（`kernel.md` §2.9.1），通道自己不往外放宽。
+const 时限: Duration = Duration::from_secs(30 * 60);
+
+/// 口播稿的文件名。照 aiv 契约层 `publishkit/shape.py` 的 `SCRIPT_NAME`。
+const 口播稿名: &str = "口播稿.md";
+
+/// 视觉分镜契约的文件名。照 `publishkit/shape.py` 的 `CONTRACT_NAME`。
+const 契约名: &str = "contract.json";
+
+/// 配音的文件名。照 `publishkit/shape.py` 的 `NARRATION_NAME`。
+const 配音名: &str = "narration.mp3";
+
+/// 分镜的文件名。照 `publishkit/shape.py` 的 `STORYBOARD_NAME`。
+const 分镜名: &str = "storyboard.json";
+
+/// 平台与 aiv 的那两条缝。
+///
+/// 成片通道调 aiv 的**每一条**命令都要带这两条——
+///
+/// - **不设 `AIK_DOCS`** → aiv 读的是它自己仓旁边的 `../aik/docs`
+///   （取值顺序：`AIK_DOCS` > 仓根 `aik.toml` 的 `[aik].docs` > `../aik/docs`）。
+///   本机那个目录**不存在**（derive 报「母稿树指不到」）；
+///   **别的机器上它存在 → 解析到另一棵树，静默读错**。
+/// - **不设 `AIM_MODEL`** → `pyv/cli.py` 的 `main()` **开头就 `from pyv import bgm`**，
+///   `bgm` 模块级读配置 → 找 `model.json` → 读不到就抛 `ModelError`。
+///   也就是说 **`AIM_MODEL` 不设，aiv 的 CLI 连启动都做不到**。
+///
+/// **一条都不许少**：少一条不是「aiv 报错」，是「aiv 悄悄读错」或「aiv 起不来」。
+pub fn aiv环境(作品目录: &Path) -> Vec<(&'static str, PathBuf)> {
+    vec![
+        ("AIK_DOCS", 作品目录.join("docs")),
+        ("AIM_MODEL", 作品目录.join("model.json")),
+    ]
+}
+
+/// 立绘贴片：素材在就传 `--character`，不在就不传。
+///
+/// **不能瞎传**：aiv 的 `render --character` 遇到不存在的文件会**退出码 1**，
+/// 整条片子就出不来。返回 `(参数值, 有没有贴片, 说明)`。
+pub fn 立绘贴片(作品目录: &Path) -> (Option<PathBuf>, bool, String) {
+    let 契约 = 作品目录.join("model.json");
+    let 路径 = std::fs::read_to_string(&契约)
+        .ok()
+        .and_then(|文本| serde_json::from_str::<serde_json::Value>(&文本).ok())
+        .and_then(|值| {
+            值.get("assets")
+                .and_then(|资产| 资产.get("mascot"))
+                .and_then(|贴片| 贴片.as_str())
+                .map(str::to_string)
+        });
+    let Some(相对) = 路径 else {
+        return (None, false, 未含贴片说明.to_string());
+    };
+    let 绝对 = 作品目录.join(&相对);
+    if 绝对.is_file() {
+        (Some(绝对), true, String::new())
+    } else {
+        (None, false, 未含贴片说明.to_string())
+    }
+}
+
+/// 没有立绘时的那句说明。
+///
+/// **说实话，不装**：素材缺失是降级，不是错误——
+/// 但界面上得写清楚「这一条片子没有形象贴片」。
+const 未含贴片说明: &str = "未含形象贴片（视觉身份未就位）";
+
+/// 成片通道：把一篇母稿变成一条片子。
+pub struct 成片通道 {
+    /// 三个引擎仓的路径（这一条只用 aiv）。
+    引擎: 引擎路径,
+    /// 作品目录：母稿树、契约、期目录都在它下面。
+    作品目录: PathBuf,
+    /// 音色供应方。**没配就没有**——这时这一条通道是「未启用」。
+    音色: Option<Box<dyn TtsAdapter>>,
+    /// 出骨架的模型。
+    模型: Arc<dyn ModelAdapter>,
+}
+
+impl 成片通道 {
+    /// 造一个成片通道。
+    pub fn new(
+        引擎: 引擎路径,
+        作品目录: PathBuf,
+        音色: Option<Box<dyn TtsAdapter>>,
+        模型: Arc<dyn ModelAdapter>,
+    ) -> Self {
+        Self {
+            引擎,
+            作品目录,
+            音色,
+            模型,
+        }
+    }
+
+    /// 期目录的根：`<作品目录>/episodes/`。
+    pub fn 期根(&self) -> PathBuf {
+        self.作品目录.join("episodes")
+    }
+}
+
+impl 执行通道 for 成片通道 {
+    fn 名称(&self) -> &str {
+        "aiv.render"
+    }
+
+    fn 权限(&self) -> &[&str] {
+        &["write", "execute"]
+    }
+
+    fn 需人工确认(&self) -> bool {
+        false
+    }
+
+    fn 时限(&self) -> Duration {
+        时限
+    }
+
+    fn 执行(&self, 输入: &str) -> Result<String, 通道错误> {
+        // 一、**先查音色（不看输入）**。
+        //    这一步是第一道：没配音色就不读母稿、不跑 aiv 的 derive——
+        //    那几步下来是要花钱的（配音、渲染）。
+        //    所以它排在解析输入之前：**连输入长什么样都不看就先拒绝**。
+        let Some(音色) = self.音色.as_ref() else {
+            return Err(通道错误::Failed {
+                name: "成片".into(),
+                reason: "未启用（未配置音色）".into(),
+            });
+        };
+        let 契约 = 读身份契约(&self.作品目录).map_err(|理由| 通道错误::Failed {
+            name: "成片".into(),
+            // **契约读不出来也是「未启用（未配置音色）」**——
+            // 契约里没有音色与契约整个不在，在这一条通道上是同一件事：
+            // 配不了音，出不了片。**但要说清是哪一种**，
+            // 不然用户会以为是自己没配音色，去反复配音色。
+            reason: format!("未启用（未配置音色）：{理由}"),
+        })?;
+        let 音色id = 契约.voice.voice_id.trim().to_string();
+        if 音色id.is_empty() {
+            // **有供应方但契约里没有音色 id**，也是「未配置音色」。
+            return Err(通道错误::Failed {
+                name: "成片".into(),
+                reason: "未启用（未配置音色）：身份契约里没有 voice.voice_id".into(),
+            });
+        }
+
+        // 二、从上一步的输出里取母稿相对路径。
+        //    **从后往前找带「doc」的那一行**：母稿是第 1 步写的，
+        //    倒数第二行只是「刚好在那儿」，不是「保证在那儿」。
+        let 历史 = 解析历史(输入)?;
+        let doc = 历史
+            .iter()
+            .rev()
+            .find_map(|值| 值.get("doc").and_then(|项| 项.as_str()))
+            .ok_or_else(|| 通道错误::Failed {
+                name: "成片".into(),
+                reason: "上一步的输出里没有「doc」（母稿相对路径）这一项".into(),
+            })?;
+
+        // 三、算出期目录。
+        let 期 = 期路径::从母稿(doc).map_err(|错| 通道错误::Failed {
+            name: "成片".into(),
+            reason: format!("母稿路径不在母稿树里：{错}"),
+        })?;
+        let 文档目录 = self.期根().join(期.文档目录());
+        let 档位目录 = 文档目录.join(&期.档位);
+
+        // 四、读母稿 → 出骨架 → 体检 → 落盘。
+        let 母稿路径 = self.作品目录.join(doc);
+        let 母稿 = std::fs::read_to_string(&母稿路径).map_err(|错| 通道错误::Failed {
+            name: "成片".into(),
+            reason: format!("母稿读不出来（{}）：{错}", 母稿路径.display()),
+        })?;
+        let 生成器 = 骨架生成器::new(self.模型.clone());
+        let 骨架 = 生成器.生成(&母稿, doc, &期).map_err(|错| 通道错误::Failed {
+            name: "成片".into(),
+            reason: format!("骨架出不来：{err}", err = 错),
+        })?;
+        let 骨架路径 = 生成器.写盘(&骨架, &文档目录).map_err(|错| 通道错误::Failed {
+            name: "成片".into(),
+            reason: format!("骨架写不下去：{err}", err = 错),
+        })?;
+
+        // 五、跑 aiv 的子命令链。
+        let 流水线 = self.引擎.aiv.join("video").join("pipeline");
+        let 环境 = aiv环境(&self.作品目录);
+        let 借用: Vec<(&str, &Path)> = 环境.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
+
+        // 5.1 派生：骨架 → 口播稿 + 视觉契约。
+        let 派生 = 跑aiv(
+            &流水线,
+            &[
+                "-m",
+                "pyv.cli",
+                "derive",
+                "--skeleton",
+                &骨架路径.to_string_lossy(),
+                "--tier",
+                &期.档位,
+                "--out",
+                &档位目录.to_string_lossy(),
+            ],
+            &借用,
+        )?;
+        查退出码(&派生, "派生口播稿")?;
+
+        let 口播稿路径 = 档位目录.join(口播稿名);
+        let 分镜契约路径 = 档位目录.join(契约名);
+
+        // 5.2 人格体检。**ERROR 行要带出来**——aiv 把明细打在 stdout 上，
+        //     只带 stderr 会把真正的原因漏掉。
+        let 体检 = 跑aiv(
+            &流水线,
+            &[
+                "-m",
+                "pyv.cli",
+                "persona",
+                "check",
+                "--script",
+                &口播稿路径.to_string_lossy(),
+            ],
+            &借用,
+        )?;
+        查退出码(&体检, "人格体检")?;
+
+        // 5.3 配音：**平台自己做**——音色是平台的人设资产。
+        let 配音路径 = 档位目录.join(配音名);
+        配音(
+            &**音色,
+            &契约,
+            &音色id,
+            &口播稿路径,
+            &配音路径,
+        )?;
+
+        // 5.4 分镜：按旁白对齐。
+        let 分镜路径 = 档位目录.join(分镜名);
+        let 对齐 = 跑aiv(
+            &流水线,
+            &[
+                "-m",
+                "pyv.cli",
+                "align",
+                "--audio",
+                &配音路径.to_string_lossy(),
+                "--script",
+                &口播稿路径.to_string_lossy(),
+                "--out",
+                &分镜路径.to_string_lossy(),
+                "--scenes",
+                &分镜契约路径.to_string_lossy(),
+            ],
+            &借用,
+        )?;
+        查退出码(&对齐, "对齐分镜")?;
+
+        // 5.5 渲染片段。**有立绘才传 `--character`**：
+        //     aiv 遇到不存在的素材会退出码 1，整条片子就出不来。
+        let (贴片, 有贴片, 说明) = 立绘贴片(&self.作品目录);
+        let 片段目录 = 档位目录.join("build");
+        let mut 渲染参数 = vec![
+            "-m".to_string(),
+            "pyv.cli".to_string(),
+            "render".to_string(),
+            "--storyboard".to_string(),
+            分镜路径.to_string_lossy().into_owned(),
+            "--out".to_string(),
+            片段目录.to_string_lossy().into_owned(),
+        ];
+        if let Some(贴片) = 贴片 {
+            渲染参数.push("--character".to_string());
+            渲染参数.push(贴片.to_string_lossy().into_owned());
+        }
+        let 渲染引用: Vec<&str> = 渲染参数.iter().map(|项| 项.as_str()).collect();
+        let 渲染 = 跑aiv(&流水线, &渲染引用, &借用)?;
+        查退出码(&渲染, "渲染片段")?;
+
+        // 5.6 合成。
+        let 片子路径 = 档位目录.join(format!("{}.mp4", 期.文档));
+        let 合成 = 跑aiv(
+            &流水线,
+            &[
+                "-m",
+                "pyv.cli",
+                "compose",
+                "--storyboard",
+                &分镜路径.to_string_lossy(),
+                "--build",
+                &片段目录.to_string_lossy(),
+                "--out",
+                &片子路径.to_string_lossy(),
+            ],
+            &借用,
+        )?;
+        查退出码(&合成, "合成成片")?;
+
+        单行json(&serde_json::json!({
+            "片子": 片子路径.to_string_lossy(),
+            "口播稿": 口播稿路径.to_string_lossy(),
+            "骨架": 骨架路径.to_string_lossy(),
+            "配音": 配音路径.to_string_lossy(),
+            "含形象贴片": 有贴片,
+            "说明": 说明,
+        }))
+    }
+}
+
+/// 读作品目录里的身份契约。
+fn 读身份契约(作品目录: &Path) -> Result<身份契约, String> {
+    let 路径 = 作品目录.join("model.json");
+    let 文本 = std::fs::read_to_string(&路径).map_err(|错| {
+        format!("身份契约还没有（{}）：{错}", 路径.display())
+    })?;
+    身份契约::from_json(&文本).map_err(|错| format!("身份契约读不了：{err}", err = 错))
+}
+
+/// 跑一条 aiv 命令。
+///
+/// **工作目录一律是 `<aiv仓>/video/pipeline`**：`python -m pyv.cli` 要那个 cwd
+/// （`pyv` 包在那儿），而且 `pyv/__init__.py` 会自己把契约层挂进 `sys.path`。
+fn 跑aiv(
+    流水线: &Path,
+    参数: &[&str],
+    环境: &[(&str, &Path)],
+) -> Result<子进程结果, 通道错误> {
+    跑python(&解释器(), 流水线, 参数, 环境, 时限)
+}
+
+/// aiv 的退出码不对就报错。
+///
+/// **stdout 与 stderr 都要带**：aiv 的「人格体检」把 `ERROR` 明细打在
+/// stdout 上，只带 stderr 会把真正的原因漏掉。
+fn 查退出码(结果: &子进程结果, 做什么: &str) -> Result<(), 通道错误> {
+    if 结果.退出码 == 0 {
+        return Ok(());
+    }
+    if 结果.被信号杀掉() {
+        return Err(通道错误::Failed {
+            name: "成片".into(),
+            reason: format!("{做什么}时进程被信号杀掉（没有退出码）"),
+        });
+    }
+    let mut 段 = Vec::new();
+    for 一段 in [结果.标准输出.trim(), 结果.标准错误.trim()] {
+        if !一段.is_empty() {
+            段.push(一段.to_string());
+        }
+    }
+    let 详情 = if 段.is_empty() {
+        String::new()
+    } else {
+        format!("：{}", 段.join("\n"))
+    };
+    Err(通道错误::Failed {
+        name: "成片".into(),
+        reason: format!("{做什么}失败（退出码 {}）{详情}", 结果.退出码),
+    })
+}
+
+/// 配音：读口播稿 → 合成 → 写 mp3。
+///
+/// **音色 id 与多音字表来自身份契约**——那是平台的人设资产，
+/// 不在代码里写死。
+fn 配音(
+    音色: &dyn TtsAdapter,
+    契约: &身份契约,
+    音色id: &str,
+    口播稿路径: &Path,
+    配音路径: &Path,
+) -> Result<(), 通道错误> {
+    let 文本 = std::fs::read_to_string(口播稿路径).map_err(|错| 通道错误::Failed {
+        name: "成片".into(),
+        reason: format!("口播稿读不出来（{}）：{错}", 口播稿路径.display()),
+    })?;
+    let 句子 = 抽口播稿(&文本)?;
+    // **一句一行**：行尾就是停顿。拼成一句话反而会让两句话黏在一起。
+    let 稿 = 句子.join("\n");
+    let mut 请求 = 配音请求::new(稿, 音色id);
+    请求.pronunciation = 契约.voice.pronunciation.clone();
+    请求.pitch = 契约.voice.pitch;
+    请求.speed = 契约.voice.speed;
+    请求.emotion = 契约.voice.emotion.clone();
+    let 结果 = 音色.synthesize(&请求).map_err(|错| 通道错误::Failed {
+        name: "成片".into(),
+        reason: format!("配音没成：{err}", err = 错),
+    })?;
+    std::fs::write(配音路径, &结果.audio).map_err(|错| 通道错误::Failed {
+        name: "成片".into(),
+        reason: format!("{} 写不出去：{错}", 配音路径.display()),
+    })?;
+    Ok(())
+}
+
+/// 抽口播稿的句子。
+///
+/// **口径抄 `pyv/align.py` 的 `parse_script`**（`aiv/video/pipeline/pyv/align.py:313`）：
+/// 找**第一个**标题里含「口播稿」的 `## ` 标题，
+/// 取到**下一个 `## ` 标题之前**为止，
+/// 再取其中**围栏代码块里的非空行**（一句一行）。
+///
+/// **不许用 `pyv/motherdoc.py`**：那是**母稿**解析器，
+/// 只认 mermaid / code / table 三种块，
+/// **它压根没有「口播稿」这个概念，也没有「二级标题」这个概念**。
+/// 抄错了**不会报错**，只会分出来的句子数跟 aiv 对不上，
+/// 配音与画面就错位。
+///
+/// **平台不能 import `pyv.align`**（跨仓零 import，缝是文件与 CLI），
+/// 所以这里是**照着那个口径自己实现一遍**。
+fn 抽口播稿(文本: &str) -> Result<Vec<String>, 通道错误> {
+    let 行: Vec<&str> = 文本.lines().collect();
+    let 起点 = 行
+        .iter()
+        .position(|一行| 一行.starts_with("## ") && 一行.contains("口播稿"));
+    let Some(起点) = 起点 else {
+        return Err(通道错误::Failed {
+            name: "成片".into(),
+            reason: "口播稿里没有含「口播稿」的二级标题（aiv 的口径：第一个标题里含「口播稿」的 `## `）"
+                .into(),
+        });
+    };
+    let mut 句子 = Vec::new();
+    let mut 在块里 = false;
+    for 一行 in &行[起点 + 1..] {
+        if 一行.starts_with("## ") {
+            break;
+        }
+        let 干净 = 一行.trim();
+        if 干净.starts_with("```") {
+            在块里 = !在块里;
+            continue;
+        }
+        if !在块里 {
+            continue;
+        }
+        if !干净.is_empty() {
+            句子.push(干净.to_string());
+        }
+    }
+    if 句子.is_empty() {
+        return Err(通道错误::Failed {
+            name: "成片".into(),
+            reason: "口播稿小节里没有找到代码块".into(),
+        });
+    }
+    Ok(句子)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::channels::造命令;
+    use crate::services::creation::test_support::假模型;
+    use vp_provider::adapter::ProviderError;
+    use vp_provider::tts::配音结果;
+
+    #[test]
+    fn 没有音色供应方时第3步不编造产物() {
+        let 目录 = tempfile::tempdir().unwrap();
+        let 通道 = 成片通道::new(
+            引擎路径 {
+                aim: PathBuf::from("/tmp"),
+                aid: PathBuf::from("/tmp"),
+                aiv: PathBuf::from("/tmp"),
+            },
+            目录.path().to_path_buf(),
+            None, // 没配音色
+            Arc::new(假模型(String::new())),
+        );
+        let 错 = 通道
+            .执行("{\"doc\":\"docs/分类/一篇文章.md\"}")
+            .expect_err("没音色就不该出片");
+        assert!(错.to_string().contains("未配置音色"), "{err}", err = 错);
+        // 音色是**第一道**：没配音色就不该往下走——
+        // 连期目录都不该建，更不该有配音文件。
+        assert!(
+            !目录.path().join("episodes").exists(),
+            "没配音色就不该建期目录：{:?}",
+            目录.path()
+        );
+        assert!(!目录.path().join("narration.mp3").exists(), "没配音色就不该写配音");
+    }
+
+    #[test]
+    fn 契约里没有音色也算未配置音色() {
+        // 有供应方，但 `model.json` 里没有 `voice.voice_id`——
+        // 一样是「未配置音色」，一样不许往下走。
+        let 目录 = tempfile::tempdir().unwrap();
+        std::fs::write(
+            目录.path().join("model.json"),
+            r#"{"schema":3,"person":"p","voice":{}}"#,
+        )
+        .unwrap();
+        let 通道 = 成片通道::new(
+            引擎路径 {
+                aim: PathBuf::from("/tmp"),
+                aid: PathBuf::from("/tmp"),
+                aiv: PathBuf::from("/tmp"),
+            },
+            目录.path().to_path_buf(),
+            Some(Box::new(假音色)),
+            Arc::new(假模型(String::new())),
+        );
+        let 错 = 通道
+            .执行("{\"doc\":\"docs/分类/一篇文章.md\"}")
+            .expect_err("没音色就不该出片");
+        assert!(错.to_string().contains("未配置音色"), "{err}", err = 错);
+        assert!(
+            !目录.path().join("episodes").exists(),
+            "没配音色就不该建期目录"
+        );
+    }
+
+    #[test]
+    fn 身份契约还没有时也说未配置音色但说清是哪一种() {
+        // **契约整个不在**与**契约里没有音色**是一回事（配不了音、出不了片），
+        // 但**不是同一种毛病**：前者是「先导出身份契约」，后者是「去配音色」。
+        // 混成一句话，用户会反复配音色，怎么配都不对。
+        let 目录 = tempfile::tempdir().unwrap();
+        let 通道 = 成片通道::new(
+            引擎路径 {
+                aim: PathBuf::from("/tmp"),
+                aid: PathBuf::from("/tmp"),
+                aiv: PathBuf::from("/tmp"),
+            },
+            目录.path().to_path_buf(),
+            Some(Box::new(假音色)),
+            Arc::new(假模型(String::new())),
+        );
+        let 错 = 通道
+            .执行("{\"doc\":\"docs/分类/一篇文章.md\"}")
+            .expect_err("没契约就不该出片");
+        let 文案 = 错.to_string();
+        assert!(文案.contains("未配置音色"), "{文案}");
+        assert!(
+            文案.contains("身份契约还没有"),
+            "要说清是契约不在，而不是「你没配音色」：{文案}"
+        );
+        assert!(
+            !目录.path().join("episodes").exists(),
+            "没契约就不该建期目录"
+        );
+    }
+
+    #[test]
+    fn 没有立绘时第3步照常出片并说明降级() {
+        let 目录 = tempfile::tempdir().unwrap();
+        let (参数, 有贴片, 说明) = 立绘贴片(目录.path());
+        assert!(参数.is_none(), "没有立绘就不该传 --character");
+        assert!(!有贴片, "{说明}");
+        assert!(说明.contains("未含形象贴片"), "{说明}");
+    }
+
+    #[test]
+    fn 有立绘时传参数且贴片为真() {
+        let 目录 = tempfile::tempdir().unwrap();
+        std::fs::write(目录.path().join("mascot.png"), b"x").unwrap();
+        std::fs::write(
+            目录.path().join("model.json"),
+            r#"{"schema":3,"person":"老兵","voice":{"voice_id":"v1"},"assets":{"mascot":"mascot.png"}}"#,
+        )
+        .unwrap();
+        let (参数, 有贴片, _) = 立绘贴片(目录.path());
+        assert!(有贴片);
+        assert_eq!(
+            参数.map(|p| p.file_name().unwrap().to_str().unwrap().to_string()),
+            Some("mascot.png".to_string())
+        );
+    }
+
+    #[test]
+    fn 契约指了不存在的立绘就不算有贴片() {
+        // 契约说了有立绘，文件却不在——那还是没有。
+        // 瞎传 `--character` 会让 aiv 退出码 1，整条片子出不来。
+        let 目录 = tempfile::tempdir().unwrap();
+        std::fs::write(
+            目录.path().join("model.json"),
+            r#"{"schema":3,"person":"老兵","voice":{"voice_id":"v1"},"assets":{"mascot":"没有了.png"}}"#,
+        )
+        .unwrap();
+        let (参数, 有贴片, 说明) = 立绘贴片(目录.path());
+        assert!(参数.is_none());
+        assert!(!有贴片);
+        assert!(说明.contains("未含形象贴片"), "{说明}");
+    }
+
+    #[test]
+    fn 调aiv时带上那两条缝() {
+        let 目录 = tempfile::tempdir().unwrap();
+        let 作品目录 = 目录.path().join("作品");
+
+        // 一、缝指对了地方：两条，一条都不多一条都不少。
+        let 环境 = aiv环境(&作品目录);
+        assert_eq!(环境.len(), 2, "两条缝一条都不能少：{环境:?}");
+        assert!(环境.contains(&("AIK_DOCS", 作品目录.join("docs"))), "{环境:?}");
+        assert!(
+            环境.contains(&("AIM_MODEL", 作品目录.join("model.json"))),
+            "{环境:?}"
+        );
+
+        // 二、子进程真的拿到了这两条——
+        //    不是「通道记得传」，是**命令里真的有**。
+        let 借用: Vec<(&str, &Path)> = 环境.iter().map(|(k, v)| (*k, v.as_path())).collect();
+        let 命令 = 造命令("假解释器", &作品目录, &[], &借用);
+        let 实有: Vec<(String, String)> = 命令
+            .get_envs()
+            .filter_map(|(k, v)| {
+                v.map(|v| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))
+            })
+            .collect();
+        assert!(
+            实有.contains(&(
+                "AIK_DOCS".to_string(),
+                作品目录.join("docs").to_string_lossy().into_owned()
+            )),
+            "子进程没拿到 AIK_DOCS：{实有:?}"
+        );
+        assert!(
+            实有.contains(&(
+                "AIM_MODEL".to_string(),
+                作品目录.join("model.json").to_string_lossy().into_owned()
+            )),
+            "子进程没拿到 AIM_MODEL：{实有:?}"
+        );
+    }
+
+    #[test]
+    fn 抽口播稿按aiv的口径取代码块里的句子() {
+        // 口径照 `pyv/align.py` 的 `parse_script`：
+        // 第一个含「口播稿」的 `## ` 标题，到下一个 `## ` 为止，
+        // 再取围栏代码块里的非空行。
+        //
+        // **这一份稿子照 aiv 真的派生出来的形状抄**（`pyv.cli derive` 的产物）：
+        // 标题带括号说明，后面还有一张字幕表。
+        let 稿 = "\
+---
+title: \"一篇文章\"
+episode: 数字创作人/技术/一篇文章
+tier: full
+---
+
+## 口播稿（2 句，每行一句）
+
+```
+第一句。
+第二句。
+```
+
+## 字幕文本
+
+| # | 字幕 |
+| --- | --- |
+| 1 | 第一句 |
+| 2 | 第二句 |";
+        let 句子 = 抽口播稿(稿).expect("抽");
+        assert_eq!(句子, vec!["第一句。", "第二句。"], "{句子:?}");
+    }
+
+    #[test]
+    fn 抽口播稿不收下一个小节的内容() {
+        // 边界就在「下一个 `## ` 标题」——收多了配音就多念一段。
+        let 稿 = "\
+## 口播稿
+
+```
+第一句。
+```
+
+## 别的
+
+```
+不该收这句。
+```";
+        let 句子 = 抽口播稿(稿).expect("抽");
+        assert_eq!(句子, vec!["第一句。"], "{句子:?}");
+    }
+
+    #[test]
+    fn 抽口播稿找不到小节要报错() {
+        let 错 = 抽口播稿("# 契约\n\n## 别的\n\n```\n一句。\n```").expect_err("没有口播稿小节");
+        assert!(错.to_string().contains("口播稿"), "{err}", err = 错);
+    }
+
+    #[test]
+    fn 抽口播稿小节里没有代码块要报错() {
+        let 错 = 抽口播稿("## 口播稿\n\n没有代码块。\n").expect_err("没有代码块");
+        assert!(错.to_string().contains("代码块"), "{err}", err = 错);
+    }
+
+    #[test]
+    fn 通道的声明要跟契约对上() {
+        // `kernel.md` §2.9.1 的通道清单：权限 `write` + `execute`、
+        // 不需人工确认、30 分钟。
+        let 目录 = tempfile::tempdir().unwrap();
+        let 通道 = 成片通道::new(
+            引擎路径 {
+                aim: PathBuf::from("/tmp"),
+                aid: PathBuf::from("/tmp"),
+                aiv: PathBuf::from("/tmp"),
+            },
+            目录.path().to_path_buf(),
+            None,
+            Arc::new(假模型(String::new())),
+        );
+        assert_eq!(通道.名称(), "aiv.render");
+        assert_eq!(通道.权限(), &["write", "execute"]);
+        assert!(!通道.需人工确认());
+        assert_eq!(通道.时限().as_secs(), 1800);
+    }
+
+    /// 一个**假装**能配音的音色。
+    ///
+    /// 只用来验「有没有音色 id」那一条路——真配音要走网络，
+    /// 单元测试里不该碰它。
+    #[derive(Debug)]
+    struct 假音色;
+
+    impl TtsAdapter for 假音色 {
+        fn provider_id(&self) -> &str {
+            "fake"
+        }
+        fn model_id(&self) -> &str {
+            "fake"
+        }
+        fn synthesize(&self, _请求: &配音请求) -> Result<配音结果, ProviderError> {
+            Err(ProviderError::Failed("假音色不真的配音".into()))
+        }
+    }
+}

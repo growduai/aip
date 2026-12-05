@@ -327,6 +327,7 @@ git commit -C <原提交>        # 保留原提交信息
 | **`cargo` 不在 PATH** | `cargo: command not found` | 工具链装在 `~/.cargo/bin`，先 `export PATH="$HOME/.cargo/bin:$PATH"`。另外桌面壳在本机**编不过**（缺 glib-2.0 ≥ 2.70 与 webkit2gtk-4.1），Rust 侧要连壳一起验，得在有桌面依赖的机器上跑 |
 | **`node_modules` 没装** | `npm run test` 报找不到 vitest | 先 `cd apps/desktop && npm ci`（约 1–2 分钟，registry 可达） |
 | 装依赖会改 `package-lock.json` | `git status` 里冒出来 | `npm ci` 不会改它；若真改了，别带进提交 |
+| **引擎仓的脚本要额外的包** | 跑 aid 的 `validate-tree.py` 报 `ModuleNotFoundError: No module named 'yaml'`；跑 aiv 的 `pyv.cli` 报 `No module named 'numpy'`（`pyv/cli.py` 的 `main()` 开头就 `from pyv import bgm`） | 那两个包**装不进 `/home/dys/.local/bin/python3.11`**（uv 管的，装了报 externally managed）。用 `VP_PYTHON` 指到一个装好了的解释器——本机已备好 `~/.local/share/vp-engine-venv/bin/python`（3.11 + PyYAML + numpy）。**缺包时报错会带上引擎的 stderr**，看那句 `ModuleNotFoundError` 就知道缺哪个 |
 
 **已知的环境偏差**：`python3.11` 跑守卫是 **730 项全通过**，
 `npm run typecheck` 干净、`npm run test` **34 个测试文件 / 318 个用例全过**。

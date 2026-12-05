@@ -1,5 +1,6 @@
 //! 应用服务：跨 Runtime 的业务编排。
 
+pub mod channels;
 pub mod chat;
 pub mod creation;
 pub mod env;

@@ -154,7 +154,10 @@ const 模型标识: &str = "skeleton-writer";
 /// 剥掉模型可能加的 markdown 代码围栏。
 ///
 /// 模型爱给 JSON 套一层 ```` ```json ````——不剥就 `from_json` 读不了。
-fn 剥围栏(文本: &str) -> &str {
+///
+/// **整个 crate 可见**：写母稿通道也要剥同一层围栏，
+/// 抄一份的话，两处的围栏口径迟早漂。
+pub(crate) fn 剥围栏(文本: &str) -> &str {
     let 去头 = 文本.trim_start();
     if !去头.starts_with("```") {
         return 文本.trim();
