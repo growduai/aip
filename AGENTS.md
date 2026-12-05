@@ -206,6 +206,7 @@ UI → Application → Domain + Runtime → Infrastructure
 | 子串关系 | `secret={}` 也是 `appsecret={}` 的子串——查 `secret` 抓不住「用了 appsecret」 |
 | 只换首次出现 | 注入时只替换文件里第一处，后面的还在，判据照样绿 |
 | 解冲突只改内容忘了删标记 | 内容全对，`<<<<<<< HEAD` 那一行还留着，GitHub 上是一段乱码——而守卫当时全绿 |
+| 注释里的同名串骗过全文搜索 | 判据搜 `unittest discover`，可 CI 文件里那句**注释**也含这串——命令删了，守卫照样绿 |
 
 **写判据时的通用教训**：全文搜会骗人。要精确定位就**截块**再查——
 守卫里已有 `取按钮块(text, 名字)` 这个先例（截 `<button>…</button>` 块），
