@@ -251,6 +251,10 @@ python3.11 tools/test_check_docs_consistency.py
 > 关键用例的名字还在不在」。因为 `python -m unittest discover -s tools`
 > 找不到用例时报的是 `Ran 0 tests` 加一个 `OK`——**绿灯**。
 > 测试文件被删掉，跑测试照样「通过」，所以「跑测试」不等于「有测试」。
+>
+> 第 86 组查的是另一半：**「有没有人跑它」**。
+> 把 CI 里那条命令删掉，测试文件照样在、照样有 25 条用例，第 85 组照样绿，
+> 而一条用例都不会执行——所以 CI 里那条 `unittest discover` 也不能删。
 
 ---
 

@@ -193,6 +193,86 @@ class 冲突标记检查(守卫夹具):
         self.assertEqual([], 报告.failures)
 
 
+class CI接线检查(守卫夹具):
+    """第 86 组判据：守卫的测试得真的在 CI 里跑。
+
+    这一组查的是「有没有人跑它」，跟第 85 组的「测试在不在」是两件事。
+    两者都绿才说明这道防线真的立着。
+    """
+
+    完整流水线 = (
+        "jobs:\n"
+        "  docs:\n"
+        "    steps:\n"
+        "      - name: 守卫脚本自己的测试\n"
+        "        run: |\n"
+        "          python -m unittest discover -s tools -p 'test_*.py' -v 2>&1 "
+        "| tee guard-tests.log\n"
+        "      - name: 上传测试日志\n"
+        "        with:\n"
+        "          path: |\n"
+        "            docs-guard.log\n"
+        "            guard-tests.log\n"
+    )
+
+    def 造CI(self, 流水线: str, 文档: str | None = "守卫脚本自己的测试：python -m unittest discover") -> None:
+        文件 = {".github/workflows/ci.yml": 流水线}
+        if 文档 is not None:
+            文件["docs/ci.md"] = 文档
+        self.造仓库(文件)
+
+    def test_完整接线放行(self) -> None:
+        self.造CI(self.完整流水线)
+        报告, 输出 = self.跑检查("check_guard_tests_run_in_ci")
+        self.assertEqual([], 报告.failures, "接线完整时不该报红")
+
+    def test_删掉命令会红(self) -> None:
+        """命令删了，注释还留着——全文搜会被注释骗过。"""
+        流水线 = self.完整流水线.replace(
+            "          python -m unittest discover -s tools -p 'test_*.py' -v 2>&1 "
+            "| tee guard-tests.log\n",
+            "",
+        )
+        流水线 = "# 守卫也跑 unittest discover，别删\n" + 流水线
+        self.造CI(流水线)
+        报告, 输出 = self.跑检查("check_guard_tests_run_in_ci")
+        self.assertTrue(报告.failures, "命令删了守卫必须报红")
+
+    def test_删掉tee会红(self) -> None:
+        """命令还在，但不 tee——跑了没留日志，等于没跑。"""
+        流水线 = self.完整流水线.replace(
+            " 2>&1 | tee guard-tests.log", ""
+        )
+        self.造CI(流水线)
+        报告, 输出 = self.跑检查("check_guard_tests_run_in_ci")
+        self.assertTrue(报告.failures, "不 tee 日志守卫必须报红")
+
+    def test_删掉上传项会红(self) -> None:
+        """日志跑出来了但没上传——事后没人看得见。"""
+        流水线 = self.完整流水线.replace("            guard-tests.log\n", "")
+        self.造CI(流水线)
+        报告, 输出 = self.跑检查("check_guard_tests_run_in_ci")
+        self.assertTrue(报告.failures, "日志没上传守卫必须报红")
+
+    def test_文档没写这道检查会红(self) -> None:
+        """文档不写，下一个人会以为它不存在。"""
+        self.造CI(self.完整流水线, 文档="文档里只字未提")
+        报告, 输出 = self.跑检查("check_guard_tests_run_in_ci")
+        self.assertTrue(报告.failures, "文档缺这道检查的说明，守卫必须报红")
+
+    def test_文档只在警告里提到命令不算(self) -> None:
+        """警告里那串命令不能顶替真正的说明。
+
+        这是写这条判据时真踩到的坑：文档里「找不到用例时报的是
+        Ran 0 tests」那段警告也含 `unittest discover`，
+        只搜命令的话，把真正的说明删掉守卫照样绿。
+        """
+        文档 = "unittest discover 找不到用例时报的是 Ran 0 tests\n"
+        self.造CI(self.完整流水线, 文档=文档)
+        报告, 输出 = self.跑检查("check_guard_tests_run_in_ci")
+        self.assertTrue(报告.failures, "只靠警告里那句命令顶替，守卫必须报红")
+
+
 class 替换字符检查(守卫夹具):
     """第 22 组判据：源码里不许有替换字符。
 

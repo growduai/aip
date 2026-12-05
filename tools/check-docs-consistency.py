@@ -4199,6 +4199,7 @@ def main() -> int:
         check_setup_guide_and_status(root, files, rep)
         check_no_conflict_markers(root, rep)
         check_guard_has_own_tests(root, rep)
+        check_guard_tests_run_in_ci(root, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -6933,6 +6934,68 @@ def check_guard_has_own_tests(root: Path, rep: Report) -> None:
             f"守卫: 测试里有「{名字}」",
             "这几条钉的是最容易悄悄坏掉的地方",
         )
+
+
+def check_guard_tests_run_in_ci(root: Path, rep: Report) -> None:
+    """守卫的测试得真的在 CI 里跑。
+
+    **为什么这条判据非得有**：第 85 组查的是「测试文件在不在、够不够多」，
+    但没查「有没有人跑它」。把 CI 里那条 `unittest discover` 删掉，
+    测试文件照样在、照样有 19 条用例，第 85 组照样绿——
+    而守卫的测试一条都不会执行。这正是「假绿灯」的另一张脸：
+    上一条守的是「测试在不在」，这一条守的是「测试跑不跑」。
+
+    查三件事：
+    - CI 的 docs job 里跑着 `unittest discover`。
+    - 跑出来的那份日志被当 artifact 上传了（跑完就丢，等于没跑）。
+    - `docs/ci.md` 写着这道检查——文档没写，下一个人会以为它不存在。
+    """
+    print("\n[86] 守卫的测试要在 CI 里真的跑起来")
+
+    工作流 = root / ".github" / "workflows" / "ci.yml"
+    if not 工作流.exists():
+        rep.check(False, "CI: 有流水线定义文件", ".github/workflows/ci.yml 不在")
+        return
+
+    内容 = 工作流.read_text(encoding="utf-8")
+
+    # 只看**命令行**，不看注释。
+    # 注释里那句「`unittest discover` 找不到用例时报的是 Ran 0 tests」
+    # 也在文件里，全文搜会被它骗过——这正是本仓库记着的那个坑
+    # （同名成员骗过全文搜索）。命令删了，注释还留着，全文搜照样绿。
+    命令行 = [
+        行.strip() for 行 in 内容.splitlines()
+        if 行.strip() and not 行.strip().startswith("#")
+    ]
+
+    rep.check(
+        any(
+            "unittest discover" in 行 and "tee guard-tests.log" in 行
+            for 行 in 命令行
+        ),
+        "CI: 跑守卫脚本自己的测试，并把日志 tee 出来",
+        "docs job 里没有「unittest discover ... | tee guard-tests.log」"
+        "——守卫的测试不会被执行，或者跑了没留日志",
+    )
+    # 上传清单里的 `guard-tests.log` 是**独占一行**的路径项，
+    # 与 tee 命令行不是同一行，所以能分开查。
+    rep.check(
+        any(行 == "guard-tests.log" for 行 in 命令行),
+        "CI: 守卫测试的日志被上传",
+        "上传清单里没有 guard-tests.log——跑完的日志没上传，等于跑完就丢",
+    )
+
+    文档 = root / "docs" / "ci.md"
+    文档内容 = 文档.read_text(encoding="utf-8") if 文档.exists() else ""
+    # 找的是**这道检查的名字**，不是 `unittest discover` 这串命令。
+    # 那串命令在文档里还出现在「找不到用例时报的是 Ran 0 tests」那段警告里，
+    # 只搜命令会把这句警告当成「文档写了这道检查」——
+    # 删掉真正的说明那一行，守卫照样绿。
+    rep.check(
+        "守卫脚本自己的测试" in 文档内容,
+        "文档: docs/ci.md 写着守卫测试这道检查",
+        "docs/ci.md 里没有这道检查的说明——下一个人会以为它不存在",
+    )
 
 
 if __name__ == "__main__":
