@@ -183,7 +183,7 @@ UI → Application → Domain + Runtime → Infrastructure
 
 改了 `kernel.md` / `ui.md` / schema，就要有对应的实现；
 改了实现，就要有对应的规范。文档一致性守卫
-（`tools/check-docs-consistency.py`，当前 **772 项检查**）两头都查。
+（`tools/check-docs-consistency.py`，当前 **777 项检查**）两头都查。
 
 **「文档先写、实现后补」分两条提交**——只要其中一条还在树上，守卫就会红。
 
@@ -335,8 +335,9 @@ git commit -C <原提交>        # 保留原提交信息
 | **`node_modules` 没装** | `npm run test` 报找不到 vitest | 先 `cd apps/desktop && npm ci`（约 1–2 分钟，registry 可达） |
 | 装依赖会改 `package-lock.json` | `git status` 里冒出来 | `npm ci` 不会改它；若真改了，别带进提交 |
 | **引擎仓的脚本要额外的包** | 跑 aid 的 `validate-tree.py` 报 `ModuleNotFoundError: No module named 'yaml'`；跑 aiv 的 `pyv.cli` 报 `No module named 'numpy'`（`pyv/cli.py` 的 `main()` 开头就 `from pyv import bgm`） | 那两个包**装不进 `/home/dys/.local/bin/python3.11`**（uv 管的，装了报 externally managed）。用 `VP_PYTHON` 指到一个装好了的解释器——本机已备好 `~/.local/share/vp-engine-venv/bin/python`（3.11 + PyYAML + numpy）。**缺包时报错会带上引擎的 stderr**，看那句 `ModuleNotFoundError` 就知道缺哪个 |
+| **CI 上没有这台机器的路径** | 用例里写死 `/home/dys/.local/bin/python3.11` 这样的路径 → 流水线上一片 FAILED（真红过一次） | 用例里**找一个真实存在的解释器**（`VP_PYTHON` → 固定路径 → PATH 上的 `python3`，版本要 ≥ 3.7），一个都没有就**跳过并说一声**。规范见 `kernel.md` §2.9.1，守卫 `check_test_interpreter_contract`（§75） |
 
-**已知的环境偏差**：`python3.11` 跑守卫是 **772 项全通过**，
+**已知的环境偏差**：`python3.11` 跑守卫是 **777 项全通过**，
 `npm run typecheck` 干净、`npm run test` **37 个测试文件 / 346 个用例全过**。
 
 ---

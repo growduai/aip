@@ -4133,6 +4133,7 @@ def main() -> int:
         check_skill_seeding_order_contract(root, files, rep)
         check_creation_skill_workflow_contract(root, files, rep)
         check_asset_protocol_contract(root, files, rep)
+        check_test_interpreter_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -4674,6 +4675,51 @@ def check_asset_protocol_contract(root: Path, files: dict[str, str], rep: Report
         "代码: Cargo.toml 的 tauri 依赖开着 protocol-asset 特性",
         "配置开了协议、特性没开，桌面壳在编译期就编不过"
         "（Tauri 的构建脚本会拿配置的允许清单对照启用的特性）",
+    )
+
+
+def check_test_interpreter_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """引擎解释器：用例里不写死路径。
+
+    **写死的路径在别人机器上不存在**——CI 上没有那台开发机的
+    `/home/dys/...`，于是「跑一个真解释器」那几条用例在流水线上真红。
+    用例要找一个真实存在的解释器，找不到就跳过并说一声。
+    """
+    print("\n[75] 引擎解释器：用例里不写死路径")
+
+    正文 = section_body(files[KERNEL], "### 2.9.1 执行器：对外做事的通道", "## 2.10")
+    rep.check(
+        "用例里不写死解释器路径" in 正文,
+        "规范: §2.9.1 写明用例里不写死解释器路径",
+        "写死的路径在别的机器上不存在——那条用例在 CI 上会红",
+    )
+    rep.check(
+        "跳过并说一声" in 正文,
+        "规范: §2.9.1 写明找不到解释器就跳过并说一声",
+        "跳过要说，不许悄悄绿",
+    )
+
+    路径 = root / "crates" / "vp-application" / "src" / "services" / "channels" / "mod.rs"
+    if not 路径.exists():
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/channels/mod.rs")
+        return
+    内容 = 路径.read_text(encoding="utf-8")
+    测试段 = 内容.split("#[cfg(test)]", 1)[-1]
+    rep.check(
+        "fn 测试解释器()" in 测试段,
+        "代码: channels 的测试模块里有找解释器的助手",
+        "没有助手，用例就只能写死路径",
+    )
+    rep.check(
+        测试段.count("缺省解释器") == 2,
+        "代码: 测试模块里只在助手与固定路径那条断言里出现缺省解释器",
+        f"出现了 {测试段.count('缺省解释器')} 次——有哪条用例还在直接用它。"
+        "那台机器的固定路径在别人机器上不存在",
+    )
+    rep.check(
+        测试段.count("测试解释器()") == 4,
+        "代码: 三条跑解释器的用例都走那个助手",
+        f"出现了 {测试段.count('测试解释器()')} 次（一个助手 + 三条用例）",
     )
 
 

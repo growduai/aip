@@ -392,10 +392,54 @@ mod tests {
         assert!(文案.contains("跑不起来"), "{文案}");
     }
 
+    /// 找一条真能跑的解释器。
+    ///
+    /// **用例里不写死路径**：CI 上没有这台机器的 `/home/dys/...`，
+    /// 写死了那条用例就红（真红过一次——流水线上一片 FAILED）。
+    /// 取法跟生产代码不一样——生产不许退回 `python3`
+    /// （引擎脚本要 3.7+，PATH 上的版本不固定），
+    /// **用例里跑的只是 `print`、`sleep` 这类小脚本**，
+    /// 找得到哪个就用哪个。
+    ///
+    /// 一个都没有就返回 `None`：那台机器没有 Python 时，
+    /// 跳过并说一声，比假装跑通强（跟 `VP_AIM_DIR` 那条用例一个路子）。
+    fn 测试解释器() -> Option<String> {
+        let mut 候选: Vec<String> = Vec::new();
+        if let Ok(路径) = std::env::var("VP_PYTHON") {
+            if !路径.trim().is_empty() {
+                候选.push(路径);
+            }
+        }
+        候选.push(缺省解释器.to_string());
+        候选.push("python3".to_string());
+        for 解释器 in 候选 {
+            // **版本要够**：引擎脚本要 3.7+，拿 3.6 跑等于测了个寂寞。
+            let 探针 = [
+                "-c",
+                "import sys; sys.exit(0 if sys.version_info >= (3, 7) else 1)",
+            ];
+            match 跑python(
+                &解释器,
+                Path::new("/tmp"),
+                &探针,
+                &[],
+                Duration::from_secs(10),
+            ) {
+                Ok(结果) if 结果.退出码 == 0 => return Some(解释器),
+                _ => continue,
+            }
+        }
+        None
+    }
+
     #[test]
     fn 跑一个真解释器能拿到退出码与输出() {
+        let Some(解释器) = 测试解释器() else {
+            eprintln!("跳过：这台机器一个能跑的解释器都没有");
+            return;
+        };
         let 结果 = 跑python(
-            缺省解释器,
+            &解释器,
             Path::new("/tmp"),
             &["-c", "print('中文输出')"],
             &[],
@@ -411,8 +455,12 @@ mod tests {
     fn 超时要中断子进程() {
         // 时限闸只校验「声明 ≤ 上限」，**不中断执行**——
         // 真正的中断是通道自己的责任，就在这儿。
+        let Some(解释器) = 测试解释器() else {
+            eprintln!("跳过：这台机器一个能跑的解释器都没有");
+            return;
+        };
         let 错 = 跑python(
-            缺省解释器,
+            &解释器,
             Path::new("/tmp"),
             &["-c", "import time; time.sleep(30)"],
             &[],
@@ -430,8 +478,12 @@ mod tests {
         // Rust 的 `ExitStatus::code()` 在被信号杀掉时返回 `None`——
         // **不是** `Some(0)`。平台把它约定成 -1，
         // 这样「被信号杀了」与「引擎报了 0」分得开。
+        let Some(解释器) = 测试解释器() else {
+            eprintln!("跳过：这台机器一个能跑的解释器都没有");
+            return;
+        };
         let 结果 = 跑python(
-            缺省解释器,
+            &解释器,
             Path::new("/tmp"),
             &["-c", "import os, signal; os.kill(os.getpid(), signal.SIGKILL)"],
             &[],
