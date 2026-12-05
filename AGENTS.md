@@ -336,6 +336,7 @@ git commit -C <原提交>        # 保留原提交信息
 | 装依赖会改 `package-lock.json` | `git status` 里冒出来 | `npm ci` 不会改它；若真改了，别带进提交 |
 | **引擎仓的脚本要额外的包** | 跑 aid 的 `validate-tree.py` 报 `ModuleNotFoundError: No module named 'yaml'`；跑 aiv 的 `pyv.cli` 报 `No module named 'numpy'`（`pyv/cli.py` 的 `main()` 开头就 `from pyv import bgm`） | 那两个包**装不进 `/home/dys/.local/bin/python3.11`**（uv 管的，装了报 externally managed）。用 `VP_PYTHON` 指到一个装好了的解释器——本机已备好 `~/.local/share/vp-engine-venv/bin/python`（3.11 + PyYAML + numpy）。**缺包时报错会带上引擎的 stderr**，看那句 `ModuleNotFoundError` 就知道缺哪个 |
 | **CI 上没有这台机器的路径** | 用例里写死 `/home/dys/.local/bin/python3.11` 这样的路径 → 流水线上一片 FAILED（真红过一次） | 用例里**找一个真实存在的解释器**（`VP_PYTHON` → 固定路径 → PATH 上的 `python3`，版本要 ≥ 3.7），一个都没有就**跳过并说一声**。规范见 `kernel.md` §2.9.1，守卫 `check_test_interpreter_contract`（§75） |
+| **CI 的 clippy 用 stable，抓得比 1.91 细** | 本机 `cargo +1.91.0 clippy` 报 0 警告，CI（stable = 1.100）却抓出 `unnecessary_sort_by` | 自检跟 CI 走同一个工具链：`cargo clippy --workspace --all-targets`（默认 stable 就是 CI 用的那个）。`+1.91.0` 只在要复现旧行为时用 |
 
 **已知的环境偏差**：`python3.11` 跑守卫是 **777 项全通过**，
 `npm run typecheck` 干净、`npm run test` **37 个测试文件 / 346 个用例全过**。

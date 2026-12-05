@@ -77,7 +77,7 @@ impl 配音请求 {
     /// 先替换短的会把长的改坏（短的先命中，长的就没机会了）。
     pub fn 替换后的文本(&self) -> String {
         let mut 规则: Vec<(&String, &String)> = self.pronunciation.iter().collect();
-        规则.sort_by(|左, 右| 右.0.chars().count().cmp(&左.0.chars().count()));
+        规则.sort_by_key(|左| std::cmp::Reverse(左.0.chars().count()));
         let mut 文本 = self.text.clone();
         for (从, 到) in 规则 {
             文本 = 替换成词(&文本, 从, 到);
