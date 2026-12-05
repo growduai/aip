@@ -3473,6 +3473,55 @@ def 取函数体(文本: str, 标记: str) -> str:
     return 尾
 
 
+def 取顶层块(文本: str, 标记: str) -> str:
+    """截取某个**顶层**项的文本（到下一个顶层项为止）。
+
+    `取函数体` 只认四格缩进——那是 `impl` 里方法的缩进。
+    顶层的 `pub fn` 用它截，截不准就会一路吞到文件末尾：
+    后面函数的注释被算进来，检查也就跟着骗人
+    （§5.2：全文搜会骗人，要精确定位就截块再查）。
+    """
+    起点 = 文本.find(标记)
+    if 起点 < 0:
+        return ""
+    尾 = 文本[起点:]
+    最短 = len(尾)
+    for 前缀 in (
+        "\npub fn ",
+        "\nfn ",
+        "\nimpl ",
+        "\nstruct ",
+        "\nenum ",
+        "\nconst ",
+        "\nstatic ",
+        "\nuse ",
+        "\nmod ",
+        "\n#[",
+    ):
+        位置 = 尾.find(前缀, 1)
+        if 位置 > 0:
+            最短 = min(最短, 位置)
+    return 尾[:最短]
+
+
+def 取函数体按缩进(文本: str, 标记: str, 缩进: int) -> str:
+    """截取某个函数的文本（到下一个**同缩进**的函数为止）。
+
+    前端的函数写在组件里，缩进是两格——按两格截才截得准。
+    """
+    起点 = 文本.find(标记)
+    if 起点 < 0:
+        return ""
+    尾 = 文本[起点:]
+    前缀 = "\n" + " " * 缩进
+    最短 = len(尾)
+    for 词 in ("async function ", "function "):
+        位置 = 尾.find(前缀 + 词, 1)
+        if 位置 > 0:
+            最短 = min(最短, 位置)
+    return 尾[:最短]
+
+
 def check_memory_extraction_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """记忆自动提取：规范、规则、运行时、命令与界面都要接上。
 
@@ -4146,6 +4195,7 @@ def main() -> int:
         check_identity_export_contract(root, files, rep)
         check_tool_quota(root, files, rep)
         check_user_tools(root, files, rep)
+        check_local_model(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -6253,6 +6303,399 @@ def check_user_tools(root: Path, files: dict[str, str], rep: Report) -> None:
 
 
 
+
+def check_local_model(root: Path, files: dict[str, str], rep: Report) -> None:
+    """本地模型链路：不要密钥、本地优先、模型列表是真发请求。
+
+    依据 `kernel.md` §2.13 与 `ui.md` §4.8「本地模型」。
+
+    盯五件事：
+    - **本地供应方不要密钥**：本机推理服务默认没有密钥。
+      「拿不到密钥就退回 mock」这条对它不成立。
+    - **本地优先**：本地供应方启用且选了模型，就用它。
+    - **模型列表是真发请求**：查的是代码里有没有 `GET {基址}/models`
+      这一次调用，不是查一句文案。
+    - **发不出去就报错**：不返回空列表、不退回 mock。
+    - **界面那四条都在**：地址 / 模型列表 / 状态检查 / 选用模型。
+
+    外加一条分工：**档案由应用层建，标识只有后端一份**——
+    界面只报「选了哪个模型」。两边各写一份，早晚对不上。
+    """
+    print("\n[82] 本地模型链路")
+
+    正文 = section_body(files[KERNEL], "## 2.13 本地模型链路", "# 3. 核心设计架构")
+    rep.check(
+        len(正文) > 0,
+        "规范: kernel.md 有「本地模型链路」一节",
+        "本地供应方的规矩得写进领域 SSOT",
+    )
+    rep.check(
+        "本地供应方不要密钥" in 正文,
+        "规范: §2.13 写明本地供应方不要密钥",
+        "本机推理服务默认没有密钥——这是协议形状决定的",
+    )
+    rep.check(
+        "没有密钥就不发认证头" in 正文,
+        "规范: §2.13 写明没有密钥就不发认证头",
+        "发一个空的认证头只会让本机服务多问一句「你是谁」",
+    )
+    rep.check(
+        "没选模型就不启用" in 正文,
+        "规范: §2.13 写明没选模型就不启用",
+        "拿一个猜的模型名去调，只会得到一句看不懂的「没这个模型」",
+    )
+    rep.check(
+        "本地优先" in 正文,
+        "规范: §2.13 写明供应方选择本地优先",
+        "本机跑得快、不花钱、不外发",
+    )
+    rep.check(
+        "模型列表与状态检查真的发请求" in 正文,
+        "规范: §2.13 写明模型列表与状态检查真的发请求",
+        "界面上那串模型名得是服务自己报的",
+    )
+    rep.check(
+        "不返回一个空的冒充" in 正文,
+        "规范: §2.13 写明发不出去就报错不返回空列表",
+        "拿一个空数组冒充「服务上就这些模型」就是假话",
+    )
+    rep.check(
+        "不与本机 mock 的 `local` 撞" in 正文,
+        "规范: §2.13 写明供应方标识不与本机 mock 撞",
+        "两个都叫 local，产物溯源里「用了哪个供应方」就分不清了",
+    )
+    rep.check(
+        "档案由应用层建" in 正文,
+        "规范: §2.13 写明模型档案由应用层建",
+        "两边各写一份，早晚对不上",
+    )
+    rep.check(
+        "供应方标识只有后端一份" in 正文,
+        "规范: §2.13 写明供应方标识只有后端一份",
+        "前端不自己写死这个标识",
+    )
+
+    # 供应方适配器：本地供应方与它发请求的那一处。
+    适配器 = root / "crates" / "vp-provider" / "src" / "openai.rs"
+    if 适配器.exists():
+        适配器内容 = 适配器.read_text(encoding="utf-8")
+        rep.check(
+            'pub const LOCAL_PROVIDER_ID: &str = "local-openai";' in 适配器内容,
+            "代码: 本地供应方标识是 local-openai",
+            "标识只有后端一份：前端不自己写死",
+        )
+        rep.check(
+            "pub fn new(" in 适配器内容 and "pub fn with_key(" in 适配器内容,
+            "代码: 适配器有不要密钥与带密钥两个入口",
+            "本机服务默认没有密钥——得有一个不配密钥的建法",
+        )
+        rep.check(
+            "api_key: Option<String>" in 适配器内容,
+            "代码: 密钥是可选的",
+            "可选才谈得上「没有密钥就不发认证头」",
+        )
+        rep.check(
+            "None => 请求.call()" in 适配器内容,
+            "代码: 没有密钥时那个分支不发认证头",
+            "发一个空的认证头只是让本机服务多问一句「你是谁」",
+        )
+        rep.check(
+            'self.发get("/models")' in 适配器内容,
+            "代码: 模型列表真的发 GET {基址}/models",
+            "查的是这一次调用，不是查一句文案",
+        )
+        rep.check(
+            'format!("{}/chat/completions", self.base_url)' in 适配器内容,
+            "代码: 对话走 {基址}/chat/completions",
+            "本机服务走 OpenAI 兼容协议",
+        )
+        rep.check(
+            "连不上模型服务（{地址}）" in 适配器内容,
+            "代码: 端点不通时报错里带着那个地址",
+            "发不出去就说发不出去，得说得清是哪个地址",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-provider/src/openai.rs")
+
+    # 应用层：模型列表与状态检查真的走适配器。
+    服务 = root / "crates" / "vp-application" / "src" / "services" / "settings.rs"
+    if 服务.exists():
+        服务内容 = 服务.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 本地模型列表" in 服务内容 and "供应方.模型列表()" in 服务内容,
+            "代码: 模型列表走适配器的那一次请求",
+            "自己编一个列表就是拿假话充数",
+        )
+        rep.check(
+            "pub fn 本地模型状态" in 服务内容
+            and "reachable: true" in 服务内容
+            and "reachable: false" in 服务内容,
+            "代码: 状态检查给出连上与连不上两种结论",
+            "「看着正常」不算结论",
+        )
+        rep.check(
+            "LocalModelNoEndpoint" in 服务内容,
+            "代码: 没配地址就说没配",
+            "不是一个猜的地址",
+        )
+        rep.check(
+            "pub fn 选用本地模型(&self, 模型: &str)" in 服务内容
+            and "LOCAL_PROVIDER_ID" in 服务内容
+            and "save_model_profile" in 服务内容,
+            "代码: 选用本地模型的档案在应用层建",
+            "界面自己拼一份，拼歪了就是界面选的模型与后端跑的不是同一个",
+        )
+        rep.check(
+            "pub fn 本地模型档案标识" in 服务内容
+            and 'format!("{LOCAL_PROVIDER_ID}-{模型}")' in 服务内容,
+            "代码: 档案标识的规矩只有一处写",
+            "各写一份就等着两边慢慢长歪",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/settings.rs")
+
+    # 应用层命令层：业务规则住在这一层，不在桌面壳里。
+    命令层 = root / "crates" / "vp-application" / "src" / "commands" / "settings.rs"
+    if 命令层.exists():
+        命令层内容 = 命令层.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 选用本地模型(&self, 模型: &str)" in 命令层内容
+            and "选用本地模型(模型)" in 命令层内容,
+            "代码: 命令层有选用本地模型这一条",
+            "业务规则住命令层，不在桌面壳里（§3.1）",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/settings.rs")
+
+    # 壳层：供应方选择——本地优先、不要密钥。
+    供应方 = root / "apps" / "desktop" / "src-tauri" / "src" / "provider.rs"
+    if 供应方.exists():
+        供应方内容 = 供应方.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 解析本地供应方参数" in 供应方内容,
+            "代码: 壳层有本地供应方的解析口",
+        )
+        解析体 = 取顶层块(供应方内容, "pub fn 解析本地供应方参数")
+        rep.check(
+            "密钥" not in 解析体,
+            "代码: 本地供应方的解析不问密钥",
+            "本机推理服务默认没有密钥——问了就等于启用不了",
+        )
+        rep.check(
+            "LOCAL_PROVIDER_ID" in 解析体,
+            "代码: 本地供应方的解析认的是那个标识",
+        )
+        选择体 = 取顶层块(供应方内容, "pub fn 选文本供应方从")
+        rep.check(
+            "解析本地供应方参数(settings)" in 选择体
+            and 选择体.find("解析本地供应方参数") < 选择体.find("解析供应方参数("),
+            "代码: 选供应方时本地优先",
+            "本地跑得快、不花钱、不外发",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/provider.rs")
+
+    # 前端：标识只有后端一份；调用都在。
+    前端服务 = root / "apps" / "desktop" / "src" / "services" / "settings.ts"
+    if 前端服务.exists():
+        前端内容 = 前端服务.read_text(encoding="utf-8")
+        rep.check(
+            "export const 本地供应方标识" not in 前端内容,
+            "前端: 本地供应方标识不在前端自己写一份",
+            "两边各写一份，拼歪了就是界面选的模型与后端跑的不是同一个",
+        )
+        for 函数 in (
+            "export async function fetchLocalModelEndpoint(",
+            "export async function saveLocalModelEndpoint(",
+            "export async function listLocalModels(",
+            "export async function checkLocalModel(",
+            "export async function selectLocalModel(",
+        ):
+            rep.check(函数 in 前端内容, f"前端: 有 {函数.split('(')[0].split()[-1]} 的调用")
+        rep.check(
+            "contract.commands.localModelSelect" in 前端内容,
+            "前端: 选用本地模型走契约里的命令",
+            "界面上选的模型得真的存下去",
+        )
+    else:
+        rep.check(False, "前端: 存在 apps/desktop/src/services/settings.ts")
+
+    # 前端：生产代码里不出现本地供应方标识的字面量。
+    前端源码 = root / "apps" / "desktop" / "src"
+    if 前端源码.exists():
+        抄了标识的 = []
+        for 路径 in sorted(前端源码.rglob("*.ts")) + sorted(前端源码.rglob("*.tsx")):
+            if 路径.name.endswith(".test.ts") or 路径.name.endswith(".test.tsx"):
+                continue
+            if "'local-openai'" in 路径.read_text(encoding="utf-8"):
+                抄了标识的.append(路径.relative_to(root).as_posix())
+        rep.check(
+            not 抄了标识的,
+            "前端: 生产代码里不写死本地供应方标识",
+            f"标识只有后端一份：{抄了标识的}",
+        )
+    else:
+        rep.check(False, "前端: 存在 apps/desktop/src")
+
+    契约 = root / "apps" / "desktop" / "contract" / "settings.json"
+    if 契约.exists():
+        契约文本 = 契约.read_text(encoding="utf-8")
+        for 命令 in (
+            "local_model_get_endpoint",
+            "local_model_save_endpoint",
+            "local_model_list",
+            "local_model_status",
+            "local_model_select",
+        ):
+            rep.check(命令 in 契约文本, f"契约: settings.json 里有 {命令}")
+    else:
+        rep.check(False, "契约: 存在 apps/desktop/contract/settings.json")
+
+    # 壳层：选用本地模型这一条也在（薄壳 + 可测的 `_of` 变体）。
+    壳设置 = root / "apps" / "desktop" / "src-tauri" / "src" / "settings.rs"
+    if 壳设置.exists():
+        壳设置内容 = 壳设置.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn local_model_select(" in 壳设置内容
+            and "pub fn local_model_select_of(" in 壳设置内容,
+            "代码: 壳层有选用本地模型的薄壳与可测的变体",
+            "每个命令分两层：薄壳取状态，`_of` 才是逻辑",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/settings.rs")
+
+    壳 = root / "apps" / "desktop" / "src-tauri" / "src" / "lib.rs"
+    if 壳.exists():
+        壳内容 = 壳.read_text(encoding="utf-8")
+        for 命令 in (
+            "settings::local_model_get_endpoint",
+            "settings::local_model_save_endpoint",
+            "settings::local_model_list",
+            "settings::local_model_status",
+            "settings::local_model_select",
+        ):
+            rep.check(命令 in 壳内容, f"壳: 注册了 {命令}")
+    else:
+        rep.check(False, "壳: 存在 apps/desktop/src-tauri/src/lib.rs")
+
+    # 界面：四条都在，且没有密钥那一项。
+    设置页 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
+    if 设置页.exists():
+        设置页内容 = 设置页.read_text(encoding="utf-8")
+        for 标记 in ("本地模型地址", "读模型列表", "状态检查", "用它"):
+            rep.check(标记 in 设置页内容, f"界面: 设置页有「{标记}」")
+        rep.check(
+            "listLocalModels(" in 设置页内容 and "checkLocalModel(" in 设置页内容,
+            "界面: 列表与状态走的是后端的调用",
+            "界面上的结论得有后台依据（§9.1）",
+        )
+        选用体 = 取函数体按缩进(设置页内容, "async function 选用本地模型", 2)
+        rep.check(
+            "selectLocalModel(" in 选用体,
+            "界面: 选模型走的是后端那条命令",
+            "本地供应方要知道跑哪个模型，靠的就是这份档案",
+        )
+        rep.check(
+            "saveModelProfile(" not in 选用体
+            and "model_profile_id" not in 选用体
+            and "provider_id" not in 选用体,
+            "界面: 选模型时界面自己不拼档案",
+            "界面拼一份就多一份可能拼歪的规矩",
+        )
+    else:
+        rep.check(False, "界面: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
+
+    界面规范 = files.get(UI, "")
+    本地节 = section_body(界面规范, "### 本地模型", "### 语音配置")
+    rep.check(
+        len(本地节) > 0,
+        "规范: ui.md 设置页有「本地模型」这一块",
+    )
+    for 标记 in ("地址", "模型列表", "状态检查", "选用模型"):
+        rep.check(标记 in 本地节, f"规范: ui.md 写明本地模型有「{标记}」")
+    rep.check(
+        "没有密钥这一项" in 本地节,
+        "规范: ui.md 写明本地模型没有密钥这一项",
+        "本机服务默认没有密钥",
+    )
+    rep.check(
+        "不拿一个空列表冒充" in 本地节,
+        "规范: ui.md 写明发不出去就报错",
+        "拿一个空列表冒充「服务上就这些模型」就是假话",
+    )
+    rep.check(
+        "档案由后端建" in 本地节,
+        "规范: ui.md 写明选模型时档案由后端建",
+        "界面自己拼一份，拼歪了就是界面选的模型与后端跑的不是同一个",
+    )
+
+    # 用例：钉住行为的用例得在。
+    for 路径, 名字列表 in (
+        (
+            root / "crates" / "vp-provider" / "tests" / "openai.rs",
+            [
+                "模型列表是真的发请求读出来的",
+                "对话能走通",
+                "本地供应方不要密钥",
+                "端点不通时如实报错不退回mock",
+                "本地供应方标识不与mock撞",
+            ],
+        ),
+        (
+            root / "crates" / "vp-application" / "tests" / "local_model.rs",
+            [
+                "地址填进去存得下来读得回来",
+                "模型列表是真的发请求读出来的",
+                "端点不通时如实报错不静默",
+                "状态检查说清楚连上了没有",
+                "连不上时状态检查说不通",
+                "没配地址就说没配",
+                "选了模型就存成本地供应方的模型档案",
+                "没选模型就存不下档案",
+                "没配地址就选不了模型",
+            ],
+        ),
+        (
+            root / "apps" / "desktop" / "src-tauri" / "tests" / "provider_selection.rs",
+            [
+                "本地供应方启用时优先用本地",
+                "本地供应方不借密钥",
+                "本地供应方没选模型就不启用",
+                "本地供应方停用时不用它",
+                "后选的模型压过先选的",
+            ],
+        ),
+    ):
+        if 路径.exists():
+            用例内容 = 路径.read_text(encoding="utf-8")
+            for 名字 in 名字列表:
+                rep.check(
+                    f"fn {名字}(" in 用例内容,
+                    f"用例: {路径.name} 有用例钉住「{名字}」",
+                    "盯的是用例函数名——注释里提到不算数",
+                )
+        else:
+            rep.check(False, f"用例: 存在 {路径.relative_to(root)}")
+
+    前端用例 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.test.tsx"
+    if 前端用例.exists():
+        前端用例内容 = 前端用例.read_text(encoding="utf-8")
+        for 名字 in (
+            "本地模型地址能存下去",
+            "本地供应方不填密钥",
+            "模型列表是后端读出来的",
+            "读不到模型清单时如实报错",
+            "状态检查说清楚连上了没有",
+            "选了模型就请后端存成本地供应方的模型档案",
+            "存不下来的档案就说存不下来",
+        ):
+            rep.check(
+                f"it('{名字}'" in 前端用例内容,
+                f"用例: SettingsPage.test.tsx 有用例钉住「{名字}」",
+                "盯的是用例名——注释里提到不算数",
+            )
+    else:
+        rep.check(False, "用例: 存在 apps/desktop/src/pages/settings/SettingsPage.test.tsx")
 
 if __name__ == "__main__":
     sys.exit(main())

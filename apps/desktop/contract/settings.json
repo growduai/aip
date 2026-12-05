@@ -8,7 +8,12 @@
     "listCapabilityConfigs": "list_capability_configs",
     "getCapabilityConfig": "get_capability_config",
     "setCapabilitySwitch": "set_capability_switch",
-    "listInstancePaths": "list_instance_paths"
+    "listInstancePaths": "list_instance_paths",
+    "localModelGetEndpoint": "local_model_get_endpoint",
+    "localModelSaveEndpoint": "local_model_save_endpoint",
+    "localModelList": "local_model_list",
+    "localModelStatus": "local_model_status",
+    "localModelSelect": "local_model_select"
   },
   "capabilities": ["knowledge_verification", "privacy"]
 }

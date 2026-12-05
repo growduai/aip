@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import {
+  checkLocalModel,
+  fetchLocalModelEndpoint,
   getCapabilityConfig,
   listInstancePaths,
+  listLocalModels,
   listModelProfiles,
   listProviderConfigs,
+  saveLocalModelEndpoint,
   saveModelProfile,
   saveProviderConfig,
+  selectLocalModel,
   setCapabilitySwitch,
   type InstancePaths,
 } from '../../services/settings';
@@ -53,6 +58,7 @@ import type {
   ProviderKind,
   SkillVersion,
   ToolVersion,
+  本地模型状态,
 } from '../../services/model';
 
 /**
@@ -185,6 +191,23 @@ export function SettingsPage() {
   /** 体检结果：没点过就是空。 */
   const [引擎体检, set引擎体检] = useState<EngineCheckReport | null>(null);
 
+  /**
+   * 本地模型地址的表单值。
+   *
+   * **单独一份，不跟着刷新走**：刷新是为了更新读回来的数据，
+   * 而用户正在填的地址不能被刷新冲掉（跟引擎表单一个道理）。
+   */
+  const [本地地址, set本地地址] = useState('');
+  /**
+   * 本机服务上的模型清单。
+   *
+   * **后端真的发请求读出来的**：发不出去就报错，
+   * 不会拿一个空数组冒充「服务上就这些模型」（`kernel.md` §9.1）。
+   */
+  const [本地模型清单, set本地模型清单] = useState<string[]>([]);
+  /** 本地模型的状态：探活的结果。没点过就是空。 */
+  const [本地状态, set本地状态] = useState<本地模型状态 | null>(null);
+
   const [新供应方标识, set新供应方标识] = useState('');
   const [新供应方显示名, set新供应方显示名] = useState('');
   const [新供应方种类, set新供应方种类] = useState<ProviderKind>('llm');
@@ -224,6 +247,11 @@ export function SettingsPage() {
         await 加载引擎();
       } catch (错误) {
         setNotice(`读取引擎配置失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+      }
+      try {
+        await 加载本地地址();
+      } catch (错误) {
+        setNotice(`读取本地模型地址失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
       }
     })();
   }, [刷新]);
@@ -282,6 +310,69 @@ export function SettingsPage() {
     } catch (错误) {
       setNotice(`体检跑不起来：${错误 instanceof Error ? 错误.message : String(错误)}`);
     }
+  }
+
+  /**
+   * 读本地模型地址。
+   *
+   * **单独加载，不跟着刷新走**：刷新是为了更新读回来的数据，
+   * 而用户正在填的地址不能被刷新冲掉（跟引擎表单一个道理）。
+   */
+  async function 加载本地地址() {
+    set本地地址(await fetchLocalModelEndpoint());
+  }
+
+  /**
+   * 存本地模型地址。
+   *
+   * **只存地址**：本机推理服务默认没有密钥，这一栏没有密钥可填
+   * （`kernel.md` §5.4）。
+   */
+  async function 保存本地地址() {
+    await 执行(() => saveLocalModelEndpoint(本地地址.trim()), '本地模型地址已保存');
+  }
+
+  /**
+   * 读本机服务上的模型清单。
+   *
+   * **后端是真的发请求**：发不出去就报错，
+   * 不拿一个空清单冒充「服务上就这些模型」（`kernel.md` §9.1）。
+   */
+  async function 读本地模型清单() {
+    setNotice('');
+    try {
+      set本地模型清单(await listLocalModels());
+    } catch (错误) {
+      set本地模型清单([]);
+      setNotice(`读不到模型清单：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
+  }
+
+  /**
+   * 本地模型的状态检查。
+   *
+   * **真的去连一下**：连上了说连上了，连不上说连不上。
+   */
+  async function 检查本地模型() {
+    setNotice('');
+    try {
+      set本地状态(await checkLocalModel());
+    } catch (错误) {
+      set本地状态(null);
+      setNotice(`状态检查跑不起来：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
+  }
+
+  /**
+   * 选用本机服务上的一个模型。
+   *
+   * **存成模型档案**：本地供应方要知道跑哪个模型，
+   * 靠的就是这份档案——没存档案它就不启用（`kernel.md` §11.2）。
+   *
+   * **档案由后端建**：这里只报「选了哪个模型」。
+   */
+  async function 选用本地模型(模型: string) {
+    await 执行(() => selectLocalModel(模型), `已选用模型 ${模型}`);
   }
 
   async function 执行(action: () => Promise<unknown>, 成功提示?: string) {
@@ -722,6 +813,52 @@ export function SettingsPage() {
           </div>
 
           <h3 className="settings-subtitle">本地模型</h3>
+          <p className="settings-note">
+            本机推理服务（Ollama / vLLM / LM Studio）走 OpenAI 兼容协议：
+            地址填到 <code>/v1</code> 那一层，比如 <code>http://127.0.0.1:11434/v1</code>。
+            <strong>本机服务默认没有密钥</strong>，所以这里不填密钥。
+          </p>
+          <div className="settings-form">
+            <label htmlFor="settings-local-endpoint">本地模型地址</label>
+            <input
+              id="settings-local-endpoint"
+              value={本地地址}
+              onChange={(event) => set本地地址(event.target.value)}
+            />
+            <button type="button" onClick={() => void 保存本地地址()}>
+              保存地址
+            </button>
+            <button type="button" onClick={() => void 读本地模型清单()}>
+              读模型列表
+            </button>
+            <button type="button" onClick={() => void 检查本地模型()}>
+              状态检查
+            </button>
+          </div>
+          {本地状态 !== null && (
+            <p className="settings-note">
+              {本地状态.reachable
+                ? `连上了：${本地状态.endpoint}（${本地状态.detail}）`
+                : `连不上：${本地状态.endpoint} —— ${本地状态.detail}`}
+            </p>
+          )}
+          {本地模型清单.length > 0 && (
+            <ul className="settings-profile-list">
+              {本地模型清单.map((模型) => (
+                <li key={模型}>
+                  {模型}{' '}
+                  <button type="button" onClick={() => void 选用本地模型(模型)}>
+                    用它
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="settings-note">
+            模型列表与状态检查<strong>是真的发请求</strong>：
+            发不出去就报连不上，不会拿一个空列表冒充「服务上就这些模型」。
+            选了模型之后本地供应方才启用——本机跑得快，也不用密钥。
+          </p>
           <ul className="settings-profile-list">
             {本机供应方.map((provider) => (
               <li key={provider.provider_id}>
@@ -729,9 +866,6 @@ export function SettingsPage() {
               </li>
             ))}
           </ul>
-          <p className="settings-note">
-            模型列表与状态检查尚未接入：要等真实供应方适配器连上才谈得上探活。
-          </p>
 
           <h3 className="settings-subtitle">语音配置</h3>
           <ul className="settings-profile-list">

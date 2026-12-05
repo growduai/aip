@@ -21,6 +21,7 @@ use vp_domain::ports::SettingsRepository;
 use vp_provider::adapter::ModelAdapter;
 use vp_provider::embedding::{EmbeddingAdapter, LocalEmbedding, MiniMaxEmbedding};
 use vp_provider::minimax::{协议形状, MiniMaxProvider, MINIMAX_DEFAULT_MODEL_ID};
+use vp_provider::openai::{OpenAiProvider, LOCAL_PROVIDER_ID};
 use vp_provider::rerank::{MiniMaxRerank, RerankAdapter};
 use vp_provider::MockProvider;
 use vp_storage::repository::OwnedSettingsRepository;
@@ -137,7 +138,51 @@ pub fn 解析供应方参数(
     Some(供应方参数 { 端点, 密钥, 模型 })
 }
 
+/// 本地供应方的参数：地址与模型。
+#[derive(Debug, Clone, PartialEq)]
+pub struct 本地供应方参数 {
+    /// 端点基址。
+    pub 端点: String,
+    /// 模型标识。
+    pub 模型: String,
+}
+
+/// 解析本地供应方参数。
+///
+/// **本机推理服务默认没有密钥**：所以这里只问地址与模型，
+/// 不问密钥——「拿不到密钥就退回 mock」这条对本地供应方不成立。
+///
+/// **没选模型就不启用**：拿一个猜的模型名去调，只会得到一句
+/// 看不懂的「没这个模型」，不如不启用。
+pub fn 解析本地供应方参数(settings: &OwnedSettingsRepository) -> Option<本地供应方参数> {
+    let 配置 = settings.load_provider(LOCAL_PROVIDER_ID).ok().flatten()?;
+    if !配置.enabled {
+        return None;
+    }
+    let 端点 = 配置.endpoint.clone().filter(|值| !值.trim().is_empty())?;
+    let 模型 = 选本地模型(settings)?;
+    Some(本地供应方参数 { 端点, 模型 })
+}
+
+/// 本地供应方用哪个模型：模型档案里最近动过的那个。
+///
+/// **取最近更新的那份**：界面上「用它」是逐个模型给的，
+/// 用户后选的要压过先选的——按标识排序取第一个会拿到先选的那个
+/// （仓储是按 `model_id` 排序给的）。
+fn 选本地模型(settings: &OwnedSettingsRepository) -> Option<String> {
+    let 档案列表 = settings.list_model_profiles(Some(LOCAL_PROVIDER_ID)).ok()?;
+    档案列表
+        .into_iter()
+        .filter(|档案| !档案.model_id.trim().is_empty())
+        .max_by_key(|档案| 档案.updated_at)
+        .map(|档案| 档案.model_id)
+}
+
 /// 选文本供应方（取值口显式给出）。
+///
+/// **本地供应方优先**：本机推理服务默认没有密钥，
+/// 「拿不到端点或密钥就退回 mock」这条对它不成立。
+/// 本地供应方启用、也选了模型，就用它。
 ///
 /// 拿不到端点或密钥就退回本地 mock：宁可本机跑，不要拿一个猜的
 /// 密钥去调远程——那只会得到一串看不懂的 401。
@@ -146,6 +191,15 @@ pub fn 选文本供应方从(
     环境: &环境取值,
     凭据: &凭据,
 ) -> Box<dyn ModelAdapter> {
+    if let Some(本地) = 解析本地供应方参数(settings) {
+        // 地址非空才走到这里，所以建供应方不会失败。
+        // **建成了就不退回 mock**：端点通不通是请求时候的事，
+        // 到时候如实报错，不静默换一个供应方。
+        if let Ok(供应方) = OpenAiProvider::new(本地.端点, 本地.模型) {
+            return Box::new(供应方);
+        }
+    }
+
     let 配置 = settings
         .load_provider(MINIMAX_PROVIDER_ID)
         .ok()

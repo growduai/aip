@@ -27,7 +27,11 @@ use vp_domain::artifact::Modality;
 
 use crate::adapter::{
     GenerationRequest, GenerationResponse, ModelAdapter, ModelDescriptor, ProviderError, Usage,
+    拼输入, 取参数, 空内容的说法,
 };
+// OpenAI 形状的请求体与响应体在 `openai` 那一层：
+// **同一套形状不抄两份**——抄一份就等着两边慢慢长歪。
+use crate::openai::{OpenAi请求体, OpenAi响应};
 
 /// 供应方标识。
 pub const MINIMAX_PROVIDER_ID: &str = "minimax";
@@ -293,54 +297,6 @@ impl ModelAdapter for MiniMaxProvider {
     }
 }
 
-/// 把请求里的用户输入与上下文拼成一段。
-fn 拼输入(request: &GenerationRequest) -> String {
-    let mut 上下文 = request.user_prompt.clone();
-    if !request.context.is_empty() {
-        上下文.push('\n');
-        上下文.push_str(&request.context.join("\n"));
-    }
-    上下文
-}
-
-/// 最大长度与温度。
-/// 取参数：长度上限与温度。
-///
-/// **长度上限要给思考留出余量**：MiniMax-M3.1-Flash 是思考型模型，
-/// 思考过程（`reasoning_content`）算在 `max_tokens` 里。给 2048 时，
-/// 稍复杂的问题就会把预算全花在思考上，正文被截断成空
-/// （`finish_reason=length`），供应方看起来像「什么都没说」。
-/// 实测：同样一题 2048 截断、8192 能答完（思考 ~2500 + 正文 ~600）。
-fn 取参数(request: &GenerationRequest) -> (u64, Option<f64>) {
-    let 参数 = &request.parameters;
-    let 最大长度 = 参数
-        .get("max_tokens")
-        .and_then(|值| 值.parse::<u64>().ok())
-        .unwrap_or(8192);
-    let 温度 = 参数.get("temperature").and_then(|值| 值.parse::<f64>().ok());
-    (最大长度, 温度)
-}
-
-/// 空内容时给一句能据此行动的话，而不是「空内容」三个字。
-///
-/// 思考型模型被 max_tokens 截断是最常见的一种：正文空，但思考过程很长。
-/// 这种情况要直说「调大 max_tokens」，否则排查的人只能盯着空错误发呆。
-fn 空内容的说法(finish_reason: Option<&str>, 思考长度: usize, 原文: &str) -> String {
-    let 结束 = finish_reason.unwrap_or("（供应方没给）");
-    let 原因 = if 思考长度 > 0 {
-        format!(
-            "模型把长度预算花在思考过程上就截断了（思考 {思考长度} 字），没来得及给最终答案；\
-             调大 max_tokens 再试"
-        )
-    } else {
-        "供应方没给出正文".to_string()
-    };
-    format!(
-        "供应方返回了空内容（finish_reason={结束}）：{原因}。原文前 800 字：{}",
-        原文.chars().take(800).collect::<String>()
-    )
-}
-
 /// Anthropic 形状的请求体。
 #[derive(Debug, Serialize)]
 struct Anthropic请求体 {
@@ -403,100 +359,6 @@ struct Anthropic用量 {
     input_tokens: u32,
     #[serde(default)]
     output_tokens: u32,
-}
-
-/// OpenAI 形状的请求体。
-///
-/// 系统提示是**一条 role=system 的消息**，不是顶层字段——
-/// OpenAI 的 chat completions 没有顶层 system。
-#[derive(Debug, Serialize)]
-struct OpenAi请求体 {
-    model: String,
-    max_tokens: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    temperature: Option<f64>,
-    messages: Vec<OpenAi消息>,
-}
-
-impl OpenAi请求体 {
-    fn new(model_id: &str, request: &GenerationRequest) -> Self {
-        let (最大长度, 温度) = 取参数(request);
-        let mut messages = Vec::new();
-        if !request.system_prompt.trim().is_empty() {
-            messages.push(OpenAi消息 {
-                role: "system".into(),
-                content: request.system_prompt.clone(),
-            });
-        }
-        messages.push(OpenAi消息 {
-            role: "user".into(),
-            content: 拼输入(request),
-        });
-        Self {
-            model: model_id.to_string(),
-            max_tokens: 最大长度,
-            temperature: 温度,
-            messages,
-        }
-    }
-}
-
-/// OpenAI 形状的一条消息。
-#[derive(Debug, Serialize)]
-struct OpenAi消息 {
-    role: String,
-    content: String,
-}
-
-/// OpenAI 形状的响应。
-#[derive(Debug, Deserialize)]
-struct OpenAi响应 {
-    #[serde(default)]
-    choices: Vec<OpenAi选项>,
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    usage: Option<OpenAi用量>,
-    #[serde(default)]
-    base_resp: Option<基础响应>,
-}
-
-/// 一个候选。
-#[derive(Debug, Deserialize)]
-struct OpenAi选项 {
-    message: OpenAi消息体,
-    /// 为什么停：`stop` 正常、`length` 被 max_tokens 截断。
-    #[serde(default)]
-    finish_reason: Option<String>,
-}
-
-/// 候选里的消息。
-#[derive(Debug, Deserialize)]
-struct OpenAi消息体 {
-    #[serde(default)]
-    content: String,
-    /// 思考型模型（MiniMax-M3.1-Flash 等）把思考过程放这里，
-    /// 它算在 max_tokens 里，但不算正文。
-    #[serde(default)]
-    reasoning_content: String,
-}
-
-/// OpenAI 形状的用量。
-#[derive(Debug, Deserialize)]
-struct OpenAi用量 {
-    #[serde(default)]
-    prompt_tokens: u32,
-    #[serde(default)]
-    completion_tokens: u32,
-}
-
-/// `base_resp`：MiniMax 把业务错误放在这里，HTTP 状态码照样是 200。
-#[derive(Debug, Deserialize)]
-struct 基础响应 {
-    #[serde(default)]
-    status_code: i64,
-    #[serde(default)]
-    status_msg: String,
 }
 
 /// 把参数表转成请求体用的小工具（测试与调用方共用）。

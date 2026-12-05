@@ -10,6 +10,7 @@ pub mod adapter;
 pub mod embedding;
 pub mod minimax;
 pub mod mock;
+pub mod openai;
 pub mod rerank;
 pub mod tts;
 
@@ -18,6 +19,7 @@ pub use adapter::{
 };
 pub use embedding::{EmbeddingAdapter, LocalEmbedding, MiniMaxEmbedding, 嵌入用途};
 pub use minimax::{MiniMaxProvider, MINIMAX_DEFAULT_MODEL_ID, MINIMAX_PROVIDER_ID};
+pub use openai::{OpenAiProvider, LOCAL_PROVIDER_ID};
 pub use rerank::{LocalRerank, MiniMaxRerank, RerankAdapter};
 pub use tts::{
     MiniMaxTts, TtsAdapter, 配音结果, 配音请求, 音色配置, 选音色供应方按, 解十六进制,

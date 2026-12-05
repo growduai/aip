@@ -16,6 +16,9 @@ use vp_application::commands::settings::设置命令;
 /// 供应方配置详情从命令层来——它是前后端之间的词汇。
 pub use vp_application::commands::settings::ProviderConfigDetail;
 
+/// 本地模型的状态从命令层来——它是前后端之间的词汇。
+pub use vp_application::commands::settings::本地模型状态;
+
 /// 实例目录清单从命令层来——它是前后端之间的词汇。
 pub use vp_domain::instance::InstancePaths;
 
@@ -194,6 +197,86 @@ pub fn list_instance_paths(state: State<'_, AppState>) -> Result<InstancePaths, 
 pub fn list_instance_paths_of(state: &AppState) -> Result<InstancePaths, String> {
     let 仓储 = 锁配置仓储(state)?;
     设置命令::new(&*仓储, &state.maintenance).实例目录清单()
+}
+
+/// 读本地模型的地址。
+///
+/// 没配就是空字符串——不是一个猜的地址。
+#[tauri::command]
+pub fn local_model_get_endpoint(state: State<'_, AppState>) -> Result<String, String> {
+    local_model_get_endpoint_of(&state)
+}
+
+/// 读本地模型的地址。
+pub fn local_model_get_endpoint_of(state: &AppState) -> Result<String, String> {
+    let 仓储 = 锁配置仓储(state)?;
+    设置命令::new(&*仓储, &state.maintenance).本地模型地址()
+}
+
+/// 存本地模型的地址。
+///
+/// **只存地址**：本机推理服务默认没有密钥，
+/// 这里也不存密钥、也不存密钥引用。
+#[tauri::command]
+pub fn local_model_save_endpoint(
+    state: State<'_, AppState>,
+    endpoint: String,
+) -> Result<String, String> {
+    local_model_save_endpoint_of(&state, &endpoint)
+}
+
+/// 存本地模型的地址。
+pub fn local_model_save_endpoint_of(state: &AppState, endpoint: &str) -> Result<String, String> {
+    let 仓储 = 锁配置仓储(state)?;
+    设置命令::new(&*仓储, &state.maintenance).保存本地模型地址(endpoint)
+}
+
+/// 读本机服务上的模型清单。
+///
+/// **真的发请求**（`GET {地址}/models`）：发不出去就报错，
+/// 不返回一个空的、更不退回本机 mock。
+#[tauri::command]
+pub fn local_model_list(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    local_model_list_of(&state)
+}
+
+/// 读本机服务上的模型清单。
+pub fn local_model_list_of(state: &AppState) -> Result<Vec<String>, String> {
+    let 仓储 = 锁配置仓储(state)?;
+    设置命令::new(&*仓储, &state.maintenance).本地模型列表()
+}
+
+/// 本地模型的状态检查。
+///
+/// 真的去连一下：连上了就说连上了，连不上就说连不上。
+#[tauri::command]
+pub fn local_model_status(state: State<'_, AppState>) -> Result<本地模型状态, String> {
+    local_model_status_of(&state)
+}
+
+/// 本地模型的状态检查。
+pub fn local_model_status_of(state: &AppState) -> Result<本地模型状态, String> {
+    let 仓储 = 锁配置仓储(state)?;
+    设置命令::new(&*仓储, &state.maintenance).本地模型状态()
+}
+
+/// 选用本机服务上的一个模型：存成本地供应方的模型档案。
+///
+/// **档案由后端建**：界面只报「选了哪个模型」，
+/// 档案归哪个供应方、标识怎么拼，规矩在命令层
+/// （`kernel.md` §2.13.4）。
+#[tauri::command]
+pub fn local_model_select(
+    state: State<'_, AppState>,
+    model: String,
+) -> Result<ModelProfile, String> {
+    local_model_select_of(&state, &model)
+}
+
+/// 选用本机服务上的一个模型：存成本地供应方的模型档案。
+pub fn local_model_select_of(state: &AppState, model: &str) -> Result<ModelProfile, String> {
+    let 仓储 = 锁配置仓储(state)?;
+    设置命令::new(&*仓储, &state.maintenance).选用本地模型(model)
 }
 
 /// 锁住配置仓储。

@@ -530,3 +530,154 @@ fn 重排器的诊断输出里不能有密钥() {
         "诊断输出里不能有密钥"
     );
 }
+
+// ---- 本地供应方：不借密钥 ----
+
+use vp_application::services::settings::{本地模型档案标识, SettingsService};
+use vp_domain::settings::ModelProfile;
+use vp_provider::openai::LOCAL_PROVIDER_ID;
+
+/// 配一个本地供应方。
+///
+/// `模型`给了就顺带建一个模型档案——本地供应方靠档案知道自己跑哪个模型。
+/// 档案由应用层建：界面上点「用它」走的就是这一条路，
+/// 测试自己拼一份就绕开了真正的规矩。
+fn 配本地供应方(
+    仓储: &vp_storage::repository::OwnedSettingsRepository,
+    endpoint: Option<&str>,
+    enabled: bool,
+    模型: Option<&str>,
+) {
+    let mut 配置 = ProviderConfig::new(LOCAL_PROVIDER_ID, "本地模型", ProviderKind::Llm)
+        .expect("本地供应方配置应当合法");
+    配置.endpoint = endpoint.map(|值| 值.to_string());
+    配置.enabled = enabled;
+    配置
+        .config
+        .insert("local".to_string(), "true".to_string());
+    仓储.save_provider(&配置).expect("保存本地供应方配置");
+
+    if let Some(模型) = 模型 {
+        SettingsService::new(仓储)
+            .选用本地模型(模型)
+            .expect("存本地供应方的模型档案");
+    }
+}
+
+#[test]
+fn 本地供应方启用时优先用本地() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    配本地供应方(
+        &仓储,
+        Some("http://127.0.0.1:11434/v1"),
+        true,
+        Some("qwen2.5:7b"),
+    );
+    let mut 环境 = 环境取值::default();
+    // 远程的凭据也在：本地优先，不代表远程不能配。
+    环境.设("MINIMAX_API_KEY", "sk-测试");
+
+    let 供应方 = 选文本供应方从(&仓储, &环境, &凭据::default());
+
+    assert_eq!(
+        供应方.provider_id(),
+        LOCAL_PROVIDER_ID,
+        "本地供应方启用时优先用本地"
+    );
+}
+
+#[test]
+fn 本地供应方不借密钥() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    配本地供应方(
+        &仓储,
+        Some("http://127.0.0.1:11434/v1"),
+        true,
+        Some("qwen2.5:7b"),
+    );
+    let 环境 = 环境取值::default();
+
+    let 供应方 = 选文本供应方从(&仓储, &环境, &凭据::default());
+
+    assert_eq!(
+        供应方.provider_id(),
+        LOCAL_PROVIDER_ID,
+        "本机推理服务默认没有密钥，不能因为没密钥就退回 mock"
+    );
+}
+
+#[test]
+fn 本地供应方没选模型就不启用() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    // 配了地址，但没选模型。
+    配本地供应方(&仓储, Some("http://127.0.0.1:11434/v1"), true, None);
+    let 环境 = 环境取值::default();
+
+    let 供应方 = 选文本供应方从(&仓储, &环境, &凭据::default());
+
+    assert_eq!(
+        供应方.provider_id(),
+        "local",
+        "没选模型就不能启用本地供应方：不能拿一个猜的模型名去调"
+    );
+}
+
+#[test]
+fn 本地供应方停用时不用它() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    配本地供应方(
+        &仓储,
+        Some("http://127.0.0.1:11434/v1"),
+        false,
+        Some("qwen2.5:7b"),
+    );
+    let 环境 = 环境取值::default();
+
+    let 供应方 = 选文本供应方从(&仓储, &环境, &凭据::default());
+
+    assert_eq!(
+        供应方.provider_id(),
+        "local",
+        "停用的本地供应方不该被选中"
+    );
+}
+
+#[test]
+fn 后选的模型压过先选的() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 空仓储(root.path());
+    配本地供应方(&仓储, Some("http://127.0.0.1:11434/v1"), true, None);
+
+    // 两条档案：先选的那条在**标识排序**上排在后面。
+    // 按标识排序取第一个会拿到错的——所以要按「最近动过」取。
+    let mut 先选的 = ModelProfile::new(
+        本地模型档案标识("先选的"),
+        LOCAL_PROVIDER_ID,
+        "先选的",
+    )
+    .expect("模型档案应当合法");
+    先选的.updated_at = chrono::Utc::now() - chrono::Duration::minutes(5);
+    仓储.save_model_profile(&先选的).expect("保存模型档案");
+
+    let mut 后选的 = ModelProfile::new(
+        本地模型档案标识("后选的"),
+        LOCAL_PROVIDER_ID,
+        "后选的",
+    )
+    .expect("模型档案应当合法");
+    后选的.updated_at = chrono::Utc::now();
+    仓储.save_model_profile(&后选的).expect("保存模型档案");
+
+    let 供应方 = 选文本供应方从(&仓储, &环境取值::default(), &凭据::default());
+
+    let 模型 = 供应方
+        .models()
+        .first()
+        .map(|条目| 条目.model_id.clone())
+        .unwrap_or_default();
+    assert_eq!(模型, "后选的", "后选的模型压过先选的");
+}

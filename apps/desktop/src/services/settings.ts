@@ -6,6 +6,7 @@ import type {
   ModelProfile,
   ProviderConfig,
   ProviderConfigDetail,
+  本地模型状态,
 } from './model';
 
 /**
@@ -99,4 +100,53 @@ export async function setCapabilitySwitch(
 /** 列出实例的目录清单。 */
 export async function listInstancePaths(): Promise<InstancePaths> {
   return await invoke<InstancePaths>(contract.commands.listInstancePaths);
+}
+
+/**
+ * 读本地模型的地址。
+ *
+ * 没配就是空字符串——不是一个猜的地址。
+ */
+export async function fetchLocalModelEndpoint(): Promise<string> {
+  return await invoke<string>(contract.commands.localModelGetEndpoint);
+}
+
+/**
+ * 存本地模型的地址。
+ *
+ * **只存地址**：本机推理服务默认没有密钥。
+ */
+export async function saveLocalModelEndpoint(endpoint: string): Promise<string> {
+  return await invoke<string>(contract.commands.localModelSaveEndpoint, { endpoint });
+}
+
+/**
+ * 读本机服务上的模型清单。
+ *
+ * **后端是真的发请求**（`GET {地址}/models`）：发不出去会报错，
+ * 这里不会拿到一个空数组冒充「服务上就这些模型」。
+ */
+export async function listLocalModels(): Promise<string[]> {
+  return await invoke<string[]>(contract.commands.localModelList);
+}
+
+/**
+ * 本地模型的状态检查。
+ *
+ * 后端真的去连一下：连上了就说连上了，连不上就说连不上。
+ */
+export async function checkLocalModel(): Promise<本地模型状态> {
+  return await invoke<本地模型状态>(contract.commands.localModelStatus);
+}
+
+/**
+ * 选用本机服务上的一个模型。
+ *
+ * **档案由后端建**：这里只报「选了哪个模型」——
+ * 档案归哪个供应方、标识怎么拼，规矩在应用层
+ * （`kernel.md` §2.13.4）。界面自己拼一份，拼歪了就是
+ * 「界面选的模型」与「后端跑的模型」不是同一个。
+ */
+export async function selectLocalModel(model: string): Promise<ModelProfile> {
+  return await invoke<ModelProfile>(contract.commands.localModelSelect, { model });
 }

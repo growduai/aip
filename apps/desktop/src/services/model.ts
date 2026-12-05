@@ -339,6 +339,23 @@ export interface ProviderConfigDetail {
 }
 
 /**
+ * 本地模型的状态：探活的结果。
+ *
+ * **结论只有两种**：连上了，或者连不上（外加一句为什么）。
+ * `model_count` 是服务自己报出来的模型个数，不是界面上记的。
+ */
+export interface 本地模型状态 {
+  /** 探测的地址。 */
+  endpoint: string;
+  /** 连上了没有。 */
+  reachable: boolean;
+  /** 服务报出来的模型个数。 */
+  model_count: number;
+  /** 说清楚：通了，还是为什么不通。 */
+  detail: string;
+}
+
+/**
  * 一项能力配置。
  *
  * 开关统一存成 `"true"` / `"false"`。

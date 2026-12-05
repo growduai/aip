@@ -89,6 +89,55 @@ pub struct ModelDescriptor {
     pub modalities: Vec<Modality>,
 }
 
+/// 把请求里的用户输入与上下文拼成一段。
+///
+/// **两种协议形状都用它**：拼法一样，就不必各写一份。
+pub fn 拼输入(request: &GenerationRequest) -> String {
+    let mut 上下文 = request.user_prompt.clone();
+    if !request.context.is_empty() {
+        上下文.push('\n');
+        上下文.push_str(&request.context.join("\n"));
+    }
+    上下文
+}
+
+/// 取参数：长度上限与温度。
+///
+/// **长度上限要给思考留出余量**：MiniMax-M3.1-Flash 是思考型模型，
+/// 思考过程（`reasoning_content`）算在 `max_tokens` 里。给 2048 时，
+/// 稍复杂的问题就会把预算全花在思考上，正文被截断成空
+/// （`finish_reason=length`），供应方看起来像「什么都没说」。
+/// 实测：同样一题 2048 截断、8192 能答完（思考 ~2500 + 正文 ~600）。
+pub fn 取参数(request: &GenerationRequest) -> (u64, Option<f64>) {
+    let 参数 = &request.parameters;
+    let 最大长度 = 参数
+        .get("max_tokens")
+        .and_then(|值| 值.parse::<u64>().ok())
+        .unwrap_or(8192);
+    let 温度 = 参数.get("temperature").and_then(|值| 值.parse::<f64>().ok());
+    (最大长度, 温度)
+}
+
+/// 空内容时给一句能据此行动的话，而不是「空内容」三个字。
+///
+/// 思考型模型被 max_tokens 截断是最常见的一种：正文空，但思考过程很长。
+/// 这种情况要直说「调大 max_tokens」，否则排查的人只能盯着空错误发呆。
+pub fn 空内容的说法(finish_reason: Option<&str>, 思考长度: usize, 原文: &str) -> String {
+    let 结束 = finish_reason.unwrap_or("（供应方没给）");
+    let 原因 = if 思考长度 > 0 {
+        format!(
+            "模型把长度预算花在思考过程上就截断了（思考 {思考长度} 字），没来得及给最终答案；\
+             调大 max_tokens 再试"
+        )
+    } else {
+        "供应方没给出正文".to_string()
+    };
+    format!(
+        "供应方返回了空内容（finish_reason={结束}）：{原因}。原文前 800 字：{}",
+        原文.chars().take(800).collect::<String>()
+    )
+}
+
 /// 模型适配器。
 ///
 /// 适配器只做一件事：按请求生成内容。

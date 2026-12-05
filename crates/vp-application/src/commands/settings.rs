@@ -12,6 +12,9 @@ use vp_domain::instance::InstancePaths;
 use vp_domain::ports::{MaintenanceRepository, SettingsRepository};
 use vp_domain::settings::{CapabilityConfig, ModelProfile, ProviderConfig, ProviderKind};
 
+/// 本地模型的状态从服务层来——它是前后端之间的词汇。
+pub use crate::services::settings::本地模型状态;
+
 /// 供应方配置详情：只给非密信息。
 ///
 /// **凭据不出这道门**（`kernel.md` §11.2、`AGENTS.md` §5.4）：
@@ -152,6 +155,43 @@ impl<'a> 设置命令<'a> {
     /// 列出实例的目录清单。
     pub fn 实例目录清单(&self) -> Result<InstancePaths, String> {
         self.maintenance.instance_paths().map_err(to_string)
+    }
+
+    /// 读本地模型的地址。
+    ///
+    /// 没配就是空字符串——不是一个猜的地址。
+    pub fn 本地模型地址(&self) -> Result<String, String> {
+        self.service().本地模型地址().map_err(to_string)
+    }
+
+    /// 存本地模型的地址。
+    ///
+    /// **只存地址**：本机推理服务默认没有密钥。
+    pub fn 保存本地模型地址(&self, 地址: &str) -> Result<String, String> {
+        self.service().保存本地模型地址(地址).map_err(to_string)
+    }
+
+    /// 读本机服务上的模型清单。
+    ///
+    /// **真的发请求**：发不出去就报错，不返回一个空的。
+    pub fn 本地模型列表(&self) -> Result<Vec<String>, String> {
+        self.service().本地模型列表().map_err(to_string)
+    }
+
+    /// 选用本机服务上的一个模型：存成本地供应方的模型档案。
+    ///
+    /// **档案由这一层建**：界面只报「选了哪个模型」，
+    /// 档案归哪个供应方、标识怎么拼，规矩在服务层
+    /// （`kernel.md` §2.13.4）。
+    pub fn 选用本地模型(&self, 模型: &str) -> Result<ModelProfile, String> {
+        self.service().选用本地模型(模型).map_err(to_string)
+    }
+
+    /// 本地模型的状态检查。
+    ///
+    /// 真的去连一下：连上了就说连上了，连不上就说连不上。
+    pub fn 本地模型状态(&self) -> Result<本地模型状态, String> {
+        self.service().本地模型状态().map_err(to_string)
     }
 }
 

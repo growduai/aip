@@ -10,8 +10,9 @@ mod common;
 
 use v_people_desktop_lib::settings::{
     get_capability_config_of, get_provider_config_of, list_capability_configs_of,
-    list_instance_paths_of, list_model_profiles_of, list_provider_configs_of, save_model_profile_of,
-    save_provider_config_of, set_capability_switch_of,
+    list_instance_paths_of, list_model_profiles_of, list_provider_configs_of, local_model_select_of,
+    local_model_save_endpoint_of, save_model_profile_of, save_provider_config_of,
+    set_capability_switch_of,
 };
 use vp_domain::settings::{
     ModelProfile, ProviderConfig, ProviderKind, CAPABILITY_KNOWLEDGE_VERIFICATION, CAPABILITY_PRIVACY,
@@ -208,6 +209,25 @@ fn 实例目录清单齐活() {
 }
 
 #[test]
+fn 选用本地模型存成本地供应方的档案() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+    // 先配地址：档案挂在供应方名下，供应方得先在。
+    local_model_save_endpoint_of(&state, "http://127.0.0.1:11434/v1")
+        .expect("保存地址应当成功");
+
+    let 档案 = local_model_select_of(&state, "qwen2.5:7b").expect("选用模型应当成功");
+
+    // **档案归本地供应方**：归错了供应方，后端读档案时读不到。
+    assert_eq!(档案.provider_id, "local-openai");
+    assert_eq!(档案.model_id, "qwen2.5:7b");
+    assert_eq!(档案.model_profile_id, "local-openai-qwen2.5:7b");
+
+    let 列表 = list_model_profiles_of(&state, Some("local-openai")).expect("列档案应当成功");
+    assert_eq!(列表.len(), 1, "档案存下来了：{列表:?}");
+}
+
+#[test]
 fn 契约文件里的命令与注册的命令一一对应() {
     let raw = std::fs::read_to_string(contract_path()).expect("读取设置契约文件失败");
     let value: serde_json::Value = serde_json::from_str(&raw).expect("解析设置契约文件失败");
@@ -240,6 +260,11 @@ const REGISTERED_COMMANDS: &[&str] = &[
     "get_capability_config",
     "set_capability_switch",
     "list_instance_paths",
+    "local_model_get_endpoint",
+    "local_model_save_endpoint",
+    "local_model_list",
+    "local_model_status",
+    "local_model_select",
 ];
 
 fn contract_path() -> std::path::PathBuf {

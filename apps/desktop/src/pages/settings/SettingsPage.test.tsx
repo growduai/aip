@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,13 +23,18 @@ import {
 } from '../../services/backup';
 import { getDiagnostics, listLogs } from '../../services/diagnostics';
 import {
+  checkLocalModel,
+  fetchLocalModelEndpoint,
   getCapabilityConfig,
   listCapabilityConfigs,
   listInstancePaths,
+  listLocalModels,
   listModelProfiles,
   listProviderConfigs,
+  saveLocalModelEndpoint,
   saveModelProfile,
   saveProviderConfig,
+  selectLocalModel,
   setCapabilitySwitch,
 } from '../../services/settings';
 import type { CapabilityConfig, ModelProfile, ProviderConfig } from '../../services/model';
@@ -82,6 +87,11 @@ vi.mock('../../services/settings', async (importOriginal) => {
     getCapabilityConfig: vi.fn(),
     setCapabilitySwitch: vi.fn(),
     listInstancePaths: vi.fn(),
+    fetchLocalModelEndpoint: vi.fn(),
+    saveLocalModelEndpoint: vi.fn(),
+    listLocalModels: vi.fn(),
+    checkLocalModel: vi.fn(),
+    selectLocalModel: vi.fn(),
   };
 });
 
@@ -109,6 +119,11 @@ const getDiagnosticsMock = vi.mocked(getDiagnostics);
 const listLogsMock = vi.mocked(listLogs);
 const listBackupsMock = vi.mocked(listBackups);
 const restoreBackupMock = vi.mocked(restoreBackup);
+const localEndpointMock = vi.mocked(fetchLocalModelEndpoint);
+const saveLocalEndpointMock = vi.mocked(saveLocalModelEndpoint);
+const listLocalModelsMock = vi.mocked(listLocalModels);
+const checkLocalModelMock = vi.mocked(checkLocalModel);
+const selectLocalModelMock = vi.mocked(selectLocalModel);
 
 function 供应方(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
   return {
@@ -184,6 +199,16 @@ beforeEach(() => {
   switchMock.mockResolvedValue(能力配置());
   saveProviderMock.mockResolvedValue(供应方());
   saveProfileMock.mockResolvedValue(档案());
+  selectLocalModelMock.mockResolvedValue(
+    档案({
+      model_profile_id: 'local-openai-qwen2.5:7b',
+      provider_id: 'local-openai',
+      model_id: 'qwen2.5:7b',
+      temperature: null,
+      context_window: null,
+      timeout_ms: null,
+    }),
+  );
   skillsMock.mockResolvedValue([]);
   versionsMock.mockResolvedValue([]);
   toolsMock.mockResolvedValue([]);
@@ -214,6 +239,15 @@ beforeEach(() => {
     models: '/tmp/vpeople/data/models',
     logs: '/tmp/vpeople/data/logs',
     backups: '/tmp/vpeople/data/backups',
+  });
+  localEndpointMock.mockResolvedValue('');
+  saveLocalEndpointMock.mockResolvedValue('');
+  listLocalModelsMock.mockResolvedValue([]);
+  checkLocalModelMock.mockResolvedValue({
+    endpoint: '',
+    reachable: false,
+    model_count: 0,
+    detail: '还没填本地模型地址',
   });
 });
 
@@ -971,5 +1005,110 @@ describe('用户自定义工具', () => {
 
     // 界面不许让人以为写方法现在就能跑。
     expect(await screen.findByText(/要有人点头才能跑/)).toBeInTheDocument();
+  });
+
+  it('本地模型地址能存下去', async () => {
+    saveLocalEndpointMock.mockResolvedValue('http://127.0.0.1:11434/v1');
+
+    render(<SettingsPage />);
+
+    await userEvent.type(await screen.findByLabelText('本地模型地址'), 'http://127.0.0.1:11434/v1');
+    await userEvent.click(screen.getByRole('button', { name: '保存地址' }));
+
+    await waitFor(() => {
+      expect(saveLocalEndpointMock).toHaveBeenCalledWith('http://127.0.0.1:11434/v1');
+    });
+  });
+
+  it('本地供应方不填密钥', async () => {
+    render(<SettingsPage />);
+
+    // **本机服务默认没有密钥**：本地模型那一栏里就没有密钥这一项。
+    const 地址输入 = await screen.findByLabelText('本地模型地址');
+    const 本地表单 = 地址输入.closest('.settings-form');
+    expect(本地表单).not.toBeNull();
+    expect(within(本地表单 as HTMLElement).queryByLabelText(/密钥/)).not.toBeInTheDocument();
+  });
+
+  it('模型列表是后端读出来的', async () => {
+    listLocalModelsMock.mockResolvedValue(['qwen2.5:7b', 'llama3.2:3b']);
+
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '读模型列表' }));
+
+    expect(await screen.findByText('qwen2.5:7b')).toBeInTheDocument();
+    expect(screen.getByText('llama3.2:3b')).toBeInTheDocument();
+  });
+
+  it('读不到模型清单时如实报错', async () => {
+    listLocalModelsMock.mockRejectedValue(new Error('连不上模型服务（http://127.0.0.1:1/v1）'));
+
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '读模型列表' }));
+
+    // **报错要说出来**：不拿一个空列表冒充「服务上就这些模型」。
+    expect(await screen.findByText(/读不到模型清单/)).toBeInTheDocument();
+    expect(screen.queryByText('qwen2.5:7b')).not.toBeInTheDocument();
+  });
+
+  it('状态检查说清楚连上了没有', async () => {
+    checkLocalModelMock.mockResolvedValue({
+      endpoint: 'http://127.0.0.1:11434/v1',
+      reachable: true,
+      model_count: 2,
+      detail: '连上了，服务说有 2 个模型',
+    });
+
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '状态检查' }));
+
+    expect(await screen.findByText(/连上了/)).toBeInTheDocument();
+  });
+
+  it('连不上时状态检查说连不上', async () => {
+    checkLocalModelMock.mockResolvedValue({
+      endpoint: 'http://127.0.0.1:1/v1',
+      reachable: false,
+      model_count: 0,
+      detail: '连不上：连不上模型服务（http://127.0.0.1:1/v1）',
+    });
+
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '状态检查' }));
+
+    expect(await screen.findByText(/^连不上：/)).toBeInTheDocument();
+  });
+
+  it('选了模型就请后端存成本地供应方的模型档案', async () => {
+    listLocalModelsMock.mockResolvedValue(['qwen2.5:7b']);
+
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '读模型列表' }));
+    await userEvent.click(await screen.findByRole('button', { name: '用它' }));
+
+    await waitFor(() => {
+      expect(selectLocalModelMock).toHaveBeenCalled();
+    });
+    // **档案由后端建**：界面只报「选了哪个模型」，
+    // 档案归哪个供应方、标识怎么拼，规矩在应用层。
+    expect(selectLocalModelMock).toHaveBeenCalledWith('qwen2.5:7b');
+    expect(saveProfileMock).not.toHaveBeenCalled();
+  });
+
+  it('存不下来的档案就说存不下来', async () => {
+    listLocalModelsMock.mockResolvedValue(['qwen2.5:7b']);
+    selectLocalModelMock.mockRejectedValue(new Error('本地模型还没配地址'));
+
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '读模型列表' }));
+    await userEvent.click(await screen.findByRole('button', { name: '用它' }));
+
+    expect(await screen.findByText(/操作失败/)).toBeInTheDocument();
   });
 });

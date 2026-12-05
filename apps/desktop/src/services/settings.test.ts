@@ -3,14 +3,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import contract from '../../contract/settings.json';
 import {
+  checkLocalModel,
+  fetchLocalModelEndpoint,
   fetchProviderConfig,
   getCapabilityConfig,
   listCapabilityConfigs,
   listInstancePaths,
+  listLocalModels,
   listModelProfiles,
   listProviderConfigs,
+  saveLocalModelEndpoint,
   saveModelProfile,
   saveProviderConfig,
+  selectLocalModel,
   setCapabilitySwitch,
 } from './settings';
 
@@ -172,5 +177,58 @@ describe('设置服务', () => {
 
     expect(invokeMock).toHaveBeenCalledWith(contract.commands.listInstancePaths);
     expect(路径.database).toBe('/tmp/vpeople/data/vpeople.sqlite');
+  });
+
+  it('读本地模型地址用契约里的命令名', async () => {
+    invokeMock.mockResolvedValue('http://127.0.0.1:11434/v1');
+
+    const 地址 = await fetchLocalModelEndpoint();
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.localModelGetEndpoint);
+    expect(地址).toBe('http://127.0.0.1:11434/v1');
+  });
+
+  it('存本地模型地址时地址按驼峰传过去', async () => {
+    invokeMock.mockResolvedValue('http://127.0.0.1:11434/v1');
+
+    await saveLocalModelEndpoint('http://127.0.0.1:11434/v1');
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.localModelSaveEndpoint, {
+      endpoint: 'http://127.0.0.1:11434/v1',
+    });
+  });
+
+  it('读本地模型列表用契约里的命令名', async () => {
+    invokeMock.mockResolvedValue(['qwen2.5:7b']);
+
+    const 列表 = await listLocalModels();
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.localModelList);
+    expect(列表).toEqual(['qwen2.5:7b']);
+  });
+
+  it('本地模型状态检查用契约里的命令名', async () => {
+    invokeMock.mockResolvedValue({
+      endpoint: 'http://127.0.0.1:11434/v1',
+      reachable: true,
+      model_count: 2,
+      detail: '连上了',
+    });
+
+    const 状态 = await checkLocalModel();
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.localModelStatus);
+    expect(状态.reachable).toBe(true);
+    expect(状态.model_count).toBe(2);
+  });
+
+  it('选用本地模型时只报模型名，档案由后端建', async () => {
+    invokeMock.mockResolvedValue({});
+
+    await selectLocalModel('qwen2.5:7b');
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.localModelSelect, {
+      model: 'qwen2.5:7b',
+    });
   });
 });
