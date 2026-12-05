@@ -163,6 +163,13 @@ impl ToolRepository for SqliteToolRepository<'_> {
     fn latest_version(&self, tool_id: &str) -> Result<Option<ToolVersion>, RepositoryError> {
         Ok(self.list_versions(tool_id)?.into_iter().next())
     }
+
+    fn delete_tool(&self, tool_id: &str) -> Result<(), RepositoryError> {
+        self.conn
+            .execute("DELETE FROM tools WHERE tool_id = ?1", [tool_id])
+            .map_err(storage_err)?;
+        Ok(())
+    }
 }
 
 /// 从一行结果读出工具。

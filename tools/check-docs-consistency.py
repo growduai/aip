@@ -61,8 +61,14 @@ MEMORY_TYPES = [
     "preference", "experience", "project", "context", "interaction", "reflection",
 ]
 PERSONA_ASSETS = ["identity", "tone", "stance", "taste"]
-EXPECTED_TABLE_COUNT = 34
+EXPECTED_TABLE_COUNT = 35
 EXPECTED_NAV_PAGES = 8
+# 注册用户工具的入参字段：前端发的键与后端结构体的字段逐字一致。
+# 顺序也重要——两边对不上，界面上的东西就进不去后端。
+用户工具入参字段 = [
+    "tool_id", "display_name", "description", "method",
+    "url", "timeout_seconds", "secret_ref",
+]
 
 
 class Report:
@@ -1557,7 +1563,7 @@ def check_skill_precipitation_contract(root: Path, files: dict[str, str], rep: R
     工作流 = root / "crates" / "vp-governance-runtime" / "src" / "workflow.rs"
     if 工作流.exists():
         内容 = 工作流.read_text(encoding="utf-8")
-        rep.check("pub fn 检查工作流(" in 内容, "代码: 有工作流形状检查")
+        rep.check("pub fn 检查工作流" in 内容, "代码: 有工作流形状检查")
     else:
         rep.check(False, "代码: 存在 crates/vp-governance-runtime/src/workflow.rs")
 
@@ -4139,6 +4145,7 @@ def main() -> int:
         check_voice_asset_save_contract(root, files, rep)
         check_identity_export_contract(root, files, rep)
         check_tool_quota(root, files, rep)
+        check_user_tools(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -5498,7 +5505,7 @@ def check_tool_quota(root: Path, files: dict[str, str], rep: Report) -> None:
     - **配额闸真的存在**：挂在执行器上，窗口内调过几次不能超过限额。
     - **次数从审计表数出来**：成功失败都算——配额管的是「调了多少次」。
     - **数不出来就拦住**：有配额却数不出用了多少，等于没有配额。
-    - **表数不变**：只加两列，不加表（表数仍是 34）。
+    - **表数不变**：只加两列，不加表（这条迁移本身不加表）。
     - **界面上的余量是后端给的数**：不是界面上自己记的。
     """
     print("\n[80] 工具配额")
@@ -5560,12 +5567,12 @@ def check_tool_quota(root: Path, files: dict[str, str], rep: Report) -> None:
         )
         rep.check(
             "CREATE TABLE" not in 迁移内容.upper(),
-            "迁移: 配额不加表（表数仍是 34）",
+            "迁移: 配额不加表",
             "加了表，表数就变了",
         )
         rep.check(
-            "表数仍然是 34" in 迁移内容,
-            "迁移: 写明表数仍然是 34",
+            "只加列，不加表" in 迁移内容,
+            "迁移: 写明只加列不加表",
         )
     else:
         rep.check(False, "迁移: 存在 migrations/008_tool_quota.sql")
@@ -5824,6 +5831,426 @@ def check_tool_quota(root: Path, files: dict[str, str], rep: Report) -> None:
             )
     else:
         rep.check(False, "用例: 存在 crates/vp-application/tests/tool_quota.rs")
+
+
+
+def check_user_tools(root: Path, files: dict[str, str], rep: Report) -> None:
+    """用户自定义工具：形态只有一个 HTTP，也是执行通道。
+
+    依据 `kernel.md` §2.9.1（用户自定义通道）与 §6.1（`user_tools` 表）。
+
+    盯六件事：
+    - **形态只有一个**：HTTP（方法 + 地址 + 超时），别的形态不做。
+    - **它也是执行通道**：一样过五道闸；注册表里也得留一行，
+      否则等于没有权限、没有配额。
+    - **密钥是引用不是密钥**：只认 `env:变量名`；密钥不进数据库。
+    - **写方法要有人点头**：有外部副作用的动作不能先放过去。
+    - **表数加了**：34 → 35（这一轮加了 `user_tools` 表）。
+    - **界面上的数是后端给的**：引用显示出来，密钥值不显示。
+    """
+    print("\n[81] 用户自定义工具")
+
+    正文 = section_body(files[KERNEL], "### 2.9.1 执行器：对外做事的通道", "## 2.10 ")
+    rep.check(
+        "形态只有一个：HTTP" in 正文,
+        "规范: §2.9.1 写明用户工具的形态只有一个：HTTP",
+        "做一半的形态比不做更坏",
+    )
+    rep.check(
+        "密钥填引用，不填密钥本身" in 正文,
+        "规范: §2.9.1 写明密钥填引用不填密钥本身",
+        "把密钥写进数据库就是把它留在备份里",
+    )
+    rep.check(
+        "方法决定要不要人点头" in 正文,
+        "规范: §2.9.1 写明方法决定要不要人点头",
+        "有外部副作用的动作不能因为「还没做确认界面」就先放过去",
+    )
+    rep.check(
+        "用户自定义通道也在注册表里" in 正文,
+        "规范: §2.9.1 写明用户工具也在注册表里",
+        "权限闸与配额闸查的是注册表",
+    )
+    rep.check(
+        "重复注册是「改」不是「重置」" in 正文,
+        "规范: §2.9.1 写明重复注册是改不是重置",
+        "注册一次就把用户的配额与停用抹回去，是替用户做决定",
+    )
+
+    实体节 = section_body(files[KERNEL], "## 6.1 核心实体", "## 6.2 核心实体关系")
+    rep.check(
+        "| user_tools |" in 实体节,
+        "规范: §6.1 写明 user_tools 表",
+        "表清单里得有这一行——改了实现就要有对应的规范",
+    )
+    rep.check(
+        "`secret_ref` 存的是引用，不是密钥" in 实体节,
+        "规范: §6.1 写明 secret_ref 存的是引用",
+        "密钥不进数据库（kernel.md §5.4）",
+    )
+
+    # 迁移：这一轮加了表，表数 34 → 35。
+    迁移 = root / "migrations" / "009_user_tools.sql"
+    if 迁移.exists():
+        迁移内容 = 迁移.read_text(encoding="utf-8")
+        rep.check(
+            "CREATE TABLE user_tools (" in 迁移内容,
+            "迁移: 有 user_tools 表",
+            "光有前缀不算——user_tools_tmp 不是这张表",
+        )
+        rep.check(
+            "表数 34 → 35" in 迁移内容,
+            "迁移: 写明表数 34 → 35",
+        )
+        rep.check(
+            "这里没有密钥本身" in 迁移内容,
+            "迁移: 写明这里没有密钥本身",
+        )
+    else:
+        rep.check(False, "迁移: 存在 migrations/009_user_tools.sql")
+
+    # 领域：形态与密钥引用的校验。
+    领域文件 = root / "crates" / "vp-domain" / "src" / "skill" / "user_tool.rs"
+    if 领域文件.exists():
+        领域内容 = 领域文件.read_text(encoding="utf-8")
+        rep.check(
+            "pub const 用户工具方法" in 领域内容,
+            "代码: 用户工具的方法清单是写死的",
+            "只认 GET、POST、PUT、PATCH、DELETE",
+        )
+        rep.check(
+            "pub const 只读方法" in 领域内容,
+            "代码: 只读方法与写方法分开",
+            "只读不改外面的世界，写有外部副作用",
+        )
+        rep.check(
+            "pub const 密钥引用前缀" in 领域内容,
+            "代码: 密钥引用有固定前缀",
+            "引用是「哪个变量」，不是值本身",
+        )
+        rep.check(
+            "BuiltinConflict(String)" in 领域内容,
+            "代码: 跟内置工具撞名被拦",
+            "撞了就分不清调的是哪一个",
+        )
+        rep.check(
+            "fn 检查密钥引用(" in 领域内容,
+            "代码: 密钥引用在领域层校验",
+            "长得像密钥的东西一律拒了",
+        )
+        rep.check(
+            "pub fn 是只读(" in 领域内容,
+            "代码: 能说出一个方法是不是只读",
+            "界面与闸都要靠它判断要不要人点头",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/skill/user_tool.rs")
+
+    # 端口：用户工具仓储。
+    端口文件 = root / "crates" / "vp-domain" / "src" / "ports.rs"
+    if 端口文件.exists():
+        端口内容 = 端口文件.read_text(encoding="utf-8").encode("utf-8").decode("utf-8")
+        起点 = 端口内容.find("pub trait UserToolRepository {")
+        段 = ""
+        if 起点 >= 0:
+            尾 = 端口内容.find("\n}", 起点)
+            段 = 端口内容[起点:尾] if 尾 > 起点 else 端口内容[起点:]
+        rep.check(
+            "fn save_user_tool(" in 段,
+            "代码: 用户工具仓储能存",
+        )
+        rep.check(
+            "fn list_user_tools(" in 段,
+            "代码: 用户工具仓储能列",
+        )
+        rep.check(
+            "fn delete_user_tool(" in 段,
+            "代码: 用户工具仓储能删",
+        )
+        # 注册表也要能删——留着那一行，权限闸还认一个调不了的工具。
+        rep.check(
+            "fn delete_tool(" in 端口内容,
+            "代码: 工具注册表能删工具",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/ports.rs")
+
+    # 应用层：注册、列表、删除；注册表里也要留一行。
+    服务文件 = root / "crates" / "vp-application" / "src" / "services" / "tool.rs"
+    if 服务文件.exists():
+        服务内容 = 服务文件.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 注册用户工具(" in 服务内容,
+            "代码: 工具服务能注册用户工具",
+        )
+        rep.check(
+            "pub fn 用户工具列表(" in 服务内容,
+            "代码: 工具服务能列用户工具",
+        )
+        rep.check(
+            "pub fn 删除用户工具(" in 服务内容,
+            "代码: 工具服务能删用户工具",
+        )
+        注册段 = ""
+        起点 = 服务内容.find("pub fn 注册用户工具(")
+        if 起点 >= 0:
+            # **切到下一个 pub fn 为止**：按花括号切会在函数中间断开，
+            # 真正要盯的那行就被切在外面——盯了个空段落。
+            尾 = 服务内容.find("\n    pub fn ", 起点 + 1)
+            注册段 = 服务内容[起点:尾] if 尾 > 起点 else 服务内容[起点:]
+        rep.check(
+            "self.tools.save_tool(" in 注册段,
+            "代码: 注册用户工具时注册表里也写一行",
+            "权限闸与配额闸查的是注册表",
+        )
+        rep.check(
+            "self.tools.delete_tool(" in 服务内容,
+            "代码: 删用户工具时注册表里那行也删",
+            "留着它，权限闸还认一个调不了的工具",
+        )
+        # 入参收成一个结构体：七个参数平铺传，漏填与错位都没有编译器提醒。
+        结构体段 = ""
+        起点 = 服务内容.find("pub struct 注册用户工具入参 {")
+        if 起点 >= 0:
+            尾 = 服务内容.find("\n}", 起点)
+            结构体段 = 服务内容[起点:尾] if 尾 > 起点 else 服务内容[起点:]
+        rep.check(
+            起点 >= 0,
+            "代码: 有注册用户工具的入参结构体",
+            "七个参数平铺着传，漏一个、错一个都没有编译器提醒",
+        )
+        后端字段 = re.findall(r"(?m)^\s+pub (\w+): ", 结构体段)
+        rep.check(
+            后端字段 == 用户工具入参字段,
+            "代码: 入参结构体的字段就是那七项",
+            "多一个少一个，前后端就对不上了",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/tool.rs")
+
+    # 治理：技能工作流要认注册表里的工具。
+    治理文件 = root / "crates" / "vp-application" / "src" / "services" / "governance.rs"
+    if 治理文件.exists():
+        治理内容 = 治理文件.read_text(encoding="utf-8").encode("utf-8").decode("utf-8")
+        rep.check(
+            "fn 可用工具名(" in 治理内容,
+            "代码: 工作流校验认注册表里的工具",
+            "只认内置目录的话，用户工具永远过不了发布校验",
+        )
+        rep.check(
+            "list_tools(false)" in 治理内容,
+            "代码: 可用工具名从注册表读",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/governance.rs")
+
+    # 工作流形状检查要收得下注册表给的 String（内置目录给的是 &str）。
+    工作流文件 = root / "crates" / "vp-governance-runtime" / "src" / "workflow.rs"
+    if 工作流文件.exists():
+        工作流内容 = 工作流文件.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 检查工作流<S: AsRef<str>>(" in 工作流内容,
+            "代码: 工作流检查收得下两种工具清单",
+            "内置目录给 &str、注册表给 String——只收一种的话，用户工具过不了发布校验",
+        )
+        rep.check(
+            "已知工具.iter().any(" in 工作流内容,
+            "代码: 工具名比较用 AsRef 逐个比",
+            "直接 contains 只能比同一类型",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-governance-runtime/src/workflow.rs")
+
+    # 执行运行时：用户工具通道。
+    通道文件 = root / "crates" / "vp-executor-runtime" / "src" / "user.rs"
+    if 通道文件.exists():
+        通道内容 = 通道文件.read_text(encoding="utf-8")
+        rep.check(
+            "pub struct 用户工具通道" in 通道内容,
+            "代码: 有用户工具的通道",
+        )
+        rep.check(
+            "fn 取密钥(" in 通道内容,
+            "代码: 密钥在执行那一刻从环境变量读",
+            "执行那一刻读，配置改了不用重启",
+        )
+        确认段 = ""
+        起点 = 通道内容.find("fn 需人工确认(")
+        if 起点 >= 0:
+            尾 = 通道内容.find("\n    }\n", 起点)
+            确认段 = 通道内容[起点:尾] if 尾 > 起点 else 通道内容[起点:]
+        rep.check(
+            "只读方法" in 确认段,
+            "代码: 写方法要人工确认",
+            "有外部副作用的动作不能先放过去",
+        )
+        rep.check(
+            "密钥" not in 确认段,
+            "代码: 确认闸里不碰密钥",
+            "密钥不进错误信息",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-executor-runtime/src/user.rs")
+
+    # 壳：四个命令。
+    壳文件 = root / "apps" / "desktop" / "src-tauri" / "src" / "tool.rs"
+    if 壳文件.exists():
+        壳内容 = 壳文件.read_text(encoding="utf-8")
+        for 名字 in (
+            "pub fn register_user_tool(",
+            "pub fn list_user_tools(",
+            "pub fn get_user_tool(",
+            "pub fn delete_user_tool(",
+        ):
+            rep.check(名字 in 壳内容, f"壳: 有 {名字}( 的命令")
+        # 注册命令收一个入参结构体：键名就是「tool」，
+        # 前端发的键要跟它一样——不一样的话，界面上的东西进不去后端。
+        rep.check(
+            "tool: 注册用户工具入参" in 壳内容,
+            "壳: 注册命令收一个入参结构体",
+            "七个参数平铺传，漏一个、错一个都没有编译器提醒",
+        )
+    else:
+        rep.check(False, "壳: 存在 apps/desktop/src-tauri/src/tool.rs")
+
+    契约文件 = root / "apps" / "desktop" / "contract" / "tool.json"
+    if 契约文件.exists():
+        契约内容 = 契约文件.read_text(encoding="utf-8")
+        rep.check(
+            "register_user_tool" in 契约内容
+            and "list_user_tools" in 契约内容
+            and "get_user_tool" in 契约内容
+            and "delete_user_tool" in 契约内容,
+            "契约: tool.json 登记了四个用户工具命令",
+        )
+    else:
+        rep.check(False, "契约: 存在 apps/desktop/contract/tool.json")
+
+    # 前端：服务与界面。
+    服务文件前端 = root / "apps" / "desktop" / "src" / "services" / "tool.ts"
+    if 服务文件前端.exists():
+        前端内容 = 服务文件前端.read_text(encoding="utf-8")
+        rep.check(
+            "export async function registerUserTool(" in 前端内容,
+            "前端: 有注册用户工具的调用",
+        )
+        rep.check(
+            "export async function listUserTools(" in 前端内容,
+            "前端: 有列用户工具的调用",
+        )
+        rep.check(
+            "export async function deleteUserTool(" in 前端内容,
+            "前端: 有删用户工具的调用",
+        )
+        rep.check(
+            "export interface UserTool {" in 前端内容,
+            "前端: 用户工具有类型",
+        )
+        # **前端发的键要跟后端的字段逐字一致**：
+        # 两边对不上，界面看着填好了，后端却收不到——
+        # 这种错只在真跑起来的时候才炸。
+        前端段 = ""
+        起点 = 前端内容.find("tool: {")
+        if 起点 >= 0:
+            尾 = 前端内容.find("\n    }", 起点)
+            前端段 = 前端内容[起点:尾] if 尾 > 起点 else 前端内容[起点:]
+        前端字段 = re.findall(r"(?m)^\s+(\w+)\s*[,:]", 前端段)
+        rep.check(
+            起点 >= 0,
+            "前端: 注册用户工具把工具收在 tool 这一个键里",
+            "后端按 tool 这个键取入参；前端不这么发，界面填的东西就进不去",
+        )
+        rep.check(
+            前端字段 == 用户工具入参字段,
+            "前端: 发的字段与后端的入参结构体逐字一致",
+            "字段名对不上，后端收到的就是空的",
+        )
+    else:
+        rep.check(False, "前端: 存在 apps/desktop/src/services/tool.ts")
+
+    设置页 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
+    if 设置页.exists():
+        设置页内容 = 设置页.read_text(encoding="utf-8")
+        rep.check(
+            "onClick={() => void 保存用户工具()}" in 设置页内容,
+            "前端: 界面上能保存用户工具",
+            "表单上得有一个真能点的保存按钮",
+        )
+        rep.check(
+            'placeholder="env:' in 设置页内容
+            and "密钥引用（env:变量名）" in 设置页内容,
+            "前端: 密钥填的是引用",
+            "密钥本身不进数据库、不进界面",
+        )
+        rep.check(
+            "写方法 · 要人点头" in 设置页内容,
+            "前端: 写方法标出来要人点头",
+            "不能让用户以为写方法已经能跑了",
+        )
+    else:
+        rep.check(False, "前端: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
+
+    界面规范 = files.get(UI, "")
+    用户工具节 = section_body(界面规范, "### 用户自定义工具", "### 执行通道")
+    rep.check(
+        "密钥填引用，不填密钥本身" in 用户工具节,
+        "规范: ui.md 写明密钥填引用不填密钥本身",
+    )
+    rep.check(
+        "它也是执行通道" in 用户工具节,
+        "规范: ui.md 写明它也是执行通道",
+        "它不是「本地的一个小函数」",
+    )
+    rep.check(
+        "只有 GET 能真跑起来" in 用户工具节,
+        "规范: ui.md 写明现在只有 GET 能真跑起来",
+        "点头的界面还没有，不能让人以为写方法已经能用了",
+    )
+
+    # 用例：钉住行为的用例得在。
+    for 路径, 名字列表 in (
+        (
+            root / "crates" / "vp-application" / "tests" / "user_tool.rs",
+            [
+                "注册用户工具会在注册表里也留一行",
+                "重复注册不动用户改过的配额与停用",
+                "删除用户工具会把注册表里那一行也删掉",
+                "技能工作流引用用户工具能过发布校验",
+                "执行器调用户工具真的发了一次http",
+                "用户工具也过配额闸",
+                "写方法在确认闸就绪前跑不了",
+            ],
+        ),
+        (
+            root / "crates" / "vp-executor-runtime" / "tests" / "user_tool.rs",
+            [
+                "只读方法不用人点头",
+                "写方法要有人点头",
+                "密钥从环境变量读",
+                "环境里没有那个变量就报错不带着空凭据去调",
+                "密钥里有不能放进http头的字符要说清楚",
+            ],
+        ),
+        (
+            root / "crates" / "vp-domain" / "tests" / "user_tool.rs",
+            [
+                "密钥必须是引用不是密钥本身",
+                "跟内置工具撞名不行",
+                "地址不是http不行",
+            ],
+        ),
+    ):
+        if 路径.exists():
+            用例内容 = 路径.read_text(encoding="utf-8")
+            for 名字 in 名字列表:
+                rep.check(
+                    f"fn {名字}(" in 用例内容,
+                    f"用例: {路径.name} 有用例钉住「{名字}」",
+                    "盯的是用例函数名——注释里提到不算数",
+                )
+        else:
+            rep.check(False, f"用例: 存在 {路径.relative_to(root)}")
+
 
 
 

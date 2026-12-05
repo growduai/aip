@@ -618,7 +618,8 @@ impl<'a> GovernanceService<'a> {
         let workflow = proposal.value.clone().ok_or_else(|| {
             GovernanceError::WorkflowInvalid(vec!["提案里没有工作流".into()])
         })?;
-        let 结论 = 检查工作流(&workflow, &内置工具名());
+        let 已知工具 = 可用工具名(self.tools)?;
+        let 结论 = 检查工作流(&workflow, &已知工具);
         if !结论.可发布 {
             return Err(GovernanceError::WorkflowInvalid(结论.问题));
         }
@@ -939,6 +940,26 @@ pub(crate) fn 工具权限(
         }
     }
     serde_json::to_string(&权限)
+}
+
+/// 这个实例能调到的工具：内置目录 ∪ 工具注册表。
+///
+/// **注册表也要算进去**：用户自己加的工具就该能被工作流引用——
+/// 只认内置目录的话，用户工具永远过不了发布校验，等于加不了。
+///
+/// **注册表读不出来就只用内置目录**：那是「查不到」，不是「没有」——
+/// 宁可少认几个工具，也不把发布这条路整个堵死。
+fn 可用工具名(注册表: &dyn ToolRepository) -> Result<Vec<String>, RepositoryError> {
+    let mut 名字: Vec<String> = 内置工具名().into_iter().map(String::from).collect();
+    let Ok(工具们) = 注册表.list_tools(false) else {
+        return Ok(名字);
+    };
+    for 工具 in 工具们 {
+        if !名字.contains(&工具.tool_id) {
+            名字.push(工具.tool_id);
+        }
+    }
+    Ok(名字)
 }
 
 /// 下一个版本号。

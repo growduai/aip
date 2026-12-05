@@ -21,6 +21,7 @@ pub mod settings;
 pub mod skill;
 pub mod task;
 pub mod tool;
+pub mod user_tool;
 
 pub use artifact::SqliteArtifactRepository;
 pub use conversation::SqliteConversationRepository;
@@ -42,6 +43,7 @@ pub use owned::{
     OwnedKnowledgeSearchRepository, OwnedMemoryRepository, OwnedPersonaRepository,
     OwnedPersonRepository, OwnedProposalRepository, OwnedReleaseRepository,
     OwnedSettingsRepository, OwnedSkillRepository, OwnedTaskRepository, OwnedToolRepository,
+    OwnedUserToolRepository,
 };
 pub use persona::SqlitePersonaRepository;
 pub use person::SqlitePersonRepository;
@@ -50,6 +52,7 @@ pub use search::SqliteKnowledgeSearchRepository;
 pub use settings::SqliteSettingsRepository;
 pub use skill::SqliteSkillRepository;
 pub use tool::SqliteToolRepository;
+pub use user_tool::SqliteUserToolRepository;
 pub use task::SqliteTaskRepository;
 
 use chrono::{DateTime, Utc};

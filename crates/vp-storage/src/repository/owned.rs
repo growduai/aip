@@ -27,11 +27,12 @@ use vp_domain::ports::{
     EvaluationRepository, FeedbackRepository, KnowledgeRepository, KnowledgeSearchRepository,
     MemoryRepository,
     PersonRepository, PersonaRepository, ProposalRepository, ReleaseRepository, RepositoryError,
-    SettingsRepository, SkillRepository, TaskRepository, ToolRepository,
+    SettingsRepository, SkillRepository, TaskRepository, ToolRepository, UserToolRepository,
 };
 use vp_domain::settings::{CapabilityConfig, ModelProfile, ProviderConfig};
 use vp_domain::skill::{Skill, SkillVersion};
 use vp_domain::skill::tool::{Tool, ToolVersion};
+use vp_domain::skill::user_tool::UserTool;
 use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
 use crate::error::StorageError;
@@ -42,7 +43,7 @@ use crate::repository::{
     SqliteKnowledgeSearchRepository, SqliteMemoryRepository, SqlitePersonaRepository,
     SqlitePersonRepository, SqliteProposalRepository, SqliteReleaseRepository,
     SqliteApprovalRepository, SqliteSettingsRepository, SqliteSkillRepository,
-    SqliteTaskRepository, SqliteToolRepository,
+    SqliteTaskRepository, SqliteToolRepository, SqliteUserToolRepository,
 };
 
 /// 自持连接的数字人仓储。
@@ -798,5 +799,42 @@ impl ToolRepository for OwnedToolRepository {
 
     fn latest_version(&self, tool_id: &str) -> Result<Option<ToolVersion>, RepositoryError> {
         SqliteToolRepository::new(&self.conn).latest_version(tool_id)
+    }
+
+    fn delete_tool(&self, tool_id: &str) -> Result<(), RepositoryError> {
+        SqliteToolRepository::new(&self.conn).delete_tool(tool_id)
+    }
+}
+
+/// 拥有数据库连接的用户工具仓储。
+#[derive(Debug)]
+pub struct OwnedUserToolRepository {
+    conn: Connection,
+}
+
+impl OwnedUserToolRepository {
+    /// 打开实例数据库。schema 必须已经迁移过。
+    pub fn open(db_path: &Path) -> Result<Self, StorageError> {
+        Ok(Self {
+            conn: crate::sqlite::open_database(db_path)?,
+        })
+    }
+}
+
+impl UserToolRepository for OwnedUserToolRepository {
+    fn save_user_tool(&self, tool: &UserTool) -> Result<(), RepositoryError> {
+        SqliteUserToolRepository::new(&self.conn).save_user_tool(tool)
+    }
+
+    fn load_user_tool(&self, tool_id: &str) -> Result<Option<UserTool>, RepositoryError> {
+        SqliteUserToolRepository::new(&self.conn).load_user_tool(tool_id)
+    }
+
+    fn list_user_tools(&self) -> Result<Vec<UserTool>, RepositoryError> {
+        SqliteUserToolRepository::new(&self.conn).list_user_tools()
+    }
+
+    fn delete_user_tool(&self, tool_id: &str) -> Result<(), RepositoryError> {
+        SqliteUserToolRepository::new(&self.conn).delete_user_tool(tool_id)
     }
 }

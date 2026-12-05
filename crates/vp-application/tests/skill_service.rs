@@ -301,6 +301,7 @@ fn 跑任务时技能版本会绑进执行上下文() {
         embeddings: Some(&embeddings),
         embedding: Some(&embedding),
         tools: None,
+        user_tools: None,
         rerank: None,
         assets_dir: dir.path().join("assets"),
         events: None,

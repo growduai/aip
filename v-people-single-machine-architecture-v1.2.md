@@ -25,7 +25,7 @@
 
 冲突时按 `kernel.md` > `ui.md` > 本文 的顺序消解；本文与二者冲突时，以二者为准并回写本文。
 
-**本次 V1.2 修订要点：** 一级导航由 10 页收敛为 8 页；核心表由 24 张扩充为 34 张；实施阶段与 `kernel.md` §13 对齐；明确本文档不承担领域定义职责。
+**本次 V1.2 修订要点：** 一级导航由 10 页收敛为 8 页；核心表由 24 张扩充为 35 张；实施阶段与 `kernel.md` §13 对齐；明确本文档不承担领域定义职责。
 
 ---
 
@@ -277,7 +277,7 @@ v-people-instance/
 6. 任务、反馈、审计和版本记录需要持久化。
 7. 备份时使用 SQLite Backup API 或一致性快照流程，不能只在数据库运行时随意复制主 `.sqlite` 文件而忽略 WAL。
 
-### 6.2 核心表（32 张）
+### 6.2 核心表（35 张）
 
 字段级定义以 `kernel.md` §6.1 为准，本节只规定表清单。
 
@@ -288,7 +288,7 @@ v-people-instance/
 | **C. 记忆** | `memory_items` `memory_events` `memory_snapshots` `memory_sources` |
 | **D. 任务与表达** | `tasks` `task_steps` `task_contexts` `conversations` `messages` `artifacts` `provenance` |
 | **E. 治理和反馈** | `feedback_events` `change_proposals` `evaluations` `releases` `audit_events` |
-| **F. 能力和配置** | `provider_configs` `model_profiles` `skills` `skill_versions` `capability_configs` `tools` `tool_versions` `executor_approvals` |
+| **F. 能力和配置** | `provider_configs` `model_profiles` `skills` `skill_versions` `capability_configs` `tools` `tool_versions` `user_tools` `executor_approvals` |
 
 ### 6.3 核心表关系
 

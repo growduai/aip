@@ -81,3 +81,74 @@ export async function setToolQuota(
 export async function toolQuotaUsage(toolId: string): Promise<ToolQuotaUsage> {
   return await invoke<ToolQuotaUsage>(contract.commands.toolQuotaUsage, { toolId });
 }
+
+/**
+ * 用户自己加的一个工具。
+ *
+ * **形态只有一个：HTTP**（方法 + 地址 + 超时）。
+ *
+ * **secret_ref 是引用不是密钥**：密钥本身从环境变量读，
+ * 不进界面、不进数据库。
+ */
+export interface UserTool {
+  tool_id: string;
+  display_name: string;
+  description: string;
+  /** HTTP 方法。 */
+  method: string;
+  /** 地址。 */
+  url: string;
+  /** 时限（秒）。 */
+  timeout_seconds: number;
+  /** 密钥引用（如 `env:MY_API_TOKEN`）。空 = 不带凭据。 */
+  secret_ref: string | null;
+  /** 是不是只读的方法——只读的不用人工点头。 */
+  read_only: boolean;
+}
+
+/**
+ * 注册一个用户自定义工具。
+ *
+ * **secretRef 填引用**（`env:变量名`），不是密钥本身。
+ *
+ * **整个工具收在 `tool` 这一个键里**：七个字段平铺传，
+ * 后端少收一个、多收一个都不会有编译器提醒——收成一个对象之后，
+ * 漏填与错位都摆在明面上。字段名用下划线：这是数据字段，
+ * 不是命令参数名。
+ */
+export async function registerUserTool(
+  toolId: string,
+  displayName: string,
+  description: string,
+  method: string,
+  url: string,
+  timeoutSeconds: number,
+  secretRef: string | null,
+): Promise<UserTool> {
+  return await invoke<UserTool>(contract.commands.registerUserTool, {
+    tool: {
+      tool_id: toolId,
+      display_name: displayName,
+      description,
+      method,
+      url,
+      timeout_seconds: timeoutSeconds,
+      secret_ref: secretRef,
+    },
+  });
+}
+
+/** 列出全部用户自定义工具。 */
+export async function listUserTools(): Promise<UserTool[]> {
+  return await invoke<UserTool[]>(contract.commands.listUserTools);
+}
+
+/** 读一个用户自定义工具。 */
+export async function getUserTool(toolId: string): Promise<UserTool> {
+  return await invoke<UserTool>(contract.commands.getUserTool, { toolId });
+}
+
+/** 删掉一个用户自定义工具。 */
+export async function deleteUserTool(toolId: string): Promise<void> {
+  return await invoke<void>(contract.commands.deleteUserTool, { toolId });
+}

@@ -4,6 +4,10 @@
     "toggleTool": "toggle_tool",
     "listToolVersions": "list_tool_versions",
     "setToolQuota": "set_tool_quota",
-    "toolQuotaUsage": "tool_quota_usage"
+    "toolQuotaUsage": "tool_quota_usage",
+    "registerUserTool": "register_user_tool",
+    "listUserTools": "list_user_tools",
+    "getUserTool": "get_user_tool",
+    "deleteUserTool": "delete_user_tool"
   }
 }

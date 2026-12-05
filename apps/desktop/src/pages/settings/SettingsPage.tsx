@@ -11,7 +11,19 @@ import {
   type InstancePaths,
 } from '../../services/settings';
 import { listSkills, listSkillVersions, toggleSkill, type SkillView } from '../../services/skill';
-import { listTools, listToolVersions, setToolQuota, toggleTool, toolQuotaUsage, type Tool, type ToolQuotaUsage } from '../../services/tool';
+import {
+  deleteUserTool,
+  listTools,
+  listToolVersions,
+  listUserTools,
+  registerUserTool,
+  setToolQuota,
+  toggleTool,
+  toolQuotaUsage,
+  type Tool,
+  type ToolQuotaUsage,
+  type UserTool,
+} from '../../services/tool';
 import {
   checkEngine,
   getEngineConfig,
@@ -136,6 +148,23 @@ export function SettingsPage() {
    * 而用户正在填的表单不能被刷新冲掉。
    */
   const [配额表单, set配额表单] = useState<Record<string, { 限额: string; 窗口秒: string }>>({});
+  /** 用户自己加的那些工具。 */
+  const [用户工具, set用户工具] = useState<UserTool[]>([]);
+  /**
+   * 正在填的用户工具表单。
+   *
+   * **单独一份，不跟着刷新走**：刷新是为了更新读回来的数据，
+   * 而用户正在填的表单不能被刷新冲掉（跟配额表单一个道理）。
+   */
+  const [用户工具表单, set用户工具表单] = useState({
+    标识: '',
+    显示名: '',
+    说明: '',
+    方法: 'GET',
+    地址: '',
+    时限秒: '20',
+    密钥引用: '',
+  });
   const [notice, setNotice] = useState('');
   const [待确认L2, set待确认L2] = useState(false);
 
@@ -178,6 +207,7 @@ export function SettingsPage() {
     const 工具列表 = await listTools();
     setTools(工具列表);
     await 刷新配额余量(工具列表);
+    set用户工具(await listUserTools());
     setBackups(await listBackups());
     setReport(await getDiagnostics());
     setLogs(await listLogs(50));
@@ -355,6 +385,78 @@ export function SettingsPage() {
       return;
     }
     await 执行(() => setToolQuota(toolId, 限额, 窗口秒), '配额已保存');
+  }
+
+  /**
+   * 保存一个用户自定义工具。
+   *
+   * **密钥填引用**：填的是「哪个环境变量」，不是密钥本身——
+   * 密钥进数据库就等于把它抄了一份到别处（`kernel.md` §5.4）。
+   */
+  async function 保存用户工具() {
+    const 标识 = 用户工具表单.标识.trim();
+    const 显示名 = 用户工具表单.显示名.trim();
+    const 地址 = 用户工具表单.地址.trim();
+    const 时限 = Number(用户工具表单.时限秒.trim());
+    const 密钥引用 = 用户工具表单.密钥引用.trim();
+
+    if (标识 === '') {
+      setNotice('要给这个工具一个标识：技能的工作流按它引用');
+      return;
+    }
+    if (显示名 === '') {
+      setNotice('要给这个工具一个显示名');
+      return;
+    }
+    if (!地址.startsWith('http://') && !地址.startsWith('https://')) {
+      setNotice('地址要填 http(s) 开头的那一串');
+      return;
+    }
+    if (!Number.isInteger(时限) || 时限 <= 0 || 时限 > 30) {
+      setNotice('时限要是 1 到 30 秒之间的整数');
+      return;
+    }
+    // 密钥只认引用：看着像密钥的一律拒了。
+    if (密钥引用 !== '' && !密钥引用.startsWith('env:')) {
+      setNotice('密钥要填引用（env:变量名），不是密钥本身');
+      return;
+    }
+
+    await 执行(
+      async () => {
+        await registerUserTool(
+          标识,
+          显示名,
+          用户工具表单.说明.trim(),
+          用户工具表单.方法,
+          地址,
+          时限,
+          密钥引用 === '' ? null : 密钥引用,
+        );
+        set用户工具(await listUserTools());
+        set用户工具表单({
+          标识: '',
+          显示名: '',
+          说明: '',
+          方法: 'GET',
+          地址: '',
+          时限秒: '20',
+          密钥引用: '',
+        });
+      },
+      '用户工具已保存',
+    );
+  }
+
+  /** 删掉一个用户自定义工具。 */
+  async function 删除用户工具(toolId: string) {
+    await 执行(
+      async () => {
+        await deleteUserTool(toolId);
+        set用户工具(await listUserTools());
+      },
+      '用户工具已删除',
+    );
   }
 
   async function 确认开启L2() {
@@ -892,6 +994,132 @@ export function SettingsPage() {
           {tools.length === 0 ? (
             <p className="settings-note">
               注册表里还没有工具。内置工具会在首次启动时种下。
+            </p>
+          ) : null}
+
+          <h3 className="settings-subtitle">用户自定义工具</h3>
+          <p className="settings-note">
+            自己加一个工具：它就是一个 HTTP 工具（方法 + 地址 + 超时）。
+            它走出这个进程，一样要过权限、配额、人工确认、超时、审计五道闸。
+          </p>
+          <div className="settings-quota">
+            <label className="settings-skill-meta">
+              标识
+              <input
+                type="text"
+                value={用户工具表单.标识}
+                onChange={(事件) =>
+                  set用户工具表单((当前) => ({ ...当前, 标识: 事件.target.value }))
+                }
+              />
+            </label>
+            <label className="settings-skill-meta">
+              显示名
+              <input
+                type="text"
+                value={用户工具表单.显示名}
+                onChange={(事件) =>
+                  set用户工具表单((当前) => ({ ...当前, 显示名: 事件.target.value }))
+                }
+              />
+            </label>
+            <label className="settings-skill-meta">
+              说明
+              <input
+                type="text"
+                value={用户工具表单.说明}
+                onChange={(事件) =>
+                  set用户工具表单((当前) => ({ ...当前, 说明: 事件.target.value }))
+                }
+              />
+            </label>
+            <label className="settings-skill-meta">
+              方法
+              <select
+                value={用户工具表单.方法}
+                onChange={(事件) =>
+                  set用户工具表单((当前) => ({ ...当前, 方法: 事件.target.value }))
+                }
+              >
+                <option value="GET">GET（只读）</option>
+                <option value="POST">POST（写）</option>
+                <option value="PUT">PUT（写）</option>
+                <option value="PATCH">PATCH（写）</option>
+                <option value="DELETE">DELETE（写）</option>
+              </select>
+            </label>
+            <label className="settings-skill-meta">
+              地址
+              <input
+                type="text"
+                value={用户工具表单.地址}
+                onChange={(事件) =>
+                  set用户工具表单((当前) => ({ ...当前, 地址: 事件.target.value }))
+                }
+              />
+            </label>
+            <label className="settings-skill-meta">
+              时限（秒）
+              <input
+                type="number"
+                min={1}
+                max={30}
+                value={用户工具表单.时限秒}
+                onChange={(事件) =>
+                  set用户工具表单((当前) => ({ ...当前, 时限秒: 事件.target.value }))
+                }
+              />
+            </label>
+            <label className="settings-skill-meta">
+              密钥引用（env:变量名）
+              <input
+                type="text"
+                placeholder="env:MY_API_TOKEN"
+                value={用户工具表单.密钥引用}
+                onChange={(事件) =>
+                  set用户工具表单((当前) => ({ ...当前, 密钥引用: 事件.target.value }))
+                }
+              />
+            </label>
+            <button type="button" onClick={() => void 保存用户工具()}>
+              保存用户工具
+            </button>
+            <p className="settings-skill-meta">
+              密钥只填引用（env:变量名）：密钥本身从环境变量读，
+              不进数据库、不进界面。写方法（POST 等）有外部副作用，
+              要有人点头才能跑——而点头的界面还没有，所以现在只有 GET
+              能真跑起来。
+            </p>
+          </div>
+          <ul className="settings-skill-list">
+            {用户工具.map((工具) => (
+              <li key={工具.tool_id} className="settings-skill">
+                <p className="settings-skill-name">
+                  {工具.display_name}
+                  {工具.read_only ? null : (
+                    <span className="settings-skill-off">写方法 · 要人点头</span>
+                  )}
+                </p>
+                <p className="settings-skill-meta">{工具.description}</p>
+                <p className="settings-skill-meta">
+                  标识：{工具.tool_id} · {工具.method} {工具.url} · 时限{' '}
+                  {工具.timeout_seconds} 秒
+                </p>
+                <p className="settings-skill-meta">
+                  密钥引用：{工具.secret_ref ?? '无'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void 删除用户工具(工具.tool_id)}
+                >
+                  删除
+                </button>
+              </li>
+            ))}
+          </ul>
+          {用户工具.length === 0 ? (
+            <p className="settings-note">
+              还没有用户自定义工具。上面填一个就能存。
             </p>
           ) : null}
 

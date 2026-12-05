@@ -6,8 +6,11 @@
 use std::time::Duration;
 
 use vp_domain::governance::通道调用动作;
-use vp_domain::ports::{AuditRepository, RepositoryError, ToolRepository};
+use vp_domain::ports::{
+    AuditRepository, RepositoryError, ToolRepository, UserToolRepository,
+};
 use vp_domain::skill::tool::{Tool, ToolVersion, 内置工具目录};
+use vp_domain::skill::user_tool::{UserTool, UserToolError};
 
 /// 工具服务错误。
 #[derive(Debug, thiserror::Error)]
@@ -23,6 +26,14 @@ pub enum ToolServiceError {
     /// 配额不合法。
     #[error("配额不合法：{0}")]
     Quota(String),
+
+    /// 用户工具不合法。
+    #[error("用户工具不合法：{0}")]
+    UserTool(#[from] UserToolError),
+
+    /// 工具本身不合法。
+    #[error("工具不合法：{0}")]
+    Tool(#[from] vp_domain::skill::tool::ToolError),
 }
 
 /// 配额余量：这个工具在窗口里还剩几次。
@@ -43,6 +54,35 @@ pub struct 配额余量 {
     pub remaining: Option<i64>,
 }
 
+/// 注册用户工具的入参。
+///
+/// **七个字段收成一个结构体**：平铺着传，漏一个、错一个都没有编译器
+/// 提醒——参数一多，编译器就不管了。收进结构体之后，漏填与错位
+/// 都摆在明面上。
+///
+/// **字段名用下划线**：这是数据字段，不是命令参数名。
+/// 仓库里别的嵌套数据（执行上下文选项）也是这个口径。
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct 注册用户工具入参 {
+    /// 工具标识。
+    pub tool_id: String,
+    /// 显示名。
+    pub display_name: String,
+    /// 一句话说明。
+    pub description: String,
+    /// HTTP 方法。
+    pub method: String,
+    /// 地址。
+    pub url: String,
+    /// 时限（秒）。
+    pub timeout_seconds: i64,
+    /// 密钥**引用**。空 = 不带凭据。
+    ///
+    /// **这里永远是引用**：密钥本身不进数据库、不进界面
+    /// （`AGENTS.md` §5.4）。
+    pub secret_ref: Option<String>,
+}
+
 /// 工具服务。
 ///
 /// 与 `SkillService` 同一套路：工具是数据，版本也是数据——
@@ -51,17 +91,32 @@ pub struct ToolService<'a> {
     tools: &'a dyn ToolRepository,
     /// 审计仓储：数配额用了多少次。没有它就数不出余量。
     审计: Option<&'a dyn AuditRepository>,
+    /// 用户工具仓储：用户自己加的那些工具。
+    用户工具: Option<&'a dyn UserToolRepository>,
 }
 
 impl<'a> ToolService<'a> {
     /// 绑定工具仓储。
     pub fn new(tools: &'a dyn ToolRepository) -> Self {
-        Self { tools, 审计: None }
+        Self {
+            tools,
+            审计: None,
+            用户工具: None,
+        }
     }
 
     /// 挂上审计仓储（数配额用了多少次）。
     pub fn with_audit(mut self, 审计: &'a dyn AuditRepository) -> Self {
         self.审计 = Some(审计);
+        self
+    }
+
+    /// 挂上用户工具仓储。
+    ///
+    /// **没挂就没有用户工具这一路**：注册、列表、改都答不上来，
+    /// 而不是答一个空的。
+    pub fn with_user_tools(mut self, 用户工具: &'a dyn UserToolRepository) -> Self {
+        self.用户工具 = Some(用户工具);
         self
     }
 
@@ -134,6 +189,100 @@ impl<'a> ToolService<'a> {
             used: 已用,
             remaining: 剩余,
         })
+    }
+
+    /// 注册一个用户自定义工具。
+    ///
+    /// **两处都要写**：工具注册表（权限、配额、能不能用）与用户工具表
+    /// （方法、地址、时限、密钥引用）。只在注册表里写——
+    /// 权限闸查得到却调不了；只在用户工具表里写——权限闸查不到，
+    /// 等于没有权限、没有配额。
+    ///
+    /// **重复注册是「改」不是「重置」**：用户改过的权限、配额、启停
+    /// 状态都留着——注册一次就把用户的改动抹回去，那是在替用户做决定。
+    pub fn 注册用户工具(
+        &self,
+        入参: &注册用户工具入参,
+    ) -> Result<UserTool, ToolServiceError> {
+        let Some(仓储) = self.用户工具 else {
+            return Err(ToolServiceError::Repository(RepositoryError::Storage(
+                "没挂用户工具仓储".to_string(),
+            )));
+        };
+        let 工具 = UserTool::new(
+            &入参.tool_id,
+            &入参.display_name,
+            &入参.description,
+            &入参.method,
+            &入参.url,
+            入参.timeout_seconds,
+            入参.secret_ref.clone(),
+        )?;
+
+        // 注册表里那一行：已经有就改显示名与说明，权限与配额留着。
+        let 注册 = match self.tools.load_tool(&工具.tool_id)? {
+            Some(mut 已有) => {
+                已有.display_name = 工具.display_name.clone();
+                已有.description = 工具.description.clone();
+                已有.updated_at = chrono::Utc::now();
+                已有
+            }
+            None => {
+                let mut 新 = Tool::new(
+                    &工具.tool_id,
+                    &工具.display_name,
+                    &工具.description,
+                    serde_json::to_string(&工具.权限()).unwrap_or_else(|_| "[]".to_string()),
+                )?;
+                新.enabled = true;
+                新
+            }
+        };
+        self.tools.save_tool(&注册)?;
+
+        // 版本也要有：执行上下文里的 tool_versions 靠它，
+        // 答不出「这次用了哪个工具的哪一版」。
+        let 版本 = ToolVersion::new(
+            format!("{}-v1.0.0", 工具.tool_id),
+            &工具.tool_id,
+            "1.0.0",
+        )?;
+        self.tools.save_version(&版本)?;
+
+        仓储.save_user_tool(&工具)?;
+        Ok(工具)
+    }
+
+    /// 列出全部用户自定义工具。
+    pub fn 用户工具列表(&self) -> Result<Vec<UserTool>, ToolServiceError> {
+        let Some(仓储) = self.用户工具 else {
+            return Ok(Vec::new());
+        };
+        Ok(仓储.list_user_tools()?)
+    }
+
+    /// 读一个用户自定义工具。
+    pub fn 用户工具详情(&self, tool_id: &str) -> Result<UserTool, ToolServiceError> {
+        let Some(仓储) = self.用户工具 else {
+            return Err(ToolServiceError::ToolNotFound(tool_id.to_string()));
+        };
+        let Some(工具) = 仓储.load_user_tool(tool_id)? else {
+            return Err(ToolServiceError::ToolNotFound(tool_id.to_string()));
+        };
+        Ok(工具)
+    }
+
+    /// 删掉一个用户自定义工具。
+    ///
+    /// **注册表里那一行也删**：留着它，权限闸就还认这个工具，
+    /// 而它已经调不了了——界面上看着有、实际跑不通。
+    pub fn 删除用户工具(&self, tool_id: &str) -> Result<(), ToolServiceError> {
+        let Some(仓储) = self.用户工具 else {
+            return Err(ToolServiceError::ToolNotFound(tool_id.to_string()));
+        };
+        仓储.delete_user_tool(tool_id)?;
+        self.tools.delete_tool(tool_id)?;
+        Ok(())
     }
 }
 

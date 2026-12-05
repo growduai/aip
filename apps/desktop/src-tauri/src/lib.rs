@@ -45,7 +45,7 @@ use vp_storage::repository::{
     OwnedMaintenanceRepository, OwnedMemoryRepository,
     OwnedPersonaRepository, OwnedPersonRepository, OwnedProposalRepository, OwnedReleaseRepository,
     OwnedSettingsRepository, OwnedSetupRepository, OwnedSkillRepository, OwnedTaskRepository,
-    OwnedToolRepository,
+    OwnedToolRepository, OwnedUserToolRepository,
 };
 use vp_storage::StorageError;
 
@@ -91,6 +91,8 @@ pub struct AppState {
     pub embeddings: Mutex<OwnedEmbeddingRepository>,
     /// 工具仓储：工具注册表与版本。
     pub tools: Mutex<OwnedToolRepository>,
+    /// 用户工具仓储：用户自己加的那些工具。
+    pub user_tools: Mutex<OwnedUserToolRepository>,
     /// 知识检索仓储（全文索引）。
     pub knowledge_search: Mutex<OwnedKnowledgeSearchRepository>,
     /// 记忆仓储。
@@ -232,6 +234,7 @@ impl AppState {
             knowledge: Mutex::new(OwnedKnowledgeRepository::open(&db_path)?),
             embeddings: Mutex::new(embeddings),
             tools: Mutex::new(tools),
+            user_tools: Mutex::new(OwnedUserToolRepository::open(&db_path)?),
             knowledge_search: Mutex::new(OwnedKnowledgeSearchRepository::open(&db_path)?),
             memory: Mutex::new(OwnedMemoryRepository::open(&db_path)?),
             feedback: Mutex::new(OwnedFeedbackRepository::open(&db_path)?),
@@ -327,6 +330,10 @@ pub fn run() {
             tool::list_tool_versions,
             tool::set_tool_quota,
             tool::tool_quota_usage,
+            tool::register_user_tool,
+            tool::list_user_tools,
+            tool::get_user_tool,
+            tool::delete_user_tool,
             executor::approve_executor_action,
             executor::publish_to_wechat,
             governance::list_governance_evaluations,

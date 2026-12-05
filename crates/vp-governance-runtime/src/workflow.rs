@@ -19,8 +19,11 @@ pub struct 工作流结论 {
 
 /// 检查一段工作流能不能当技能发出去。
 ///
-/// `已知工具` 是这次能调到的工具名——从目录或运行时注册表来。
-pub fn 检查工作流(workflow: &str, 已知工具: &[&str]) -> 工作流结论 {
+/// `已知工具` 是这次能调到的工具名——**从目录或运行时注册表来**。
+///
+/// **收得下两种列表**：内置目录给的是 `&str`，注册表给的是 `String`——
+/// 两者都要能传进来（用户自己加的工具在注册表里）。
+pub fn 检查工作流<S: AsRef<str>>(workflow: &str, 已知工具: &[S]) -> 工作流结论 {
     let mut 问题: Vec<String> = Vec::new();
 
     let 解析: Value = match serde_json::from_str(workflow) {
@@ -83,7 +86,7 @@ pub fn 检查工作流(workflow: &str, 已知工具: &[&str]) -> 工作流结论
         // 工具得是真的有：跑不到那一步才知道的话，用户只看到一句莫名的错。
         if let Some(工具) = 步对象.get("tool").and_then(|值| 值.as_str()) {
             let 工具 = 工具.trim();
-            if !工具.is_empty() && !已知工具.contains(&工具) {
+            if !工具.is_empty() && !已知工具.iter().any(|已知| 已知.as_ref() == 工具) {
                 问题.push(format!("第 {} 步调的工具 {工具} 不存在", 序号 + 1));
             }
         }

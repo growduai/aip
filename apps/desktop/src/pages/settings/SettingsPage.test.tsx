@@ -4,12 +4,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { listSkills, listSkillVersions, toggleSkill, type SkillView } from '../../services/skill';
 import {
+  deleteUserTool,
   listTools,
   listToolVersions,
+  listUserTools,
+  registerUserTool,
   setToolQuota,
   toggleTool,
   toolQuotaUsage,
   type Tool,
+  type UserTool,
 } from '../../services/tool';
 import {
   createBackup,
@@ -60,6 +64,9 @@ vi.mock('../../services/tool', async (importOriginal) => {
     toggleTool: vi.fn(),
     setToolQuota: vi.fn(),
     toolQuotaUsage: vi.fn(),
+    registerUserTool: vi.fn(),
+    listUserTools: vi.fn(),
+    deleteUserTool: vi.fn(),
   };
 });
 
@@ -94,6 +101,9 @@ const toolVersionsMock = vi.mocked(listToolVersions);
 const toggleToolMock = vi.mocked(toggleTool);
 const setToolQuotaMock = vi.mocked(setToolQuota);
 const toolQuotaUsageMock = vi.mocked(toolQuotaUsage);
+const registerUserToolMock = vi.mocked(registerUserTool);
+const listUserToolsMock = vi.mocked(listUserTools);
+const deleteUserToolMock = vi.mocked(deleteUserTool);
 const createBackupMock = vi.mocked(createBackup);
 const getDiagnosticsMock = vi.mocked(getDiagnostics);
 const listLogsMock = vi.mocked(listLogs);
@@ -178,6 +188,7 @@ beforeEach(() => {
   versionsMock.mockResolvedValue([]);
   toolsMock.mockResolvedValue([]);
   toolVersionsMock.mockResolvedValue([]);
+  listUserToolsMock.mockResolvedValue([]);
   toolQuotaUsageMock.mockResolvedValue({
     tool_id: 'web.fetch',
     quota_limit: null,
@@ -772,5 +783,193 @@ describe('工具注册表', () => {
     render(<SettingsPage />);
 
     expect(await screen.findByText('配额：不限')).toBeInTheDocument();
+  });
+});
+
+describe('用户自定义工具', () => {
+  function 用户工具(overrides: Partial<UserTool> = {}): UserTool {
+    return {
+      tool_id: 'my.api',
+      display_name: '我的接口',
+      description: '调一个自己的接口',
+      method: 'GET',
+      url: 'https://example.com/api',
+      timeout_seconds: 20,
+      secret_ref: null,
+      read_only: true,
+      ...overrides,
+    };
+  }
+
+  it('列出用户自定义工具与它的方法地址', async () => {
+    listUserToolsMock.mockResolvedValue([用户工具()]);
+
+    render(<SettingsPage />);
+
+    expect(await screen.findByText('我的接口')).toBeInTheDocument();
+    expect(screen.getByText(/my\.api/)).toBeInTheDocument();
+    expect(screen.getByText(/GET https:\/\/example\.com\/api/)).toBeInTheDocument();
+  });
+
+  it('密钥只显示引用不显示密钥本身', async () => {
+    // 后端要是哪次把值一起带回来了，界面也不许显示它——
+    // 界面上多一个字段，值就等于摊在屏幕上（还会进截图、进日志）。
+    const 带值的 = {
+      ...用户工具({ secret_ref: 'env:MY_API_TOKEN' }),
+      secret: 'sk-真密钥值',
+    } as UserTool;
+    listUserToolsMock.mockResolvedValue([带值的]);
+
+    render(<SettingsPage />);
+
+    expect(await screen.findByText(/env:MY_API_TOKEN/)).toBeInTheDocument();
+    // 界面上只有引用，没有值。
+    expect(screen.queryByText(/sk-/)).toBeNull();
+  });
+
+  it('写方法标出来要人点头', async () => {
+    listUserToolsMock.mockResolvedValue([
+      用户工具({ method: 'POST', read_only: false }),
+    ]);
+
+    render(<SettingsPage />);
+
+    // **盯那枚标签本身**：说明段里也有「写方法」三个字，
+    // 盯个模糊的片段的话，把标签删了照样绿。
+    expect(
+      await screen.findByText('写方法 · 要人点头'),
+    ).toBeInTheDocument();
+  });
+
+  it('只读的工具不标写方法', async () => {
+    listUserToolsMock.mockResolvedValue([
+      用户工具({ method: 'GET', read_only: true }),
+    ]);
+
+    render(<SettingsPage />);
+
+    // GET 不改外面的世界——标错了用户会白等一个不会来的「点头」。
+    expect(await screen.findByText('我的接口')).toBeInTheDocument();
+    expect(screen.queryByText('写方法 · 要人点头')).toBeNull();
+  });
+
+  it('填完表单能存下一个用户工具', async () => {
+    registerUserToolMock.mockResolvedValue(用户工具());
+    listUserToolsMock.mockResolvedValue([用户工具()]);
+
+    render(<SettingsPage />);
+
+    await userEvent.type(await screen.findByLabelText('标识'), 'my.api');
+    await userEvent.type(screen.getByLabelText('显示名'), '我的接口');
+    await userEvent.type(screen.getByLabelText('地址'), 'https://example.com/api');
+    await userEvent.click(screen.getByRole('button', { name: '保存用户工具' }));
+
+    await waitFor(() => {
+      expect(registerUserToolMock).toHaveBeenCalled();
+    });
+    const 参数 = registerUserToolMock.mock.calls[0];
+    expect(参数[0]).toBe('my.api');
+    expect(参数[1]).toBe('我的接口');
+    expect(参数[3]).toBe('GET');
+    expect(参数[4]).toBe('https://example.com/api');
+    expect(参数[5]).toBe(20);
+    expect(参数[6]).toBeNull();
+  });
+
+  it('填了密钥引用就按原样发给后端', async () => {
+    registerUserToolMock.mockResolvedValue(用户工具());
+    listUserToolsMock.mockResolvedValue([用户工具()]);
+
+    render(<SettingsPage />);
+
+    await userEvent.type(await screen.findByLabelText('标识'), 'my.api');
+    await userEvent.type(screen.getByLabelText('显示名'), '我的接口');
+    await userEvent.type(screen.getByLabelText('地址'), 'https://example.com/api');
+    await userEvent.type(
+      screen.getByLabelText(/密钥引用（env/),
+      'env:MY_API_TOKEN',
+    );
+    await userEvent.click(screen.getByRole('button', { name: '保存用户工具' }));
+
+    await waitFor(() => {
+      expect(registerUserToolMock).toHaveBeenCalled();
+    });
+    // **发的是引用本身**：后端要靠这个前缀去环境变量里取密钥。
+    // 把它截短了、后端就取不到——而界面看着「填好了」。
+    const 参数 = registerUserToolMock.mock.calls[0];
+    expect(参数[6]).toBe('env:MY_API_TOKEN');
+  });
+
+  it('没填标识不许保存', async () => {
+    render(<SettingsPage />);
+
+    await userEvent.type(await screen.findByLabelText('显示名'), '我的接口');
+    await userEvent.type(screen.getByLabelText('地址'), 'https://example.com/api');
+    await userEvent.click(screen.getByRole('button', { name: '保存用户工具' }));
+
+    expect(await screen.findByText(/要给这个工具一个标识/)).toBeInTheDocument();
+    expect(registerUserToolMock).not.toHaveBeenCalled();
+  });
+
+  it('地址不是http不许保存', async () => {
+    render(<SettingsPage />);
+
+    await userEvent.type(await screen.findByLabelText('标识'), 'my.api');
+    await userEvent.type(screen.getByLabelText('显示名'), '我的接口');
+    await userEvent.type(screen.getByLabelText('地址'), 'ftp://example.com');
+    await userEvent.click(screen.getByRole('button', { name: '保存用户工具' }));
+
+    expect(await screen.findByText(/http\(s\) 开头/)).toBeInTheDocument();
+    expect(registerUserToolMock).not.toHaveBeenCalled();
+  });
+
+  it('时限超过上限不许保存', async () => {
+    render(<SettingsPage />);
+
+    await userEvent.type(await screen.findByLabelText('标识'), 'my.api');
+    await userEvent.type(screen.getByLabelText('显示名'), '我的接口');
+    await userEvent.type(screen.getByLabelText('地址'), 'https://example.com/api');
+    await userEvent.type(screen.getByLabelText(/时限（秒）/), '60');
+    await userEvent.click(screen.getByRole('button', { name: '保存用户工具' }));
+
+    expect(await screen.findByText(/1 到 30 秒/)).toBeInTheDocument();
+    expect(registerUserToolMock).not.toHaveBeenCalled();
+  });
+
+  it('密钥填了密钥本身不许保存', async () => {
+    render(<SettingsPage />);
+
+    await userEvent.type(await screen.findByLabelText('标识'), 'my.api');
+    await userEvent.type(screen.getByLabelText('显示名'), '我的接口');
+    await userEvent.type(screen.getByLabelText('地址'), 'https://example.com/api');
+    await userEvent.type(
+      screen.getByLabelText(/密钥引用（env/),
+      'sk-真的密钥',
+    );
+    await userEvent.click(screen.getByRole('button', { name: '保存用户工具' }));
+
+    // **密钥不进数据库**：界面就拦住，别指望后端兜底。
+    expect(await screen.findByText(/不是密钥本身/)).toBeInTheDocument();
+    expect(registerUserToolMock).not.toHaveBeenCalled();
+  });
+
+  it('能删掉一个用户工具', async () => {
+    listUserToolsMock.mockResolvedValue([用户工具()]);
+    deleteUserToolMock.mockResolvedValue(undefined);
+
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '删除' }));
+
+    await waitFor(() => {
+      expect(deleteUserToolMock).toHaveBeenCalledWith('my.api');
+    });
+  });
+
+  it('说清写方法要有人点头', async () => {
+    render(<SettingsPage />);
+
+    // 界面不许让人以为写方法现在就能跑。
+    expect(await screen.findByText(/要有人点头才能跑/)).toBeInTheDocument();
   });
 });

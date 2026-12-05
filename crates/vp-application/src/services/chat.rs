@@ -13,7 +13,7 @@ use vp_domain::ports::{AuditRepository, MemoryRepository, RepositoryError, Skill
 use vp_domain::task::Task;
 
 use crate::services::env::{ExecutionEnv, 对话模板版本, 隐私策略版本};
-use crate::services::tools::{生成工具, 浏览网页工具};
+use crate::services::tools::{生成工具, 浏览网页工具, 用户工具执行器};
 
 /// 对话编排错误。
 #[derive(Debug, thiserror::Error)]
@@ -396,6 +396,16 @@ impl<'a> ChatService<'a> {
                 self.env.text_provider,
                 self.env.artifacts,
                 &self.env.assets_dir,
+            )));
+        }
+        // **用户自己加的工具也注册进来**：它们是执行通道，
+        // 一样过五道闸（`kernel.md` §2.9.1）。
+        for 工具 in self.env.用户工具() {
+            runtime = runtime.with_tool(Box::new(用户工具执行器(
+                vp_executor_runtime::user::用户工具通道::new(&工具),
+                self.env.tools,
+                self.skills,
+                self.audits,
             )));
         }
 

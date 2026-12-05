@@ -210,3 +210,27 @@ pub fn 浏览网页工具<'a>(
     }
     工具
 }
+
+/// 造一个用户自定义工具的执行器工具。
+///
+/// **一样过五道闸**：权限、配额、人工确认、超时、审计。
+/// 用户工具在注册表里留了一行——权限闸与配额闸查的就是它
+/// （`kernel.md` §2.9.1）。
+pub fn 用户工具执行器<'a>(
+    通道: vp_executor_runtime::user::用户工具通道,
+    注册表: Option<&'a dyn vp_domain::ports::ToolRepository>,
+    技能: Option<&'a dyn vp_domain::ports::SkillRepository>,
+    审计: Option<&'a dyn vp_domain::ports::AuditRepository>,
+) -> crate::services::executor::执行器工具<'a> {
+    let mut 工具 = crate::services::executor::执行器工具::new(Box::new(通道));
+    if let Some(注册表) = 注册表 {
+        工具 = 工具.with_registry(注册表);
+    }
+    if let Some(技能) = 技能 {
+        工具 = 工具.with_skills(技能);
+    }
+    if let Some(审计) = 审计 {
+        工具 = 工具.with_audit(审计);
+    }
+    工具
+}

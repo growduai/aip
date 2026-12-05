@@ -231,7 +231,7 @@ tools/                    文档一致性校验脚本
 - **授权有牙齿**：适配器在授权未生效、已过期、该模态未获准或命中禁止范围时
   一律拒绝出活。授权不过就不出活，不是出完再打标签。
 - **身份资产不新增表**：资产是文件（清单在 `data/assets/expression/manifest.json`），
-  数据表仍是 34 张。IR 同理，是文件不是表，落在
+  数据表仍是 35 张。IR 同理，是文件不是表，落在
   `data/assets/artifacts/content-ir/`，产物靠 `content_ir_id` 指回它。
 - **产物能预览、能导出**：文本给正文，图像与音频给 base64，
   导出是拷贝一份到 `data/exports/`，原件不动。
@@ -255,7 +255,7 @@ tools/                    文档一致性校验脚本
 
 - **三张配置表早就在，接线是这一条补的**：`provider_configs`、
   `model_profiles`、`capability_configs` 与 `skills`、`skill_versions`
-  都在 34 张表里，此前**没有任何仓储读它们**。
+  都在 35 张表里，此前**没有任何仓储读它们**。
 - **密钥不落库**：供应方配置只存系统钥匙串的引用，
   明文密钥混进 `config` 会被校验挡下来——否则一次备份就把密钥带走了。
 - **L0 与 L1 恒开不可关**：关掉它们等于撤了「可溯源」与「结构完整」
@@ -346,7 +346,7 @@ V1.0 是否完成，以 `v-people-single-machine-architecture-v1.2.md` §13 的�
 | 清单项 | 状态 | 验收方式与证据 |
 |---|---|---|
 | v-people 桌面应用源代码和可构建工程 | 已完成 | `cargo build --workspace`、`npm run build`（`tsc --noEmit` + `vite build`）通过；`apps/desktop/src-tauri/tauri.conf.json` 的 bundle 配置齐全 |
-| SQLite schema 与 migration | 已完成 | `migrations/` 下的七个迁移共 34 张表（`001_initial.sql` 31 张 + `005_tools.sql` 2 张 + `006_executor_approvals.sql` 1 张）；`crates/vp-storage/tests/schema.rs` 断言表名与裁定清单逐名一致、恰好 34 张；迁移的幂等、失败回滚、不留半截表都有测试 |
+| SQLite schema 与 migration | 已完成 | `migrations/` 下的九个迁移共 35 张表（`001_initial.sql` 31 张 + `005_tools.sql` 2 张 + `006_executor_approvals.sql` 1 张 + `009_user_tools.sql` 1 张）；`crates/vp-storage/tests/schema.rs` 断言表名与裁定清单逐名一致、恰好 35 张；迁移的幂等、失败回滚、不留半截表都有测试 |
 | 本地文件资产管理模块 | 已完成 | 资产目录 `data/assets/{imports,knowledge,voices,visuals,images,audio,video,artifacts}`；`FileIdentityAssetRepository` 与 `tests/identity_asset.rs`；命令 `list_identity_assets`、`export_artifact`、`import_knowledge_file` |
 | Persona 编辑、版本发布和回滚 | 已完成 | 命令 `save_persona_draft`、`publish_persona`、`rollback_persona`、`list_persona_versions`、`compare_persona_versions`；桌面 9 例 + `persona_service` |
 | Chat 与本地会话历史 | 已完成 | 命令 `create_conversation`、`list_conversations`、`list_messages`、`send_message`；表 `conversations`/`messages`；桌面 11 例 + `chat_service` |
@@ -425,7 +425,7 @@ Rust 相关的任务都跑在 Linux runner 上，必须先装 Tauri 2 的系统�
 
 ## 本机数据目录
 
-一个应用实例对应一个独立的数据目录，首次启动自动创建 34 张表与首个数字人：
+一个应用实例对应一个独立的数据目录，首次启动自动创建 35 张表与首个数字人：
 
 ```
 ~/Library/Application Support/cn.growduai.vpeople/

@@ -12,11 +12,13 @@ use vp_domain::task::ToolVersionRef;
 use vp_domain::ports::{
     ArtifactRepository, ConversationRepository, EmbeddingRepository, KnowledgeRepository,
     KnowledgeSearchRepository, RepositoryError, TaskRepository, ToolRepository,
+    UserToolRepository,
 };
 use vp_persona_runtime::runtime::PersonaRuntime;
 use vp_provider::embedding::EmbeddingAdapter;
 use vp_provider::rerank::RerankAdapter;
 use vp_provider::ModelAdapter;
+use vp_domain::skill::user_tool::UserTool;
 
 /// 提示模板版本。
 ///
@@ -71,6 +73,11 @@ pub struct ExecutionEnv<'a> {
     pub rerank: Option<&'a dyn RerankAdapter>,
     /// 工具注册表：查工具的版本，填进执行上下文。
     pub tools: Option<&'a dyn ToolRepository>,
+    /// 用户工具仓储：用户自己加的那些工具。
+    ///
+    /// **用户工具也是执行通道**：它们要注册进运行时，
+    /// 技能的工作流才调得到（`kernel.md` §2.9.1）。
+    pub user_tools: Option<&'a dyn UserToolRepository>,
     /// 产物落盘的资产目录。
     pub assets_dir: PathBuf,
     /// 事件发布口：任务跑到哪儿了，界面得看得见
@@ -136,6 +143,25 @@ impl ExecutionEnv<'_> {
             Ok(工具们) => 工具们.iter().any(|工具| 工具.tool_id == tool_id),
             Err(_) => true,
         }
+    }
+
+    /// 这次执行能调的用户工具。
+    ///
+    /// **停用的不给**：注册表里停用的用户工具不注册进运行时——
+    /// 跟内置工具同一口径（「停用」得是真的停用）。
+    pub fn 用户工具(&self) -> Vec<UserTool> {
+        let Some(仓储) = self.user_tools else {
+            return Vec::new();
+        };
+        // 读不出来就当没有：宁可少注册几个，也不因为一次读不到
+        // 就把整个数字人瘫了（跟 `工具可用` 同一路）。
+        let Ok(工具们) = 仓储.list_user_tools() else {
+            return Vec::new();
+        };
+        工具们
+            .into_iter()
+            .filter(|工具| self.工具可用(&工具.tool_id))
+            .collect()
     }
 
     /// 当前供应方与模型的标识。

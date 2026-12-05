@@ -25,6 +25,7 @@ use crate::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
 use crate::settings::{CapabilityConfig, ModelProfile, ProviderConfig};
 use crate::skill::{Skill, SkillVersion};
 use crate::skill::tool::{Tool, ToolVersion};
+use crate::skill::user_tool::UserTool;
 use crate::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
 
 /// 数字人主体。
@@ -265,6 +266,32 @@ pub trait ToolRepository {
 
     /// 读取某个工具最新的可用版本。
     fn latest_version(&self, tool_id: &str) -> Result<Option<ToolVersion>, RepositoryError>;
+
+    /// 删掉一个工具。工具不在时不算错。
+    ///
+    /// **版本会跟着一起删**：工具没了，它的那几版也就没有意义了
+    /// （`tool_versions` 外键级联）。
+    fn delete_tool(&self, tool_id: &str) -> Result<(), RepositoryError>;
+}
+
+/// 用户自定义工具仓储。
+///
+/// **与 [`ToolRepository`] 分开**：用户工具多出方法、地址、时限与密钥引用
+/// 这些字段，内置工具没有——塞进一张表就得让内置工具带上一堆空列。
+/// 但**用户工具也要在 [`ToolRepository`] 里留一行**：
+/// 权限闸与配额闸查的是注册表，没有那一行就等于没有权限、没有配额。
+pub trait UserToolRepository {
+    /// 保存用户工具。同一个 `tool_id` 重复保存是覆盖写入。
+    fn save_user_tool(&self, tool: &UserTool) -> Result<(), RepositoryError>;
+
+    /// 读取用户工具。
+    fn load_user_tool(&self, tool_id: &str) -> Result<Option<UserTool>, RepositoryError>;
+
+    /// 列出全部用户工具。
+    fn list_user_tools(&self) -> Result<Vec<UserTool>, RepositoryError>;
+
+    /// 删掉一个用户工具。工具不在时不算错。
+    fn delete_user_tool(&self, tool_id: &str) -> Result<(), RepositoryError>;
 }
 
 /// 配置仓储：模型供应方、模型档案与能力配置。

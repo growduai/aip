@@ -4,10 +4,11 @@
 //! 改权限、停用某个工具——技能的工作流引用的工具得是注册表里有的。
 
 use serde::Serialize;
-use vp_domain::ports::{AuditRepository, ToolRepository};
+use vp_domain::ports::{AuditRepository, ToolRepository, UserToolRepository};
 use vp_domain::skill::tool::{Tool, ToolVersion};
+use vp_domain::skill::user_tool::UserTool;
 
-use crate::services::tool::{ToolService, ToolServiceError};
+use crate::services::tool::{ToolService, ToolServiceError, 注册用户工具入参};
 
 /// 工具注册表里的一项。
 ///
@@ -34,17 +35,49 @@ pub struct ToolDto {
     pub versions: Vec<String>,
 }
 
+/// 用户自定义工具：界面上看得到的那一份。
+#[derive(Debug, Clone, Serialize)]
+pub struct UserToolDto {
+    /// 工具标识。工作流里引用的就是它。
+    pub tool_id: String,
+    /// 显示名。
+    pub display_name: String,
+    /// 一句话说明。
+    pub description: String,
+    /// HTTP 方法。
+    pub method: String,
+    /// 地址。
+    pub url: String,
+    /// 时限（秒）。
+    pub timeout_seconds: i64,
+    /// 密钥**引用**。空 = 不带凭据。
+    ///
+    /// **这里永远是引用**：密钥本身不进界面、不进数据库
+    /// （`kernel.md` §5.4）。
+    pub secret_ref: Option<String>,
+    /// 是不是只读的方法。
+    ///
+    /// **只读的不用人工点头**：调了不改外面的世界。
+    pub read_only: bool,
+}
+
 /// 工具注册表命令。
 pub struct 工具命令<'a> {
     tools: &'a dyn ToolRepository,
     /// 审计仓储：数配额用了多少次。
     audits: Option<&'a dyn AuditRepository>,
+    /// 用户工具仓储：用户自己加的那些工具。
+    user_tools: Option<&'a dyn UserToolRepository>,
 }
 
 impl<'a> 工具命令<'a> {
     /// 造一个工具注册表命令。
     pub fn new(tools: &'a dyn ToolRepository) -> Self {
-        Self { tools, audits: None }
+        Self {
+            tools,
+            audits: None,
+            user_tools: None,
+        }
     }
 
     /// 挂上审计仓储（数配额用了多少次）。
@@ -53,11 +86,21 @@ impl<'a> 工具命令<'a> {
         self
     }
 
+    /// 挂上用户工具仓储。
+    pub fn with_user_tools(mut self, user_tools: &'a dyn UserToolRepository) -> Self {
+        self.user_tools = Some(user_tools);
+        self
+    }
+
     /// 工具服务。
     fn service(&self) -> ToolService<'_> {
         let 服务 = ToolService::new(self.tools);
-        match self.audits {
+        let 服务 = match self.audits {
             Some(审计) => 服务.with_audit(审计),
+            None => 服务,
+        };
+        match self.user_tools {
+            Some(用户工具) => 服务.with_user_tools(用户工具),
             None => 服务,
         }
     }
@@ -106,6 +149,32 @@ impl<'a> 工具命令<'a> {
         Ok(转成_dto(工具, 版本))
     }
 
+    /// 注册一个用户自定义工具。
+    pub fn 注册用户工具(
+        &self,
+        入参: &注册用户工具入参,
+    ) -> Result<UserToolDto, ToolServiceError> {
+        let 工具 = self.service().注册用户工具(入参)?;
+        Ok(转成用户工具_dto(工具))
+    }
+
+    /// 列出全部用户自定义工具。
+    pub fn 用户工具列表(&self) -> Result<Vec<UserToolDto>, ToolServiceError> {
+        let 工具们 = self.service().用户工具列表()?;
+        Ok(工具们.into_iter().map(转成用户工具_dto).collect())
+    }
+
+    /// 读一个用户自定义工具。
+    pub fn 用户工具详情(&self, tool_id: &str) -> Result<UserToolDto, ToolServiceError> {
+        let 工具 = self.service().用户工具详情(tool_id)?;
+        Ok(转成用户工具_dto(工具))
+    }
+
+    /// 删掉一个用户自定义工具。
+    pub fn 删除用户工具(&self, tool_id: &str) -> Result<(), ToolServiceError> {
+        self.service().删除用户工具(tool_id)
+    }
+
     /// 配额余量：窗口里已经发起过几次、还剩几次。
     pub fn 配额余量(
         &self,
@@ -113,6 +182,21 @@ impl<'a> 工具命令<'a> {
         数字人: &str,
     ) -> Result<crate::services::tool::配额余量, ToolServiceError> {
         self.service().配额余量(tool_id, 数字人)
+    }
+}
+
+/// 把用户工具转成界面上那一份。
+fn 转成用户工具_dto(工具: UserTool) -> UserToolDto {
+    let 只读 = 工具.是只读();
+    UserToolDto {
+        tool_id: 工具.tool_id,
+        display_name: 工具.display_name,
+        description: 工具.description,
+        method: 工具.method,
+        url: 工具.url,
+        timeout_seconds: 工具.timeout_seconds,
+        secret_ref: 工具.secret_ref,
+        read_only: 只读,
     }
 }
 

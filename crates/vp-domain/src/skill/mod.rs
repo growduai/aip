@@ -8,6 +8,7 @@
 //! 不是技能本身——技能升级不影响已经跑完的任务。
 
 pub mod tool;
+pub mod user_tool;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};

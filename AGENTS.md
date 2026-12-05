@@ -183,7 +183,7 @@ UI → Application → Domain + Runtime → Infrastructure
 
 改了 `kernel.md` / `ui.md` / schema，就要有对应的实现；
 改了实现，就要有对应的规范。文档一致性守卫
-（`tools/check-docs-consistency.py`，当前 **938 项检查**）两头都查。
+（`tools/check-docs-consistency.py`，当前 **1006 项检查**）两头都查。
 
 **「文档先写、实现后补」分两条提交**——只要其中一条还在树上，守卫就会红。
 
@@ -344,7 +344,7 @@ git commit -C <原提交>        # 保留原提交信息
 | **CI 的 clippy 用 stable，抓得比 1.91 细** | 本机 `cargo +1.91.0 clippy` 报 0 警告，CI（stable = 1.100）却抓出 `unnecessary_sort_by` | 自检跟 CI 走同一个工具链：`cargo clippy --workspace --all-targets`（默认 stable 就是 CI 用的那个）。`+1.91.0` 只在要复现旧行为时用 |
 
 **已知的环境偏差**：`python3.11` 跑守卫是 **777 项全通过**，
-`npm run typecheck` 干净、`npm run test` **37 个测试文件 / 346 个用例全过**。
+`npm run typecheck` 干净、`npm run test` **37 个测试文件 / 368 个用例全过**。
 
 ---
 

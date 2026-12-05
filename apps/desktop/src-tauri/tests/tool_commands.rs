@@ -3,7 +3,8 @@
 //! 覆盖 `ui.md` §4.8 的「工具」模块：首次启动有内置工具、启停会被记住。
 
 use v_people_desktop_lib::tool::{
-    list_tool_versions_of, list_tools_of, set_tool_quota_of, toggle_tool_of, tool_quota_usage_of,
+    delete_user_tool_of, get_user_tool_of, list_tool_versions_of, list_tools_of, list_user_tools_of,
+    register_user_tool_of, set_tool_quota_of, toggle_tool_of, tool_quota_usage_of, 注册用户工具入参,
 };
 use v_people_desktop_lib::AppState;
 
@@ -153,4 +154,186 @@ fn 没配配额的工具余量是空的() {
 
     assert_eq!(余量.quota_limit, None);
     assert_eq!(余量.remaining, None, "不限就是没有「还剩几次」：{余量:?}");
+}
+
+#[test]
+fn 注册用户工具能存下来() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let 工具 = register_user_tool_of(&state, &注册用户工具入参 {
+        tool_id: "my.api".to_string(),
+        display_name: "我的接口".to_string(),
+        description: "调一个自己的接口".to_string(),
+        method: "GET".to_string(),
+        url: "https://example.com/api".to_string(),
+        timeout_seconds: 20,
+        secret_ref: None,
+    })
+    .expect("注册用户工具");
+
+    assert_eq!(工具.tool_id, "my.api");
+    assert_eq!(工具.method, "GET");
+    assert_eq!(工具.timeout_seconds, 20);
+    assert!(工具.read_only, "GET 是只读的，不用人点头");
+
+    // **重新读一遍还是它**：存进库了，不是只在内存里。
+    let 再读 = get_user_tool_of(&state, "my.api").expect("读用户工具");
+    assert_eq!(再读.url, "https://example.com/api");
+}
+
+#[test]
+fn 用户工具也进工具注册表() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    register_user_tool_of(&state, &注册用户工具入参 {
+        tool_id: "my.api".to_string(),
+        display_name: "我的接口".to_string(),
+        description: "说明".to_string(),
+        method: "GET".to_string(),
+        url: "https://example.com/api".to_string(),
+        timeout_seconds: 20,
+        secret_ref: None,
+    })
+    .expect("注册用户工具");
+
+    // **注册表里也得有一行**：权限闸与配额闸查的是注册表。
+    let 工具们 = list_tools_of(&state).expect("列工具");
+    let 那条 = 工具们
+        .iter()
+        .find(|工具| 工具.tool_id == "my.api")
+        .expect("用户工具在注册表里");
+    assert!(那条.permissions.contains("execute"), "它要 execute：{那条:?}");
+}
+
+#[test]
+fn 用户工具能列出来() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    register_user_tool_of(&state, &注册用户工具入参 {
+        tool_id: "my.api".to_string(),
+        display_name: "我的接口".to_string(),
+        description: "说明".to_string(),
+        method: "GET".to_string(),
+        url: "https://example.com/api".to_string(),
+        timeout_seconds: 20,
+        secret_ref: None,
+    })
+    .expect("注册用户工具");
+
+    let 用户工具 = list_user_tools_of(&state).expect("列用户工具");
+    assert_eq!(用户工具.len(), 1);
+    assert_eq!(用户工具[0].tool_id, "my.api");
+}
+
+#[test]
+fn 密钥只存引用不存密钥本身() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let 工具 = register_user_tool_of(&state, &注册用户工具入参 {
+        tool_id: "my.api".to_string(),
+        display_name: "我的接口".to_string(),
+        description: "说明".to_string(),
+        method: "GET".to_string(),
+        url: "https://example.com/api".to_string(),
+        timeout_seconds: 20,
+        secret_ref: Some("env:MY_API_TOKEN".to_string()),
+    })
+    .expect("注册用户工具");
+
+    // **界面与库里都只有引用**：密钥本身不进数据库、不进界面
+    // （`kernel.md` §5.4）。
+    assert_eq!(工具.secret_ref, Some("env:MY_API_TOKEN".to_string()));
+    assert!(
+        !工具.secret_ref.as_deref().unwrap_or("").contains("sk-"),
+        "不能是密钥本身：{工具:?}"
+    );
+}
+
+#[test]
+fn 写方法标出来要人点头() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let 工具 = register_user_tool_of(&state, &注册用户工具入参 {
+        tool_id: "my.write".to_string(),
+        display_name: "我的写接口".to_string(),
+        description: "说明".to_string(),
+        method: "POST".to_string(),
+        url: "https://example.com/api".to_string(),
+        timeout_seconds: 20,
+        secret_ref: None,
+    })
+    .expect("注册用户工具");
+
+    assert!(!工具.read_only, "POST 有外部副作用，要人点头");
+}
+
+#[test]
+fn 用户工具能删掉() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    register_user_tool_of(&state, &注册用户工具入参 {
+        tool_id: "my.api".to_string(),
+        display_name: "我的接口".to_string(),
+        description: "说明".to_string(),
+        method: "GET".to_string(),
+        url: "https://example.com/api".to_string(),
+        timeout_seconds: 20,
+        secret_ref: None,
+    })
+    .expect("注册用户工具");
+
+    delete_user_tool_of(&state, "my.api").expect("删除用户工具");
+
+    assert!(list_user_tools_of(&state).expect("列用户工具").is_empty());
+    // 注册表里那一行也删了——留着它，权限闸还认这个工具，
+    // 而它已经调不了了。
+    let 工具们 = list_tools_of(&state).expect("列工具");
+    assert!(
+        !工具们.iter().any(|工具| 工具.tool_id == "my.api"),
+        "注册表里也不该还有它"
+    );
+}
+
+#[test]
+fn 跟内置工具撞名会报错() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let 错误 = register_user_tool_of(&state, &注册用户工具入参 {
+        tool_id: "web.fetch".to_string(),
+        display_name: "我的浏览".to_string(),
+        description: "说明".to_string(),
+        method: "GET".to_string(),
+        url: "https://example.com/api".to_string(),
+        timeout_seconds: 20,
+        secret_ref: None,
+    })
+    .expect_err("跟内置工具撞名不行");
+
+    assert!(错误.contains("内置工具"), "要说清为什么：{错误}");
+}
+
+#[test]
+fn 密钥填了密钥本身会报错() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = 状态(root.path());
+
+    let 错误 = register_user_tool_of(&state, &注册用户工具入参 {
+        tool_id: "my.api".to_string(),
+        display_name: "我的接口".to_string(),
+        description: "说明".to_string(),
+        method: "GET".to_string(),
+        url: "https://example.com/api".to_string(),
+        timeout_seconds: 20,
+        secret_ref: Some("sk-真的密钥".to_string()),
+    })
+    .expect_err("密钥本身不能当引用收");
+
+    assert!(错误.contains("引用"), "要说清要填引用：{错误}");
 }
