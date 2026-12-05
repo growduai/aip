@@ -1,7 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
 
 import contract from '../../contract/task.json';
-import type { Artifact, Task, TaskContextSnapshot, TaskStatus, TaskStep } from './model';
+import type {
+  Artifact,
+  Task,
+  TaskContextSnapshot,
+  TaskHit,
+  TaskStatus,
+  TaskStep,
+} from './model';
 
 /**
  * 任务管理相关的数据结构与调用。
@@ -40,6 +47,24 @@ export interface RecoveryPlan {
 /** 列出任务。状态列表为空表示全部。 */
 export async function fetchTasks(statuses?: TaskStatus[]): Promise<Task[]> {
   return await invoke<Task[]>(contract.commands.list, { statuses: statuses ?? null });
+}
+
+/**
+ * 按技能查：这个技能跑过哪些任务。
+ *
+ * 查的是执行上下文里登记过的事实——没登记过的技能就是空列表。
+ */
+export async function fetchTasksBySkill(skillId: string): Promise<TaskHit[]> {
+  return await invoke<TaskHit[]>(contract.commands.bySkill, { skillId });
+}
+
+/**
+ * 按工具查：这个工具出现在哪些任务里。
+ *
+ * 两个来源都算：执行上下文登记过，或者某一步真的调过它。
+ */
+export async function fetchTasksByTool(toolId: string): Promise<TaskHit[]> {
+  return await invoke<TaskHit[]>(contract.commands.byTool, { toolId });
 }
 
 /** 读出任务详情。 */

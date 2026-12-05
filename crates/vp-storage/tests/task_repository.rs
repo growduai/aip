@@ -6,7 +6,10 @@
 
 use chrono::Utc;
 use vp_domain::ports::{PersonRepository, TaskRepository, VPerson};
-use vp_domain::task::{StepStatus, Task, TaskExecutionOptions, TaskStatus, TaskStep};
+use vp_domain::task::{
+    SkillVersionRef, StepStatus, Task, TaskContextSnapshot, TaskExecutionOptions, TaskStatus,
+    TaskStep, ToolVersionRef,
+};
 use vp_storage::repository::{SqlitePersonRepository, SqliteTaskRepository};
 use vp_storage::sqlite::{apply_migrations, open_database};
 
@@ -304,4 +307,169 @@ fn 没选执行上下文的任务就是没有选项() {
 
     let 读回 = repo.load_task("t-plain").unwrap().unwrap();
     assert_eq!(读回.execution_options, None);
+}
+
+// ---------------------------------------------------------------- 反查
+
+/// 造一份执行上下文快照：登记了哪些技能与工具版本由调用方给。
+fn 上下文(
+    task_id: &str,
+    技能版本: Vec<SkillVersionRef>,
+    工具版本: Vec<ToolVersionRef>,
+) -> TaskContextSnapshot {
+    TaskContextSnapshot {
+        task_id: task_id.into(),
+        persona_release_id: "rel-001".into(),
+        knowledge_snapshot_id: "ks-001".into(),
+        memory_selection: Vec::new(),
+        skill_versions: 技能版本,
+        prompt_template_version: "article-2.0".into(),
+        provider_id: "provider-x".into(),
+        model_id: "model-x".into(),
+        model_version: None,
+        model_parameters: Default::default(),
+        tool_versions: 工具版本,
+        privacy_policy_version: "privacy-1".into(),
+        content_ir_id: None,
+        created_at: Utc::now(),
+    }
+}
+
+#[test]
+fn 按技能能查到跑过它的任务() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    repo.save_task(&任务("t-1")).expect("保存任务应当成功");
+    repo.save_task(&任务("t-2")).expect("保存任务应当成功");
+    repo.save_context(&上下文(
+        "t-1",
+        vec![SkillVersionRef {
+            skill_id: "learned-chat".into(),
+            version: "1.2.0".into(),
+        }],
+        Vec::new(),
+    ))
+    .expect("保存上下文应当成功");
+    repo.save_context(&上下文(
+        "t-2",
+        vec![SkillVersionRef {
+            skill_id: "other-skill".into(),
+            version: "1.0.0".into(),
+        }],
+        Vec::new(),
+    ))
+    .expect("保存上下文应当成功");
+
+    let 命中 = repo
+        .list_tasks_by_skill("v-people-growdu", "learned-chat")
+        .expect("按技能反查应当成功");
+
+    assert_eq!(命中.len(), 1, "只有登记过这个技能的任务才算");
+    assert_eq!(命中[0].task.task_id, "t-1");
+    assert_eq!(命中[0].version.as_deref(), Some("1.2.0"), "版本要跟着出来");
+    assert!(!命中[0].executed, "技能是被挑中的，没有「真调过」这一说");
+}
+
+#[test]
+fn 按工具能查到登记过与真调过的任务() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    repo.save_task(&任务("t-plan")).expect("保存任务应当成功");
+    repo.save_task(&任务("t-run")).expect("保存任务应当成功");
+    repo.save_task(&任务("t-none")).expect("保存任务应当成功");
+
+    // 计划用它：执行上下文里登记了这个工具。
+    repo.save_context(&上下文(
+        "t-plan",
+        Vec::new(),
+        vec![ToolVersionRef {
+            tool_id: "web.fetch".into(),
+            version: "1.0.0".into(),
+        }],
+    ))
+    .expect("保存上下文应当成功");
+
+    // 真的调了它：某一步的 tool 列记着它，上下文里没登记。
+    let mut 步 = 步骤("t-run", 0, "抓网页");
+    步.tool = Some("web.fetch".into());
+    repo.save_step(&步).expect("保存步骤应当成功");
+
+    let 命中 = repo
+        .list_tasks_by_tool("v-people-growdu", "web.fetch")
+        .expect("按工具反查应当成功");
+
+    assert_eq!(命中.len(), 2, "登记过与真调过都算");
+    let 登记 = 命中
+        .iter()
+        .find(|项| 项.task.task_id == "t-plan")
+        .expect("计划过它");
+    assert_eq!(登记.version.as_deref(), Some("1.0.0"));
+    assert!(!登记.executed, "只是计划，没有真调过");
+    let 真调 = 命中
+        .iter()
+        .find(|项| 项.task.task_id == "t-run")
+        .expect("真调过它");
+    assert_eq!(真调.version, None, "步骤没记版本，就不编一个");
+    assert!(真调.executed, "这一步真的调过它");
+}
+
+#[test]
+fn 没登记也没调过的查不到() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    repo.save_task(&任务("t-1")).expect("保存任务应当成功");
+    repo.save_context(&上下文("t-1", Vec::new(), Vec::new()))
+        .expect("保存上下文应当成功");
+
+    assert!(
+        repo.list_tasks_by_skill("v-people-growdu", "learned-chat")
+            .expect("按技能反查应当成功")
+            .is_empty(),
+        "没登记过的技能查不到任务"
+    );
+    assert!(
+        repo.list_tasks_by_tool("v-people-growdu", "web.fetch")
+            .expect("按工具反查应当成功")
+            .is_empty(),
+        "没登记也没调过的工具查不到任务"
+    );
+}
+
+#[test]
+fn 反查只看当前数字人的任务() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    // 另一个数字人。
+    SqlitePersonRepository::new(&conn)
+        .upsert_person(&VPerson {
+            person_id: "v-people-other".into(),
+            display_name: "别人".into(),
+            positioning: "别的数字人".into(),
+            instance_id: "inst-002".into(),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        })
+        .expect("保存数字人应当成功");
+
+    let mut 别人的任务 = Task::new("v-people-other", "t-other", "chat").expect("创建任务");
+    别人的任务.set_input("别人的活儿");
+    repo.save_task(&别人的任务).expect("保存任务应当成功");
+    repo.save_context(&上下文(
+        "t-other",
+        vec![SkillVersionRef {
+            skill_id: "learned-chat".into(),
+            version: "1.0.0".into(),
+        }],
+        Vec::new(),
+    ))
+    .expect("保存上下文应当成功");
+
+    let 命中 = repo
+        .list_tasks_by_skill("v-people-growdu", "learned-chat")
+        .expect("按技能反查应当成功");
+    assert!(命中.is_empty(), "别人的任务不算这个数字人的记录");
 }

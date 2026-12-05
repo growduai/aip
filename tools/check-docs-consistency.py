@@ -2375,9 +2375,9 @@ def check_execution_versions_contract(root: Path, files: dict[str, str], rep: Re
     前端类型一直定义着——但没有任何一个 `.tsx` 渲染过它们。**
     只出现在测试夹具的空数组里。
 
-    「执行记录」这一层按 `kernel.md` §7.2 的架构决定只做到「用了哪一版」：
-    从技能反查「它跑过哪些任务」要按执行上下文索引，而那个表刻意不做
-    索引。本轮不许把这件事说成已经做到。
+    「执行记录」这一层有两截：「用了哪一版」与「它跑过哪些任务」。
+    后一半是 2026-12-05 那一轮补上的——反查在 Rust 侧做，
+    口径写在 `kernel.md` §7.6，判据见 `check_task_lookup_contract`。
     """
     print("\n[49] 执行上下文（这次用了哪一版，看得见）")
     ui = files.get(UI, "")
@@ -2393,13 +2393,13 @@ def check_execution_versions_contract(root: Path, files: dict[str, str], rep: Re
         "ui.md: 写明工具的执行记录是「用了哪一版」",
     )
     rep.check(
-        "「执行记录」只到「用了哪一版」为止" in ui,
-        "ui.md: 说清执行记录这一层的边界",
-        "不许把没做到的「按技能查任务」说成做到了",
+        "「执行记录」有两层" in ui,
+        "ui.md: 说清执行记录有两层（用了哪一版 · 它跑过哪些任务）",
+        "口径变了：反查已经做得到，别再写「只到哪一版为止」",
     )
     rep.check(
         "无法按「某历史任务用了哪个知识快照」做索引查询" in kernel,
-        "kernel.md: 执行上下文刻意不做索引",
+        "kernel.md: 执行上下文独立成表的理由还在",
     )
 
     # —— 界面 ——
@@ -4200,6 +4200,7 @@ def main() -> int:
         check_no_conflict_markers(root, rep)
         check_guard_has_own_tests(root, rep)
         check_guard_tests_run_in_ci(root, rep)
+        check_task_lookup_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -6777,7 +6778,6 @@ def check_setup_guide_and_status(root: Path, files: dict[str, str], rep: Report)
         "「浏览网页」与「微信公众号草稿箱」已经是通道了",
     )
     for 剩下 in (
-        "按技能或工具查执行过的任务",
         "别的发布渠道",
         "四类资产独立保存与独立版本化",
     ):
@@ -6786,6 +6786,11 @@ def check_setup_guide_and_status(root: Path, files: dict[str, str], rep: Report)
             f"README: 「未实施」里写明还剩 {剩下}",
             "不说剩下的，用户以为全都能用了",
         )
+    rep.check(
+        "按技能或工具查执行过的任务" not in readme,
+        "README: 不再说按技能查执行过的任务没做",
+        "反查已经落地（`kernel.md` §7.6），还列在「未实施」里就是假话",
+    )
 
     落地 = root / "docs" / "superpowers" / "specs" / "2026-12-01-ui-backend-consistency-fixes.md"
     if 落地.exists():
@@ -6812,6 +6817,329 @@ def check_setup_guide_and_status(root: Path, files: dict[str, str], rep: Report)
             )
     else:
         rep.check(False, "代码: 存在 docs/superpowers/specs/2026-12-01-ui-backend-consistency-fixes.md")
+
+
+def 取函数块(text: str, 签名片段: str) -> str:
+    """截取某个函数体（含首尾大括号）。
+
+    为什么单独截：**全文搜会骗人**。函数名在注释里出现一次，
+    判据就绿了；同一个词在另一个函数里出现，也一样骗人。
+    这里认的是「这一段代码里的那一句」。
+
+    字符串里的大括号会数错——判据盯的那几段代码里没有。
+    """
+    起点 = text.find(签名片段)
+    if 起点 < 0:
+        return ""
+    大括号 = text.find("{", 起点)
+    if 大括号 < 0:
+        return ""
+    深度 = 0
+    for 序 in range(大括号, len(text)):
+        if text[序] == "{":
+            深度 += 1
+        elif text[序] == "}":
+            深度 -= 1
+            if 深度 == 0:
+                return text[起点 : 序 + 1]
+    return text[起点:]
+
+
+def check_task_lookup_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """按技能/工具反查任务：规范 ↔ 端口 ↔ 存储 ↔ 命令 ↔ 壳 ↔ 契约 ↔ 前端 ↔ 界面。
+
+    依据 `kernel.md` §7.6 与 `ui.md` §4.1.3、§4.8。
+
+    **这一轮的契约变了**：以前 `ui.md` 写的是「执行上下文刻意不做这种索引，
+    这一层另开一轮再定」，`kernel.md` §7.2 的理由是「独立成表正是为了
+    不依赖 SQLite JSON 的索引能力」。现在反查做得到，口径写在 §7.6，
+    所以这一组判据盯的是新口径有没有真的落到代码里。
+
+    **逐段截，不全文搜**：函数名出现在注释里一次，判据就绿了。
+    这里认的是「这一段代码里的那一句」——端口的方法签名、存储层的
+    SQL、命令层的中文方法、壳的注册、前端的调用点、界面的渲染。
+    """
+    print("\n[87] 按技能/工具反查任务（八段都得在）")
+    kernel = files.get(KERNEL, "")
+    ui = files.get(UI, "")
+
+    # —— 一、规范 ——
+    反查节 = section_body(kernel, "## 7.6 按技能/工具反查任务", "\n# 8. ")
+    rep.check(反查节 != "", "规范: kernel.md 写了 §7.6 反查任务的口径")
+    rep.check(
+        "按技能查" in 反查节 and "按工具查" in 反查节,
+        "规范: §7.6 写了两条口径（按技能查、按工具查）",
+    )
+    rep.check(
+        "task_steps.tool" in 反查节,
+        "规范: §7.6 写明工具的第二个来源是任务步骤",
+        "只写一个来源，界面上就会把「计划过」说成「做过」",
+    )
+    rep.check(
+        "serde" in 反查节,
+        "规范: §7.6 写明 JSON 列在 Rust 侧解析",
+    )
+
+    技能节 = section_body(ui, "### 详情面板·技能详情", "\n### 左栏·历史")
+    rep.check(
+        "用它跑过的任务" in 技能节,
+        "ui.md: 技能详情里有「用它跑过的任务」",
+    )
+    工具节 = section_body(ui, "### 工具", "\n### 用户自定义工具")
+    rep.check(
+        "看用过它的任务" in 工具节,
+        "ui.md: 工具那一块有「看用过它的任务」",
+    )
+    rep.check(
+        "执行上下文刻意不做这种索引" not in ui,
+        "ui.md: 旧口径「执行上下文刻意不做这种索引」已经作废",
+        "口径改了，正文里的旧句子要一起改掉",
+    )
+
+    # —— 二、端口 ——
+    端口路径 = root / "crates" / "vp-domain" / "src" / "ports.rs"
+    if 端口路径.exists():
+        端口内容 = 端口路径.read_text(encoding="utf-8")
+        端口节 = section_body(端口内容, "pub trait TaskRepository {", "\n}")
+        rep.check(
+            "fn list_tasks_by_skill(" in 端口节,
+            "代码: TaskRepository 有 list_tasks_by_skill",
+        )
+        rep.check(
+            "fn list_tasks_by_tool(" in 端口节,
+            "代码: TaskRepository 有 list_tasks_by_tool",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/ports.rs")
+
+    # —— 三、存储层：真的反查 ——
+    存储路径 = root / "crates" / "vp-storage" / "src" / "repository" / "task.rs"
+    if 存储路径.exists():
+        存储内容 = 存储路径.read_text(encoding="utf-8")
+        技能块 = 取函数块(存储内容, "fn list_tasks_by_skill(")
+        rep.check(技能块 != "", "代码: 存储层有 list_tasks_by_skill")
+        rep.check(
+            "上下文登记" in 技能块,
+            "代码: 按技能查用的是执行上下文登记",
+            "读别的表就答非所问",
+        )
+        rep.check(
+            "== skill_id" in 技能块,
+            "代码: 按技能查比的是技能标识",
+            "不比标识就答非所问",
+        )
+        工具块 = 取函数块(存储内容, "fn list_tasks_by_tool(")
+        rep.check(工具块 != "", "代码: 存储层有 list_tasks_by_tool")
+        rep.check(
+            "== tool_id" in 工具块,
+            "代码: 按工具查比的是工具标识",
+            "不比标识就答非所问",
+        )
+        rep.check(
+            "调过该工具的任务" in 工具块,
+            "代码: 按工具查还看步骤里有没有真调过",
+            "少了第二个来源，「计划过」就被说成「做过」",
+        )
+        # SQL 在两个辅助函数里，不在 trait 方法体内——所以分别截。
+        登记块 = 取函数块(存储内容, "fn 上下文登记(")
+        rep.check(
+            "task_contexts" in 登记块,
+            "代码: 执行上下文那条查询读的是 task_contexts",
+        )
+        rep.check(
+            "skill_versions" in 登记块 and "tool_versions" in 登记块,
+            "代码: 执行上下文把技能版本与工具版本都读出来",
+        )
+        rep.check(
+            "t.person_id = ?1" in 登记块,
+            "代码: 执行上下文那条查询按当前数字人筛",
+            "不筛就是别人的任务也进来了",
+        )
+        步骤块 = 取函数块(存储内容, "fn 调过该工具的任务(")
+        rep.check(
+            "task_steps" in 步骤块 and "s.tool = ?2" in 步骤块,
+            "代码: 步骤表那条查询真的按工具筛",
+        )
+        rep.check(
+            "from_json" in 登记块,
+            "代码: 执行上下文的 JSON 列在 Rust 侧解析",
+            "存储层至今不用 SQL 的 JSON 函数，别在反查这里破例",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/repository/task.rs")
+
+    # —— 四、命令层 ——
+    命令路径 = root / "crates" / "vp-application" / "src" / "commands" / "task.rs"
+    if 命令路径.exists():
+        命令内容 = 命令路径.read_text(encoding="utf-8")
+        rep.check(
+            "fn 按技能查任务(" in 命令内容,
+            "代码: commands/task.rs 有 按技能查任务",
+        )
+        rep.check(
+            "fn 按工具查任务(" in 命令内容,
+            "代码: commands/task.rs 有 按工具查任务",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/task.rs")
+
+    # —— 五、壳：命令与注册 ——
+    壳路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "task.rs"
+    if 壳路径.exists():
+        壳内容 = 壳路径.read_text(encoding="utf-8")
+        for 命令名 in ["list_tasks_by_skill", "list_tasks_by_tool"]:
+            rep.check(f"pub fn {命令名}(" in 壳内容, f"壳: task.rs 有 {命令名} 命令")
+            rep.check(f"pub fn {命令名}_of(" in 壳内容, f"壳: task.rs 有 {命令名}_of 可测函数")
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/task.rs")
+
+    注册路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "lib.rs"
+    注册内容 = 注册路径.read_text(encoding="utf-8") if 注册路径.exists() else ""
+    for 命令名 in ["list_tasks_by_skill", "list_tasks_by_tool"]:
+        rep.check(
+            f"task::{命令名}," in 注册内容,
+            f"壳: 注册了 task::{命令名}",
+            "命令没进 generate_handler!——前端调了没人接",
+        )
+
+    # —— 六、契约 ——
+    契约路径 = root / "apps" / "desktop" / "contract" / "task.json"
+    契约命令: dict[str, str] = {}
+    if 契约路径.exists():
+        try:
+            契约数据 = json.loads(契约路径.read_text(encoding="utf-8"))
+            契约命令 = 契约数据.get("commands", {}) or {}
+        except json.JSONDecodeError:
+            契约命令 = {}
+    else:
+        rep.check(False, "契约: 存在 apps/desktop/contract/task.json")
+    rep.check(
+        契约命令.get("bySkill") == "list_tasks_by_skill",
+        "契约: task.json 里 bySkill 指向 list_tasks_by_skill",
+    )
+    rep.check(
+        契约命令.get("byTool") == "list_tasks_by_tool",
+        "契约: task.json 里 byTool 指向 list_tasks_by_tool",
+    )
+
+    # —— 七、前端：真的调了 ——
+    服务路径 = root / "apps" / "desktop" / "src" / "services" / "task.ts"
+    if 服务路径.exists():
+        服务内容 = 服务路径.read_text(encoding="utf-8")
+        rep.check(
+            "contract.commands.bySkill" in 服务内容,
+            "前端: services/task.ts 调了 contract.commands.bySkill",
+            "契约里有键、前端没调——这条命令没有调用点",
+        )
+        rep.check(
+            "contract.commands.byTool" in 服务内容,
+            "前端: services/task.ts 调了 contract.commands.byTool",
+        )
+    else:
+        rep.check(False, "前端: 存在 apps/desktop/src/services/task.ts")
+
+    # —— 八、界面：真的渲染了 ——
+    详情路径 = root / "apps" / "desktop" / "src" / "pages" / "main" / "SkillDetail.tsx"
+    if 详情路径.exists():
+        详情内容 = 详情路径.read_text(encoding="utf-8")
+        rep.check(
+            "用它跑过的任务" in 详情内容,
+            "界面: 技能详情里渲染了「用它跑过的任务」",
+        )
+        rep.check(
+            "TaskHitList" in 详情内容,
+            "界面: 技能详情用的是共用的命中列表",
+        )
+    else:
+        rep.check(False, "界面: 存在 apps/desktop/src/pages/main/SkillDetail.tsx")
+
+    设置路径 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
+    if 设置路径.exists():
+        设置内容 = 设置路径.read_text(encoding="utf-8")
+        rep.check(
+            "看用过它的任务" in 设置内容,
+            "界面: 设置页的工具区有「看用过它的任务」",
+        )
+        rep.check(
+            "fetchTasksByTool" in 设置内容,
+            "界面: 设置页真的去查了用过它的任务",
+            "按钮在、查询没接——点了什么也没发生",
+        )
+    else:
+        rep.check(False, "界面: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
+
+    # —— 九、手册 ——
+    手册路径 = root / "docs" / "user-guide.md"
+    if 手册路径.exists():
+        手册内容 = 手册路径.read_text(encoding="utf-8")
+        rep.check(
+            "看一个技能跑过哪些任务" in 手册内容,
+            "手册: 用户手册讲了怎么查技能跑过哪些任务",
+        )
+        rep.check(
+            "看用过它的任务" in 手册内容,
+            "手册: 用户手册讲了怎么查工具用过哪些任务",
+        )
+    else:
+        rep.check(False, "手册: 存在 docs/user-guide.md")
+
+    # —— 十、后端有用例 ——
+    存储测试 = root / "crates" / "vp-storage" / "tests" / "task_repository.rs"
+    if 存储测试.exists():
+        存储测试内容 = 存储测试.read_text(encoding="utf-8")
+        rep.check(
+            "按技能能查到跑过它的任务" in 存储测试内容,
+            "用例: 存储层有按技能反查的用例",
+        )
+        rep.check(
+            "按工具能查到登记过与真调过的任务" in 存储测试内容,
+            "用例: 存储层有按工具反查的用例",
+        )
+    else:
+        rep.check(False, "用例: 存在 crates/vp-storage/tests/task_repository.rs")
+
+    应用测试 = root / "crates" / "vp-application" / "tests" / "task_service.rs"
+    if 应用测试.exists():
+        应用测试内容 = 应用测试.read_text(encoding="utf-8")
+        rep.check(
+            "按技能能查到跑过它的任务" in 应用测试内容,
+            "用例: 应用层有按技能反查的用例",
+        )
+        rep.check(
+            "命令层按技能查任务给出命中与版本" in 应用测试内容,
+            "用例: 命令层有按技能反查的用例",
+        )
+    else:
+        rep.check(False, "用例: 存在 crates/vp-application/tests/task_service.rs")
+
+    壳测试 = root / "apps" / "desktop" / "src-tauri" / "tests" / "task_commands.rs"
+    if 壳测试.exists():
+        壳测试内容 = 壳测试.read_text(encoding="utf-8")
+        rep.check(
+            "按技能能查到这个技能跑过的任务" in 壳测试内容,
+            "用例: 桌面壳有按技能反查的用例",
+        )
+        rep.check(
+            "按工具能查到登记过与真调过的任务" in 壳测试内容,
+            "用例: 桌面壳有按工具反查的用例",
+        )
+        rep.check(
+            "list_tasks_by_skill" in 壳测试内容 and "list_tasks_by_tool" in 壳测试内容,
+            "用例: 桌面壳的契约用例认得这两个命令",
+            "契约里加了命令，壳的用例清单没跟上——它会报红",
+        )
+    else:
+        rep.check(False, "用例: 存在 apps/desktop/src-tauri/tests/task_commands.rs")
+
+    前端测试 = root / "apps" / "desktop" / "src" / "services" / "task.test.ts"
+    if 前端测试.exists():
+        前端测试内容 = 前端测试.read_text(encoding="utf-8")
+        rep.check(
+            "fetchTasksBySkill" in 前端测试内容 and "fetchTasksByTool" in 前端测试内容,
+            "用例: 前端服务有按技能/按工具反查的用例",
+        )
+    else:
+        rep.check(False, "用例: 存在 apps/desktop/src/services/task.test.ts")
 
 
 def check_no_conflict_markers(root: Path, rep: Report) -> None:
@@ -6891,7 +7219,7 @@ def check_no_conflict_markers(root: Path, rep: Report) -> None:
 def check_guard_has_own_tests(root: Path, rep: Report) -> None:
     """守卫脚本自己有测试。
 
-    **为什么这条判据非得有**：守卫是 6800 行 Python，是仓库里最复杂的
+    **为什么这条判据非得有**：守卫是 7300 行 Python，是仓库里最复杂的
     单个文件，它自己一度零测试。它一旦有 bug，就变成「永远通过」的假守卫。
 
     更要命的是**「测试文件被删掉」这件事本身也查不出来**：

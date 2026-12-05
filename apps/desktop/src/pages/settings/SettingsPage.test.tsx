@@ -38,6 +38,7 @@ import {
   setCapabilitySwitch,
 } from '../../services/settings';
 import type { CapabilityConfig, ModelProfile, ProviderConfig } from '../../services/model';
+import { fetchTasksByTool } from '../../services/task';
 import { SettingsPage } from './SettingsPage';
 
 vi.mock('../../services/diagnostics', async (importOriginal) => {
@@ -73,6 +74,11 @@ vi.mock('../../services/tool', async (importOriginal) => {
     listUserTools: vi.fn(),
     deleteUserTool: vi.fn(),
   };
+});
+
+vi.mock('../../services/task', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/task')>();
+  return { ...actual, fetchTasksByTool: vi.fn() };
 });
 
 vi.mock('../../services/settings', async (importOriginal) => {
@@ -118,6 +124,7 @@ const createBackupMock = vi.mocked(createBackup);
 const getDiagnosticsMock = vi.mocked(getDiagnostics);
 const listLogsMock = vi.mocked(listLogs);
 const listBackupsMock = vi.mocked(listBackups);
+const byToolMock = vi.mocked(fetchTasksByTool);
 const restoreBackupMock = vi.mocked(restoreBackup);
 const localEndpointMock = vi.mocked(fetchLocalModelEndpoint);
 const saveLocalEndpointMock = vi.mocked(saveLocalModelEndpoint);
@@ -213,6 +220,7 @@ beforeEach(() => {
   versionsMock.mockResolvedValue([]);
   toolsMock.mockResolvedValue([]);
   toolVersionsMock.mockResolvedValue([]);
+  byToolMock.mockResolvedValue([]);
   listUserToolsMock.mockResolvedValue([]);
   toolQuotaUsageMock.mockResolvedValue({
     tool_id: 'web.fetch',
@@ -596,6 +604,97 @@ describe('工具注册表', () => {
     expect(await screen.findByText('知识检索')).toBeInTheDocument();
     expect(screen.getByText(/knowledge\.search/)).toBeInTheDocument();
     expect(screen.getByText(/\["read"\]/)).toBeInTheDocument();
+  });
+
+  it('能看这个工具跑过哪些任务', async () => {
+    const 工具: Tool = {
+      tool_id: 'web.fetch',
+      display_name: '浏览网页',
+      description: '抓一个网页，取出正文',
+      permissions: '["execute"]',
+      enabled: true,
+      quota_limit: null,
+      quota_window_seconds: null,
+      versions: ['1.0.0'],
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+    byToolMock.mockResolvedValue([
+      {
+        task: {
+          person_id: 'v-people-1',
+          task_id: 't-7',
+          task_type: 'chat',
+          status: 'completed',
+          input: '抓个网页',
+          current_step: 2,
+          error: null,
+          retry_count: 0,
+          created_at: '2026-11-30T00:00:00Z',
+          started_at: null,
+          finished_at: null,
+        },
+        version: '1.0.0',
+        executed: true,
+      },
+    ]);
+
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '看用过它的任务' }));
+
+    expect(await screen.findByText(/chat · 已完成/)).toBeInTheDocument();
+    expect(screen.getByText(/用的第 1.0.0 版/)).toBeInTheDocument();
+    // 真的调过与只是登记过，要分开说。
+    expect(screen.getByText(/某一步真的调过它/)).toBeInTheDocument();
+    expect(byToolMock).toHaveBeenCalledWith('web.fetch');
+  });
+
+  it('没有任务用过这个工具时照实说', async () => {
+    const 工具: Tool = {
+      tool_id: 'knowledge.search',
+      display_name: '知识检索',
+      description: '检索知识库',
+      permissions: '["read"]',
+      enabled: true,
+      quota_limit: null,
+      quota_window_seconds: null,
+      versions: ['1.0.0'],
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+    byToolMock.mockResolvedValue([]);
+
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '看用过它的任务' }));
+
+    expect(await screen.findByText('没有任务用过这个工具。')).toBeInTheDocument();
+  });
+
+  it('查工具的任务查不到时说出错，不拿空列表充数', async () => {
+    const 工具: Tool = {
+      tool_id: 'knowledge.search',
+      display_name: '知识检索',
+      description: '检索知识库',
+      permissions: '["read"]',
+      enabled: true,
+      quota_limit: null,
+      quota_window_seconds: null,
+      versions: ['1.0.0'],
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+    byToolMock.mockRejectedValue(new Error('数据库锁着'));
+
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '看用过它的任务' }));
+
+    expect(await screen.findByText(/查不到：数据库锁着/)).toBeInTheDocument();
   });
 
   it('工具能停用', async () => {

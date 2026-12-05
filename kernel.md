@@ -1879,6 +1879,9 @@ erDiagram
 
 **`task_contexts` 与 `tasks` 是一对一关系，独立成表而非作为 `tasks` 的列。** 原因：执行上下文内容是嵌套结构（`memory_selection` 列表、`tool_versions` 列表、`model_parameters`），塞进 `tasks` 会导致对 SQLite JSON 的强依赖，并且无法按「某历史任务用了哪个知识快照」做索引查询。
 
+独立成表还换来一件事：**能从执行上下文反查任务**——「这个技能/这个工具
+跑过哪些任务」要答得上来，靠的就是这张表（§7.6）。
+
 ## 7.3 执行上下文快照
 
 任务启动时保存：
@@ -1951,6 +1954,26 @@ claim_refs / evaluation_id / created_at
 
 产物文件不在磁盘上时，详情要**如实说文件不在**，而不是报一个
 读不出来的错——产物记录还在，只是文件没了，这是两回事。
+
+## 7.6 按技能/工具反查任务
+
+「这个技能跑过哪些任务」「这个工具出现在哪些任务里」要答得上来，
+就得从执行上下文反查。口径有两条：
+
+| 查什么 | 口径 |
+|---|---|
+| 按技能查 | 这个技能出现在哪些任务的 `skill_versions` 里。技能是被「挑中」的，只有这一个来源 |
+| 按工具查 | 这个工具出现在哪些任务的 `tool_versions` 里（**计划用它**），**或者**哪些任务的某一步真的调过它（`task_steps.tool`，**真的调了它**） |
+
+三条口径：
+
+1. **登记过 ≠ 真的调过。** 工具的两个来源要分开说——把「计划过」
+   说成「做过」，界面上就是一句假话。
+2. **只查当前数字人的任务。** 反查是给这台机器上的这个人看的，
+   别人的任务不算他的记录。
+3. **反查在 Rust 侧做**：JSON 列照旧用 serde 解析，不依赖 SQLite 的
+   JSON 扩展——存储层至今没有一处用 SQL 的 JSON 函数，这条惯例不动。
+   单机单用户的任务量是百级，多一次扫描换不来什么。
 
 ---
 
@@ -2060,7 +2083,7 @@ Infrastructure
 | Knowledge | import_knowledge、search_knowledge |
 | Memory | list_memories、confirm_memory、delete_memory |
 | Studio | create_task、get_artifact、list_artifacts |
-| Task | pause_task、resume_task、cancel_task、retry_task |
+| Task | pause_task、resume_task、cancel_task、retry_task、list_tasks_by_skill、list_tasks_by_tool |
 | Evolution | create_proposal、run_evaluation、approve_proposal |
 | Settings | get_provider_config、save_provider_config |
 | Backup | create_backup、restore_backup |

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """守卫脚本自己的测试。
 
-**为什么要有这个文件**：守卫是 6800 行 Python，是仓库里最复杂的单个文件，
+**为什么要有这个文件**：守卫是 7300 行 Python，是仓库里最复杂的单个文件，
 它自己却零测试。它一旦有 bug，就变成「永远通过」的假守卫——
 本仓库刚吃过一次亏：2026-12-05 合并流水线加固分支时，README 里留下了一行
 冲突标记，1120 项守卫全绿，一点都没报。
@@ -339,6 +339,305 @@ class 报告计数(守卫夹具):
         self.静音(lambda: 报告.check(False, "坏的"))
         退出码, _ = self.静音(报告.summary)
         self.assertEqual(1, 退出码, "有失败时退出码是 1")
+
+
+class 反查契约检查(守卫夹具):
+    """第 87 组判据：按技能/工具反查任务，八段都得在。
+
+    这一组横跨规范、端口、存储、命令、壳、契约、前端、界面。
+    任何一段悄悄断掉，界面上的话就跟库里的事实对不上——
+    所以每一段都有对应的一条判据，也都得有对应的用例。
+
+    这里测的是**判据本身**：造一个完整的假仓库（该绿），
+    再一段一段地弄坏（该红）。
+    """
+
+    def 造完整仓库(self) -> dict[str, str]:
+        """造一个八段齐全的假仓库。"""
+        return {
+            "kernel.md": (
+                "# 领域规范\n\n"
+                "## 7.6 按技能/工具反查任务\n\n"
+                "- 按技能查：执行上下文登记过它就算。\n"
+                "- 按工具查：登记过，或者 task_steps.tool 里真调过。\n"
+                "- JSON 列在 Rust 侧用 serde 解析。\n\n"
+                "# 8. 别的\n"
+            ),
+            "ui.md": (
+                "# 界面规范\n\n"
+                "### 详情面板·技能详情\n\n"
+                "有一块「用它跑过的任务」。\n\n"
+                "### 左栏·历史\n\n"
+                "历史列表。\n\n"
+                "### 工具\n\n"
+                "有一块「看用过它的任务」。\n\n"
+                "### 用户自定义工具\n\n"
+                "用户自己的工具。\n"
+            ),
+            "crates/vp-domain/src/ports.rs": (
+                "pub trait TaskRepository {\n"
+                "    fn list_tasks_by_skill(\n"
+                "        &self,\n"
+                "        person_id: &str,\n"
+                "        skill_id: &str,\n"
+                "    ) -> Result<Vec<任务命中>, RepositoryError>;\n"
+                "    fn list_tasks_by_tool(\n"
+                "        &self,\n"
+                "        person_id: &str,\n"
+                "        tool_id: &str,\n"
+                "    ) -> Result<Vec<任务命中>, RepositoryError>;\n"
+                "}\n"
+            ),
+            "crates/vp-storage/src/repository/task.rs": (
+                "impl SqliteTaskRepository {\n"
+                "    fn 上下文登记(&self, person_id: &str) -> Result<HashMap<String, String>, Error> {\n"
+                "        let sql = \"SELECT c.task_id, c.skill_versions, c.tool_versions\"\n"
+                "                 FROM task_contexts c\n"
+                "                 WHERE t.person_id = ?1\";\n"
+                "        let v = from_json(\"[]\")?;\n"
+                "        Ok(HashMap::new())\n"
+                "    }\n"
+                "    fn 调过该工具的任务(&self, person_id: &str, tool_id: &str) -> Result<HashSet<String>, Error> {\n"
+                "        let sql = \"SELECT s.task_id FROM task_steps s\"\n"
+                "                 WHERE t.person_id = ?1 AND s.tool = ?2\";\n"
+                "        Ok(HashSet::new())\n"
+                "    }\n"
+                "}\n\n"
+                "impl TaskRepository for SqliteTaskRepository {\n"
+                "    fn list_tasks_by_skill(&self, person_id: &str, skill_id: &str) -> Result<Vec<任务命中>, Error> {\n"
+                "        let 上下文们 = self.上下文登记(person_id)?;\n"
+                "        let 命中 = 上下文们.iter().find(|项| 项 == skill_id);\n"
+                "        Ok(vec![])\n"
+                "    }\n"
+                "    fn list_tasks_by_tool(&self, person_id: &str, tool_id: &str) -> Result<Vec<任务命中>, Error> {\n"
+                "        let 上下文们 = self.上下文登记(person_id)?;\n"
+                "        let 真调过 = self.调过该工具的任务(person_id, tool_id)?;\n"
+                "        let 命中 = 上下文们.iter().find(|项| 项 == tool_id);\n"
+                "        Ok(vec![])\n"
+                "    }\n"
+                "}\n"
+            ),
+            "crates/vp-application/src/commands/task.rs": (
+                "impl 任务命令 {\n"
+                "    pub fn 按技能查任务(&self, skill_id: String) -> Result<Vec<任务命中>, String> {\n"
+                "        Ok(vec![])\n"
+                "    }\n"
+                "    pub fn 按工具查任务(&self, tool_id: String) -> Result<Vec<任务命中>, String> {\n"
+                "        Ok(vec![])\n"
+                "    }\n"
+                "}\n"
+            ),
+            "apps/desktop/src-tauri/src/task.rs": (
+                "pub fn list_tasks_by_skill(state: State<AppState>, skill_id: String) -> Result<Vec<任务命中>, String> {\n"
+                "    todo!()\n"
+                "}\n"
+                "pub fn list_tasks_by_skill_of(state: &AppState, skill_id: String) -> Result<Vec<任务命中>, String> {\n"
+                "    todo!()\n"
+                "}\n"
+                "pub fn list_tasks_by_tool(state: State<AppState>, tool_id: String) -> Result<Vec<任务命中>, String> {\n"
+                "    todo!()\n"
+                "}\n"
+                "pub fn list_tasks_by_tool_of(state: &AppState, tool_id: String) -> Result<Vec<任务命中>, String> {\n"
+                "    todo!()\n"
+                "}\n"
+            ),
+            "apps/desktop/src-tauri/src/lib.rs": (
+                "generate_handler![\n"
+                "    task::list_tasks_by_skill,\n"
+                "    task::list_tasks_by_tool,\n"
+                "]\n"
+            ),
+            "apps/desktop/contract/task.json": (
+                '{\n  "commands": {\n'
+                '    "bySkill": "list_tasks_by_skill",\n'
+                '    "byTool": "list_tasks_by_tool"\n'
+                "  }\n}\n"
+            ),
+            "apps/desktop/src/services/task.ts": (
+                "export async function fetchTasksBySkill(skillId: string) {\n"
+                "  return invoke(contract.commands.bySkill, { skillId });\n"
+                "}\n"
+                "export async function fetchTasksByTool(toolId: string) {\n"
+                "  return invoke(contract.commands.byTool, { toolId });\n"
+                "}\n"
+            ),
+            "apps/desktop/src/pages/main/SkillDetail.tsx": (
+                "export function SkillDetail() {\n"
+                "  return <h3>用它跑过的任务</h3>\n"
+                "    <TaskHitList 命中={命中} />;\n"
+                "}\n"
+            ),
+            "apps/desktop/src/pages/settings/SettingsPage.tsx": (
+                "export function SettingsPage() {\n"
+                "  const 查 = () => fetchTasksByTool(tool.tool_id);\n"
+                "  return <button>看用过它的任务</button>;\n"
+                "}\n"
+            ),
+            "docs/user-guide.md": (
+                "# 用户手册\n\n"
+                "## 3.2.1 看一个技能跑过哪些任务\n\n"
+                "技能详情里有「用它跑过的任务」，工具那块有「看用过它的任务」。\n"
+            ),
+            "crates/vp-storage/tests/task_repository.rs": (
+                "#[test]\nfn 按技能能查到跑过它的任务() {}\n"
+                "#[test]\nfn 按工具能查到登记过与真调过的任务() {}\n"
+            ),
+            "crates/vp-application/tests/task_service.rs": (
+                "#[test]\nfn 按技能能查到跑过它的任务() {}\n"
+                "#[test]\nfn 命令层按技能查任务给出命中与版本() {}\n"
+            ),
+            "apps/desktop/src/services/task.test.ts": (
+                "it('按技能查', () => fetchTasksBySkill('s'));\n"
+                "it('按工具查', () => fetchTasksByTool('t'));\n"
+            ),
+            "apps/desktop/src-tauri/tests/task_commands.rs": (
+                "#[test]\nfn 按技能能查到这个技能跑过的任务() {}\n"
+                "#[test]\nfn 按工具能查到登记过与真调过的任务() {}\n"
+                "const REGISTERED_COMMANDS: &[&str] = &[\"list_tasks_by_skill\", \"list_tasks_by_tool\"];\n"
+            ),
+        }
+
+    def 跑反查(self, 文件: dict[str, str]) -> tuple["守卫模块.Report", str]:
+        """造仓库、跑第 87 组判据。"""
+        self.造仓库(文件)
+        return self.跑检查("check_task_lookup_contract")
+
+    def test_八段齐全时放行(self) -> None:
+        报告, 输出 = self.跑反查(self.造完整仓库())
+        self.assertEqual([], 报告.failures, "八段齐全时不该报红")
+
+    def test_端口少了按工具查会红(self) -> None:
+        文件 = self.造完整仓库()
+        文件["crates/vp-domain/src/ports.rs"] = (
+            文件["crates/vp-domain/src/ports.rs"].replace(
+                "    fn list_tasks_by_tool(\n"
+                "        &self,\n"
+                "        person_id: &str,\n"
+                "        tool_id: &str,\n"
+                "    ) -> Result<Vec<任务命中>, RepositoryError>;\n",
+                "",
+            )
+        )
+        报告, 输出 = self.跑反查(文件)
+        self.assertTrue(报告.failures, "端口少一个方法，守卫必须报红")
+
+    def test_存储层不比技能标识会红(self) -> None:
+        """光把上下文读出来不算反查——得真的比技能标识。"""
+        文件 = self.造完整仓库()
+        文件["crates/vp-storage/src/repository/task.rs"] = (
+            文件["crates/vp-storage/src/repository/task.rs"].replace(
+                "项 == skill_id", "true"
+            )
+        )
+        报告, 输出 = self.跑反查(文件)
+        self.assertTrue(报告.failures, "不比标识的假反查，守卫必须报红")
+
+    def test_存储层不看步骤会红(self) -> None:
+        """工具的第二个来源没了，「真的调过」就永远查不出来。"""
+        文件 = self.造完整仓库()
+        文件["crates/vp-storage/src/repository/task.rs"] = (
+            文件["crates/vp-storage/src/repository/task.rs"].replace(
+                "self.调过该工具的任务(person_id, tool_id)?",
+                "HashSet::new()",
+            )
+        )
+        报告, 输出 = self.跑反查(文件)
+        self.assertTrue(报告.failures, "少了第二个来源，守卫必须报红")
+
+    def test_命令层少了按工具查会红(self) -> None:
+        文件 = self.造完整仓库()
+        文件["crates/vp-application/src/commands/task.rs"] = (
+            文件["crates/vp-application/src/commands/task.rs"].replace(
+                "pub fn 按工具查任务", "pub fn 按工具查任务没了"
+            )
+        )
+        报告, 输出 = self.跑反查(文件)
+        self.assertTrue(报告.failures, "命令层少了命令，守卫必须报红")
+
+    def test_壳没注册会红(self) -> None:
+        """命令在、注册没了——前端调了没人接。"""
+        文件 = self.造完整仓库()
+        文件["apps/desktop/src-tauri/src/lib.rs"] = (
+            文件["apps/desktop/src-tauri/src/lib.rs"].replace(
+                "    task::list_tasks_by_tool,\n", ""
+            )
+        )
+        报告, 输出 = self.跑反查(文件)
+        self.assertTrue(报告.failures, "没注册的命令，守卫必须报红")
+
+    def test_契约里的命令名对不上会红(self) -> None:
+        文件 = self.造完整仓库()
+        文件["apps/desktop/contract/task.json"] = (
+            文件["apps/desktop/contract/task.json"].replace(
+                '"byTool": "list_tasks_by_tool"', '"byTool": "listTasksByTool"'
+            )
+        )
+        报告, 输出 = self.跑反查(文件)
+        self.assertTrue(报告.failures, "契约与壳对不上，守卫必须报红")
+
+    def test_前端不调那个命令会红(self) -> None:
+        """契约里有键、前端没调——这条命令就没有调用点。"""
+        文件 = self.造完整仓库()
+        文件["apps/desktop/src/services/task.ts"] = (
+            文件["apps/desktop/src/services/task.ts"].replace(
+                "contract.commands.byTool", "'list_tasks_by_tool'"
+            )
+        )
+        报告, 输出 = self.跑反查(文件)
+        self.assertTrue(报告.failures, "前端不调契约里的命令，守卫必须报红")
+
+    def test_界面不渲染命中列表会红(self) -> None:
+        文件 = self.造完整仓库()
+        文件["apps/desktop/src/pages/main/SkillDetail.tsx"] = (
+            文件["apps/desktop/src/pages/main/SkillDetail.tsx"].replace(
+                "用它跑过的任务", "用过它的事"
+            )
+        )
+        报告, 输出 = self.跑反查(文件)
+        self.assertTrue(报告.failures, "界面上没有这一块，守卫必须报红")
+
+    def test_手册没写会红(self) -> None:
+        文件 = self.造完整仓库()
+        del 文件["docs/user-guide.md"]
+        报告, 输出 = self.跑反查(文件)
+        self.assertTrue(报告.failures, "手册没写，守卫必须报红")
+
+    def test_后端用例被删会红(self) -> None:
+        文件 = self.造完整仓库()
+        文件["crates/vp-storage/tests/task_repository.rs"] = (
+            文件["crates/vp-storage/tests/task_repository.rs"].replace(
+                "按技能能查到跑过它的任务", "按技能反查"
+            )
+        )
+        报告, 输出 = self.跑反查(文件)
+        self.assertTrue(报告.failures, "用例被删了，守卫必须报红")
+
+    def test_桌面壳的用例清单没跟上会红(self) -> None:
+        """契约里加了命令，壳的用例清单没跟上——它会报红。"""
+        文件 = self.造完整仓库()
+        文件["apps/desktop/src-tauri/tests/task_commands.rs"] = (
+            文件["apps/desktop/src-tauri/tests/task_commands.rs"].replace(
+                "list_tasks_by_skill", "list_tasks"
+            )
+        )
+        报告, 输出 = self.跑反查(文件)
+        self.assertTrue(报告.failures, "壳的用例清单没跟上，守卫必须报红")
+
+    def test_旧口径那句回来会红(self) -> None:
+        """口径改了，正文里的旧句子也得跟着改。"""
+        文件 = self.造完整仓库()
+        文件["ui.md"] = 文件["ui.md"].replace(
+            "### 详情面板·技能详情",
+            "执行上下文刻意不做这种索引，本轮不假装有。\n\n### 详情面板·技能详情",
+        )
+        报告, 输出 = self.跑反查(文件)
+        self.assertTrue(报告.failures, "旧口径回来了，守卫必须报红")
+
+    def test_规范里少了步骤这个来源会红(self) -> None:
+        文件 = self.造完整仓库()
+        文件["kernel.md"] = 文件["kernel.md"].replace("task_steps.tool", "步骤")
+        报告, 输出 = self.跑反查(文件)
+        self.assertTrue(报告.failures, "规范少写一个来源，守卫必须报红")
 
 
 class 元测试(unittest.TestCase):

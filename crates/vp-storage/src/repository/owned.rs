@@ -33,7 +33,7 @@ use vp_domain::settings::{CapabilityConfig, ModelProfile, ProviderConfig};
 use vp_domain::skill::{Skill, SkillVersion};
 use vp_domain::skill::tool::{Tool, ToolVersion};
 use vp_domain::skill::user_tool::UserTool;
-use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
+use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep, 任务命中};
 
 use crate::error::StorageError;
 use crate::repository::{
@@ -179,6 +179,22 @@ impl TaskRepository for OwnedTaskRepository {
         statuses: &[TaskStatus],
     ) -> Result<Vec<Task>, RepositoryError> {
         SqliteTaskRepository::new(&self.conn).list_tasks(person_id, statuses)
+    }
+
+    fn list_tasks_by_skill(
+        &self,
+        person_id: &str,
+        skill_id: &str,
+    ) -> Result<Vec<任务命中>, RepositoryError> {
+        SqliteTaskRepository::new(&self.conn).list_tasks_by_skill(person_id, skill_id)
+    }
+
+    fn list_tasks_by_tool(
+        &self,
+        person_id: &str,
+        tool_id: &str,
+    ) -> Result<Vec<任务命中>, RepositoryError> {
+        SqliteTaskRepository::new(&self.conn).list_tasks_by_tool(person_id, tool_id)
     }
 }
 

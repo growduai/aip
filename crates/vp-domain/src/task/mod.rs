@@ -7,6 +7,7 @@ pub mod step;
 
 pub use context::{
     MemorySelection, SkillVersionRef, TaskContextError, TaskContextSnapshot, ToolVersionRef,
+    任务命中,
 };
 pub use options::{TaskExecutionOptions, TaskOptionsError};
 pub use status::{Task, TaskError, TaskStatus, TaskTransitionError};

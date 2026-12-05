@@ -1,6 +1,8 @@
 {
   "commands": {
     "list": "list_tasks",
+    "bySkill": "list_tasks_by_skill",
+    "byTool": "list_tasks_by_tool",
     "detail": "get_task_detail",
     "pause": "pause_task",
     "resume": "resume_task",

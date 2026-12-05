@@ -51,6 +51,19 @@ export interface Task {
   finished_at: string | null;
 }
 
+/**
+ * 一次反查的命中：这个技能/工具出现在哪些任务里。
+ *
+ * `version` 是执行上下文里登记的那一版；只有某一步真的调过它、
+ * 上下文没登记过的那次，它是没有的。
+ */
+export interface TaskHit {
+  task: Task;
+  version?: string;
+  /** 是不是某一步真的调过它（只有工具有这一说）。 */
+  executed: boolean;
+}
+
 /** 步骤状态。 */
 export type StepStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
 

@@ -3,14 +3,25 @@
 //! 任务与执行上下文一一对应；上下文独立成表，便于按「历史任务用了哪个
 //! 知识快照」检索。
 
+use std::collections::{HashMap, HashSet};
+
 use rusqlite::Connection;
 use vp_domain::ports::{RepositoryError, TaskRepository};
 use vp_domain::task::{
     MemorySelection, SkillVersionRef, StepStatus, Task, TaskContextSnapshot, TaskExecutionOptions,
-    TaskStatus, TaskStep, ToolVersionRef,
+    TaskStatus, TaskStep, ToolVersionRef, 任务命中,
 };
 
 use super::{format_time, from_json, parse_time, storage_err, to_json};
+
+/// 一个任务的登记：它用了哪些技能版本、哪些工具版本。
+///
+/// 单独起个名字——这一对元组在反查的路径上出现好几次，
+/// 写成裸元组既长又难读。
+type 登记 = (Vec<SkillVersionRef>, Vec<ToolVersionRef>);
+
+/// 这个人的执行上下文登记：任务标识 → 登记。
+type 上下文登记表 = HashMap<String, 登记>;
 
 /// 基于 SQLite 的任务仓储。
 pub struct SqliteTaskRepository<'a> {
@@ -20,6 +31,65 @@ pub struct SqliteTaskRepository<'a> {
 impl<'a> SqliteTaskRepository<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }
+    }
+
+    /// 这个人的执行上下文登记：任务标识 →（技能版本，工具版本）。
+    ///
+    /// **JSON 列在 Rust 侧解析**，不用 SQL 的 JSON 函数——存储层至今
+    /// 没有一处依赖 SQLite 的 JSON 扩展，这条惯例不动（`kernel.md` §7.2）。
+    fn 上下文登记(&self, person_id: &str) -> Result<上下文登记表, RepositoryError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT c.task_id, c.skill_versions, c.tool_versions
+                 FROM task_contexts c
+                 JOIN tasks t ON t.task_id = c.task_id
+                 WHERE t.person_id = ?1",
+            )
+            .map_err(storage_err)?;
+
+        let mut rows = stmt.query([person_id]).map_err(storage_err)?;
+        let mut 结果: 上下文登记表 = HashMap::new();
+        while let Some(row) = rows.next().map_err(storage_err)? {
+            let task_id: String = row.get(0).map_err(storage_err)?;
+            let 技能版本: String = row.get(1).map_err(storage_err)?;
+            let 工具版本: String = row.get(2).map_err(storage_err)?;
+            结果.insert(
+                task_id,
+                (
+                    from_json::<Vec<SkillVersionRef>>(&技能版本)?,
+                    from_json::<Vec<ToolVersionRef>>(&工具版本)?,
+                ),
+            );
+        }
+        Ok(结果)
+    }
+
+    /// 哪些任务的某一步真的调过这个工具。
+    ///
+    /// 步骤表记的是「这一步调了哪个工具」（`task_steps.tool`），
+    /// 它比执行上下文更实：上下文说的是「计划用它」，步骤说的是「真调了」。
+    fn 调过该工具的任务(
+        &self,
+        person_id: &str,
+        tool_id: &str,
+    ) -> Result<HashSet<String>, RepositoryError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT s.task_id
+                 FROM task_steps s
+                 JOIN tasks t ON t.task_id = s.task_id
+                 WHERE t.person_id = ?1 AND s.tool = ?2",
+            )
+            .map_err(storage_err)?;
+
+        let mut rows = stmt.query([person_id, tool_id]).map_err(storage_err)?;
+        let mut 结果 = HashSet::new();
+        while let Some(row) = rows.next().map_err(storage_err)? {
+            结果.insert(row.get(0).map_err(storage_err)?);
+        }
+        Ok(结果)
     }
 }
 
@@ -332,6 +402,65 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                     .as_deref()
                     .map(from_json::<TaskExecutionOptions>)
                     .transpose()?,
+            });
+        }
+        Ok(结果)
+    }
+
+    fn list_tasks_by_skill(
+        &self,
+        person_id: &str,
+        skill_id: &str,
+    ) -> Result<Vec<任务命中>, RepositoryError> {
+        let mut 任务们 = self.list_tasks(person_id, &[])?;
+        // 最近跑的任务排在前面：这是给人看的「它跑过哪些活儿」，
+        // 翻到最底下看三个月前的记录没意义。
+        任务们.reverse();
+        let 上下文们 = self.上下文登记(person_id)?;
+
+        let mut 结果 = Vec::new();
+        for 任务 in 任务们 {
+            let Some((技能版本, _)) = 上下文们.get(&任务.task_id) else {
+                continue;
+            };
+            let Some(命中) = 技能版本.iter().find(|项| 项.skill_id == skill_id) else {
+                continue;
+            };
+            结果.push(任务命中 {
+                task: 任务,
+                version: Some(命中.version.clone()),
+                // 技能是被挑中的，没有「真的调过」这一说。
+                executed: false,
+            });
+        }
+        Ok(结果)
+    }
+
+    fn list_tasks_by_tool(
+        &self,
+        person_id: &str,
+        tool_id: &str,
+    ) -> Result<Vec<任务命中>, RepositoryError> {
+        let mut 任务们 = self.list_tasks(person_id, &[])?;
+        任务们.reverse();
+        let 上下文们 = self.上下文登记(person_id)?;
+        let 真调过 = self.调过该工具的任务(person_id, tool_id)?;
+
+        let mut 结果 = Vec::new();
+        for 任务 in 任务们 {
+            let 登记版本 = 上下文们
+                .get(&任务.task_id)
+                .and_then(|(_, 工具版本)| 工具版本.iter().find(|项| 项.tool_id == tool_id))
+                .map(|项| 项.version.clone());
+            let executed = 真调过.contains(&任务.task_id);
+            // 两个来源都没有，就不是它跑过的任务。
+            if 登记版本.is_none() && !executed {
+                continue;
+            }
+            结果.push(任务命中 {
+                task: 任务,
+                version: 登记版本,
+                executed,
             });
         }
         Ok(结果)

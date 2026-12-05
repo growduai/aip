@@ -26,7 +26,7 @@ use crate::settings::{CapabilityConfig, ModelProfile, ProviderConfig};
 use crate::skill::{Skill, SkillVersion};
 use crate::skill::tool::{Tool, ToolVersion};
 use crate::skill::user_tool::UserTool;
-use crate::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
+use crate::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep, 任务命中};
 
 /// 数字人主体。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +142,33 @@ pub trait TaskRepository {
         person_id: &str,
         statuses: &[TaskStatus],
     ) -> Result<Vec<Task>, RepositoryError>;
+
+    /// 按技能反查：这个技能出现在哪些任务的执行上下文里。
+    ///
+    /// **口径**：技能是被「挑中」的，所以只有执行上下文一个来源——
+    /// 上下文里登记了它，就算这个技能跑过这个任务。
+    ///
+    /// 查的是事实，不是推测：查不到就是没登记过，界面上照实说。
+    fn list_tasks_by_skill(
+        &self,
+        person_id: &str,
+        skill_id: &str,
+    ) -> Result<Vec<任务命中>, RepositoryError>;
+
+    /// 按工具反查：这个工具出现在哪些任务里。
+    ///
+    /// **口径**：两个来源都算——
+    ///
+    /// - 执行上下文里登记了它（计划用它）
+    /// - 任务的某一步真的调过它（真的调了它）
+    ///
+    /// 命中的 `任务命中` 会说清是哪一种：登记过但没真调过的，
+    /// `executed` 是假的；两者都有，两个字段都填。
+    fn list_tasks_by_tool(
+        &self,
+        person_id: &str,
+        tool_id: &str,
+    ) -> Result<Vec<任务命中>, RepositoryError>;
 }
 
 /// 产物与溯源仓储。

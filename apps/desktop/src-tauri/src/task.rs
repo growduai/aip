@@ -9,7 +9,7 @@
 
 use tauri::State;
 use vp_application::commands::task::{任务命令, 任务详情命令, 恢复命令};
-use vp_domain::task::Task;
+use vp_domain::task::{Task, 任务命中};
 
 use crate::execution::{人格运行时, 组装环境, 锁执行仓储};
 use crate::AppState;
@@ -36,6 +36,48 @@ pub fn list_tasks_of(
     let 仓储 = 锁任务仓储(state)?;
 
     任务命令::new(&*仓储, &state.instance.person_id).列出任务(statuses)
+}
+
+/// 按技能查：这个技能跑过哪些任务。
+///
+/// 依据 `kernel.md` §7.6：技能出现在任务的执行上下文里就算跑过。
+#[tauri::command]
+pub fn list_tasks_by_skill(
+    state: State<'_, AppState>,
+    skill_id: String,
+) -> Result<Vec<任务命中>, String> {
+    list_tasks_by_skill_of(&state, skill_id)
+}
+
+/// 按技能查：这个技能跑过哪些任务。
+pub fn list_tasks_by_skill_of(
+    state: &AppState,
+    skill_id: String,
+) -> Result<Vec<任务命中>, String> {
+    let 仓储 = 锁任务仓储(state)?;
+
+    任务命令::new(&*仓储, &state.instance.person_id).按技能查任务(skill_id)
+}
+
+/// 按工具查：这个工具出现在哪些任务里。
+///
+/// 依据 `kernel.md` §7.6：执行上下文登记过，或者某一步真的调过它。
+#[tauri::command]
+pub fn list_tasks_by_tool(
+    state: State<'_, AppState>,
+    tool_id: String,
+) -> Result<Vec<任务命中>, String> {
+    list_tasks_by_tool_of(&state, tool_id)
+}
+
+/// 按工具查：这个工具出现在哪些任务里。
+pub fn list_tasks_by_tool_of(
+    state: &AppState,
+    tool_id: String,
+) -> Result<Vec<任务命中>, String> {
+    let 仓储 = 锁任务仓储(state)?;
+
+    任务命令::new(&*仓储, &state.instance.person_id).按工具查任务(tool_id)
 }
 
 /// 读出任务详情。

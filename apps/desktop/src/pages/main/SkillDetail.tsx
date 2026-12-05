@@ -1,4 +1,5 @@
-import type { SkillVersion } from '../../services/model';
+import { TaskHitList } from '../../components/panels/TaskHitList';
+import type { SkillVersion, TaskHit } from '../../services/model';
 import type { SkillView } from '../../services/skill';
 import { 解析工作流步骤 } from '../../app/skillWorkflow';
 
@@ -13,11 +14,17 @@ import { 解析工作流步骤 } from '../../app/skillWorkflow';
 export function SkillDetail({
   技能,
   版本列表,
+  任务命中,
+  任务错误,
   正在用,
   onUse,
 }: {
   技能: SkillView;
   版本列表: SkillVersion[];
+  /** 这个技能跑过哪些任务。null = 还在查。 */
+  任务命中: TaskHit[] | null;
+  /** 查任务时的错误说明；空串表示没出错。 */
+  任务错误: string;
   /** 这个技能是不是当前的「就它了」。 */
   正在用: boolean;
   /** 选用这个技能。 */
@@ -76,6 +83,13 @@ export function SkillDetail({
           ))}
         </ul>
       )}
+
+      <h3 className="page-region-subtitle">用它跑过的任务</h3>
+      <TaskHitList
+        命中={任务命中}
+        错误={任务错误}
+        空话="没有任务登记过这个技能。"
+      />
     </>
   );
 }

@@ -5,7 +5,7 @@
 //! （`kernel.md` §2.6.3）。
 
 use vp_domain::ports::{RepositoryError, TaskRepository};
-use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
+use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep, 任务命中};
 use vp_task_runtime::recovery::{decide_recovery, scan_recoverable, RecoveryDecision};
 use vp_task_runtime::lifecycle::TaskRuntime;
 
@@ -59,6 +59,30 @@ impl<'a> TaskService<'a> {
         statuses: &[TaskStatus],
     ) -> Result<Vec<Task>, TaskServiceError> {
         Ok(self.tasks.list_tasks(person_id, statuses)?)
+    }
+
+    /// 按技能反查：这个技能跑过哪些任务。
+    ///
+    /// 口径在仓储那一层定死了（`kernel.md` §7.6）：技能出现在
+    /// 执行上下文里就算它跑过这个任务。
+    pub fn 按技能查(
+        &self,
+        person_id: &str,
+        skill_id: &str,
+    ) -> Result<Vec<任务命中>, TaskServiceError> {
+        Ok(self.tasks.list_tasks_by_skill(person_id, skill_id)?)
+    }
+
+    /// 按工具反查：这个工具出现在哪些任务里。
+    ///
+    /// 两个来源都算：执行上下文登记过（计划用它），或者某一步真的
+    /// 调过它（真的调了它）。命中的记录会说清是哪一种。
+    pub fn 按工具查(
+        &self,
+        person_id: &str,
+        tool_id: &str,
+    ) -> Result<Vec<任务命中>, TaskServiceError> {
+        Ok(self.tasks.list_tasks_by_tool(person_id, tool_id)?)
     }
 
     /// 任务详情：主记录、步骤与执行上下文。

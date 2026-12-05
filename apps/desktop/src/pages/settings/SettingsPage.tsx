@@ -16,6 +16,8 @@ import {
   type InstancePaths,
 } from '../../services/settings';
 import { listSkills, listSkillVersions, toggleSkill, type SkillView } from '../../services/skill';
+import { fetchTasksByTool } from '../../services/task';
+import type { TaskHit } from '../../services/model';
 import {
   deleteUserTool,
   listTools,
@@ -38,6 +40,7 @@ import {
   type EngineConfig,
   type EngineStatus,
 } from '../../services/engine';
+import { TaskHitList } from '../../components/panels/TaskHitList';
 import { 解析工作流步骤 } from '../../app/skillWorkflow';
 import {
   createBackup,
@@ -140,6 +143,12 @@ export function SettingsPage() {
   const [展开的工具, set展开的工具] = useState<string | null>(null);
   /** 每个工具的版本历史，按工具分开存。 */
   const [工具版本缓存, set工具版本缓存] = useState<Record<string, ToolVersion[]>>({});
+  /** 展开了任务记录的工具：null = 一个都没展开。 */
+  const [展开任务的工具, set展开任务的工具] = useState<string | null>(null);
+  /** 每个工具跑过哪些任务，按工具分开存。 */
+  const [工具任务缓存, set工具任务缓存] = useState<Record<string, TaskHit[]>>({});
+  /** 查工具任务时的错误：查不到就说查不到，不显示空列表充数。 */
+  const [工具任务错误, set工具任务错误] = useState<Record<string, string>>({});
   /**
    * 每个工具的配额余量。
    *
@@ -597,6 +606,30 @@ export function SettingsPage() {
   /** 某个工具的版本历史；没读过就是空。 */
   function 工具版本历史(toolId: string): ToolVersion[] {
     return 工具版本缓存[toolId] ?? [];
+  }
+
+  /**
+   * 展开（或收起）某个工具跑过哪些任务。
+   *
+   * **查不出来就说查不出来**：出错时记下错误，不拿空列表冒充
+   * 「没有任务用过它」（`AGENTS.md` §9.1）。
+   */
+  async function 展开工具任务(toolId: string) {
+    if (展开任务的工具 === toolId) {
+      set展开任务的工具(null);
+      return;
+    }
+    set展开任务的工具(toolId);
+    try {
+      const 命中 = await fetchTasksByTool(toolId);
+      set工具任务缓存((当前) => ({ ...当前, [toolId]: 命中 }));
+      set工具任务错误((当前) => ({ ...当前, [toolId]: '' }));
+    } catch (错误) {
+      set工具任务错误((当前) => ({
+        ...当前,
+        [toolId]: 错误 instanceof Error ? 错误.message : String(错误),
+      }));
+    }
   }
 
   const 本机供应方 = providers.filter((项) => 项.config.local === 'true');
@@ -1115,6 +1148,19 @@ export function SettingsPage() {
                       <li className="settings-skill-meta">还没有版本历史。</li>
                     ) : null}
                   </ul>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => void 展开工具任务(tool.tool_id)}
+                >
+                  {展开任务的工具 === tool.tool_id ? '收起任务记录' : '看用过它的任务'}
+                </button>
+                {展开任务的工具 === tool.tool_id ? (
+                  <TaskHitList
+                    命中={工具任务缓存[tool.tool_id] ?? null}
+                    错误={工具任务错误[tool.tool_id] ?? ''}
+                    空话="没有任务用过这个工具。"
+                  />
                 ) : null}
                 <button
                   type="button"

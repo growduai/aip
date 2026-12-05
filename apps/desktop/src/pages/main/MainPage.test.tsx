@@ -16,7 +16,7 @@ import { fetchInstanceInfo } from '../../services/instance';
 import { fetchMemories } from '../../services/memory';
 import { fetchPersona } from '../../services/persona';
 import { listSkillVersions, listSkills } from '../../services/skill';
-import { fetchTaskDetail, fetchTasks } from '../../services/task';
+import { fetchTaskDetail, fetchTasks, fetchTasksBySkill } from '../../services/task';
 import { MainPage } from './MainPage';
 
 vi.mock('../../services/chat', async (importOriginal) => {
@@ -74,7 +74,12 @@ vi.mock('../../services/skill', async (importOriginal) => {
 
 vi.mock('../../services/task', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/task')>();
-  return { ...actual, fetchTasks: vi.fn(), fetchTaskDetail: vi.fn() };
+  return {
+    ...actual,
+    fetchTasks: vi.fn(),
+    fetchTaskDetail: vi.fn(),
+    fetchTasksBySkill: vi.fn(),
+  };
 });
 
 const conversationsMock = vi.mocked(fetchConversations);
@@ -90,6 +95,7 @@ const overviewMock = vi.mocked(getHomeOverview);
 const instanceMock = vi.mocked(fetchInstanceInfo);
 const proposeMock = vi.mocked(proposeSkillFromTask);
 const versionsMock = vi.mocked(listSkillVersions);
+const bySkillMock = vi.mocked(fetchTasksBySkill);
 const startMock = vi.mocked(startCreation);
 const rerunMock = vi.mocked(rerunCreationStep);
 const doctorMock = vi.mocked(fetchIdentityDoctor);
@@ -141,6 +147,7 @@ describe('主界面', () => {
     instanceMock.mockReset();
     proposeMock.mockReset();
     versionsMock.mockReset();
+    bySkillMock.mockReset();
     startMock.mockReset();
     rerunMock.mockReset();
     doctorMock.mockReset();
@@ -196,6 +203,7 @@ describe('主界面', () => {
         created_at: '2026-11-30T00:00:00Z',
       },
     ]);
+    bySkillMock.mockResolvedValue([]);
     detailMock.mockResolvedValue({
       task: 任务,
       steps: [],
@@ -324,6 +332,7 @@ describe('主界面', () => {
   });
 
   it('本次显示这次用了哪个技能版本与哪个工具版本', async () => {
+    bySkillMock.mockResolvedValue([]);
     detailMock.mockResolvedValue({
       task: 任务,
       steps: [],
@@ -391,6 +400,45 @@ describe('主界面', () => {
     // 版本历史里要看得见这一步调了哪个工具。
     expect(screen.getByText(/检索知识/)).toBeInTheDocument();
     expect(screen.getByText(/knowledge.search/)).toBeInTheDocument();
+  });
+
+  it('技能详情里列出用它跑过的任务', async () => {
+    bySkillMock.mockResolvedValue([
+      {
+        task: { ...任务, task_id: 't-9', task_type: 'studio' },
+        version: '1.2.0',
+        executed: false,
+      },
+    ]);
+    渲染主界面();
+
+    const 技能按钮 = await screen.findByRole('button', { name: /知识问答/ });
+    await userEvent.click(技能按钮);
+
+    expect(await screen.findByText('用它跑过的任务')).toBeInTheDocument();
+    expect(await screen.findByText(/studio · 已完成/)).toBeInTheDocument();
+    expect(screen.getByText(/用的第 1.2.0 版/)).toBeInTheDocument();
+    expect(bySkillMock).toHaveBeenCalledWith('s-1');
+  });
+
+  it('没有任务登记过这个技能时照实说', async () => {
+    bySkillMock.mockResolvedValue([]);
+    渲染主界面();
+
+    const 技能按钮 = await screen.findByRole('button', { name: /知识问答/ });
+    await userEvent.click(技能按钮);
+
+    expect(await screen.findByText('没有任务登记过这个技能。')).toBeInTheDocument();
+  });
+
+  it('查技能的任务查不到时说出错，不拿空列表充数', async () => {
+    bySkillMock.mockRejectedValue(new Error('数据库锁着'));
+    渲染主界面();
+
+    const 技能按钮 = await screen.findByRole('button', { name: /知识问答/ });
+    await userEvent.click(技能按钮);
+
+    expect(await screen.findByText(/查不到：数据库锁着/)).toBeInTheDocument();
   });
 
   it('选中技能后详情面板不再显示它是谁', async () => {

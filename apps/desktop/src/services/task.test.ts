@@ -7,6 +7,8 @@ import {
   deleteTask,
   fetchRecoveryPlans,
   fetchTaskDetail,
+  fetchTasksBySkill,
+  fetchTasksByTool,
   recoverTask,
   fetchTasks,
   pauseTask,
@@ -85,6 +87,26 @@ describe('任务服务', () => {
     await deleteTask('t-1');
 
     expect(invokeMock).toHaveBeenCalledWith(contract.commands.remove, { taskId: 't-1' });
+  });
+
+  it('按技能查用驼峰传技能标识', async () => {
+    invokeMock.mockResolvedValue([]);
+
+    await fetchTasksBySkill('learned-chat');
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.bySkill, {
+      skillId: 'learned-chat',
+    });
+  });
+
+  it('按工具查用驼峰传工具标识', async () => {
+    invokeMock.mockResolvedValue([]);
+
+    await fetchTasksByTool('web.fetch');
+
+    expect(invokeMock).toHaveBeenCalledWith(contract.commands.byTool, {
+      toolId: 'web.fetch',
+    });
   });
 
   it('恢复扫描用契约里的命令名', async () => {

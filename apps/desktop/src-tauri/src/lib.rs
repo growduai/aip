@@ -377,6 +377,8 @@ pub fn run() {
             studio::read_artifact_content,
             studio::export_artifact,
             task::list_tasks,
+            task::list_tasks_by_skill,
+            task::list_tasks_by_tool,
             task::get_task_detail,
             task::pause_task,
             task::resume_task,

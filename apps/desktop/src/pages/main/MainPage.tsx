@@ -12,8 +12,8 @@ import { fetchInstanceInfo } from '../../services/instance';
 import { fetchMemories } from '../../services/memory';
 import { fetchPersona, type PersonaDetail } from '../../services/persona';
 import { listSkillVersions, listSkills, type SkillView } from '../../services/skill';
-import { fetchTasks } from '../../services/task';
-import type { Task, TaskStatus } from '../../services/model';
+import { fetchTasks, fetchTasksBySkill } from '../../services/task';
+import type { Task, TaskHit, TaskStatus } from '../../services/model';
 import type { SkillVersion } from '../../services/model';
 import { MessageFeedback } from '../chat/MessageFeedback';
 import { CreationFlow } from './CreationFlow';
@@ -71,6 +71,10 @@ export function MainPage() {
   /** 选中的技能：null 表示没选，右栏显示「它是谁」。 */
   const [选中技能, set选中技能] = useState<string | null>(null);
   const [版本列表, set版本列表] = useState<SkillVersion[]>([]);
+  /** 这个技能跑过哪些任务：null = 还在查。 */
+  const [技能任务, set技能任务] = useState<TaskHit[] | null>(null);
+  /** 查技能任务时的错误：查不到就说查不到，不显示空列表充数。 */
+  const [技能任务错误, set技能任务错误] = useState('');
   /**
    * 输入框的两种去处：派活，还是聊天。
    *
@@ -148,6 +152,33 @@ export function MainPage() {
       } catch (错误) {
         if (active) {
           set提示(`读取技能版本失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [选中技能]);
+
+  // 选中技能才去查它跑过哪些任务——没人点的时候不查。
+  useEffect(() => {
+    if (选中技能 === null) {
+      set技能任务(null);
+      set技能任务错误('');
+      return;
+    }
+    let active = true;
+    void (async () => {
+      try {
+        const 命中 = await fetchTasksBySkill(选中技能);
+        if (active) {
+          set技能任务(命中);
+          set技能任务错误('');
+        }
+      } catch (错误) {
+        if (active) {
+          set技能任务(null);
+          set技能任务错误(错误 instanceof Error ? 错误.message : String(错误));
         }
       }
     })();
@@ -366,6 +397,8 @@ export function MainPage() {
             <SkillDetail
               技能={技能.find((一项) => 一项.skill_id === 选中技能) ?? 技能[0]}
               版本列表={版本列表}
+              任务命中={技能任务}
+              任务错误={技能任务错误}
               正在用={当前技能 === 选中技能}
               onUse={() => set当前技能(选中技能)}
             />

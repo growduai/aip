@@ -2400,3 +2400,24 @@ body {
   color: var(--text-secondary);
   white-space: pre-wrap;
 }
+
+/* 反查命中列表：这个技能/工具出现在哪些任务里。 */
+
+.task-hit-list {
+  margin: 0 0 12px;
+  padding-left: 18px;
+}
+
+.task-hit-item {
+  margin-bottom: 6px;
+}
+
+.task-hit-title {
+  margin: 0;
+}
+
+.task-hit-meta {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}

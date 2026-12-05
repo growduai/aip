@@ -6,6 +6,8 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::status::Task;
+
 /// 实际使用的一条长期记忆及其版本。
 ///
 /// 快照记录条目标识与版本，而不是检索查询文本。
@@ -27,6 +29,29 @@ pub struct SkillVersionRef {
 pub struct ToolVersionRef {
     pub tool_id: String,
     pub version: String,
+}
+
+/// 一次反查的命中：这个技能或这个工具出现在哪些任务里。
+///
+/// **两个来源要分清**：
+///
+/// - **登记**：执行上下文里记着它。技能只有这一条——它是被「挑中」的；
+///   工具是「计划用它」。
+/// - **真的调过**：任务的某一步真的调了它。只有工具有这一条。
+///
+/// 混成一句「用过」会把「计划过」说成「做过」——界面上的话得跟库里的事实对上。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct 任务命中 {
+    /// 命中的任务。
+    pub task: Task,
+    /// 执行上下文里登记的那一版版本号。
+    ///
+    /// 只有上下文登记过才有值；只被某一步调过的那次，版本没登记。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// 是不是某一步真的调过它。
+    #[serde(default)]
+    pub executed: bool,
 }
 
 /// 快照校验失败。

@@ -21,7 +21,7 @@ use vp_domain::ports::{
     ArtifactRepository, AuditRepository, MemoryRepository, SettingsRepository, SkillRepository,
     TaskRepository,
 };
-use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
+use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep, 任务命中};
 use vp_task_runtime::recovery::RecoveryDecision;
 
 use crate::services::chat::ChatService;
@@ -137,6 +137,26 @@ impl<'a> 任务命令<'a> {
         let 状态 = 解析状态(statuses)?;
 
         self.service().list(&self.person_id, &状态).map_err(to_string)
+    }
+
+    /// 按技能查：这个技能跑过哪些任务。
+    ///
+    /// 依据 `kernel.md` §7.6：技能出现在任务的执行上下文里，
+    /// 就算它跑过这个任务。查不到就是没登记过——不编。
+    pub fn 按技能查任务(&self, skill_id: String) -> Result<Vec<任务命中>, String> {
+        self.service()
+            .按技能查(&self.person_id, &skill_id)
+            .map_err(to_string)
+    }
+
+    /// 按工具查：这个工具出现在哪些任务里。
+    ///
+    /// 依据 `kernel.md` §7.6：执行上下文登记过（计划用它），
+    /// 或者某一步真的调过它（真的调了它），两个来源都算。
+    pub fn 按工具查任务(&self, tool_id: String) -> Result<Vec<任务命中>, String> {
+        self.service()
+            .按工具查(&self.person_id, &tool_id)
+            .map_err(to_string)
     }
 
     /// 暂停任务。

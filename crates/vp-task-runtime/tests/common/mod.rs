@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use vp_domain::ports::{RepositoryError, TaskRepository};
-use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep};
+use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep, 任务命中};
 
 /// 内存任务仓储。
 pub struct 假任务仓储 {
@@ -110,6 +110,65 @@ impl TaskRepository for 假任务仓储 {
             .filter(|t| t.person_id == person_id)
             .filter(|t| statuses.is_empty() || statuses.contains(&t.status))
             .cloned()
+            .collect())
+    }
+
+    fn list_tasks_by_skill(
+        &self,
+        person_id: &str,
+        skill_id: &str,
+    ) -> Result<Vec<任务命中>, RepositoryError> {
+        let 上下文 = self.上下文.borrow();
+        Ok(self
+            .任务
+            .borrow()
+            .values()
+            .filter(|t| t.person_id == person_id)
+            .filter_map(|t| {
+                let 快照 = 上下文.get(&t.task_id)?;
+                let 命中 = 快照
+                    .skill_versions
+                    .iter()
+                    .find(|项| 项.skill_id == skill_id)?;
+                Some(任务命中 {
+                    task: t.clone(),
+                    version: Some(命中.version.clone()),
+                    executed: false,
+                })
+            })
+            .collect())
+    }
+
+    fn list_tasks_by_tool(
+        &self,
+        person_id: &str,
+        tool_id: &str,
+    ) -> Result<Vec<任务命中>, RepositoryError> {
+        let 上下文 = self.上下文.borrow();
+        let 步骤 = self.步骤.borrow();
+        Ok(self
+            .任务
+            .borrow()
+            .values()
+            .filter(|t| t.person_id == person_id)
+            .filter_map(|t| {
+                let 登记版本 = 上下文
+                    .get(&t.task_id)
+                    .and_then(|快照| 快照.tool_versions.iter().find(|项| 项.tool_id == tool_id))
+                    .map(|项| 项.version.clone());
+                let executed = 步骤
+                    .get(&t.task_id)
+                    .map(|列表| 列表.iter().any(|步| 步.tool.as_deref() == Some(tool_id)))
+                    .unwrap_or(false);
+                if 登记版本.is_none() && !executed {
+                    return None;
+                }
+                Some(任务命中 {
+                    task: t.clone(),
+                    version: 登记版本,
+                    executed,
+                })
+            })
             .collect())
     }
 }
