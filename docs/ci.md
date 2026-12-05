@@ -76,14 +76,23 @@ push / PR → main
 - runner：`ubuntu-latest`，超时 15 分钟。
 - Python 3.12（脚本只用标准库，没有第三方依赖，也没有 `requirements.txt`）。
 - 跑 `python tools/check-docs-consistency.py --cross`。
-- 日志同样 `tee` 出来上传。
+- **再跑守卫脚本自己的测试**：`python -m unittest discover -s tools -p 'test_*.py'`。
+- 日志同样 `tee` 出来上传（两份：守卫的与测试的）。
 
 这一道检查是本仓库的"文档测试"。仓库没有文档的单元测试，但设计文档之间存在大量
 **跨文档契约**：同一个枚举在 `kernel.md` 和 `ui.md` 里必须同名同义，同一张表清单在两处
 必须逐名对齐，章节交叉引用必须指向真实存在的章节，README 验收表里勾上的每一项在源码里
 必须能找到对应的东西。
 
-当前规模：**1121 项检查全部通过**，分 84 组。
+**守卫自己也要有人验**。守卫是 6800 行 Python，是仓库里最复杂的单个文件，
+它一度零测试——它一旦有 bug，就变成"永远通过"的假守卫。2026-12-05 那次合并在 README
+里留下一行冲突标记，1120 项守卫全绿，一点都没报，就是这么漏过去的。
+
+> **测试这道不能省**：`unittest discover` 找不到用例时报的是 `Ran 0 tests` 加一个 `OK`
+> ——**绿灯**。测试文件被删掉，跑测试照样"通过"。所以"跑测试"不等于"有测试"，
+> 得由守卫的第 85 组判据盯住文件在不在、用例数够不够、关键用例还在不在。
+
+当前规模：**1126 项检查全部通过**，分 85 组。
 
 ### lint —— 静态检查
 
@@ -168,7 +177,8 @@ push / PR → main
 - **job 结论**（`needs.<job>.result`）：`success` / `failure` / `cancelled` / `skipped`。
 - **关键步骤结论**（`needs.<job>.outputs.<step>`）：具体哪一步挂了。
   例如 `cargo test = success`、`typecheck = success / vitest = success / build = success`、
-  `clippy = success / rustfmt = failure（已知差异，只报告不拦截）`。
+  `clippy = success / rustfmt = failure（已知差异，只报告不拦截）`、
+  `guard = success / guard tests = success`（守卫本身与守卫的测试是两个步骤，都要在表里）。
 
 **推送会重试**：并发组按 ref 划分，`main` 的 push 与某个 PR 的运行可能同时改
 `ci/status`，后推的那个会被远端拒绝。现在推送失败会自动同步远端、变基、再推，
@@ -218,8 +228,9 @@ npm run desktop:build -- --ci --bundles deb
    clippy 是门禁，fmt 不是。
 4. **没有覆盖率统计。** 1410 个 Rust 用例（还不算桌面壳那 224 个）不少，
    但没人知道哪块没盖到。
-5. **守卫脚本自己没有测试。** `tools/check-docs-consistency.py` 有 6700 多行 Python，
-   是仓库里最复杂的单个文件，本身零测试。它一旦有 bug，可能变成"永远通过"的假守卫。
+5. **守卫的测试只覆盖了几处要害。** `tools/test_check_docs_consistency.py` 现在有 19 条用例，
+   但守卫有 6800 行、85 组判据——测的是最容易被悄悄改坏的地方（冲突标记、
+   替换字符、截块辅助、`Report` 计数），不是全部判据。
 6. **没有端到端测试。** 前端测的是 service 层和部分页面，没有真正驱动 Tauri 窗口的测试。
 7. **依赖审计里压着一条漏洞。** `RUSTSEC-2026-0459` 记在 `.cargo/audit.toml` 里，
    修它要动存储层的类型，不是改一行依赖的事。

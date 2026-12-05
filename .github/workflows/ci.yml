@@ -139,6 +139,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       guard: ${{ steps.guard.outcome }}
+      guard-tests: ${{ steps.guard-tests.outcome }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -154,12 +155,27 @@ jobs:
           set -o pipefail
           python tools/check-docs-consistency.py --cross 2>&1 | tee docs-guard.log
 
+      # 守卫自己也要有人验。
+      # 守卫是 6800 行 Python，它一旦有 bug 就变成「永远通过」的假守卫——
+      # 2026-12-05 那次合并留下冲突标记、1120 项全绿，就是这么漏过去的。
+      #
+      # 注意：**这一条不能省**。`unittest discover` 找不到用例时报的是
+      # `Ran 0 tests` 加一个 `OK`——绿灯。测试文件被删掉，跑测试照样「通过」。
+      # 所以「跑测试」不等于「有测试」，得由守卫的第 85 组判据盯住文件在不在。
+      - name: 守卫脚本自己的测试
+        id: guard-tests
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tools -p 'test_*.py' -v 2>&1 | tee guard-tests.log
+
       - name: 上传测试日志
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: docs-test-log
-          path: docs-guard.log
+          path: |
+            docs-guard.log
+            guard-tests.log
           retention-days: 7
 
   # clippy 当门禁：-D warnings，有问题直接红。
@@ -421,6 +437,7 @@ jobs:
           FRONTEND_BUILD: ${{ needs.frontend.outputs.build }}
           DOCS_RESULT: ${{ needs.docs.result }}
           DOCS_GUARD: ${{ needs.docs.outputs.guard }}
+          DOCS_GUARD_TESTS: ${{ needs.docs.outputs.guard-tests }}
           LINT_RESULT: ${{ needs.lint.result }}
           LINT_CLIPPY: ${{ needs.lint.outputs.clippy }}
           LINT_FMT: ${{ needs.lint.outputs.fmt }}
@@ -445,7 +462,7 @@ jobs:
             echo "|---|---|---|"
             echo "| Rust 测试 | ${RUST_RESULT} | cargo test = ${RUST_TEST:-n/a} |"
             echo "| 前端类型检查与测试 | ${FRONTEND_RESULT} | typecheck = ${FRONTEND_TYPECHECK:-n/a} / vitest = ${FRONTEND_TEST:-n/a} / build = ${FRONTEND_BUILD:-n/a} |"
-            echo "| 文档一致性守卫 | ${DOCS_RESULT} | guard = ${DOCS_GUARD:-n/a} |"
+            echo "| 文档一致性守卫 | ${DOCS_RESULT} | guard = ${DOCS_GUARD:-n/a} / guard tests = ${DOCS_GUARD_TESTS:-n/a} |"
             echo "| 静态检查 | ${LINT_RESULT} | clippy = ${LINT_CLIPPY:-n/a} / rustfmt = ${LINT_FMT:-n/a}（差异 ${FMT_DIFF} 处，只报告不拦截） |"
             echo "| 依赖审计 | ${AUDIT_RESULT} | cargo audit = ${AUDIT_CARGO:-n/a} / npm audit = ${AUDIT_NPM:-n/a} |"
             echo "| 桌面安装包打包 | ${RELEASE_RESULT} | tauri build = ${RELEASE_BUNDLE:-n/a} |"

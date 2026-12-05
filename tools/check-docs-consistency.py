@@ -4198,6 +4198,7 @@ def main() -> int:
         check_local_model(root, files, rep)
         check_setup_guide_and_status(root, files, rep)
         check_no_conflict_markers(root, rep)
+        check_guard_has_own_tests(root, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -6826,9 +6827,12 @@ def check_no_conflict_markers(root: Path, rep: Report) -> None:
     判据分三档，避免误伤：
 
     - 行首是冲突头、尾或基（`<<<<<<<` / `>>>>>>>` / `|||||||`）——直接算冲突。
-    - 单独一行七个等号，**且**上一个非空行不是它自己——算冲突。
-    - 单独一行七个等号，**上一个非空行紧挨着它**——**不算**：
+    - 单独一行七个等号，**且**它的上一行是空行或者也是等号——算冲突。
+    - 单独一行七个等号，**上一行紧挨着标题文字**——**不算**：
       那是 Markdown 的 setext 下划线（`标题` 下面一行 `=======`），合法。
+
+    注意 setext 那个「紧挨着」是指**上一行**，不能退化成「上一个非空行」：
+    中间隔了空行就不是下划线了，那是解到一半留下的残渣。
 
     标记用字符拼出来，免得这段代码自己被自己判红。
     """
@@ -6881,6 +6885,54 @@ def check_no_conflict_markers(root: Path, rep: Report) -> None:
         "仓库: 没有残留的合并冲突标记",
         f"解冲突时漏删了标记：{坏[:5]}",
     )
+
+
+def check_guard_has_own_tests(root: Path, rep: Report) -> None:
+    """守卫脚本自己有测试。
+
+    **为什么这条判据非得有**：守卫是 6800 行 Python，是仓库里最复杂的
+    单个文件，它自己一度零测试。它一旦有 bug，就变成「永远通过」的假守卫。
+
+    更要命的是**「测试文件被删掉」这件事本身也查不出来**：
+    `python -m unittest discover -s tools` 找不到用例时，
+    它报的是 `Ran 0 tests` 加一个 `OK`——**绿灯**。
+    所以「跑测试」不等于「有测试」。
+
+    这条判据查三件事：
+    - 测试文件在。
+    - 用例数量不少于下限（防止把用例删到只剩一两个）。
+    - 几条关键用例的名字还在（防止把最要紧的那几条删掉）。
+
+    关键用例挑的是三类：抓得住缺陷的、放行合法写法的、
+    以及「守卫在本仓上必须绿」的那道元测试。
+    """
+    print("\n[85] 守卫脚本自己有测试")
+
+    测试文件 = root / "tools" / "test_check_docs_consistency.py"
+    if not 测试文件.exists():
+        rep.check(False, "守卫: 有自己的测试文件", "tools/test_check_docs_consistency.py 不在")
+        return
+
+    内容 = 测试文件.read_text(encoding="utf-8")
+
+    用例数 = 内容.count("    def test_")
+    rep.check(
+        用例数 >= 15,
+        "守卫: 测试用例不少于 15 条",
+        f"只有 {用例数} 条——删多了就不是「有测试」了",
+    )
+
+    for 名字 in (
+        "test_只有冲突头标记会红",
+        "test_Markdown的setext下划线放行",
+        "test_取接口块只截那一个",
+        "test_本仓跑守卫必须全绿",
+    ):
+        rep.check(
+            f"def {名字}(" in 内容,
+            f"守卫: 测试里有「{名字}」",
+            "这几条钉的是最容易悄悄坏掉的地方",
+        )
 
 
 if __name__ == "__main__":
