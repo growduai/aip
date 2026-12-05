@@ -1,18 +1,22 @@
 # CI 流水线结果
 
-- 提交：`beb052aed65fa4ba53c542a8de2a143f58e24ec7`
+- 提交：`e473e348773b12eca86e8cef481538fc3996246e`
 - 分支：`main`
-- 运行：47536081780（第 1 次尝试）
-- 时间：2026-12-05T15:26:16Z
+- 运行：47536150415（第 1 次尝试）
+- 时间：2026-12-05T15:29:18Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
-| Rust 测试 | cancelled | cargo test = skipped |
-| 前端类型检查与测试 | cancelled | typecheck = skipped / vitest = skipped / build = skipped |
+| Rust 测试 | success | cargo test = success |
+| 前端类型检查与测试 | success | typecheck = success / vitest = success / build = success |
 | 文档一致性守卫 | success | guard = success / guard tests = success |
-| 静态检查 | cancelled | clippy = skipped / rustfmt = failure（差异 1074 处，只报告不拦截） |
-| 依赖审计 | cancelled | cargo audit = success / npm audit = skipped |
-| 桌面安装包打包 | cancelled | tauri build = skipped |
+| 静态检查 | success | clippy = success / rustfmt = failure（差异 1074 处，只报告不拦截） |
+| 依赖审计 | success | cargo audit = success / npm audit = success |
+| 桌面安装包打包 | cancelled | tauri build = success |
+
+## 安装包
+
+- `target/release/bundle/deb/v-people_0.1.0_amd64.deb`
 
 ## cargo-audit.log
 ```
@@ -74,6 +78,26 @@
 [0m[0m[1m[33mWarning:  [0m yanked
 
 [0m[0m[1m[33mwarning:[0m 7 allowed warnings found
+```
+
+## clippy.log
+```
+[1m[92m    Updating[0m crates.io index
+[1m[92m    Checking[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
+[1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
+[1m[92m    Checking[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
+[1m[92m    Checking[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
+[1m[92m    Checking[0m vp-provider v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-provider)
+[1m[92m    Checking[0m vp-persona-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-persona-runtime)
+[1m[92m    Checking[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
+[1m[92m    Checking[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
+[1m[92m    Checking[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
+[1m[92m    Checking[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
+[1m[92m    Checking[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
+[1m[92m    Checking[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
+[1m[92m    Checking[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
+[1m[92m    Checking[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
+[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 27.57s
 ```
 
 ## docs-guard.log
@@ -230,9 +254,133 @@ test_干净源码放行 (test_check_docs_consistency.替换字符检查.test_干
 test_有替换字符会红 (test_check_docs_consistency.替换字符检查.test_有替换字符会红) ... ok
 
 ----------------------------------------------------------------------
-Ran 19 tests in 0.168s
+Ran 19 tests in 0.192s
 
 OK
+```
+
+## rust-test.log
+```
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m     Running[0m tests/task_lifecycle.rs (target/debug/build/vp-task-runtime/ff74293de0689ab9/out/task_lifecycle-ff74293de0689ab9)
+
+running 9 tests
+test 保存步骤会推进当前步骤并落库 ... ok
+test 保存步骤要求步骤属于该任务 ... ok
+test 创建任务会落库 ... ok
+test 取消任务会记下取消状态 ... ok
+test 暂停任务会记下暂停状态 ... ok
+test 推进状态会落库 ... ok
+test 运行时错误能透出仓储失败 ... ok
+test 重试任务会计上重试次数 ... ok
+test 非法转移不改变状态也不落库 ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m     Running[0m tests/task_recovery.rs (target/debug/build/vp-task-runtime/a1aae64979798919/out/task_recovery-a1aae64979798919)
+
+running 12 tests
+test 失败的步骤要重试 ... ok
+test 完成的步骤之后从下一步继续 ... ok
+test 已结束的任务不需要恢复 ... ok
+test 待执行的步骤从该步继续 ... ok
+test 执行中且有幂等键的步骤要重试 ... ok
+test 执行中且没有幂等键的步骤要人工处理 ... ok
+test 扫描只找可恢复的任务 ... ok
+test 扫描只看当前数字人的任务 ... ok
+test 扫描给出每个任务的恢复决策 ... ok
+test 找不到当前步骤时退回最后一步 ... ok
+test 没有步骤时从当前步骤继续 ... ok
+test 跳过的步骤之后从下一步继续 ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m v_people_desktop_lib
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+[1m[92m   Doc-tests[0m vp_agent_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_application
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_common
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_domain
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_executor_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_expression_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_governance_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_knowledge_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_memory_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_persona_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_provider
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_storage
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_task_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
 ```
 
 ## rustfmt.log
@@ -357,5 +505,214 @@ Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/tests/task_re
      别人的.transition_to(TaskStatus::Pending).unwrap();
      别人的.transition_to(TaskStatus::Running).unwrap();
      repo.save_task(&别人的).unwrap();
+```
+
+## tauri-build.log
+```
+
+> v-people-desktop@0.1.0 desktop:build
+> tauri build --ci --bundles deb
+
+        Info Looking up installed tauri packages to check mismatched versions...
+     Running beforeBuildCommand `npm run build`
+
+> v-people-desktop@0.1.0 build
+> tsc --noEmit && vite build
+
+[36mvite v6.4.6 [32mbuilding for production...[36m[39m
+transforming...
+[32m✓[39m 114 modules transformed.
+[33m[esbuild css minify]
+▲ [WARNING] Unexpected "}" [css-syntax-error]
+
+    <stdin>:728:0:
+      728 │ }
+          ╵ ^
+
+[39m
+rendering chunks...
+computing gzip size...
+[2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
+[2mdist/[22m[2massets/[22m[35mindex-D3i4pdo0.css  [39m[1m[2m 32.94 kB[22m[1m[22m[2m │ gzip:   5.32 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-BwFhLf-Y.js   [39m[1m[2m401.82 kB[22m[1m[22m[2m │ gzip: 121.10 kB[22m
+[32m✓ built in 2.49s[39m
+[1m[92m   Compiling[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
+[1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
+[1m[92m   Compiling[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
+[1m[92m   Compiling[0m vp-persona-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-persona-runtime)
+[1m[92m   Compiling[0m vp-provider v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-provider)
+[1m[92m   Compiling[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
+[1m[92m   Compiling[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
+[1m[92m   Compiling[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
+[1m[92m   Compiling[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
+[1m[92m   Compiling[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
+[1m[92m   Compiling[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
+[1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
+[1m[92m   Compiling[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
+[1m[92m   Compiling[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 42s
+       Built application at: /home/runner/work/v-people/v-people/target/release/v-people-desktop
+        Info Patching /home/runner/work/v-people/v-people/target/release/v-people-desktop with bundle type information: deb
+    Bundling v-people_0.1.0_amd64.deb (/home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb)
+    Finished 1 bundle at:
+        /home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb (8.08 MiB)
+
+```
+
+## typecheck.log
+```
+
+> v-people-desktop@0.1.0 typecheck
+> tsc --noEmit
+
+```
+
+## vite-build.log
+```
+
+> v-people-desktop@0.1.0 build
+> tsc --noEmit && vite build
+
+[36mvite v6.4.6 [32mbuilding for production...[36m[39m
+transforming...
+[32m✓[39m 114 modules transformed.
+[33m[esbuild css minify]
+▲ [WARNING] Unexpected "}" [css-syntax-error]
+
+    <stdin>:728:0:
+      728 │ }
+          ╵ ^
+
+[39m
+rendering chunks...
+computing gzip size...
+[2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
+[2mdist/[22m[2massets/[22m[35mindex-D3i4pdo0.css  [39m[1m[2m 32.94 kB[22m[1m[22m[2m │ gzip:   5.32 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-BwFhLf-Y.js   [39m[1m[2m401.82 kB[22m[1m[22m[2m │ gzip: 121.10 kB[22m
+[32m✓ built in 1.84s[39m
+```
+
+## vitest.log
+```
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m路径 settings 渲染对应页面
+[22m[39mAn update to SettingsPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m路径 settings 渲染对应页面
+[22m[39mAn update to SettingsPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m路径 settings 渲染对应页面
+[22m[39mAn update to SettingsPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m未知路径回落到主界面
+[22m[39mAn update to MainPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to MainPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+An update to MainPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m主界面不会在其它路径上误命中
+[22m[39mAn update to SettingsPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m主界面不会在其它路径上误命中
+[22m[39mAn update to SettingsPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m主界面不会在其它路径上误命中
+[22m[39mAn update to SettingsPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 266[2mms[22m[39m
+ [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 7[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m37 passed[39m[22m[90m (37)[39m
+[2m      Tests [22m [1m[32m381 passed[39m[22m[90m (381)[39m
+[2m   Start at [22m 15:26:38
+[2m   Duration [22m 43.79s[2m (transform 1.72s, setup 2.65s, import 4.87s, tests 18.72s, environment 13.11s)[22m
+
 ```
 
