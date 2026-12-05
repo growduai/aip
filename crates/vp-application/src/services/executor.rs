@@ -153,13 +153,39 @@ pub trait 发布通道提供者 {
     fn 通道(&self) -> Vec<(String, Box<dyn 执行通道>)>;
 }
 
+/// 通道从哪儿来。
+///
+/// **两种都要有**：
+///
+/// - **拥有**：临时造一条通道就跑一次（发布命令那样）。
+/// - **借用**：通道组里装着三条通道，编排要反复跑它们
+///   （重跑某一步就是再跑一遍）——拥有的话通道跑一次就没了。
+///
+/// 借用的安全性由生命周期保证：通道活不过这一次执行，编译器会拦下来。
+enum 通道来源<'a> {
+    /// 拥有通道。
+    拥有(Box<dyn 执行通道>),
+    /// 借用通道。
+    借用(&'a dyn 执行通道),
+}
+
+impl<'a> 通道来源<'a> {
+    /// 取到通道本身。
+    fn 取(&self) -> &dyn 执行通道 {
+        match self {
+            通道来源::拥有(通道) => &**通道,
+            通道来源::借用(通道) => *通道,
+        }
+    }
+}
+
 /// 执行器工具：让智能体运行时能调执行通道。
 ///
 /// 运行时只认 `Tool` 接口，不认具体实现——所以执行通道对运行时来说
 /// 就是一个工具；它与普通工具的区别全在这四道闸里。
 pub struct 执行器工具<'a> {
-    /// 通道。执行器**拥有**它，不借用——借用的话通道活不过这次执行。
-    通道: Box<dyn 执行通道>,
+    /// 通道。见 [`通道来源`]。
+    通道: 通道来源<'a>,
     /// 工具注册表：查权限。注册表是用户改过的地方。
     注册表: Option<&'a dyn ToolRepository>,
     /// 技能仓储：查调用方技能的权限。
@@ -175,10 +201,26 @@ pub struct 执行器工具<'a> {
 }
 
 impl<'a> 执行器工具<'a> {
-    /// 用默认时限上限（30 秒）建一个。
+    /// 用默认时限上限（30 秒）建一个，通道由执行器**拥有**。
     pub fn new(通道: Box<dyn 执行通道>) -> Self {
         Self {
-            通道,
+            通道: 通道来源::拥有(通道),
+            注册表: None,
+            技能: None,
+            审计: None,
+            批准: None,
+            批准仓储: None,
+            时限上限: Duration::from_secs(30),
+        }
+    }
+
+    /// 借用一条通道建一个。
+    ///
+    /// **给要反复跑同一条通道的调用方**（创作编排）：
+    /// 通道在调用方手里，执行器只是借用一下。
+    pub fn 借用(通道: &'a dyn 执行通道) -> Self {
+        Self {
+            通道: 通道来源::借用(通道),
             注册表: None,
             技能: None,
             审计: None,
@@ -233,11 +275,11 @@ impl<'a> 执行器工具<'a> {
     /// 2. **调用方技能**：技能发布时算出的权限是它自己的授权；
     ///    没有那个权限的技能不许调这个通道。
     fn 过权限闸(&self, 调用技能: &[String]) -> Result<(), 执行器错误> {
-        let 需要: Vec<String> = self.通道.权限().iter().map(|项| 项.to_string()).collect();
+        let 需要: Vec<String> = self.通道.取().权限().iter().map(|项| 项.to_string()).collect();
         if 需要.is_empty() {
             return Ok(());
         }
-        let 名字 = self.通道.名称().to_string();
+        let 名字 = self.通道.取().名称().to_string();
 
         // 注册表：没登记就是用户没给这个通道权限。
         if let Some(注册表) = self.注册表 {
@@ -309,17 +351,17 @@ impl<'a> 执行器工具<'a> {
         数字人: &str,
         主体: &str,
     ) -> Result<Option<String>, 执行器错误> {
-        if !self.通道.需人工确认() {
+        if !self.通道.取().需人工确认() {
             return Ok(None);
         }
         let Some(闸) = self.批准 else {
             return Err(执行器错误::NeedsApproval {
-                name: self.通道.名称().to_string(),
+                name: self.通道.取().名称().to_string(),
             });
         };
-        if !闸.已批准(数字人, self.通道.名称(), 主体) {
+        if !闸.已批准(数字人, self.通道.取().名称(), 主体) {
             return Err(执行器错误::NeedsApproval {
-                name: self.通道.名称().to_string(),
+                name: self.通道.取().名称().to_string(),
             });
         }
         // 找到哪条批准，用掉的就是哪条。
@@ -327,7 +369,7 @@ impl<'a> 执行器工具<'a> {
             .批准仓储
             .and_then(|仓储| {
                 仓储
-                    .find_unconsumed_approval(数字人, self.通道.名称(), 主体)
+                    .find_unconsumed_approval(数字人, self.通道.取().名称(), 主体)
                     .ok()
                     .flatten()
             })
@@ -339,10 +381,10 @@ impl<'a> 执行器工具<'a> {
     ///
     /// 通道声明的时限不能超过上限——**上限由人定**，不由通道自己放宽。
     fn 过时限闸(&self) -> Result<(), 执行器错误> {
-        let 声明 = self.通道.时限();
+        let 声明 = self.通道.取().时限();
         if 声明 > self.时限上限 {
             return Err(执行器错误::TimeoutTooLong {
-                name: self.通道.名称().to_string(),
+                name: self.通道.取().名称().to_string(),
                 limit: 声明.as_secs(),
                 cap: self.时限上限.as_secs(),
             });
@@ -364,7 +406,7 @@ impl<'a> 执行器工具<'a> {
             return;
         };
         事件.person_id = Some(数字人.to_string());
-        事件.target = Some(self.通道.名称().to_string());
+        事件.target = Some(self.通道.取().名称().to_string());
         事件.detail = Some(format!(
             "主体 {主体}：{}",
             match 结果 {
@@ -380,7 +422,7 @@ impl<'a> 执行器工具<'a> {
 
 impl<'a> Tool<'a> for 执行器工具<'a> {
     fn name(&self) -> &str {
-        self.通道.名称()
+        self.通道.取().名称()
     }
 
     fn invoke(
@@ -401,7 +443,7 @@ impl<'a> Tool<'a> for 执行器工具<'a> {
             self.过权限闸(&调用技能)?;
             let 批准标识 = self.过确认闸(&数字人, &主体)?;
             self.过时限闸()?;
-            let 输出 = self.通道.执行(input).map_err(执行器错误::from)?;
+            let 输出 = self.通道.取().执行(input).map_err(执行器错误::from)?;
             // 批准用掉：一次性的。发过这一篇，不等于以后都能发。
             if let (Some(标识), Some(仓储)) = (批准标识, self.批准仓储) {
                 let _ = 仓储.consume_approval(&标识, chrono::Utc::now());
@@ -423,7 +465,7 @@ impl<'a> Tool<'a> for 执行器工具<'a> {
                 reason: "这个通道有外部副作用，要有人点头才能执行".to_string(),
             }),
             Err(错误) => Err(ToolError::Failed {
-                name: self.通道.名称().to_string(),
+                name: self.通道.取().名称().to_string(),
                 reason: 错误.to_string(),
             }),
         }

@@ -8,3 +8,666 @@ pub mod skeleton_writer;
 
 #[cfg(test)]
 pub(crate) mod test_support;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use vp_agent_runtime::runtime::ExecutionRequest;
+use vp_agent_runtime::system_prompt;
+use vp_agent_runtime::tools::{Tool, ToolContext};
+use vp_domain::artifact::{Artifact, Modality, Provenance};
+use vp_domain::creation::identity::身份契约;
+use vp_domain::ports::{
+    ArtifactRepository, AuditRepository, PersonaRepository, RepositoryError, SkillRepository,
+    TaskRepository, ToolRepository,
+};
+use vp_domain::task::{SkillVersionRef, StepStatus, Task, TaskStatus, TaskStep};
+use vp_executor_runtime::执行通道;
+use vp_persona_runtime::context::PersonaRuntimeContext;
+use vp_persona_runtime::runtime::PersonaRuntime;
+use vp_provider::adapter::ModelAdapter;
+
+use super::executor::执行器工具;
+
+/// 三条通道跑完的产物。
+///
+/// **三个字段都是 pub**：集成测试直接构造得出来。
+/// **不给它加固有方法**（`通道组::假()` 那种写法在集成测试里编译不过：
+/// Rust 的孤儿规则不让集成测试给库里的类型加固有方法，
+/// 而写进库里的 `#[cfg(test)] impl` 只在库自己的单元测试里编译）。
+pub struct 通道组 {
+    /// 第 1 步：写母稿。
+    pub 母稿: Box<dyn 执行通道>,
+    /// 第 2 步：图文编译。
+    pub 图文: Box<dyn 执行通道>,
+    /// 第 3 步：成片。
+    pub 成片: Box<dyn 执行通道>,
+}
+
+/// 创作编排要用的仓储。
+///
+/// **合成一个 trait 而不是收六个参数**：编排要同时用到六个仓储，
+/// 收六个参数的话每个调用点都得摆六个 `&dyn`，
+/// 漏一个编译器也不报错，只是那一处拿不到仓储。
+pub trait 创作仓储组 {
+    /// 任务仓储：任务与步骤落在这儿。
+    fn 任务仓储(&self) -> &dyn TaskRepository;
+    /// 产物仓储：产物与溯源落在这儿。
+    fn 产物仓储(&self) -> &dyn ArtifactRepository;
+    /// 技能仓储：权限闸查调用方技能的权限。
+    fn 技能仓储(&self) -> &dyn SkillRepository;
+    /// 工具仓储：权限闸查通道在注册表里登记的权限。
+    fn 工具仓储(&self) -> &dyn ToolRepository;
+    /// 审计仓储：四道闸的留痕落在这儿。
+    fn 审计仓储(&self) -> &dyn AuditRepository;
+    /// 人格仓储：装生效人格。
+    fn 人格仓储(&self) -> &dyn PersonaRepository;
+}
+
+/// 创作编排的错误。
+///
+/// **文案定死**：界面要把这条 `error` 显示出来，不许含糊。
+#[derive(Debug, thiserror::Error)]
+pub enum 创作错误 {
+    /// 任务本身建不起来或状态不对。
+    #[error("任务建不起来：{0}")]
+    任务(String),
+    /// 某一步没做成。
+    #[error("第 {步序} 步没做成：{原因}")]
+    步骤 { 步序: i64, 原因: String },
+    /// 仓储读写出错。
+    #[error("仓储出错：{0}")]
+    仓储(String),
+}
+
+impl From<RepositoryError> for 创作错误 {
+    fn from(错: RepositoryError) -> Self {
+        创作错误::仓储(错.to_string())
+    }
+}
+
+/// 一步是什么。
+///
+/// **写死在代码里，不查技能仓储**：这条流水线的三步是固定的
+/// （`kernel.md` §4.2 的 creation 技能表），
+/// 查仓储的话测试就得先种技能，而那不是这条流水线要考的东西。
+struct 步子 {
+    /// 步骤名。与技能工作流里的名字逐字一致（`kernel.md` §4.2）。
+    名字: &'static str,
+    /// 这一步调哪个通道。
+    通道: &'static str,
+    /// 输入模板：`{request}` 是用户原话，`{history}` 是前面几步的输出。
+    输入模板: &'static str,
+    /// 通道输出里哪个键是这一步的产物路径。
+    产物键: &'static str,
+    /// 产物的模态。
+    模态: Modality,
+    /// 给不给幂等键。
+    ///
+    /// **第 3 步不给**：它要配音，重跑会再花一次钱。
+    /// 恢复扫描遇到没有幂等键的「执行中」步骤会判成「要人工处理」，
+    /// 而不是自动重跑再付一次钱（`kernel.md` §2.6.3）。
+    有幂等键: bool,
+    /// 时限上限：通道声明的时限不能超过它。
+    时限上限: Duration,
+}
+
+/// 三步流水线。
+///
+/// **名字与工具与 `kernel.md` §4.2 的 creation 技能表逐字一致**——
+/// 前端画时间线按名字认步骤，名字对不上就画错。
+const 三步: [步子; 3] = [
+    步子 {
+        名字: "写母稿",
+        通道: "draft.write",
+        输入模板: "{request}",
+        产物键: "路径",
+        模态: Modality::Text,
+        有幂等键: true,
+        时限上限: Duration::from_secs(5 * 60),
+    },
+    步子 {
+        名字: "图文编译",
+        通道: "aid.compile",
+        输入模板: "{history}",
+        产物键: "units",
+        模态: Modality::Text,
+        有幂等键: true,
+        时限上限: Duration::from_secs(5 * 60),
+    },
+    步子 {
+        名字: "成片",
+        通道: "aiv.render",
+        输入模板: "{history}",
+        产物键: "片子",
+        模态: Modality::Video,
+        有幂等键: false,
+        时限上限: Duration::from_secs(30 * 60),
+    },
+];
+
+/// 创作编排：把三步跑起来，把状态与产物落库。
+pub struct 创作服务<'a> {
+    /// 仓储。
+    仓储: &'a dyn 创作仓储组,
+    /// 三条通道。
+    通道: 通道组,
+    /// 作品目录：`<实例根>/data/works/`。
+    ///
+    /// **从这儿读 `model.json` 算身份契约版本**——溯源要记它。
+    作品目录: PathBuf,
+    /// 模型适配器：溯源里的 `provider_id` / `model_id` 从它那儿取。
+    模型: &'a dyn ModelAdapter,
+}
+
+impl<'a> 创作服务<'a> {
+    /// 造一个创作服务。
+    pub fn new(
+        仓储: &'a dyn 创作仓储组,
+        通道: 通道组,
+        作品目录: PathBuf,
+        模型: &'a dyn ModelAdapter,
+    ) -> Self {
+        Self {
+            仓储,
+            通道,
+            作品目录,
+            模型,
+        }
+    }
+
+    /// 建一个创作任务，返回任务标识。
+    ///
+    /// **只建任务，不跑**：活儿在后台跑（后台线程由组合根起）。
+    pub fn 建任务(&self, person_id: &str, 请求: &str) -> Result<String, 创作错误> {
+        if person_id.trim().is_empty() {
+            return Err(创作错误::任务("没说要给谁创作".to_string()));
+        }
+        if 请求.trim().is_empty() {
+            return Err(创作错误::任务("创作请求是空的".to_string()));
+        }
+        let 任务标识 = format!("creation-{}", uuid::Uuid::new_v4());
+        let mut 任务 = Task::new(person_id, 任务标识.clone(), "creation")
+            .map_err(|错| 创作错误::任务(错.to_string()))?;
+        任务.set_input(请求);
+        self.仓储.任务仓储().save_task(&任务)?;
+        Ok(任务标识)
+    }
+
+    /// 跑三步。
+    ///
+    /// 每一步都过 `kernel.md` §2.9.1 的四道闸（权限、确认、超时、审计）。
+    /// 中间一步失败，任务落 `Failed`，后面的步骤不再跑。
+    ///
+    /// **接收者借到 `'a`**：通道在服务自己手里，步骤要从里面借出来用。
+    /// 借多久就跟着服务多久——服务活着，通道就活着。
+    pub fn 跑三步(
+        &'a self,
+        person_id: &str,
+        任务标识: &str,
+        请求: &str,
+    ) -> Result<(), 创作错误> {
+        let mut 任务 = self.载任务(任务标识)?;
+        推到运行中(&mut 任务)?;
+        self.仓储.任务仓储().save_task(&任务)?;
+
+        // **装不上人格就把任务落失败**：不许让任务停在「运行中」，
+        // 界面上看着像还在跑，其实早就没戏了。
+        let 人格 = match self.装人格(person_id) {
+            Ok(人格) => 人格,
+            Err(错) => {
+                self.落失败(任务标识, &错.to_string())?;
+                return Err(错);
+            }
+        };
+        let 上下文 = match self.造执行上下文(person_id, 任务标识, 请求, &人格) {
+            Ok(上下文) => 上下文,
+            Err(错) => {
+                self.落失败(任务标识, &错.to_string())?;
+                return Err(错);
+            }
+        };
+
+        // **三步的行先一次性建好**：失败路径上，后面的那一步还是
+        // `pending`——跑到才建的话，没跑的那一步压根没有行可看。
+        let 行 = self.建步骤行(任务标识, 0, 0, &上下文)?;
+
+        self.跑步骤段(任务标识, &人格, &上下文, &行, &[])
+    }
+
+    /// 重跑某一步及它后面的步骤。
+    ///
+    /// **追加行，不改旧行**：重跑第 3 步，`task_steps` 里就有两行「成片」
+    /// ——旧的那行留着（它是上一次的事实），`seq` 更大的那行是这次的。
+    /// 前面已完成的步骤不重跑，它们的输出拿来做这次的输入。
+    pub fn 重跑步骤(
+        &'a self,
+        person_id: &str,
+        任务标识: &str,
+        步序: i64,
+    ) -> Result<(), 创作错误> {
+        if 步序 < 0 || 步序 >= 三步.len() as i64 {
+            return Err(创作错误::任务(format!(
+                "没有第 {步序} 步（这条流水线一共三步）"
+            )));
+        }
+        let 步序 = 步序 as usize;
+
+        let mut 任务 = self.载任务(任务标识)?;
+        推到运行中(&mut 任务)?;
+        self.仓储.任务仓储().save_task(&任务)?;
+
+        let 请求 = 任务.input.clone().unwrap_or_default();
+        let 人格 = match self.装人格(person_id) {
+            Ok(人格) => 人格,
+            Err(错) => {
+                self.落失败(任务标识, &错.to_string())?;
+                return Err(错);
+            }
+        };
+        let 上下文 = match self.造执行上下文(person_id, 任务标识, &请求, &人格) {
+            Ok(上下文) => 上下文,
+            Err(错) => {
+                self.落失败(任务标识, &错.to_string())?;
+                return Err(错);
+            }
+        };
+
+        // 前面的步骤不重跑：拿它们上一次跑出来的输出当这次的输入。
+        let 旧行 = self.仓储.任务仓储().list_steps(任务标识)?;
+        let mut 历史: Vec<String> = Vec::new();
+        for (序号, 前一步) in 三步[..步序].iter().enumerate() {
+            let Some(输出) = 最近一次完成的输出(&旧行, 前一步.名字) else {
+                return Err(创作错误::任务(format!(
+                    "第 {} 步（{}）没有跑完的记录，重跑它得先把它跑完",
+                    序号 + 1,
+                    前一步.名字
+                )));
+            };
+            历史.push(输出);
+        }
+
+        // 这次的行接着往下排。
+        let 起始seq = 旧行.iter().map(|行| 行.seq).max().unwrap_or(-1) + 1;
+        let 行 = self.建步骤行(任务标识, 步序, 起始seq, &上下文)?;
+        self.跑步骤段(任务标识, &人格, &上下文, &行, &历史)
+    }
+
+    /// 读任务。
+    fn 载任务(&self, 任务标识: &str) -> Result<Task, 创作错误> {
+        self.仓储
+            .任务仓储()
+            .load_task(任务标识)
+            .map_err(|错| 创作错误::仓储(错.to_string()))?
+            .ok_or_else(|| 创作错误::任务(format!("找不到这个任务：{任务标识}")))
+    }
+
+    /// 装生效人格。
+    ///
+    /// **取不到生效的人格版本就报错**：不许拿空人格往下跑——
+    /// 溯源要求 `persona_release_id` 非空，空人格的产物溯源是假的。
+    fn 装人格(&self, person_id: &str) -> Result<PersonaRuntimeContext, 创作错误> {
+        let 运行时 = PersonaRuntime::new(self.仓储.人格仓储());
+        运行时.load_active(person_id, "creation").map_err(|错| {
+            创作错误::任务(format!(
+                "这个人还没有生效的人格版本（person_id={person_id}），先在人格页发布一版再创作：{err}",
+                err = 错
+            ))
+        })
+    }
+
+    /// 造执行上下文。
+    ///
+    /// **溯源要的四项一个都不能空**：人格版本、供应方、模型标识、
+    /// 提示模板版本——留空的话产物登记那一步必然失败。
+    fn 造执行上下文(
+        &self,
+        person_id: &str,
+        任务标识: &str,
+        请求: &str,
+        人格: &PersonaRuntimeContext,
+    ) -> Result<ExecutionRequest, 创作错误> {
+        let model_id = self
+            .模型
+            .models()
+            .into_iter()
+            .find(|模型| 模型.modalities.contains(&Modality::Text))
+            .map(|模型| 模型.model_id)
+            .ok_or_else(|| {
+                创作错误::任务(format!(
+                    "模型供应方 {} 没有支持文本的模型，创作流水线走不下去",
+                    self.模型.provider_id()
+                ))
+            })?;
+        Ok(ExecutionRequest {
+            person_id: person_id.to_string(),
+            task_id: 任务标识.to_string(),
+            task_type: "creation".to_string(),
+            user_request: 请求.to_string(),
+            persona_release_id: Some(人格.persona_release_id.clone()),
+            knowledge_snapshot_id: String::new(),
+            prompt_template_version: "creation-v1".to_string(),
+            provider_id: self.模型.provider_id().to_string(),
+            model_id,
+            model_version: None,
+            parameters: Default::default(),
+            memory_selection: Vec::new(),
+            knowledge_scope: Vec::new(),
+            memory_context: Vec::new(),
+            skill_versions: vec![SkillVersionRef {
+                skill_id: "creation".to_string(),
+                version: "1".to_string(),
+            }],
+            tool_versions: Vec::new(),
+            privacy_policy_version: "privacy-v1".to_string(),
+            content_ir_id: None,
+            plan_override: None,
+        })
+    }
+
+    /// 建从第 `起始` 步往后的一批行，`seq` 从 `起始seq` 开始排。
+    fn 建步骤行(
+        &self,
+        任务标识: &str,
+        起始: usize,
+        起始seq: i64,
+        上下文: &ExecutionRequest,
+    ) -> Result<Vec<TaskStep>, 创作错误> {
+        let mut 行 = Vec::new();
+        for (偏移, 步) in 三步[起始..].iter().enumerate() {
+            let seq = 起始seq + 偏移 as i64;
+            let mut 步行 = TaskStep::new(任务标识, format!("{任务标识}-s{seq}"), seq, 步.名字)
+                .map_err(|错| 创作错误::任务(错.to_string()))?;
+            步行.set_tool(步.通道);
+            步行.input_template = Some(步.输入模板.to_string());
+            if 步.有幂等键 {
+                // **幂等键是「同一个请求写的是同一个文件」**：
+                // 用请求的内容摘要，同一个请求重跑得到同一个键。
+                // 第 3 步不给——它要配音，重跑要再花一次钱。
+                步行.set_idempotency_key(format!(
+                    "creation:{}",
+                    vp_common::文本摘要(&上下文.user_request)
+                ));
+            }
+            self.仓储.任务仓储().save_step(&步行)?;
+            行.push(步行);
+        }
+        Ok(行)
+    }
+
+    /// 跑一批步骤。
+    ///
+    /// `历史` 是跑之前就已经有的输出（重跑时前面几步的结果）。
+    fn 跑步骤段(
+        &'a self,
+        任务标识: &str,
+        人格: &PersonaRuntimeContext,
+        上下文: &ExecutionRequest,
+        行: &[TaskStep],
+        历史: &[String],
+    ) -> Result<(), 创作错误> {
+        let 提示 = system_prompt(人格);
+        let mut 已跑: Vec<String> = 历史.to_vec();
+
+        for 步行 in 行 {
+            let 步序 = 步行.seq;
+            let 步 = 三步
+                .iter()
+                .find(|步| 步.名字 == 步行.name)
+                .ok_or_else(|| 创作错误::任务(format!("不知道这一步是什么：{}", 步行.name)))?;
+
+            // 那一步的行改成 `running`。
+            let mut 当前 = 步行.clone();
+            当前
+                .start()
+                .map_err(|错| 创作错误::步骤 { 步序, 原因: 错.to_string() })?;
+            当前.payload = Some(步行.input_template.clone().unwrap_or_default());
+            self.仓储.任务仓储().save_step(&当前)?;
+
+            // 输入按模板来：第 1 步是用户原话，后面的是前面几步的输出。
+            let 输入 = if 步.输入模板 == "{request}" {
+                上下文.user_request.clone()
+            } else {
+                已跑.join("\n")
+            };
+
+            let 通道: &dyn 执行通道 = match 步.通道 {
+                "draft.write" => &*self.通道.母稿,
+                "aid.compile" => &*self.通道.图文,
+                _ => &*self.通道.成片,
+            };
+            let 工具 = 执行器工具::借用(通道)
+                .with_registry(self.仓储.工具仓储())
+                .with_skills(self.仓储.技能仓储())
+                .with_audit(self.仓储.审计仓储())
+                .with_timeout_cap(步.时限上限);
+
+            let 工具上下文 = ToolContext {
+                request: 上下文,
+                persona: 人格,
+                history: &已跑,
+                claim_refs: &[],
+                system_prompt: &提示,
+            };
+
+            match 工具.invoke(&输入, &工具上下文) {
+                Ok(结果) => {
+                    当前
+                        .complete(结果.output.clone())
+                        .map_err(|错| 创作错误::步骤 { 步序, 原因: 错.to_string() })?;
+                    self.仓储.任务仓储().save_step(&当前)?;
+                    self.登产物(&上下文.person_id, 任务标识, 步, 人格, 上下文, &结果.output)?;
+                    已跑.push(结果.output);
+                }
+                Err(错) => {
+                    // 失败：这一步落 `failed`，任务落 `failed`，
+                    // **后面的步骤不再跑**（那几行还是 `pending`）。
+                    当前
+                        .fail(错.to_string())
+                        .map_err(|错| 创作错误::步骤 { 步序, 原因: 错.to_string() })?;
+                    self.仓储.任务仓储().save_step(&当前)?;
+                    self.落失败(任务标识, &错.to_string())?;
+                    return Err(创作错误::步骤 {
+                        步序,
+                        原因: 错.to_string(),
+                    });
+                }
+            }
+        }
+
+        // 三步都成：任务落 `completed`。
+        self.落完成(任务标识)
+    }
+
+    /// 把任务落成失败。
+    fn 落失败(&self, 任务标识: &str, 原因: &str) -> Result<(), 创作错误> {
+        let mut 任务 = self.载任务(任务标识)?;
+        任务.record_error(原因);
+        // 已经在 `failed` 上就不用再转一次。
+        if 任务.status != TaskStatus::Failed {
+            任务
+                .transition_to(TaskStatus::Failed)
+                .map_err(|错| 创作错误::任务(错.to_string()))?;
+        }
+        self.仓储.任务仓储().save_task(&任务)?;
+        Ok(())
+    }
+
+    /// 把任务落成完成。
+    fn 落完成(&self, 任务标识: &str) -> Result<(), 创作错误> {
+        let mut 任务 = self.载任务(任务标识)?;
+        if 任务.status == TaskStatus::Completed {
+            return Ok(());
+        }
+        任务
+            .transition_to(TaskStatus::Completed)
+            .map_err(|错| 创作错误::任务(错.to_string()))?;
+        self.仓储.任务仓储().save_task(&任务)?;
+        Ok(())
+    }
+
+    /// 把这一步的产物登记进去，并写一份溯源。
+    fn 登产物(
+        &self,
+        person_id: &str,
+        任务标识: &str,
+        步: &步子,
+        人格: &PersonaRuntimeContext,
+        上下文: &ExecutionRequest,
+        输出: &str,
+    ) -> Result<(), 创作错误> {
+        let 值: serde_json::Value =
+            serde_json::from_str(输出.trim()).unwrap_or(serde_json::Value::Null);
+        let Some(路径) = 产物路径(步, &值, &self.作品目录) else {
+            // **通道的输出里没有路径就不登记**：登记一个指向空处的产物是骗人。
+            return Ok(());
+        };
+        let 产物标识 = format!("artifact-{}", uuid::Uuid::new_v4());
+        let mut 产物 =
+            Artifact::new(person_id, 产物标识.clone(), 步.模态, 路径.to_string_lossy())
+                .map_err(|错| 创作错误::仓储(错.to_string()))?;
+        // **产物要挂在任务上**：不填的话「按任务查产物」查出来是空的。
+        产物.task_id = Some(任务标识.to_string());
+        产物.title = Some(步.名字.to_string());
+        self.仓储.产物仓储().save_artifact(&产物)?;
+
+        let 溯源 = Provenance {
+            artifact_id: 产物标识,
+            persona_release_id: Some(人格.persona_release_id.clone()),
+            knowledge_snapshot_id: None,
+            memory_selection: None,
+            skill_version_id: Some("creation@1".to_string()),
+            prompt_template_version: Some(上下文.prompt_template_version.clone()),
+            provider_id: Some(上下文.provider_id.clone()),
+            model_id: Some(上下文.model_id.clone()),
+            model_version: None,
+            model_parameters: None,
+            claim_refs: Vec::new(),
+            evaluation_id: None,
+            identity_contract_version: 身份契约版本(&self.作品目录),
+            created_at: chrono::Utc::now(),
+        };
+        // **溯源的四项必填一个都不能空**：缺了就报错，
+        // 不许把一份空的溯源存进库——那份溯源是假的。
+        溯源
+            .validate()
+            .map_err(|错| 创作错误::仓储(错.to_string()))?;
+        self.仓储.产物仓储().save_provenance(&溯源)?;
+        Ok(())
+    }
+}
+
+/// 在后台线程里跑三步。
+///
+/// **线程内部自己造仓储**——端口 trait 一个 `Send`/`Sync` 都没有，
+/// 主线程的仓储借不进去（`vp-storage` 是 dev-dependency，
+/// 应用层造不出仓储来）。`造仓储` 由组合根给。
+///
+/// `作品目录` 与 `模型`也得进线程：溯源要 `provider_id` / `model_id`，
+/// `identity_contract_version` 要读作品目录里的 `model.json`。
+/// `模型`是 `Arc<dyn ModelAdapter>`（`ModelAdapter: Send + Sync`），
+/// 所以它能进线程。
+///
+/// 返回 `JoinHandle`：主线程不等它。
+pub fn 起后台线程<T, F>(
+    person_id: String,
+    任务标识: String,
+    请求: String,
+    作品目录: PathBuf,
+    模型: Arc<dyn ModelAdapter>,
+    造仓储: F,
+    造通道: impl FnOnce() -> 通道组 + Send + 'static,
+) -> std::thread::JoinHandle<Result<(), String>>
+where
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+    T: 创作仓储组 + 'static,
+{
+    std::thread::spawn(move || {
+        let 仓储 = 造仓储()?;
+        let 服务 = 创作服务::new(&仓储, 造通道(), 作品目录, &*模型);
+        服务
+            .跑三步(&person_id, &任务标识, &请求)
+            .map_err(|错| 错.to_string())
+    })
+}
+
+/// 把任务推到 `running`。
+///
+/// **走状态机允许的路**：`created → validating → pending → running`。
+/// 直接改 `status` 会让数据库里的状态与 `kernel.md` §2.6.1 的状态图对不上。
+fn 推到运行中(任务: &mut Task) -> Result<(), 创作错误> {
+    let 路径: &[TaskStatus] = match 任务.status {
+        TaskStatus::Created => &[TaskStatus::Validating, TaskStatus::Pending, TaskStatus::Running],
+        TaskStatus::Validating => &[TaskStatus::Pending, TaskStatus::Running],
+        TaskStatus::Pending => &[TaskStatus::Running],
+        // 失败过的任务重跑：先退回排队（状态机自己会记一次重试）。
+        TaskStatus::Failed => &[TaskStatus::Pending, TaskStatus::Running],
+        TaskStatus::WaitingTool | TaskStatus::Reviewing => &[TaskStatus::Running],
+        TaskStatus::Paused => &[TaskStatus::Pending, TaskStatus::Running],
+        TaskStatus::Running => &[],
+        // **已经结束的任务不许回到运行中**：重跑只对没做完的任务有意义。
+        TaskStatus::Completed
+        | TaskStatus::Cancelled
+        | TaskStatus::Rejected
+        | TaskStatus::Archived => {
+            return Err(创作错误::任务(format!(
+                "任务已经是 {} 了，重跑只对没做完的任务有意义",
+                任务.status.as_str()
+            )))
+        }
+    };
+    for 状态 in 路径 {
+        任务
+            .transition_to(*状态)
+            .map_err(|错| 创作错误::任务(错.to_string()))?;
+    }
+    Ok(())
+}
+
+/// 从通道的输出里取出这一步的产物路径。
+///
+/// **各步的键不一样**：写母稿给的是绝对路径（`路径`），
+/// 图文编译给的是内容单元目录（`units`），成片给的是片子（`片子`）。
+/// 母稿还有一个相对路径（`doc`）——那是给后面几步传字段用的；
+/// 登记产物要的是磁盘上真在的那个位置，所以先找绝对路径，
+/// 找不到再拿相对路径拼作品目录。
+fn 产物路径(步: &步子, 输出: &serde_json::Value, 作品目录: &Path) -> Option<PathBuf> {
+    let 取 = |键: &str| {
+        输出
+            .get(键)
+            .and_then(|值| 值.as_str())
+            .map(str::trim)
+            .filter(|文本| !文本.is_empty())
+    };
+    match 步.名字 {
+        "写母稿" => 取("路径").map(PathBuf::from).or_else(|| {
+            取("doc").map(|相对| {
+                let 路径 = PathBuf::from(相对);
+                if 路径.is_absolute() {
+                    路径
+                } else {
+                    作品目录.join(路径)
+                }
+            })
+        }),
+        _ => 取(步.产物键).map(PathBuf::from),
+    }
+}
+
+/// 身份契约的版本：内容变了版本就变。
+///
+/// **文件不在或读不了就留 `None`**：不留空字符串——
+/// 空字符串会被当成「有一个叫空的版本」。
+fn 身份契约版本(作品目录: &Path) -> Option<String> {
+    let 文本 = std::fs::read_to_string(作品目录.join("model.json")).ok()?;
+    身份契约::from_json(&文本).ok().map(|契约| 契约.版本())
+}
+
+/// 某个步骤最近一次跑完的输出。
+fn 最近一次完成的输出(行: &[TaskStep], 名字: &str) -> Option<String> {
+    行.iter()
+        .filter(|行| 行.name == 名字 && 行.status == StepStatus::Completed)
+        .max_by_key(|行| 行.seq)
+        .and_then(|行| 行.output.clone())
+}

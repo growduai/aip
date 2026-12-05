@@ -20,6 +20,7 @@
 
 pub mod backup;
 pub mod chat;
+pub mod creation;
 pub mod diagnostics;
 pub mod executor;
 pub mod governance;

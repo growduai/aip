@@ -1,0 +1,374 @@
+//! 三步流水线的编排：任务、步骤、产物、状态。
+
+use vp_application::services::creation::{创作仓储组, 创作服务, 通道组};
+use vp_domain::persona::{Identity, PersonaContract, PersonaRelease, Stance, Taste, Tone};
+use vp_domain::ports::*;
+use vp_domain::task::{StepStatus, TaskStatus};
+use vp_executor_runtime::{执行通道, 通道错误};
+use vp_provider::MockProvider;
+use vp_storage::repository::{
+    OwnedArtifactRepository, OwnedAuditRepository, OwnedPersonRepository, OwnedPersonaRepository,
+    OwnedSkillRepository, OwnedTaskRepository, OwnedToolRepository,
+};
+use vp_storage::sqlite::{apply_migrations, open_database};
+
+struct 仓储组 {
+    任务: OwnedTaskRepository,
+    产物: OwnedArtifactRepository,
+    技能: OwnedSkillRepository,
+    工具: OwnedToolRepository,
+    审计: OwnedAuditRepository,
+    人格: OwnedPersonaRepository,
+    /// 人格资产表有到数字人的外键：种人格之前得先有这个人。
+    人: OwnedPersonRepository,
+}
+
+impl 创作仓储组 for 仓储组 {
+    fn 任务仓储(&self) -> &dyn TaskRepository {
+        &self.任务
+    }
+    fn 产物仓储(&self) -> &dyn ArtifactRepository {
+        &self.产物
+    }
+    fn 技能仓储(&self) -> &dyn SkillRepository {
+        &self.技能
+    }
+    fn 工具仓储(&self) -> &dyn ToolRepository {
+        &self.工具
+    }
+    fn 审计仓储(&self) -> &dyn AuditRepository {
+        &self.审计
+    }
+    fn 人格仓储(&self) -> &dyn PersonaRepository {
+        &self.人格
+    }
+}
+
+/// 造一只空的实例库。
+///
+/// 六个仓储都是 `Owned*`（各自开一条连接，指同一个 sqlite 文件）。
+fn 造仓储() -> (仓储组, tempfile::TempDir) {
+    let 目录 = tempfile::tempdir().expect("创建临时目录");
+    let 库路径 = 目录.path().join("vpeople.sqlite");
+    let 连接 = open_database(&库路径).expect("打开数据库");
+    apply_migrations(&连接).expect("执行迁移");
+    let 仓储 = 仓储组 {
+        任务: OwnedTaskRepository::open(&库路径).expect("开任务仓储"),
+        产物: OwnedArtifactRepository::open(&库路径).expect("开产物仓储"),
+        技能: OwnedSkillRepository::open(&库路径).expect("开技能仓储"),
+        工具: OwnedToolRepository::open(&库路径).expect("开工具仓储"),
+        审计: OwnedAuditRepository::open(&库路径).expect("开审计仓储"),
+        人格: OwnedPersonaRepository::open(&库路径).expect("开人格仓储"),
+        人: OwnedPersonRepository::open(&库路径).expect("开数字人仓储"),
+    };
+    (仓储, 目录)
+}
+
+/// 假通道：跑一次返回一行 JSON。
+///
+/// **不声明权限**（`权限()` 返回空切片）：执行器的权限闸
+/// （`crates/vp-application/src/services/executor.rs`）里，
+/// 通道声明了权限才去工具注册表与调用技能里查；声明为空就直接放行。
+/// 所以这个测试**不种工具注册表、也不种 `creation` 技能**。
+struct 假通道 {
+    名称: &'static str,
+    输出: &'static str,
+    /// 前几次调用失败。`0` 是永远成功。
+    ///
+    /// **用次数而不是布尔**：重跑那一步要能成功——
+    /// 同一个通道对象第一次失败、第二次成功，才测得出「重跑」是什么。
+    失败次数: usize,
+    已调用: std::sync::atomic::AtomicUsize,
+}
+
+impl 假通道 {
+    fn 新(名称: &'static str, 输出: &'static str, 失败次数: usize) -> Self {
+        Self {
+            名称,
+            输出,
+            失败次数,
+            已调用: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+}
+
+impl 执行通道 for 假通道 {
+    fn 名称(&self) -> &str {
+        self.名称
+    }
+    fn 权限(&self) -> &[&str] {
+        &[]
+    }
+    fn 执行(&self, _输入: &str) -> Result<String, 通道错误> {
+        let 第几次 = self
+            .已调用
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if 第几次 < self.失败次数 {
+            return Err(通道错误::Failed {
+                name: self.名称.to_string(),
+                reason: "这一步做不成".to_string(),
+            });
+        }
+        Ok(self.输出.to_string())
+    }
+}
+
+/// 造一组假通道：三个字段直接构造。
+///
+/// **不给 `通道组` 加固有方法**：`通道组` 定义在库 crate
+/// （`crates/vp-application/src/services/creation.rs`），本文件是集成测试——
+/// Rust 的孤儿规则不让本文件给 `通道组` 加固有方法；
+/// 而写进库里的 `#[cfg(test)] impl 通道组` 只在库自己的单元测试里编译，
+/// 集成测试链接的是不带 `cfg(test)` 的库。两种写法都找不到 `通道组::假()`。
+fn 假通道组(第二步失败: bool) -> 通道组 {
+    通道组 {
+        母稿: Box::new(假通道::新("draft.write", r#"{"doc":"/tmp/母稿.md"}"#, 0)),
+        图文: Box::new(假通道::新(
+            "aid.compile",
+            r#"{"units":"/tmp/units"}"#,
+            usize::from(第二步失败),
+        )),
+        成片: Box::new(假通道::新("aiv.render", r#"{"片子":"/tmp/成片.mp4"}"#, 0)),
+    }
+}
+
+/// 造一组通道：图文编译**只第一次**失败。
+///
+/// **用来测重跑**：第一次跑三步在第 2 步挂掉，重跑第 2 步时它就成了。
+fn 假通道组_图文只失败一次() -> 通道组 {
+    通道组 {
+        母稿: Box::new(假通道::新("draft.write", r#"{"doc":"/tmp/母稿.md"}"#, 0)),
+        图文: Box::new(假通道::新("aid.compile", r#"{"units":"/tmp/units"}"#, 1)),
+        成片: Box::new(假通道::新("aiv.render", r#"{"片子":"/tmp/成片.mp4"}"#, 0)),
+    }
+}
+
+/// 建一个数字人。
+///
+/// **任务表与人格资产表都有到数字人的外键**：没有这个人，
+/// 建任务与存人格资产都会当场撞外键约束。
+fn 种数字人(仓储: &仓储组, person_id: &str) {
+    仓储
+        .人
+        .upsert_person(&VPerson {
+            person_id: person_id.to_string(),
+            display_name: "测试数字人".into(),
+            positioning: "写测试的".into(),
+            instance_id: "inst-001".into(),
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        })
+        .expect("建数字人");
+}
+
+/// 造一份生效的人格版本。
+///
+/// **没生效人格就不许创作**：跑三步要
+/// `load_active(person_id, "creation")`，空库里没有发布版本就取不到，
+/// 任务当场落 `Failed`。所以每条跑三步的测试都得先种一条**已发布**的版本。
+fn 种生效人格(仓储: &仓储组, person_id: &str) {
+    种数字人(仓储, person_id);
+    let 契约 = PersonaContract {
+        schema_version: "1.0".into(),
+        person_id: person_id.into(),
+        identity: Identity {
+            display_name: "测试数字人".into(),
+            positioning: "写测试的".into(),
+            background: None,
+            audience: vec![],
+            redlines: vec!["不编造事实".into()],
+        },
+        tone: Tone {
+            language: "zh-CN".into(),
+            ..Default::default()
+        },
+        stance: Stance {
+            traits: vec!["严谨".into()],
+            ..Default::default()
+        },
+        taste: Taste {
+            topics: vec!["技术".into()],
+            ..Default::default()
+        },
+    };
+    // 资产与发布版本都要存：发布版本按类别引用资产版本，
+    // 少存一样，`load_active` 解析发布版本时就报「资产缺失」。
+    仓储.人格仓储().save_assets(&契约, 1).expect("存人格资产");
+    let mut 版本 = PersonaRelease::new_draft("rel-001", &契约).expect("造草稿");
+    版本.publish("human:owner", "eval-001").expect("发布");
+    仓储.人格仓储().save_release(&版本).expect("存发布版本");
+}
+
+#[test]
+fn 跑三步会留下三步与产物() {
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组(false),
+        目录.path().join("作品"),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇讲行锁的").expect("建任务");
+
+    服务.跑三步("p1", &任务标识, "写一篇讲行锁的").expect("跑");
+
+    let 任务 = 仓储.任务仓储().load_task(&任务标识).unwrap().unwrap();
+    assert_eq!(任务.status, TaskStatus::Completed);
+    assert_eq!(任务.task_type, "creation");
+
+    let 步骤 = 仓储.任务仓储().list_steps(&任务标识).unwrap();
+    assert_eq!(步骤.len(), 3);
+    assert!(步骤.iter().all(|步| 步.status == StepStatus::Completed));
+    assert_eq!(步骤[0].tool.as_deref(), Some("draft.write"));
+    assert_eq!(步骤[2].tool.as_deref(), Some("aiv.render"));
+
+    // 产物按任务查得到：登记产物时得把 `task_id` 填上——
+    // 不填的话 `list_artifacts(person_id, Some(task_id))` 查出来是空的。
+    let 产物 = 仓储
+        .产物仓储()
+        .list_artifacts("p1", Some(&任务标识))
+        .unwrap();
+    assert!(!产物.is_empty(), "登记的产物要挂在任务上");
+    assert!(
+        产物
+            .iter()
+            .all(|物| 物.task_id.as_deref() == Some(任务标识.as_str())),
+        "每条产物都要记着任务标识：{产物:?}"
+    );
+}
+
+#[test]
+fn 中间一步失败任务落失败并且后面的步不跑() {
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组(true),
+        目录.path().join("作品"),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
+
+    let 任务 = 仓储.任务仓储().load_task(&任务标识).unwrap().unwrap();
+    assert_eq!(任务.status, TaskStatus::Failed);
+    let 步骤 = 仓储.任务仓储().list_steps(&任务标识).unwrap();
+    assert_eq!(步骤.len(), 3, "三步的行先一次性建好，跑失败也有第三行");
+    assert_eq!(步骤[1].status, StepStatus::Failed);
+    assert_eq!(步骤[2].status, StepStatus::Pending, "失败了就别跑后面的");
+}
+
+#[test]
+fn 没有生效人格就不许创作() {
+    // **没生效人格版本，任务当场落失败**：不许拿空人格往下跑——
+    // 溯源要求 `persona_release_id` 非空，空人格的产物溯源是假的。
+    let (仓储, 目录) = 造仓储();
+    种数字人(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组(false),
+        目录.path().join("作品"),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
+
+    let 任务 = 仓储.任务仓储().load_task(&任务标识).unwrap().unwrap();
+    assert_eq!(
+        任务.status,
+        TaskStatus::Failed,
+        "装不上人格就不该让任务停在运行中"
+    );
+    let 步骤 = 仓储.任务仓储().list_steps(&任务标识).unwrap();
+    assert!(步骤.is_empty(), "人格都没装上，不该建步骤");
+}
+
+#[test]
+fn 前两步有幂等键第三步没有() {
+    // **第 3 步不给幂等键**：它要配音，重跑会再花一次钱。
+    // 恢复扫描遇到没有幂等键的「执行中」步骤会判成「要人工处理」，
+    // 而不是自动重跑再付一次钱（`kernel.md` §2.6.3）。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组(false),
+        目录.path().join("作品"),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    服务.跑三步("p1", &任务标识, "写一篇").expect("跑");
+
+    let 步骤 = 仓储.任务仓储().list_steps(&任务标识).unwrap();
+    assert!(
+        步骤[0].has_idempotency_key(),
+        "写母稿重跑写的是同一个文件，可以自动重跑"
+    );
+    assert!(
+        步骤[1].has_idempotency_key(),
+        "图文编译重跑写的是同一个文件，可以自动重跑"
+    );
+    assert!(
+        !步骤[2].has_idempotency_key(),
+        "成片要配音，重跑要再花一次钱，不能给幂等键"
+    );
+}
+
+#[test]
+fn 重跑某一步是追加行前面跑完的步骤不重跑() {
+    // **重跑是追加行，不是改旧行**：旧的那行留着（它是上一次的事实），
+    // `seq` 更大的那行是这次的。前面跑完的步骤不重跑。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组_图文只失败一次(),
+        目录.path().join("作品"),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
+
+    // 这次图文编译就成了（它只第一次失败）。
+    服务.重跑步骤("p1", &任务标识, 1).expect("重跑第 2 步");
+
+    let 步骤 = 仓储.任务仓储().list_steps(&任务标识).unwrap();
+    assert_eq!(步骤.len(), 5, "原来三行，重跑追加两行：{步骤:?}");
+    let 写母稿行: Vec<_> = 步骤.iter().filter(|步| 步.name == "写母稿").collect();
+    assert_eq!(写母稿行.len(), 1, "前面跑完的步骤不重跑");
+    let 图文行: Vec<_> = 步骤.iter().filter(|步| 步.name == "图文编译").collect();
+    assert_eq!(图文行.len(), 2, "重跑的第 2 步要追加一行");
+    assert_eq!(图文行[0].status, StepStatus::Failed, "旧的那行是上一次的事实");
+    assert_eq!(图文行[1].status, StepStatus::Completed, "新那行是这次的");
+    assert!(图文行[1].seq > 图文行[0].seq, "新那行的 seq 更大");
+    let 任务 = 仓储.任务仓储().load_task(&任务标识).unwrap().unwrap();
+    assert_eq!(任务.status, TaskStatus::Completed, "重跑成功，任务重新完成");
+}
+
+#[test]
+fn 跑完了的任务不许重跑() {
+    // **状态机里 `completed` 只许去 `archived`**：跑完的任务回不到运行中。
+    // 重跑只对没做完的任务有意义。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组(false),
+        目录.path().join("作品"),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    服务.跑三步("p1", &任务标识, "写一篇").expect("跑");
+
+    let 错 = 服务
+        .重跑步骤("p1", &任务标识, 2)
+        .expect_err("跑完的任务不许重跑");
+    assert!(错.to_string().contains("completed"), "{err}", err = 错);
+}
