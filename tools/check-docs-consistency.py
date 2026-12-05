@@ -4196,6 +4196,7 @@ def main() -> int:
         check_tool_quota(root, files, rep)
         check_user_tools(root, files, rep)
         check_local_model(root, files, rep)
+        check_setup_guide_and_status(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -6696,6 +6697,119 @@ def check_local_model(root: Path, files: dict[str, str], rep: Report) -> None:
             )
     else:
         rep.check(False, "用例: 存在 apps/desktop/src/pages/settings/SettingsPage.test.tsx")
+
+
+def 取小节(文本: str, 标题: str) -> str:
+    """截取某个 `## x.y 标题` 小节的文本。
+
+    小节号会变（加一段就顺延），所以按标题找，不按号找。
+    """
+    匹配 = re.search(rf"^## \d+\.\d+ {re.escape(标题)}$", 文本, re.M)
+    if not 匹配:
+        return ""
+    之后 = 文本[匹配.end() :]
+    下一个 = re.search(r"^## \d+\.\d+ ", 之后, re.M)
+    return 之后[: 下一个.start()] if 下一个 else 之后
+
+
+def check_setup_guide_and_status(root: Path, files: dict[str, str], rep: Report) -> None:
+    """用户手册补齐三段配置，README 与落地文档的「未实施」按现状改。
+
+    依据 `docs/user-guide.md` 的交付物定位与 `AGENTS.md` §9.1：
+    文档里说的每一件事都得以实现为准——**已落地的还写着「待做」，
+    跟没做一样是假话**。
+
+    盯两件事：
+    - **手册里那几段真的写了**：本机推理服务、声音、工具配额。
+    - **「未实施」的清单按现状**：已落地的不再列进去，还剩下的要写出来。
+    """
+    print("\n[83] 用户手册与现状收口")
+
+    手册 = root / "docs" / "user-guide.md"
+    if 手册.exists():
+        手册内容 = 手册.read_text(encoding="utf-8")
+        for 标题, 关键词 in (
+            ("配本机推理服务", ("/v1", "读模型列表", "状态检查", "没有密钥这一项")),
+            ("配声音", ("音色标识", "音调", "语速", "情绪", "创作工坊")),
+            ("设工具配额", ("窗口内最多调", "窗口（秒）", "审计表")),
+        ):
+            小节 = 取小节(手册内容, 标题)
+            rep.check(
+                len(小节) > 0,
+                f"用户手册: 有「{标题}」这一节",
+                "配了却没写怎么配，等于没配",
+            )
+            for 词 in 关键词:
+                rep.check(
+                    词 in 小节,
+                    f"用户手册: 「{标题}」写明 {词}",
+                    "这一步要填什么、看到什么，都得写出来",
+                )
+
+        引擎节 = 取小节(手册内容, "配三个仓的路径")
+        # 体检的正文锚点与解释器版本下限各查一条：
+        # 表格里那句「身份体检」不算——那说的是素材，不是这一步体检。
+        rep.check(
+            "**体检**" in 引擎节,
+            "用户手册: 引擎那一节写明了怎么体检",
+            "体检逐项给结论：解释器、依赖、三个仓、版本",
+        )
+        rep.check(
+            "3.7 以上" in 引擎节,
+            "用户手册: 引擎那一节写明了解释器要 3.7 以上",
+            "版本下限不写，装完跑不起来没人知道为什么",
+        )
+    else:
+        rep.check(False, "代码: 存在 docs/user-guide.md")
+
+    readme = files.get(README, "")
+    rep.check(
+        "工具的配额与超时" not in readme,
+        "README: 不再说配额与超时没做",
+        "配额与超时是执行器的第五道闸，已经落地了",
+    )
+    rep.check(
+        "发布执行器（「浏览网页」「发布到渠道」要逐个接渠道）" not in readme,
+        "README: 不再说发布执行器整块没做",
+        "「浏览网页」与「微信公众号草稿箱」已经是通道了",
+    )
+    for 剩下 in (
+        "按技能或工具查执行过的任务",
+        "别的发布渠道",
+        "四类资产独立保存与独立版本化",
+    ):
+        rep.check(
+            剩下 in readme,
+            f"README: 「未实施」里写明还剩 {剩下}",
+            "不说剩下的，用户以为全都能用了",
+        )
+
+    落地 = root / "docs" / "superpowers" / "specs" / "2026-12-01-ui-backend-consistency-fixes.md"
+    if 落地.exists():
+        内容 = 落地.read_text(encoding="utf-8")
+        起点 = 内容.find("## 6.1 下一轮顺序")
+        终点 = 内容.find("## 6.2", 起点) if 起点 >= 0 else -1
+        顺序节 = 内容[起点:终点] if 起点 >= 0 and 终点 > 起点 else ""
+        for 项 in (
+            "发布执行器",
+            "工具配额与超时",
+            "用户自定义工具",
+            "音色 / 语速 / 音调",
+            "本地模型链路",
+        ):
+            行 = ""
+            for 候选 in 顺序节.splitlines():
+                if 候选.startswith("| ") and 项 in 候选:
+                    行 = 候选
+                    break
+            rep.check(
+                len(行) > 0 and "待做" not in 行,
+                f"落地文档: 「{项}」的状态按现状改了",
+                "还写着待做，读者以为没做",
+            )
+    else:
+        rep.check(False, "代码: 存在 docs/superpowers/specs/2026-12-01-ui-backend-consistency-fixes.md")
+
 
 if __name__ == "__main__":
     sys.exit(main())
