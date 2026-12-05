@@ -11,7 +11,9 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use vp_domain::creation::identity::身份契约;
-use vp_domain::expression_asset::{AssetParams, IdentityAsset};
+use vp_domain::expression_asset::{
+    AssetParams, IdentityAsset, 语速下限, 语速上限, 音调下限, 音调上限,
+};
 use vp_domain::persona::contract::PersonaContract;
 
 /// 体检用的解释器。
@@ -106,16 +108,51 @@ impl 身份导出器 {
     /// 身份资产 → 契约。
     ///
     /// 视觉资产的主色与配色能唯一对上 aim 的 `look_spec` 与 `brand.colors`；
-    /// 声音资产的基频与语速是**实测值**，进 `voice.measured`
+    /// 声音资产的**音色标识、音调、语速、情绪原样进 `voice`**——
+    /// 这四项以前**根本没有来源**，契约里是空的，成片那一步就卡住
+    /// （`kernel.md` §2.11）。基频与语速实测值进 `voice.measured`
     /// （aim 那边的键名是 `f0_median` / `chars_per_sec`），
     /// 音色描述进 `voice.voice_name`——那是 aim 给音色写的展示名。
     ///
     /// **颜色在这一步就筛**：不是 `#RRGGBB` 的主色与配色**直接不填**——
     /// aim 的 `validate()` 查的就是颜色形状，坏颜色会让整份契约读不了。
-    pub fn 合资产(&self, 资产: &[IdentityAsset], 契约: &mut 身份契约) {
+    ///
+    /// **返回值是「没生效的项」**：不合法的音调与语速**不写进契约**，
+    /// 而是列出来交给调用方（如实的软缺项）——
+    /// 悄悄写进去就是让引擎那边报一个看不懂的错。
+    pub fn 合资产(&self, 资产: &[IdentityAsset], 契约: &mut 身份契约) -> Vec<String> {
+        let mut 没生效: Vec<String> = Vec::new();
         for 一项 in 资产 {
             match &一项.params {
                 AssetParams::Voice(声) => {
+                    if !声.voice_id.trim().is_empty() {
+                        契约.voice.voice_id = 声.voice_id.clone();
+                    }
+                    // 音调与语速**逐项查**：一个超范围不代表另一个也超。
+                    // `声.校验()` 一次报一个错，这里要的是「哪几项没生效」。
+                    if let Some(音调) = 声.pitch {
+                        if (音调下限..=音调上限).contains(&音调) {
+                            契约.voice.pitch = Some(音调);
+                        } else {
+                            没生效.push(format!(
+                                "voice.pitch（音调 {音调} 超出 {音调下限}～{音调上限}）"
+                            ));
+                        }
+                    }
+                    if let Some(语速) = 声.speed {
+                        if (语速下限..=语速上限).contains(&语速) {
+                            契约.voice.speed = Some(语速);
+                        } else {
+                            没生效.push(format!(
+                                "voice.speed（语速 {语速} 超出 {语速下限}～{语速上限}）"
+                            ));
+                        }
+                    }
+                    if let Some(情绪) = &声.emotion {
+                        if !情绪.trim().is_empty() {
+                            契约.voice.emotion = Some(情绪.clone());
+                        }
+                    }
                     契约
                         .voice
                         .measured
@@ -156,6 +193,7 @@ impl 身份导出器 {
                 }
             }
         }
+        没生效
     }
 
     /// 导出：把契约与素材写成 aim 的 `model.json`。
@@ -597,7 +635,8 @@ mod tests {
             created_at: chrono::Utc::now(),
         };
         let mut 契约 = 身份契约::空("growdu");
-        导出.合资产(&[资产], &mut 契约);
+        let 没生效 = 导出.合资产(&[资产], &mut 契约);
+        assert!(没生效.is_empty(), "视觉资产不该有没生效的项：{没生效:?}");
 
         assert_eq!(契约.look.as_deref(), Some("3D 卡通小象幼崽"));
         assert_eq!(契约.look_spec.vest_color.as_deref(), Some("#2B4C7E"));
@@ -635,7 +674,8 @@ mod tests {
             created_at: chrono::Utc::now(),
         };
         let mut 契约 = 身份契约::空("growdu");
-        导出.合资产(&[资产], &mut 契约);
+        let 没生效 = 导出.合资产(&[资产], &mut 契约);
+        assert!(没生效.is_empty(), "视觉资产不该有没生效的项：{没生效:?}");
 
         assert!(契约.look_spec.vest_color.is_none(), "坏主色不填：{契约:?}");
         assert!(契约.look_spec.glasses.color.is_empty(), "坏主色不填：{契约:?}");
@@ -674,5 +714,76 @@ mod tests {
             ),
             Err(错) => panic!("aim 读不了这份契约：{错}"),
         }
+    }
+
+    /// 造一份声音资产。
+    fn 声音资产(参数: vp_domain::expression_asset::VoiceParams) -> IdentityAsset {
+        IdentityAsset {
+            asset_id: "voice-1".into(),
+            kind: vp_domain::expression_asset::IdentityAssetKind::Voice,
+            version: 1,
+            checksum: "abc".into(),
+            params: AssetParams::Voice(参数),
+            license: vp_domain::expression_asset::AssetLicense {
+                owner: "growdu".into(),
+                proof_ref: "测试".into(),
+                valid_from: None,
+                valid_until: None,
+                allowed_modalities: Vec::new(),
+                forbidden_scopes: Vec::new(),
+            },
+            created_at: chrono::Utc::now(),
+        }
+    }
+
+    #[test]
+    fn 合资产把音色标识音调语速情绪映射进契约() {
+        // 这四项以前**根本没有来源**——契约里是空的，成片那一步就卡住。
+        let 导出 = 身份导出器::new(PathBuf::from("/tmp/作品"), PathBuf::from("/tmp/aim"));
+        let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "Chinese (Mandarin)_Radio_Host".into(),
+            pitch: Some(-3.5),
+            speed: Some(1.1),
+            emotion: Some("平静".into()),
+            base_frequency: 180.0,
+            speech_rate: 5.0,
+            timbre: "电台男主播".into(),
+        });
+        let mut 契约 = 身份契约::空("growdu");
+        let 没生效 = 导出.合资产(&[资产], &mut 契约);
+
+        assert!(没生效.is_empty(), "合法参数不该有没生效的项：{没生效:?}");
+        assert_eq!(契约.voice.voice_id, "Chinese (Mandarin)_Radio_Host");
+        assert_eq!(契约.voice.pitch, Some(-3.5));
+        assert_eq!(契约.voice.speed, Some(1.1));
+        assert_eq!(契约.voice.emotion.as_deref(), Some("平静"));
+        assert_eq!(契约.voice.voice_name, "电台男主播");
+    }
+
+    #[test]
+    fn 合资产时超范围的音调与语速不写进契约() {
+        // 坏参数写进契约就是让引擎那边报一句看不懂的错——
+        // 这一步就该剔掉，并**如实报出来**。
+        let 导出 = 身份导出器::new(PathBuf::from("/tmp/作品"), PathBuf::from("/tmp/aim"));
+        let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "v".into(),
+            pitch: Some(30.0),
+            speed: Some(0.1),
+            ..Default::default()
+        });
+        let mut 契约 = 身份契约::空("growdu");
+        let 没生效 = 导出.合资产(&[资产], &mut 契约);
+
+        assert_eq!(契约.voice.pitch, None, "超范围的音调不该进契约");
+        assert_eq!(契约.voice.speed, None, "超范围的语速不该进契约");
+        assert_eq!(没生效.len(), 2, "两项都要报出来：{没生效:?}");
+        assert!(
+            没生效.iter().any(|项| 项.contains("voice.pitch")),
+            "该报出音调那项：{没生效:?}"
+        );
+        assert!(
+            没生效.iter().any(|项| 项.contains("voice.speed")),
+            "该报出语速那项：{没生效:?}"
+        );
     }
 }

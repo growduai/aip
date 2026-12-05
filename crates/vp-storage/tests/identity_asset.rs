@@ -32,6 +32,7 @@ fn 声音资产(asset_id: &str, version: u32) -> IdentityAsset {
             base_frequency: 180.0,
             speech_rate: 5.0,
             timbre: "沉稳".to_string(),
+            ..Default::default()
         }),
         授权(),
     )

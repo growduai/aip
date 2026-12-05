@@ -4135,6 +4135,7 @@ def main() -> int:
         check_asset_protocol_contract(root, files, rep)
         check_test_interpreter_contract(root, files, rep)
         check_engine_contract(root, files, rep)
+        check_voice_params_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -4855,6 +4856,145 @@ def check_engine_contract(root: Path, files: dict[str, str], rep: Report) -> Non
         )
     else:
         rep.check(False, "手册: 存在 docs/user-guide.md")
+
+
+def check_voice_params_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """声音参数只有一个来源：音色标识、音调、语速、情绪。
+
+    依据 `kernel.md` §2.11（声音与视觉身份资产）与 §2.5.4（语音合成适配器）。
+
+    盯四件事：
+    - **语音参数有来源**：`voice.voice_id` / `pitch` / `speed` / `emotion`
+      以前在契约里是空的——成片那一步卡住，因为压根没有来源。
+    - **一把尺子**：音调 `-12`～`12`、语速 `0.5`～`2.0`（MiniMax 的口径）
+      写在领域层，界面、导出器、适配器都用它；适配器不许自己再写一份。
+    - **超范围不进引擎**：建资产时拒，导出时剔掉并**如实报出来**——
+      悄悄写进契约就是让引擎那边回一句看不懂的错。
+    - **不设第二份**：多音字表仍然只有人格的语气资产那一个来源。
+    """
+    print("\n[77] 声音参数只有一个来源")
+
+    正文 = section_body(files[KERNEL], "## 2.11 声音与视觉身份资产", "## 2.12")
+    rep.check(
+        len(正文) > 0,
+        "规范: kernel.md 有「声音与视觉身份资产」一节",
+        "语音参数的字段与范围得写进领域 SSOT",
+    )
+    for 字段 in ["voice_id", "pitch", "speed", "emotion"]:
+        rep.check(
+            f"| `{字段}` |" in 正文,
+            f"规范: §2.11 写明声音资产的 {字段}",
+            "这四项以前在契约里是空的——没有来源",
+        )
+    rep.check(
+        "-12" in 正文 and "12" in 正文 and "0.5" in 正文 and "2.0" in 正文,
+        "规范: §2.11 写明音调与语速的取值范围",
+        "范围是 MiniMax 的口径；没有范围就各写各的",
+    )
+    rep.check(
+        "只有一个来源" in 正文,
+        "规范: §2.11 写明语音参数只有一个来源",
+        "两处来源就是两套说法，最后谁生效说不清",
+    )
+    rep.check(
+        "多音字" in 正文 and "tone.vocabulary" in 正文,
+        "规范: §2.11 说清多音字表的来源",
+        "多音字表在人格的语气资产里，不在声音资产里",
+    )
+    rep.check(
+        "超范围就拒" in files[KERNEL],
+        "规范: §2.5.4 写明超范围的请求不发",
+        "放到发请求之后才知道，引擎那边只会回一句看不懂的错",
+    )
+
+    领域 = root / "crates" / "vp-domain" / "src" / "expression_asset" / "mod.rs"
+    if not 领域.exists():
+        rep.check(False, "代码: 存在 crates/vp-domain/src/expression_asset/mod.rs")
+        return
+    领域内容 = 领域.read_text(encoding="utf-8")
+    for 常量 in ["音调下限", "音调上限", "语速下限", "语速上限"]:
+        rep.check(
+            f"pub const {常量}" in 领域内容,
+            f"代码: 领域层有 {常量}",
+            "范围写在领域层，界面、导出器、适配器拿同一把尺子",
+        )
+    for 字段 in ["pub voice_id", "pub pitch", "pub speed", "pub emotion"]:
+        rep.check(
+            字段 in 领域内容,
+            f"代码: 声音参数有 {字段}",
+            "这四项以前在契约里是空的",
+        )
+    rep.check(
+        "pub fn 校验" in 领域内容 and "参数不合法" in 领域内容,
+        "代码: 声音参数有自检，超范围有专门的错",
+        "超范围的参数在进引擎之前就要被拒",
+    )
+
+    导出 = (
+        root / "crates" / "vp-application" / "src" / "services" / "creation" / "identity_export.rs"
+    )
+    if not 导出.exists():
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/creation/identity_export.rs")
+        return
+    导出内容 = 导出.read_text(encoding="utf-8")
+    # 查的是**映射那一行**，不是「文件里有没有 voice_id 这个词」——
+    # 测试代码里也写着 `契约.voice.voice_id = ...`，拿它当证据等于没查。
+    for 键, 映射行 in [
+        ("voice_id", "契约.voice.voice_id = 声.voice_id.clone()"),
+        ("pitch", "契约.voice.pitch = Some(音调)"),
+        ("speed", "契约.voice.speed = Some(语速)"),
+        ("emotion", "契约.voice.emotion = Some(情绪.clone())"),
+    ]:
+        rep.check(
+            映射行 in 导出内容,
+            f"代码: 导出器把声音资产的 {键} 映射进契约",
+            "映射漏一个，契约里那一项就是空的",
+        )
+    rep.check(
+        "没生效" in 导出内容,
+        "代码: 导出器把没生效的项如实报出来",
+        "悄悄写进契约就是让引擎那边回一句看不懂的错",
+    )
+
+    适配 = root / "crates" / "vp-provider" / "src" / "tts.rs"
+    if not 适配.exists():
+        rep.check(False, "代码: 存在 crates/vp-provider/src/tts.rs")
+        return
+    适配内容 = 适配.read_text(encoding="utf-8")
+    rep.check(
+        "vp_domain::expression_asset" in 适配内容,
+        "代码: 适配器用领域层那把尺子",
+        "适配器自己写一份范围，两处早晚对不上",
+    )
+    rep.check(
+        "const 音调" not in 适配内容 and "const 语速" not in 适配内容,
+        "代码: 适配器不自己定义音调与语速的范围",
+        "范围只有一个来源",
+    )
+    rep.check(
+        "超出" in 适配内容 and "InvalidRequest" in 适配内容,
+        "代码: 适配器拒超范围的请求",
+        "超范围的请求在进引擎之前就要被拒",
+    )
+
+    # 前端那份 `VoiceParams` 是**同一个契约的另一面**——
+    # 后端加了字段而前端没加，界面上就看不见那两个值。
+    前端 = root / "apps" / "desktop" / "src" / "services" / "model.ts"
+    if 前端.exists():
+        前端内容 = 前端.read_text(encoding="utf-8")
+        for 字段, 声明 in [
+            ("voice_id", "voice_id: string;"),
+            ("pitch", "pitch: number | null;"),
+            ("speed", "speed: number | null;"),
+            ("emotion", "emotion: string | null;"),
+        ]:
+            rep.check(
+                声明 in 前端内容,
+                f"界面: 前端的 VoiceParams 有 {字段}",
+                "前后端认同的是同一个契约",
+            )
+    else:
+        rep.check(False, "界面: 存在 apps/desktop/src/services/model.ts")
 
 
 if __name__ == "__main__":

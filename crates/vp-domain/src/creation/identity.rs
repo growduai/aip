@@ -60,6 +60,15 @@ pub struct 身份标识 {
 }
 
 /// 声音契约：音色与念法。
+///
+/// **每一项的来源**（`kernel.md` §2.11）：
+/// - `voice_id` / `pitch` / `speed` / `emotion`：**声音资产**
+///   （`expression_asset::VoiceParams`）——以前这四项根本没有来源；
+/// - `voice_name`：声音资产的音色描述；
+/// - `measured`：声音资产的基频与实测语速；
+/// - `pronunciation`：**人格的语气资产** `tone.vocabulary`（术语 → 读音）。
+///
+/// 两处来源各管各的，不设第二份——一份参数两处说法，最后谁生效说不清。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct 声音契约 {
     #[serde(default, skip_serializing_if = "String::is_empty")]

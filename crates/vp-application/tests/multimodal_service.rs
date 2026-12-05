@@ -85,6 +85,7 @@ fn 声音资产(有效期到: Option<chrono::DateTime<Utc>>) -> IdentityAsset {
             base_frequency: 180.0,
             speech_rate: 5.0,
             timbre: "沉稳".into(),
+            ..Default::default()
         }),
         授权(有效期到),
     )

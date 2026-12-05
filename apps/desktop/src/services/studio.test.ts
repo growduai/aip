@@ -142,6 +142,10 @@ describe('创作服务', () => {
       checksum: 'b'.repeat(64),
       params: {
         kind: 'voice',
+        voice_id: 'Chinese (Mandarin)_Radio_Host',
+        pitch: -2,
+        speed: 1,
+        emotion: '平静',
         base_frequency: 132.5,
         speech_rate: 4.8,
         timbre: '沉稳',

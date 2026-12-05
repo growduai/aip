@@ -149,15 +149,91 @@ impl AssetLicense {
     }
 }
 
+/// 音调的下限：`-12`。
+///
+/// **这是 MiniMax 的口径**（`t2a_v2` 的 `voice_setting.pitch`），
+/// 不是平台自定的审美标准。写进领域层是为了让**界面、导出器与适配器
+/// 拿同一把尺子**——三处各写一个数，早晚会对不上
+/// （`kernel.md` §2.11）。
+pub const 音调下限: f64 = -12.0;
+
+/// 音调的上限：`12`。
+pub const 音调上限: f64 = 12.0;
+
+/// 语速的下限：`0.5`。
+pub const 语速下限: f64 = 0.5;
+
+/// 语速的上限：`2.0`。
+pub const 语速上限: f64 = 2.0;
+
 /// 声音参数。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+///
+/// **语音参数只有一个来源**：音色标识、音调、语速、情绪都在这里，
+/// 导出成契约时原样进 `voice`（`kernel.md` §2.11）。
+/// 以前这四项**根本没有来源**——契约里那几个字段是空的，
+/// 成片那一步就卡住。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VoiceParams {
+    /// 引擎认的音色标识。
+    ///
+    /// **原样传进引擎**（MiniMax 的 `voice_setting.voice_id`、
+    /// aiv 的 `model.json` 的 `voice.voice_id`），平台不做映射。
+    /// 空 = 还没定音色：导出时契约会报硬缺项 `voice.voice_id`。
+    #[serde(default)]
+    pub voice_id: String,
+    /// 音调：`音调下限`～`音调上限`。
+    ///
+    /// `None` = 不调，用引擎的默认。
+    #[serde(default)]
+    pub pitch: Option<f64>,
+    /// 语速倍率：`语速下限`～`语速上限`。
+    ///
+    /// **与 `speech_rate` 不是一回事**：那个是实测值（每秒念几个字），
+    /// 这个是引擎那边的倍率。
+    #[serde(default)]
+    pub speed: Option<f64>,
+    /// 情绪：开心、平静、激动……
+    ///
+    /// `None` = 不指定。
+    #[serde(default)]
+    pub emotion: Option<String>,
     /// 基频（Hz）。中文口播大致落在 120～260。
     pub base_frequency: f64,
-    /// 语速：每秒念多少个字符。
+    /// 语速：每秒念多少个字符（实测值）。
     pub speech_rate: f64,
     /// 音色描述：沉稳、 brisk、播音腔……
     pub timbre: String,
+}
+
+impl VoiceParams {
+    /// 参数自检。
+    ///
+    /// **范围按 MiniMax 的口径**（`音调下限`…`语速上限`）：
+    /// 超范围的参数在**进引擎之前**就被拒，不让它跑到引擎那边才报错。
+    ///
+    /// **`voice_id` 空不算错**：音色还没定是正常状态。
+    /// 真要用的时候导出器会报硬缺项 `voice.voice_id`——
+    /// 那是「契约齐不齐」的问题，不是「这份参数不合法」。
+    pub fn 校验(&self) -> Result<(), AssetError> {
+        if let Some(音调) = self.pitch {
+            // 用 `!contains()`：NaN 与任何数比较都是 false，
+            // `contains` 也就是 false——写成 `值 < 下界 || 值 > 上界` 的话
+            // NaN 会**悄悄通过**（两个比较都是 false，取反后是 true）。
+            if !(音调下限..=音调上限).contains(&音调) {
+                return Err(AssetError::参数不合法 {
+                    说明: format!("音调 {音调} 超出 {音调下限}～{音调上限}"),
+                });
+            }
+        }
+        if let Some(语速) = self.speed {
+            if !(语速下限..=语速上限).contains(&语速) {
+                return Err(AssetError::参数不合法 {
+                    说明: format!("语速 {语速} 超出 {语速下限}～{语速上限}"),
+                });
+            }
+        }
+        Ok(())
+    }
 }
 
 /// 视觉参数。
@@ -198,6 +274,13 @@ pub enum AssetError {
     /// 授权没有所有者。
     #[error("身份资产授权缺少所有者")]
     MissingOwner,
+
+    /// 参数超出取值范围。
+    #[error("身份资产参数不合法：{说明}")]
+    参数不合法 {
+        /// 是哪个参数、为什么。
+        说明: String,
+    },
 }
 
 /// 一个身份资产。
@@ -259,6 +342,12 @@ impl IdentityAsset {
             return Err(AssetError::KindMismatch {
                 类型: self.kind.as_str().to_string(),
             });
+        }
+        // **参数也要查**：音调、语速超范围的话，这份资产造出来就没法用。
+        // 放在这里查（而不是只在保存时查）是因为资产能从文件里读回来——
+        // 读回来的那份也得过同一道检查。
+        if let AssetParams::Voice(参数) = &self.params {
+            参数.校验()?;
         }
         Ok(())
     }

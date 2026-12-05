@@ -36,6 +36,7 @@ fn 声音资产(基频: f64, 语速: f64) -> IdentityAsset {
             base_frequency: 基频,
             speech_rate: 语速,
             timbre: "沉稳".to_string(),
+            ..Default::default()
         }),
         授权(),
     )

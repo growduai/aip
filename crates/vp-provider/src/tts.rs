@@ -16,6 +16,7 @@ use std::fmt;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use vp_domain::expression_asset::{语速下限, 语速上限, 音调下限, 音调上限};
 
 use crate::adapter::ProviderError;
 
@@ -287,6 +288,24 @@ impl TtsAdapter for MiniMaxTts {
         }
         if 请求.voice_id.trim().is_empty() {
             return Err(ProviderError::InvalidRequest("缺少音色标识".into()));
+        }
+        // **超范围在这里就拒**：音调与语速的范围是 MiniMax 的口径，
+        // 常量写在领域层（`vp_domain::expression_asset`）——
+        // 界面、导出器、适配器拿同一把尺子，三处各写一个数早晚对不上。
+        // 放到发请求之后才知道的话，引擎那边只会回一句看不懂的错。
+        if let Some(音调) = 请求.pitch {
+            if !(音调下限..=音调上限).contains(&音调) {
+                return Err(ProviderError::InvalidRequest(format!(
+                    "音调 {音调} 超出 {音调下限}～{音调上限}"
+                )));
+            }
+        }
+        if let Some(语速) = 请求.speed {
+            if !(语速下限..=语速上限).contains(&语速) {
+                return Err(ProviderError::InvalidRequest(format!(
+                    "语速 {语速} 超出 {语速下限}～{语速上限}"
+                )));
+            }
         }
 
         let 体 = 请求体 {
@@ -615,6 +634,57 @@ mod tests {
         assert!(
             !错误.to_string().contains("test-key-不进日志"),
             "错误信息里不许出现密钥：{错误}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod 范围测试 {
+    //! 音调与语速的范围**在进引擎之前**就拒。
+    //!
+    //! 范围写在领域层（`vp_domain::expression_asset`）——
+    //! 界面、导出器、适配器拿同一把尺子。
+
+    use super::*;
+
+    fn 供应方() -> MiniMaxTts {
+        MiniMaxTts::new(
+            缺省基址.to_string(),
+            "test-key-不进日志".to_string(),
+            缺省模型.to_string(),
+        )
+        .expect("能造出适配器")
+    }
+
+    #[test]
+    fn 音调超范围不发请求() {
+        let 供应方 = 供应方();
+        let mut 请求 = 配音请求::new("一段口播稿", "voice-1");
+        请求.pitch = Some(音调上限 + 0.5);
+
+        let 错 = 供应方
+            .synthesize(&请求)
+            .expect_err("超范围的音调不该发出去");
+
+        assert!(
+            matches!(&错, ProviderError::InvalidRequest(说明) if 说明.contains("音调")),
+            "该报音调超范围：{错}"
+        );
+    }
+
+    #[test]
+    fn 语速超范围不发请求() {
+        let 供应方 = 供应方();
+        let mut 请求 = 配音请求::new("一段口播稿", "voice-1");
+        请求.speed = Some(语速下限 - 0.1);
+
+        let 错 = 供应方
+            .synthesize(&请求)
+            .expect_err("超范围的语速不该发出去");
+
+        assert!(
+            matches!(&错, ProviderError::InvalidRequest(说明) if 说明.contains("语速")),
+            "该报语速超范围：{错}"
         );
     }
 }

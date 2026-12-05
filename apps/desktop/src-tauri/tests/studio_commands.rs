@@ -207,6 +207,7 @@ fn 装身份资产(state: &v_people_desktop_lib::AppState) {
                     base_frequency: 180.0,
                     speech_rate: 5.0,
                     timbre: "沉稳".into(),
+                    ..Default::default()
                 }),
                 授权(),
             )

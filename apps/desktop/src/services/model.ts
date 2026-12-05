@@ -169,8 +169,24 @@ export interface Provenance {
  */
 export type IdentityAssetKind = 'voice' | 'visual';
 
-/** 声音参数。 */
+/**
+ * 声音参数。
+ *
+ * 音调 `-12`～`12`、语速 `0.5`～`2.0`（MiniMax 的口径，
+ * `kernel.md` §2.11）——超范围的参数后端不会收。
+ *
+ * `speed` 是引擎那边的**倍率**，`speech_rate` 是实测值（每秒几个字），
+ * 不是一回事。
+ */
 export interface VoiceParams {
+  /** 引擎认的音色标识；空 = 还没定音色。 */
+  voice_id: string;
+  /** 音调；没填 = 不调。 */
+  pitch: number | null;
+  /** 语速倍率；没填 = 用引擎默认。 */
+  speed: number | null;
+  /** 情绪；没填 = 不指定。 */
+  emotion: string | null;
   base_frequency: number;
   speech_rate: number;
   timbre: string;

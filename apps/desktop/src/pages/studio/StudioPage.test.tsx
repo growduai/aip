@@ -160,6 +160,10 @@ function 身份资产(overrides: Partial<IdentityAsset> = {}): IdentityAsset {
     checksum: 'c'.repeat(64),
     params: {
       kind: 'voice',
+      voice_id: 'Chinese (Mandarin)_Radio_Host',
+      pitch: -2,
+      speed: 1,
+      emotion: '平静',
       base_frequency: 120,
       speech_rate: 4.5,
       timbre: '沉稳',

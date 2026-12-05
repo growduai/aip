@@ -36,6 +36,7 @@ fn 声音资产() -> IdentityAsset {
             base_frequency: 180.0,
             speech_rate: 5.0,
             timbre: "沉稳".to_string(),
+            ..Default::default()
         }),
         授权(),
     )
@@ -71,6 +72,7 @@ fn 资产标识为空时不合法() {
             base_frequency: 180.0,
             speech_rate: 5.0,
             timbre: "沉稳".to_string(),
+            ..Default::default()
         }),
         授权(),
     );
@@ -106,6 +108,7 @@ fn 授权没有所有者时不合法() {
             base_frequency: 180.0,
             speech_rate: 5.0,
             timbre: "沉稳".to_string(),
+            ..Default::default()
         }),
         授权,
     );
@@ -192,4 +195,94 @@ fn 视觉资产的参数读得出来() {
 
     assert_eq!(参数.primary_color, "#2F6F4F");
     assert_eq!(参数.palette.len(), 2);
+}
+
+#[test]
+fn 音调超范围就造不出资产() {
+    // 范围是 MiniMax 的口径（-12～12）：超了的东西不进引擎。
+    let 参数 = VoiceParams {
+        pitch: Some(13.0),
+        ..Default::default()
+    };
+
+    let 错 = IdentityAsset::new(
+        "voice-002",
+        IdentityAssetKind::Voice,
+        AssetParams::Voice(参数),
+        授权(),
+    )
+    .expect_err("超范围的音调不该造得出资产");
+
+    assert!(
+        matches!(&错, AssetError::参数不合法 { 说明 } if 说明.contains("音调")),
+        "该报音调不合法：{错}"
+    );
+}
+
+#[test]
+fn 语速超范围就造不出资产() {
+    let 参数 = VoiceParams {
+        speed: Some(2.5),
+        ..Default::default()
+    };
+
+    let 错 = IdentityAsset::new(
+        "voice-003",
+        IdentityAssetKind::Voice,
+        AssetParams::Voice(参数),
+        授权(),
+    )
+    .expect_err("超范围的语速不该造得出资产");
+
+    assert!(
+        matches!(&错, AssetError::参数不合法 { 说明 } if 说明.contains("语速")),
+        "该报语速不合法：{错}"
+    );
+}
+
+#[test]
+fn 范围内的音调与语速造得出资产() {
+    let 参数 = VoiceParams {
+        voice_id: "Chinese (Mandarin)_Radio_Host".to_string(),
+        pitch: Some(-12.0),
+        speed: Some(2.0),
+        emotion: Some("平静".to_string()),
+        ..Default::default()
+    };
+
+    let 资产 = IdentityAsset::new(
+        "voice-004",
+        IdentityAssetKind::Voice,
+        AssetParams::Voice(参数),
+        授权(),
+    )
+    .expect("范围内的参数该造得出资产");
+
+    let 读回 = 资产.声音参数().expect("是声音资产");
+    assert_eq!(读回.voice_id, "Chinese (Mandarin)_Radio_Host");
+    assert_eq!(读回.pitch, Some(-12.0));
+    assert_eq!(读回.speed, Some(2.0));
+}
+
+#[test]
+fn 音调是nan也算不合法() {
+    // NaN 与任何数比较都是 false——写成 `值 < 下限 || 值 > 上限`
+    // 的话 NaN 会悄悄通过，一路混到引擎那边。
+    let 参数 = VoiceParams {
+        pitch: Some(f64::NAN),
+        ..Default::default()
+    };
+
+    let 错 = IdentityAsset::new(
+        "voice-005",
+        IdentityAssetKind::Voice,
+        AssetParams::Voice(参数),
+        授权(),
+    )
+    .expect_err("NaN 不该造得出资产");
+
+    assert!(
+        matches!(&错, AssetError::参数不合法 { .. }),
+        "NaN 该被判不合法：{错}"
+    );
 }
