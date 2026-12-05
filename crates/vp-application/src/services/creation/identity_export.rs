@@ -1,0 +1,678 @@
+//! 身份导出器：把平台的人格与身份资产导成 aim 的 `model.json`。
+//!
+//! **导出方向永远是平台 → 引擎仓**（设计的 §7.2）：事实来源是
+//! v-people 的人格契约与身份资产，aim 只负责读与体检。
+//!
+//! 这一层不 import 任何引擎仓的代码——它只调 aim 的 `scripts/doctor.py`、
+//! 读 aim 的文件。跨仓的形状对不对，靠 aim 自己的 `validate()` 说话。
+
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
+use std::process::Command;
+
+use vp_domain::creation::identity::身份契约;
+use vp_domain::expression_asset::{AssetParams, IdentityAsset};
+use vp_domain::persona::contract::PersonaContract;
+
+/// 体检用的解释器。
+///
+/// **写死路径是有理由的**：引擎仓的脚本要 3.7+（用了
+/// `from __future__ import annotations`），而本机 PATH 上的 `python3`
+/// 不是固定版本。要换解释器用环境变量 `VP_PYTHON` 覆盖。
+const 体检解释器: &str = "/home/dys/.local/bin/python3.11";
+
+/// 身份导出器：把契约导成 aim 的 `model.json`。
+#[derive(Debug, Clone)]
+pub struct 身份导出器 {
+    /// 作品目录：`model.json` 与 `assets/` 都在这儿。
+    作品目录: PathBuf,
+    /// aim 仓：`scripts/doctor.py` 在这儿。
+    aim仓: PathBuf,
+}
+
+/// 导出结果。
+#[derive(Debug, Clone, PartialEq)]
+pub struct 导出结果 {
+    /// 落盘的契约路径。
+    pub 契约路径: PathBuf,
+    /// 契约版本：内容哈希。
+    pub 版本: String,
+    /// 硬缺项：缺了 aim 就读不了这份契约。
+    ///
+    /// 走的是**落盘那一份**的清单——导出成功时它必然是空的
+    /// （有硬缺项就不导出），留着是为了调用方一眼看到「齐了没有」。
+    pub 硬缺项: Vec<String>,
+    /// 软缺项：缺了能降级，但成片会少东西。
+    pub 软缺项: Vec<String>,
+}
+
+/// 体检报告。
+#[derive(Debug, Clone, PartialEq)]
+pub struct 体检报告 {
+    /// 退出码：`0` 齐了、`1` 缺东西。
+    ///
+    /// **只可能是这两个**——`2`（契约读不了）走的是错误分支，
+    /// 不会变成一个报告。
+    pub 退出码: i32,
+    /// doctor 的输出行（stdout 与 stderr 拼在一起）。
+    pub 行: Vec<String>,
+    /// 齐了没有。
+    pub 齐了: bool,
+}
+
+/// 身份导出错误。
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum 导出错误 {
+    /// 写盘失败。
+    #[error("契约写不出去：{0}")]
+    写不出(String),
+    /// 子进程跑不起来（解释器不对、仓路径不对、被杀了……）。
+    #[error("体检跑不起来：{0}")]
+    跑不了(String),
+    /// 契约读不了。
+    ///
+    /// **文案必须带出缺了哪几项**——`导出()` 走这条时，载荷是
+    /// `硬缺项()` 的清单（如 `缺 voice.voice_id`）。
+    #[error("契约读不了：{0}")]
+    契约读不了(String),
+}
+
+impl 身份导出器 {
+    /// 造一个导出器。
+    pub fn new(作品目录: PathBuf, aim仓: PathBuf) -> Self {
+        Self { 作品目录, aim仓 }
+    }
+
+    /// 人格 → 契约的固定映射。
+    ///
+    /// **只填能唯一对上的字段**，其余留给调用方：
+    /// v-people 的 `audience` 是数组、aim 要的是文字，这里用「、」连起来；
+    /// `role` 取 `stance.traits` 的第一条——aim 那边 `role` 是**单值**，
+    /// 塞一整个列表进去 aim 读不出来。
+    pub fn 合人格(&self, 人格: &PersonaContract, 契约: &mut 身份契约) {
+        契约.identity.name = 人格.identity.display_name.clone();
+        契约.identity.positioning = 人格.identity.positioning.clone();
+        契约.identity.audience = 人格.identity.audience.join("、");
+        契约.identity.taboos = 人格.identity.redlines.clone();
+        契约.identity.role = 人格
+            .stance
+            .traits
+            .first()
+            .cloned()
+            .unwrap_or_default();
+        契约.voice.pronunciation = 人格.tone.vocabulary.clone();
+    }
+
+    /// 身份资产 → 契约。
+    ///
+    /// 视觉资产的主色与配色能唯一对上 aim 的 `look_spec` 与 `brand.colors`；
+    /// 声音资产的基频与语速是**实测值**，进 `voice.measured`
+    /// （aim 那边的键名是 `f0_median` / `chars_per_sec`），
+    /// 音色描述进 `voice.voice_name`——那是 aim 给音色写的展示名。
+    ///
+    /// **颜色在这一步就筛**：不是 `#RRGGBB` 的主色与配色**直接不填**——
+    /// aim 的 `validate()` 查的就是颜色形状，坏颜色会让整份契约读不了。
+    pub fn 合资产(&self, 资产: &[IdentityAsset], 契约: &mut 身份契约) {
+        for 一项 in 资产 {
+            match &一项.params {
+                AssetParams::Voice(声) => {
+                    契约
+                        .voice
+                        .measured
+                        .insert("f0_median".to_string(), 声.base_frequency);
+                    契约
+                        .voice
+                        .measured
+                        .insert("chars_per_sec".to_string(), 声.speech_rate);
+                    if !声.timbre.trim().is_empty() {
+                        契约.voice.voice_name = 声.timbre.clone();
+                    }
+                }
+                AssetParams::Visual(视) => {
+                    if !视.composition.trim().is_empty() {
+                        契约.look = Some(视.composition.clone());
+                        契约.look_spec.glasses.style = 视.composition.clone();
+                    }
+                    if 是颜色(&视.primary_color) {
+                        契约.look_spec.vest_color = Some(视.primary_color.clone());
+                        契约.look_spec.glasses.color = 视.primary_color.clone();
+                        契约.brand.colors.insert("deep".to_string(), 视.primary_color.clone());
+                    }
+                    if let Some(色) = 视.palette.get(1) {
+                        if 是颜色(色) {
+                            契约.look_spec.badge_icon_color = Some(色.clone());
+                        }
+                    }
+                    if let Some(色) = 视.palette.get(2) {
+                        if 是颜色(色) {
+                            契约.look_spec.badge_text_color = Some(色.clone());
+                        }
+                    }
+                    if let Some(色) = 视.palette.get(3) {
+                        if 是颜色(色) {
+                            契约.brand.colors.insert("light".to_string(), 色.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 导出：把契约与素材写成 aim 的 `model.json`。
+    ///
+    /// 素材的键名就是契约里 `assets` 那五个位置（`mascot` / `avatar` …）；
+    /// **不认识的键不进契约**——aim 的素材段就那五个位置，
+    /// 多塞一个 aim 也不认。
+    pub fn 导出(
+        &self,
+        契约: &身份契约,
+        素材: &BTreeMap<String, PathBuf>,
+    ) -> Result<导出结果, 导出错误> {
+        let 硬缺 = 契约.硬缺项();
+        if !硬缺.is_empty() {
+            // **报错文案要带出缺了哪几项**：调用方要一眼看出「缺音色」
+            // 还是「缺身份」，不能只丢一句「契约读不了」。
+            let 清单 = 硬缺
+                .iter()
+                .map(|项| format!("缺 {项}"))
+                .collect::<Vec<_>>()
+                .join("、");
+            return Err(导出错误::契约读不了(清单));
+        }
+
+        // 落盘的那份是**洗过颜色的副本**——不改调用方传进来的契约。
+        let mut 落盘 = 契约.clone();
+        洗颜色(&mut 落盘);
+        拷素材(&self.作品目录, 素材, &mut 落盘)?;
+
+        let 文本 = 落盘
+            .to_json()
+            .map_err(|错| 导出错误::写不出(错.to_string()))?;
+        std::fs::create_dir_all(&self.作品目录).map_err(|错| {
+            导出错误::写不出(format!("{} 建不出来：{错}", self.作品目录.display()))
+        })?;
+        let 契约路径 = self.作品目录.join("model.json");
+        std::fs::write(&契约路径, 文本).map_err(|错| {
+            导出错误::写不出(format!("{} 写不出去：{错}", 契约路径.display()))
+        })?;
+
+        Ok(导出结果 {
+            契约路径,
+            // 版本算的是**落盘那一份**——「这版片子用的是哪版人设」
+            // 问的是盘上的东西，不是内存里那份。
+            版本: 落盘.版本(),
+            硬缺项: 落盘.硬缺项(),
+            软缺项: 落盘.软缺项(),
+        })
+    }
+
+    /// 体检：跑 aim 的 `scripts/doctor.py` 看这份契约齐不齐。
+    ///
+    /// **只报告，不改**——aim 的 doctor 是「只报告，不改」，
+    /// 平台这边也一样：体检是给人看的，不是自动修复器。
+    /// 素材不见了的原因是多样的（没生成 / 路径写错 / 素材在别的机器上），
+    /// 自作主张补一个空文件只会把问题盖住。
+    pub fn 体检(&self) -> Result<体检报告, 导出错误> {
+        let 脚本 = self.aim仓.join("scripts").join("doctor.py");
+        let 契约路径 = self.作品目录.join("model.json");
+        let 解释器 = std::env::var("VP_PYTHON").unwrap_or_else(|_| 体检解释器.to_string());
+        let 输出 = Command::new(&解释器)
+            .arg(&脚本)
+            .arg(&契约路径)
+            // **工作目录设成 aim 仓只是为了报错里的相对路径好认**，
+            // 不是因为它 import aimkit：doctor 自己把仓根插进了
+            // `sys.path`，cwd 是什么它都 import 得到。
+            .current_dir(&self.aim仓)
+            .output()
+            .map_err(|错| 导出错误::跑不了(format!("{解释器} 跑不起来：{错}")))?;
+
+        let 退出码 = 输出.status.code().unwrap_or(-1);
+        let mut 行: Vec<String> = Vec::new();
+        for 字节 in [输出.stdout, 输出.stderr] {
+            for 一行 in String::from_utf8_lossy(&字节).lines() {
+                行.push(一行.to_string());
+            }
+        }
+        match 退出码 {
+            0 => Ok(体检报告 {
+                退出码: 0,
+                行,
+                齐了: true,
+            }),
+            1 => Ok(体检报告 {
+                退出码: 1,
+                行,
+                齐了: false,
+            }),
+            2 => Err(导出错误::契约读不了(行.join("\n"))),
+            其它 => Err(导出错误::跑不了(format!(
+                "doctor.py 退出码 {其它}：只有 0（齐了）、1（缺东西）、2（契约读不了）有说法"
+            ))),
+        }
+    }
+}
+
+/// 是不是 `#RRGGBB` 形式的颜色。
+///
+/// **照 aim 的口径**（`aimkit/model.py:_color_problems()`）：
+/// 去掉首尾空白后正好七个字符、头一个是 `#`、其余六个都是十六进制。
+/// 字符数按**字符**算不是按字节——跟 Python 的 `len()` 一样。
+///
+/// 空串算「没定」而不是「坏颜色」——aim 那边空串是合法的
+/// （渲染退回中性色）。
+fn 是颜色(值: &str) -> bool {
+    let 文本 = 值.trim();
+    if 文本.is_empty() {
+        return true;
+    }
+    let 字符: Vec<char> = 文本.chars().collect();
+    字符.len() == 7 && 字符[0] == '#' && 字符[1..].iter().all(|字| 字.is_ascii_hexdigit())
+}
+
+/// 把不合法的颜色从契约里去掉。
+///
+/// **丢，不是写空串**：`Option` 字段置 `None`（不写进 JSON），
+/// `String` 字段置空串（空串序列化时跳过），
+/// `brand.colors` 里坏的那一项**从 map 里删掉**（好颜色留着）。
+///
+/// 坏颜色会让 aim 整份契约读不了——`validate()` 报的是「形状不对」，
+/// 不是「这项没填」。
+fn 洗颜色(契约: &mut 身份契约) {
+    for 槽 in [
+        &mut 契约.look_spec.vest_color,
+        &mut 契约.look_spec.badge_icon_color,
+        &mut 契约.look_spec.badge_text_color,
+    ] {
+        if let Some(值) = 槽.as_ref() {
+            if !是颜色(值) {
+                *槽 = None;
+            }
+        }
+    }
+    if !是颜色(&契约.look_spec.glasses.color) {
+        契约.look_spec.glasses.color = String::new();
+    }
+    契约.brand.colors.retain(|_, 值| 是颜色(值));
+}
+
+/// 素材拷进作品目录，契约里记相对路径。
+///
+/// 相对路径是**相对 `model.json` 所在目录**——aim 的 `resolve(base, value)`
+/// 就这么解析。
+fn 拷素材(
+    作品目录: &Path,
+    素材: &BTreeMap<String, PathBuf>,
+    契约: &mut 身份契约,
+) -> Result<(), 导出错误> {
+    let 素材目录 = 作品目录.join("assets");
+    for (键, 源) in 素材 {
+        // **不认识的键不进契约**——aim 的素材段就那五个位置。
+        // 连拷贝都不做：拷了没人引用，只是白占地方。
+        if !matches!(
+            键.as_str(),
+            "source" | "mascot" | "mascot_plain" | "avatar" | "pose_sheet"
+        ) {
+            continue;
+        }
+        // 素材缺失不是错误，是降级——跳过这一项，契约里那一格就空着。
+        if !源.is_file() {
+            continue;
+        }
+        let Some(文件名) = 源.file_name().map(|名| 名.to_string_lossy().to_string()) else {
+            continue;
+        };
+        let 目标 = 素材目录.join(&文件名);
+        if !同一文件(源, &目标) {
+            std::fs::create_dir_all(&素材目录).map_err(|错| {
+                导出错误::写不出(format!("{} 建不出来：{错}", 素材目录.display()))
+            })?;
+            std::fs::copy(源, &目标).map_err(|错| {
+                导出错误::写不出(format!(
+                    "{} 拷不到 {}：{错}",
+                    源.display(),
+                    目标.display()
+                ))
+            })?;
+        }
+        let 相对 = format!("assets/{文件名}");
+        match 键.as_str() {
+            "source" => 契约.assets.source = Some(相对),
+            "mascot" => 契约.assets.mascot = Some(相对),
+            "mascot_plain" => 契约.assets.mascot_plain = Some(相对),
+            "avatar" => 契约.assets.avatar = Some(相对),
+            "pose_sheet" => 契约.assets.pose_sheet = Some(相对),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// 两个路径是不是同一个文件。
+///
+/// **比规范化之后的路径，不比字符串**：`/a/../b/x.png` 与 `/b/x.png`
+/// 是同一个文件。也不能用 `canonicalize`——目标文件可能还不存在。
+fn 同一文件(甲: &Path, 乙: &Path) -> bool {
+    规范化(甲) == 规范化(乙)
+}
+
+/// 词法规范化：解掉 `.` 与 `..`，不碰文件系统。
+fn 规范化(路径: &Path) -> PathBuf {
+    let 绝对 = std::path::absolute(路径).unwrap_or_else(|_| 路径.to_path_buf());
+    let mut 结果 = PathBuf::new();
+    for 段 in 绝对.components() {
+        match 段 {
+            Component::CurDir => {}
+            // `..` 往回退一层——退到根就退不动了（`pop` 返回 false，
+            // 根目录不被吃掉）。
+            Component::ParentDir => {
+                结果.pop();
+            }
+            其它 => 结果.push(其它.as_os_str()),
+        }
+    }
+    结果
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vp_domain::expression_asset::VisualParams;
+
+    fn 临时作品目录() -> tempfile::TempDir {
+        tempfile::tempdir().expect("临时目录")
+    }
+
+    #[test]
+    fn 导出会写出model_json与相对路径的素材() {
+        let 目录 = 临时作品目录();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let 素材目录 = 目录.path().join("assets");
+        std::fs::create_dir_all(&素材目录).unwrap();
+        let 立绘 = 素材目录.join("mascot.png");
+        std::fs::write(&立绘, b"\x89PNG\r\n\x1a\n").unwrap();
+
+        let mut 契约 = 身份契约::空("growdu");
+        契约.voice.voice_id = "Chinese (Mandarin)_Radio_Host".into();
+        契约.assets.mascot = Some("assets/mascot.png".into());
+
+        let 素材 = BTreeMap::from([("mascot".to_string(), 立绘.clone())]);
+        let 结果 = 导出.导出(&契约, &素材).expect("导出");
+
+        assert!(结果.契约路径.is_file(), "model.json 要真的落盘");
+        let 文本 = std::fs::read_to_string(&结果.契约路径).unwrap();
+        let 值: serde_json::Value = serde_json::from_str(&文本).expect("合法 JSON");
+        assert_eq!(值["assets"]["mascot"], "assets/mascot.png");
+        assert_eq!(值["schema"], 3);
+        assert_eq!(结果.版本.len(), 64);
+
+        // **源与目标是同一个路径**（素材本来就在作品目录里）——
+        // 这时候不许拷贝。`std::fs::copy(a, a)` 会把那个文件截成 0 字节，
+        // 只查 JSON 里路径字符串的断言抓不住，得查字节。
+        assert_eq!(
+            std::fs::read(&立绘).unwrap(),
+            b"\x89PNG\r\n\x1a\n",
+            "素材不许被拷成 0 字节——源和目标是同一个文件时"
+        );
+    }
+
+    #[test]
+    fn 硬缺项没补齐就不导出() {
+        let 目录 = 临时作品目录();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let 契约 = 身份契约::空("growdu");   // 没有 voice.voice_id
+        let 错 = 导出.导出(&契约, &BTreeMap::new()).expect_err("缺音色不该导出");
+        assert!(错.to_string().contains("voice.voice_id"),
+            "报错要让人一眼看出缺了哪几项：{err}", err = 错);
+        assert!(!目录.path().join("model.json").exists(),
+            "有硬缺项就不该落 model.json");
+    }
+
+    #[test]
+    fn 颜色不像rrggbb的就不写进去() {
+        // aim 的 validate() 查颜色形状：非空必须是 #RRGGBB。
+        let 目录 = 临时作品目录();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let mut 契约 = 身份契约::空("growdu");
+        契约.voice.voice_id = "v".into();
+        契约.look_spec.vest_color = Some("rgb(1,2,3)".into());
+        契约.look_spec.badge_icon_color = Some("#GGGGGG".into());
+        契约.look_spec.glasses.color = "rgb(4,5,6)".into();
+        契约.brand.colors.insert("deep".into(), "rgb(7,8,9)".into());
+        契约.brand.colors.insert("light".into(), "#AABBCC".into());
+        导出.导出(&契约, &BTreeMap::new()).expect("导出");
+        let 文本 = std::fs::read_to_string(目录.path().join("model.json")).unwrap();
+        let 值: serde_json::Value = serde_json::from_str(&文本).unwrap();
+        assert!(值["look_spec"].get("vest_color").is_none(),
+            "坏颜色会让 aim 读不了契约：{文本}");
+        assert!(值["look_spec"].get("badge_icon_color").is_none(),
+            "坏颜色会让 aim 读不了契约：{文本}");
+        assert!(值["look_spec"].get("glasses").and_then(|镜| 镜.get("color")).is_none(),
+            "坏颜色会让 aim 读不了契约：{文本}");
+        assert!(值["brand"]["colors"].get("deep").is_none(),
+            "坏颜色会让 aim 读不了契约：{文本}");
+        assert_eq!(值["brand"]["colors"].get("light").and_then(|色| 色.as_str()),
+            Some("#AABBCC"), "好颜色要留着：{文本}");
+    }
+
+    #[test]
+    fn 素材是拷过去的且源没被毁掉() {
+        // 源放在作品目录**外面**——这样「拷进去」真的发生一次拷贝，
+        // 断言才同时钉住「拷了」与「没毁掉源」。
+        let 目录 = 临时作品目录();
+        let 外面 = tempfile::tempdir().expect("临时目录");
+        let 立绘 = 外面.path().join("mascot.png");
+        std::fs::write(&立绘, b"\x89PNG\r\n\x1a\n").unwrap();
+
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let mut 契约 = 身份契约::空("growdu");
+        契约.voice.voice_id = "v".into();
+        let 素材 = BTreeMap::from([("mascot".to_string(), 立绘.clone())]);
+        导出.导出(&契约, &素材).expect("导出");
+
+        // 源还在，字节没变。
+        assert_eq!(std::fs::read(&立绘).unwrap(), b"\x89PNG\r\n\x1a\n",
+            "导出不许毁掉源文件");
+
+        // 素材真的被拷进作品目录了，而且字节一样。
+        let 拷过去 = 目录.path().join("assets").join("mascot.png");
+        assert!(拷过去.is_file(), "素材要拷进作品目录：{路径:?}", 路径 = 拷过去);
+        assert_eq!(std::fs::read(&拷过去).unwrap(), b"\x89PNG\r\n\x1a\n",
+            "拷过去的字节要跟源一样");
+
+        // 契约里记的是**相对 model.json 所在目录**的路径。
+        let 文本 = std::fs::read_to_string(目录.path().join("model.json")).unwrap();
+        let 值: serde_json::Value = serde_json::from_str(&文本).unwrap();
+        assert_eq!(值["assets"]["mascot"], "assets/mascot.png", "{文本}");
+    }
+
+    #[test]
+    fn 源和目标是同一个文件时跳过拷贝() {
+        // 路径写法不同、指向同一个文件：`/a/../b/x.png` 与 `/b/x.png`。
+        // **要比规范化之后的路径，比字符串会漏掉这一种。**
+        let 目录 = 临时作品目录();
+        let 素材目录 = 目录.path().join("assets");
+        std::fs::create_dir_all(&素材目录).unwrap();
+        let 立绘 = 素材目录.join("mascot.png");
+        std::fs::write(&立绘, b"\x89PNG\r\n\x1a\n").unwrap();
+
+        // 源写成带 `..` 的绕路写法。
+        let 绕路 = 素材目录.join("..").join("assets").join("mascot.png");
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let mut 契约 = 身份契约::空("growdu");
+        契约.voice.voice_id = "v".into();
+        let 素材 = BTreeMap::from([("mascot".to_string(), 绕路)]);
+        导出.导出(&契约, &素材).expect("导出");
+
+        assert_eq!(
+            std::fs::read(&立绘).unwrap(),
+            b"\x89PNG\r\n\x1a\n",
+            "绕路写法指向同一个文件时也不许拷贝——拷了就把素材抹成 0 字节"
+        );
+    }
+
+    #[test]
+    fn 素材不在了就跳过不报错() {
+        // 素材缺失不是错误，是降级——契约里那一格空着，导出照样成功。
+        let 目录 = 临时作品目录();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let mut 契约 = 身份契约::空("growdu");
+        契约.voice.voice_id = "v".into();
+        let 素材 = BTreeMap::from([(
+            "mascot".to_string(),
+            目录.path().join("没有这个.png"),
+        )]);
+        let 结果 = 导出.导出(&契约, &素材).expect("素材缺失不该是错误");
+        let 文本 = std::fs::read_to_string(&结果.契约路径).unwrap();
+        let 值: serde_json::Value = serde_json::from_str(&文本).unwrap();
+        assert!(值["assets"].get("mascot").is_none(),
+            "没拷到的素材不进契约：{文本}");
+    }
+
+    #[test]
+    fn 合人格把人格映射进契约() {
+        let 人格 = PersonaContract {
+            schema_version: "1".into(),
+            person_id: "growdu".into(),
+            identity: vp_domain::persona::contract::Identity {
+                display_name: "Growdu".into(),
+                positioning: "给你讲内核的老兵".into(),
+                audience: vec!["后端工程师".into(), "数据库内核爱好者".into()],
+                redlines: vec!["不谈政治".into()],
+                ..Default::default()
+            },
+            tone: vp_domain::persona::contract::Tone {
+                language: "zh".into(),
+                vocabulary: BTreeMap::from([("行锁".to_string(), "航锁".to_string())]),
+                ..Default::default()
+            },
+            stance: vp_domain::persona::contract::Stance {
+                traits: vec!["冷静克制".into(), "可靠".into()],
+                ..Default::default()
+            },
+            taste: Default::default(),
+        };
+        let 导出 = 身份导出器::new(PathBuf::from("/tmp/作品"), PathBuf::from("/tmp/aim"));
+        let mut 契约 = 身份契约::空("growdu");
+        导出.合人格(&人格, &mut 契约);
+
+        assert_eq!(契约.identity.name, "Growdu");
+        assert_eq!(契约.identity.positioning, "给你讲内核的老兵");
+        // v-people 的 audience 是数组，aim 要的是文字。
+        assert_eq!(契约.identity.audience, "后端工程师、数据库内核爱好者");
+        assert_eq!(契约.identity.taboos, vec!["不谈政治".to_string()]);
+        // role 是单值：只取第一条。
+        assert_eq!(契约.identity.role, "冷静克制");
+        assert_eq!(
+            契约.voice.pronunciation.get("行锁").map(String::as_str),
+            Some("航锁")
+        );
+    }
+
+    #[test]
+    fn 合资产把视觉资产映射进契约() {
+        let 导出 = 身份导出器::new(PathBuf::from("/tmp/作品"), PathBuf::from("/tmp/aim"));
+        let 资产 = IdentityAsset {
+            asset_id: "visual-1".into(),
+            kind: vp_domain::expression_asset::IdentityAssetKind::Visual,
+            version: 1,
+            checksum: "abc".into(),
+            params: AssetParams::Visual(VisualParams {
+                primary_color: "#2B4C7E".into(),
+                palette: vec![
+                    "#2B4C7E".into(),
+                    "#F5A623".into(),
+                    "#FFFFFF".into(),
+                    "#E8F0FA".into(),
+                ],
+                composition: "3D 卡通小象幼崽".into(),
+            }),
+            license: vp_domain::expression_asset::AssetLicense {
+                owner: "growdu".into(),
+                proof_ref: "测试".into(),
+                valid_from: None,
+                valid_until: None,
+                allowed_modalities: Vec::new(),
+                forbidden_scopes: Vec::new(),
+            },
+            created_at: chrono::Utc::now(),
+        };
+        let mut 契约 = 身份契约::空("growdu");
+        导出.合资产(&[资产], &mut 契约);
+
+        assert_eq!(契约.look.as_deref(), Some("3D 卡通小象幼崽"));
+        assert_eq!(契约.look_spec.vest_color.as_deref(), Some("#2B4C7E"));
+        assert_eq!(契约.look_spec.glasses.color, "#2B4C7E");
+        assert_eq!(契约.look_spec.glasses.style, "3D 卡通小象幼崽");
+        assert_eq!(契约.look_spec.badge_icon_color.as_deref(), Some("#F5A623"));
+        assert_eq!(契约.look_spec.badge_text_color.as_deref(), Some("#FFFFFF"));
+        assert_eq!(契约.brand.colors.get("deep").map(String::as_str), Some("#2B4C7E"));
+        assert_eq!(契约.brand.colors.get("light").map(String::as_str), Some("#E8F0FA"));
+    }
+
+    #[test]
+    fn 合资产时坏颜色就不填() {
+        // 坏颜色会让 aim 整份契约读不了——**在这一步就该拦住**，
+        // 别等到落盘才发现。
+        let 导出 = 身份导出器::new(PathBuf::from("/tmp/作品"), PathBuf::from("/tmp/aim"));
+        let 资产 = IdentityAsset {
+            asset_id: "visual-1".into(),
+            kind: vp_domain::expression_asset::IdentityAssetKind::Visual,
+            version: 1,
+            checksum: "abc".into(),
+            params: AssetParams::Visual(VisualParams {
+                primary_color: "rgb(1,2,3)".into(),
+                palette: vec!["#2B4C7E".into(), "rgb(4,5,6)".into()],
+                composition: "3D 卡通小象幼崽".into(),
+            }),
+            license: vp_domain::expression_asset::AssetLicense {
+                owner: "growdu".into(),
+                proof_ref: "测试".into(),
+                valid_from: None,
+                valid_until: None,
+                allowed_modalities: Vec::new(),
+                forbidden_scopes: Vec::new(),
+            },
+            created_at: chrono::Utc::now(),
+        };
+        let mut 契约 = 身份契约::空("growdu");
+        导出.合资产(&[资产], &mut 契约);
+
+        assert!(契约.look_spec.vest_color.is_none(), "坏主色不填：{契约:?}");
+        assert!(契约.look_spec.glasses.color.is_empty(), "坏主色不填：{契约:?}");
+        assert!(
+            !契约.brand.colors.contains_key("deep"),
+            "坏主色不填：{契约:?}"
+        );
+        assert!(契约.look_spec.badge_icon_color.is_none(), "坏配色不填：{契约:?}");
+    }
+
+    #[test]
+    fn 导出的契约能被aim读() {
+        // 没配 VP_AIM_DIR 就跳过——但要在输出里说一声，不许悄悄绿。
+        let Ok(aim仓) = std::env::var("VP_AIM_DIR") else {
+            eprintln!("跳过：没配 VP_AIM_DIR");
+            return;
+        };
+        let 目录 = 临时作品目录();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from(&aim仓));
+        let mut 契约 = 身份契约::空("growdu");
+        契约.voice.voice_id = "Chinese (Mandarin)_Radio_Host".into();
+        契约.identity.name = "Growdu".into();
+        契约.voice.voice_name = "电台男主播".into();
+        契约.identity.audience = "在做分布式系统的后端工程师".into();
+        导出.导出(&契约, &BTreeMap::new()).expect("导出");
+
+        // 退出码 2（契约读不了）走的是**错误分支**——`体检()` 把它变成
+        // `Err(导出错误::契约读不了)`，不会出现在 `体检报告.退出码` 里。
+        // 所以断言要挂在 match 的两个分支上，不能写成 `assert_ne!(退出码, 2)`。
+        match 导出.体检() {
+            Ok(报告) => assert!(
+                报告.退出码 == 0 || 报告.退出码 == 1,
+                "体检只该报 0（齐了）或 1（缺东西），实际是 {码}：{行:?}",
+                码 = 报告.退出码,
+                行 = 报告.行
+            ),
+            Err(错) => panic!("aim 读不了这份契约：{错}"),
+        }
+    }
+}
