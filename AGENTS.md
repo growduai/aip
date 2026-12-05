@@ -183,7 +183,7 @@ UI → Application → Domain + Runtime → Infrastructure
 
 改了 `kernel.md` / `ui.md` / schema，就要有对应的实现；
 改了实现，就要有对应的规范。文档一致性守卫
-（`tools/check-docs-consistency.py`，当前 **1120 项检查**）两头都查。
+（`tools/check-docs-consistency.py`，当前 **1121 项检查**）两头都查。
 
 **「文档先写、实现后补」分两条提交**——只要其中一条还在树上，守卫就会红。
 
@@ -205,6 +205,7 @@ UI → Application → Domain + Runtime → Infrastructure
 | 只查 import 不查调用点 | 前端 service 导入了但页面不调，守卫全绿 |
 | 子串关系 | `secret={}` 也是 `appsecret={}` 的子串——查 `secret` 抓不住「用了 appsecret」 |
 | 只换首次出现 | 注入时只替换文件里第一处，后面的还在，判据照样绿 |
+| 解冲突只改内容忘了删标记 | 内容全对，`<<<<<<< HEAD` 那一行还留着，GitHub 上是一段乱码——而守卫当时全绿 |
 
 **写判据时的通用教训**：全文搜会骗人。要精确定位就**截块**再查——
 守卫里已有 `取按钮块(text, 名字)` 这个先例（截 `<button>…</button>` 块），
@@ -346,7 +347,7 @@ git commit -C <原提交>        # 保留原提交信息
 | **CI 上没有这台机器的路径** | 用例里写死 `/home/dys/.local/bin/python3.11` 这样的路径 → 流水线上一片 FAILED（真红过一次） | 用例里**找一个真实存在的解释器**（`VP_PYTHON` → 固定路径 → PATH 上的 `python3`，版本要 ≥ 3.7），一个都没有就**跳过并说一声**。规范见 `kernel.md` §2.9.1，守卫 `check_test_interpreter_contract`（§75） |
 | **CI 的 clippy 用 stable，抓得比 1.91 细** | 本机 `cargo +1.91.0 clippy` 报 0 警告，CI（stable = 1.100）却抓出 `unnecessary_sort_by` | 自检跟 CI 走同一个工具链：`cargo clippy --workspace --all-targets`（默认 stable 就是 CI 用的那个）。`+1.91.0` 只在要复现旧行为时用 |
 
-**已知的环境偏差**：`python3.11` 跑守卫是 **1120 项全通过**，
+**已知的环境偏差**：`python3.11` 跑守卫是 **1121 项全通过**，
 `npm run typecheck` 干净、`npm run test` **37 个测试文件 / 381 个用例全过**。
 
 ---

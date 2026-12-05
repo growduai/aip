@@ -363,7 +363,6 @@ V1.0 是否完成，以 `v-people-single-machine-architecture-v1.2.md` §13 的�
 | 首次启动向导和单实例初始化 | 已完成 | 实例锁 `crates/vp-storage/src/instance_lock.rs`；向导 `crates/vp-storage/src/setup.rs` 与前端 `SetupWizard.tsx` |
 | Agent Runtime 与至少两个可用 Skill | 已完成 | 三个内置技能开箱即有（`种下内置技能`）；技能链路 `SkillService::挑技能` 按工作流挑 |
 | 完整备份、恢复和迁移 | 已完成 | `crates/vp-storage/src/backup.rs`（zip 备份包 + sha256 校验和 + 待恢复区 + 引用完整性检查）与 `migrate.rs`；恢复前查 schema 兼容性，迁移失败给出恢复路径 |
-<<<<<<< HEAD
 | 自动化测试、安装说明和用户手册 | 已完成 | `docs/ui-debugging-guide.md` 覆盖环境准备、启动、打包与排障；`docs/user-guide.md` 覆盖安装、配置、使用、隐私、备份与故障排查，并**随应用打包**（顶栏「帮助」直接看） |
 | macOS 桌面安装包（首发平台） | **未完成** | 打包配置与手册 §3.3 就绪，CI 已经能在 Linux 上真的打出 `.deb` 安装包（`.github/workflows/ci.yml` 的打包任务）；但 macOS 包仍需签名与公证，证书放不进仓库 |
 

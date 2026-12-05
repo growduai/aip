@@ -4197,6 +4197,7 @@ def main() -> int:
         check_user_tools(root, files, rep)
         check_local_model(root, files, rep)
         check_setup_guide_and_status(root, files, rep)
+        check_no_conflict_markers(root, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -6809,6 +6810,77 @@ def check_setup_guide_and_status(root: Path, files: dict[str, str], rep: Report)
             )
     else:
         rep.check(False, "代码: 存在 docs/superpowers/specs/2026-12-01-ui-backend-consistency-fixes.md")
+
+
+def check_no_conflict_markers(root: Path, rep: Report) -> None:
+    """仓库里不许有残留的合并冲突标记。
+
+    **这条判据是被一次真的漏删抓出来的。** 2026-12-05 合并流水线加固分支时，
+    README 的冲突解成了 ours 侧——内容全对——却忘了把标记行删掉。
+    标记就那么留在 main 上，在 GitHub 上是一段肉眼可见的乱码，
+    而当时那 1120 项守卫全绿。
+
+    解冲突最容易出的错就是这一种：内容对，标记没删。
+    所以「内容看着没问题」不能代替「标记确实没有」。
+
+    判据分三档，避免误伤：
+
+    - 行首是冲突头、尾或基（`<<<<<<<` / `>>>>>>>` / `|||||||`）——直接算冲突。
+    - 单独一行七个等号，**且**上一个非空行不是它自己——算冲突。
+    - 单独一行七个等号，**上一个非空行紧挨着它**——**不算**：
+      那是 Markdown 的 setext 下划线（`标题` 下面一行 `=======`），合法。
+
+    标记用字符拼出来，免得这段代码自己被自己判红。
+    """
+    print("\n[84] 仓库不许有残留的合并冲突标记")
+
+    头 = "<" * 7
+    尾 = ">" * 7
+    基 = "|" * 7
+    分隔 = "=" * 7
+
+    后缀 = (
+        ".md", ".rs", ".toml", ".json", ".ts", ".tsx", ".py", ".sql",
+        ".yml", ".yaml", ".sh", ".css", ".html", ".txt", ".conf", ".lock",
+    )
+    无后缀文本 = {".gitignore"}
+    跳过目录 = {"node_modules", "target", "dist", ".git", "__pycache__"}
+
+    坏: list[str] = []
+    for 目录, 子目录, 文件 in os.walk(root):
+        子目录[:] = [名字 for 名字 in 子目录 if 名字 not in 跳过目录]
+        for 名 in 文件:
+            路径 = Path(目录) / 名
+            if 路径.suffix not in 后缀 and 名 not in 无后缀文本:
+                continue
+            try:
+                文本 = 路径.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+
+            行们 = 文本.splitlines()
+            有头尾 = any(行.startswith(头) or 行.startswith(尾) for 行 in 行们)
+            有基 = any(行.startswith(基) for 行 in 行们)
+
+            if 有头尾 or 有基:
+                坏.append(f"{路径.relative_to(root)}")
+                continue
+
+            # 单独一行等号：紧挨着标题文字的，是 Markdown 的 setext 下划线，
+            # 合法；前面是空行、或者连着上一行等号的，是解到一半的残渣。
+            for 序, 行 in enumerate(行们):
+                if 行.rstrip() != 分隔:
+                    continue
+                前一行 = 行们[序 - 1] if 序 > 0 else ""
+                if not 前一行.strip() or 前一行.rstrip() == 分隔:
+                    坏.append(f"{路径.relative_to(root)}")
+                    break
+
+    rep.check(
+        not 坏,
+        "仓库: 没有残留的合并冲突标记",
+        f"解冲突时漏删了标记：{坏[:5]}",
+    )
 
 
 if __name__ == "__main__":
