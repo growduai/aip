@@ -52,8 +52,10 @@ push / PR → main
 - 跑 `cargo test --workspace --locked`。
 - 日志 `tee` 到 `rust-test.log`，无论成败都作为 artifact 上传（保留 7 天）。
 
-当前规模：**122 个测试二进制、1210 个用例**，13 个 crate 全在 workspace 里
-（含桌面壳的 177 个用例）。
+当前规模：**14 个 crate 全在 workspace 里**（含桌面壳）。本机跑得动的那部分
+**115 个测试二进制、1294 个用例**全绿；**桌面壳另有 200 出头个用例**，
+本机编不了它（缺 glib-2.0 与 webkit2gtk），由 CI 跑——每次运行的实际总数
+见 `ci/status` 分支的 `ci-status.md`。
 
 ### frontend —— 前端类型检查与测试
 
@@ -64,7 +66,7 @@ push / PR → main
   `npm run test`（`vitest run`）、`npm run build`（`tsc --noEmit && vite build`）。
 - 三份日志都 `tee` 出来上传。
 
-当前规模：**27 个测试文件、230 个用例**全绿，生产构建产物约 349 kB（gzip 106 kB）。
+当前规模：**37 个测试文件、346 个用例**全绿，生产构建产物约 386 kB（gzip 116 kB）。
 
 > `npm run build` 本身已经含 `tsc --noEmit`，所以 `typecheck` 那一步等于跑了两遍。
 > 多花十几秒，不是 bug。
@@ -214,7 +216,8 @@ npm run desktop:build -- --ci --bundles deb
    WebView 的差异。
 3. **rustfmt 没有门禁。** 仓库当前写法与 rustfmt 有 633 处出入（CI 实测），lint job 只报告不拦截。
    clippy 是门禁，fmt 不是。
-4. **没有覆盖率统计。** 1210 个 Rust 用例不少，但没人知道哪块没盖到。
+4. **没有覆盖率统计。** 1294 个 Rust 用例（还不算桌面壳那 200 出头个）不少，
+   但没人知道哪块没盖到。
 5. **守卫脚本自己没有测试。** `tools/check-docs-consistency.py` 有 1400 多行 Python，
    是仓库里最复杂的单个文件，本身零测试。它一旦有 bug，可能变成"永远通过"的假守卫。
 6. **没有端到端测试。** 前端测的是 service 层和部分页面，没有真正驱动 Tauri 窗口的测试。

@@ -289,7 +289,7 @@ cd apps/desktop && npm run typecheck && npm run build
 # 2. 前端测试
 npm run test
 
-# 3. Rust 全量测试与静态检查
+# 3. Rust 全量测试与静态检查（工具链跟 CI 一样：默认的 stable）
 cd ../.. && cargo test --workspace --no-fail-fast && cargo clippy --workspace --all-targets
 
 # 4. 文档契约守卫
@@ -310,8 +310,13 @@ git fetch origin 'refs/heads/ci/status:refs/remotes/origin/ci/status'
 git show origin/ci/status:ci-status.md | head -13
 ```
 
-CI 跑三道：Rust 测试 / 前端 typecheck+vitest+build / 文档守卫。
-`cargo clippy` 目前只在本地跑，没进 CI——所以本地必须自己过。
+CI 跑六道检查：Rust 测试 / 前端 typecheck+vitest+build / 文档守卫 /
+**静态检查（clippy 门禁 + rustfmt 报告）** / **依赖审计** /
+**桌面安装包打包（Linux 的 .deb）**。
+
+**clippy 进了 CI 当门禁**（`-D warnings`），跟本地跑的是同一个工具链
+（`stable`）——本地过了它才可能过。每道 job 跑什么、覆盖多大、
+已知缺口在哪，见 [`docs/ci.md`](docs/ci.md)。
 
 ## 7.2 改已经推出去的提交
 
