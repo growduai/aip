@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`022fdea2a0a001b9a70b523bdf71b05dadbf5828`
+- 提交：`d8551d67983cef8cb33e053aeb80d41e652a287b`
 - 分支：`main`
-- 运行：47472461077（第 1 次尝试）
-- 时间：2026-12-05T03:20:34Z
+- 运行：47473447657（第 1 次尝试）
+- 时间：2026-12-05T03:30:41Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -145,8 +145,8 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 9 tests
 test 保存步骤会推进当前步骤并落库 ... ok
 test 保存步骤要求步骤属于该任务 ... ok
-test 创建任务会落库 ... ok
 test 取消任务会记下取消状态 ... ok
+test 创建任务会落库 ... ok
 test 推进状态会落库 ... ok
 test 暂停任务会记下暂停状态 ... ok
 test 运行时错误能透出仓储失败 ... ok
@@ -161,14 +161,14 @@ running 12 tests
 test 失败的步骤要重试 ... ok
 test 完成的步骤之后从下一步继续 ... ok
 test 已结束的任务不需要恢复 ... ok
-test 执行中且有幂等键的步骤要重试 ... ok
 test 待执行的步骤从该步继续 ... ok
+test 执行中且有幂等键的步骤要重试 ... ok
 test 执行中且没有幂等键的步骤要人工处理 ... ok
 test 扫描只找可恢复的任务 ... ok
 test 扫描只看当前数字人的任务 ... ok
 test 扫描给出每个任务的恢复决策 ... ok
-test 没有步骤时从当前步骤继续 ... ok
 test 找不到当前步骤时退回最后一步 ... ok
+test 没有步骤时从当前步骤继续 ... ok
 test 跳过的步骤之后从下一步继续 ... ok
 
 test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -177,7 +177,7 @@ test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 0 tests
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 [1m[92m   Doc-tests[0m vp_agent_runtime
 
@@ -289,7 +289,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-joj3DMJI.css  [39m[1m[2m 31.02 kB[22m[1m[22m[2m │ gzip:   5.11 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-Cfm5llVm.js   [39m[1m[2m382.47 kB[22m[1m[22m[2m │ gzip: 115.51 kB[22m
-[32m✓ built in 1.70s[39m
+[32m✓ built in 1.62s[39m
 ```
 
 ## vitest.log
@@ -402,17 +402,17 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 230[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 197[2mms[22m[39m
  [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
  [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
  [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m34 passed[39m[22m[90m (34)[39m
 [2m      Tests [22m [1m[32m318 passed[39m[22m[90m (318)[39m
-[2m   Start at [22m 03:18:18
-[2m   Duration [22m 34.37s[2m (transform 898ms, setup 1.41s, collect 3.35s, tests 11.35s, environment 11.28s, prepare 2.78s)[22m
+[2m   Start at [22m 03:28:49
+[2m   Duration [22m 29.62s[2m (transform 799ms, setup 1.14s, collect 2.89s, tests 10.06s, environment 9.04s, prepare 2.59s)[22m
 
 ```
 
