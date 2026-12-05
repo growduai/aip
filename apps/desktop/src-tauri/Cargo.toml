@@ -15,7 +15,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# **协议特性要跟配置对得上**：`tauri.conf.json` 里开了
+# `app.security.assetProtocol`（视频产物要靠它预览），而 tauri 的构建脚本
+# 会拿配置的允许清单跟启用的特性对照，对不上就直接拒绝编译。
+# 少这个特性，资产协议在配置里也用不了。
+tauri = { version = "2", features = ["protocol-asset"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 vp-application = { workspace = true }

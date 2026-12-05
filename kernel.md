@@ -1843,6 +1843,27 @@ persona-draft-saved         persona-evaluation-completed
 
 ---
 
+## 9.3 资产协议（本地文件预览）
+
+桌面端要把本地文件（视频、音频、图片）交给前端的播放器，只能走 Tauri 的
+资产协议：`asset://` 地址。前端用 `convertFileSrc` 把文件路径转成这个地址，
+后端由 Tauri 自己读文件，**不让前端碰文件系统**。
+
+**协议要两侧同时具备，缺一不可：**
+
+| 位置 | 要什么 | 少了会怎样 |
+|---|---|---|
+| `apps/desktop/src-tauri/tauri.conf.json` | `app.security.assetProtocol.enable = true`，且 `scope` 覆盖文件所在目录 | 前端拿不到 `asset://` 地址，播放器是空的 |
+| `apps/desktop/src-tauri/Cargo.toml` | `tauri` 依赖启用 `protocol-asset` 特性 | **桌面壳编译不过**：Tauri 的构建脚本拿配置的允许清单跟启用的特性对照，对不上就拒绝编译 |
+
+scope 用 Tauri 的路径变量写（`$APPDATA/**` 这类），不写死绝对路径——
+写死了就绑死在某台机器上，别的机器上文件取不到。
+
+**「配置开了但特性没开」是编译期错误**：改配置的时候要一起改 `Cargo.toml`，
+不然要等到构建壳的时候才发现。桌面壳的构建脚本在编译期就会拒绝这种组合。
+
+---
+
 # 10. UI 架构调整建议
 
 UI 细节以 `ui.md` 为准，本节只规定 UI 与后端的边界。

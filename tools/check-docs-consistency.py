@@ -4132,6 +4132,7 @@ def main() -> int:
         check_skill_permission_backfill_contract(root, files, rep)
         check_skill_seeding_order_contract(root, files, rep)
         check_creation_skill_workflow_contract(root, files, rep)
+        check_asset_protocol_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -4603,6 +4604,76 @@ def check_creation_skill_workflow_contract(root: Path, files: dict[str, str], re
         代码里的工具 == 表里的工具,
         "规范与代码: §4.2 的表与 creation 的工作流逐项一致",
         f"表里是 {表里的工具}，代码里是 {代码里的工具}",
+    )
+
+
+def check_asset_protocol_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """资产协议：配置、特性、规范，三处得对得上。
+
+    **这是编译期的一道坎，不是运行时**：Tauri 的构建脚本拿
+    `tauri.conf.json` 里的允许清单跟 `Cargo.toml` 里启用的特性对照，
+    对不上就拒绝编译桌面壳。配置开了资产协议、特性没开，
+    整个壳编不出来——本地编壳不方便的时候，只能到 CI 上才炸。
+
+    所以这里把两边的对照写成守卫：改了一边忘了另一边，守卫先红。
+    """
+    print("\n[74] 资产协议：配置与特性对得上")
+
+    正文 = section_body(files[KERNEL], "## 9.3 资产协议", "# 10. UI 架构调整建议")
+    rep.check(
+        正文.strip() != "",
+        "规范: kernel.md §9.3 写了资产协议这一节",
+        "本地文件怎么交给前端播放，得有个说法",
+    )
+    rep.check(
+        "protocol-asset" in 正文,
+        "规范: §9.3 写明 Cargo.toml 要开 protocol-asset 特性",
+        "只写配置不提特性，下一个改配置的人会照着改漏",
+    )
+    rep.check(
+        "assetProtocol" in 正文 and "scope" in 正文,
+        "规范: §9.3 写明配置里要开 assetProtocol 并给 scope",
+    )
+
+    壳 = root / "apps" / "desktop" / "src-tauri"
+    配置路径 = 壳 / "tauri.conf.json"
+    if not 配置路径.exists():
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/tauri.conf.json")
+        return
+    try:
+        配置 = json.loads(配置路径.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as 错:
+        rep.check(False, "代码: tauri.conf.json 是合法的 JSON", str(错))
+        return
+    协议 = 配置.get("app", {}).get("security", {}).get("assetProtocol", {})
+    rep.check(
+        协议.get("enable") is True,
+        "代码: tauri.conf.json 的 assetProtocol 是开着的",
+        "协议不开，前端就没有 asset:// 地址可用",
+    )
+    rep.check(
+        bool(协议.get("scope")),
+        "代码: tauri.conf.json 的 assetProtocol.scope 不是空的",
+        "scope 空着等于什么都没放行",
+    )
+
+    清单路径 = 壳 / "Cargo.toml"
+    if not 清单路径.exists():
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/Cargo.toml")
+        return
+    清单 = 清单路径.read_text(encoding="utf-8")
+    依赖 = re.search(r'(?m)^tauri\s*=\s*\{[^}]*\}', 清单)
+    rep.check(
+        依赖 is not None,
+        "代码: Cargo.toml 里有 tauri 依赖",
+    )
+    if 依赖 is None:
+        return
+    rep.check(
+        "protocol-asset" in 依赖.group(0),
+        "代码: Cargo.toml 的 tauri 依赖开着 protocol-asset 特性",
+        "配置开了协议、特性没开，桌面壳在编译期就编不过"
+        "（Tauri 的构建脚本会拿配置的允许清单对照启用的特性）",
     )
 
 

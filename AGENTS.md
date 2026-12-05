@@ -140,6 +140,7 @@ UI → Application → Domain + Runtime → Infrastructure
 | `apps/desktop/src/pages/main/CreationFlow.tsx` | 创作流时间线：三步画在**对话流区域**里（不新增区域），失败那一步能单独重跑 |
 | `apps/desktop/src/components/panels/IdentityDoctorPanel.tsx` | 形象体检面板：**直接显示 `aim doctor` 的报告**，不另编一套体检口径 |
 | `apps/desktop/src/app/markdown.tsx` | `渲染正文` 是通用 Markdown 入口（解析 + 渲染），`渲染手册` 是它底下那层 |
+| `apps/desktop/src-tauri/Cargo.toml` | 桌面壳启了 `tauri` 的 `protocol-asset` 特性：**配置里开了资产协议，特性就得跟着开**，两边对不上桌面壳在编译期就编不过（`kernel.md` §9.3，守卫 `check_asset_protocol_contract` §74） |
 
 还有一条**已知的边界**（不是 bug，是刻意留的）：
 
@@ -182,7 +183,7 @@ UI → Application → Domain + Runtime → Infrastructure
 
 改了 `kernel.md` / `ui.md` / schema，就要有对应的实现；
 改了实现，就要有对应的规范。文档一致性守卫
-（`tools/check-docs-consistency.py`，当前 **765 项检查**）两头都查。
+（`tools/check-docs-consistency.py`，当前 **772 项检查**）两头都查。
 
 **「文档先写、实现后补」分两条提交**——只要其中一条还在树上，守卫就会红。
 
@@ -330,12 +331,12 @@ git commit -C <原提交>        # 保留原提交信息
 | 坑 | 表现 | 怎么办 |
 |---|---|---|
 | **`python3` 是 3.6** | `python3 tools/check-docs-consistency.py --cross` 报 `SyntaxError: future feature annotations is not defined` | 用 `python3.11`（`/home/dys/.local/bin/python3.11`）。守卫用了 `from __future__ import annotations`，需要 3.7+ |
-| **`cargo` 不在 PATH** | `cargo: command not found` | 工具链装在 `~/.cargo/bin`，先 `export PATH="$HOME/.cargo/bin:$PATH"`。另外桌面壳在本机**编不过**（缺 glib-2.0 ≥ 2.70 与 webkit2gtk-4.1），Rust 侧要连壳一起验，得在有桌面依赖的机器上跑 |
+| **`cargo` 不在 PATH** | `cargo: command not found` | 工具链装在 `~/.cargo/bin`，先 `export PATH="$HOME/.cargo/bin:$PATH"`。另外桌面壳在本机**编不过**（缺 glib-2.0 ≥ 2.70 与 webkit2gtk-4.1），Rust 侧要连壳一起验，得在有桌面依赖的机器上跑。**桌面壳的编译期错误本机看不见**，只在 CI 上炸——改壳的依赖或配置时，把「配置与特性对不对得上」这类事写成守卫，别指望本地编译能发现 |
 | **`node_modules` 没装** | `npm run test` 报找不到 vitest | 先 `cd apps/desktop && npm ci`（约 1–2 分钟，registry 可达） |
 | 装依赖会改 `package-lock.json` | `git status` 里冒出来 | `npm ci` 不会改它；若真改了，别带进提交 |
 | **引擎仓的脚本要额外的包** | 跑 aid 的 `validate-tree.py` 报 `ModuleNotFoundError: No module named 'yaml'`；跑 aiv 的 `pyv.cli` 报 `No module named 'numpy'`（`pyv/cli.py` 的 `main()` 开头就 `from pyv import bgm`） | 那两个包**装不进 `/home/dys/.local/bin/python3.11`**（uv 管的，装了报 externally managed）。用 `VP_PYTHON` 指到一个装好了的解释器——本机已备好 `~/.local/share/vp-engine-venv/bin/python`（3.11 + PyYAML + numpy）。**缺包时报错会带上引擎的 stderr**，看那句 `ModuleNotFoundError` 就知道缺哪个 |
 
-**已知的环境偏差**：`python3.11` 跑守卫是 **765 项全通过**，
+**已知的环境偏差**：`python3.11` 跑守卫是 **772 项全通过**，
 `npm run typecheck` 干净、`npm run test` **37 个测试文件 / 346 个用例全过**。
 
 ---
