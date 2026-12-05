@@ -7,6 +7,7 @@
 pub mod backup;
 pub mod chat;
 pub mod commands;
+pub mod creation;
 pub mod credentials;
 pub mod diagnostics;
 pub mod events;
@@ -27,7 +28,7 @@ pub mod studio;
 pub mod task;
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
 use vp_provider::adapter::ModelAdapter;
@@ -121,7 +122,10 @@ pub struct AppState {
     /// 配了真实供应方（`provider::选文本供应方`）就用真的，
     /// 没配就还是本地 mock。分开两个供应方，产物溯源里的
     /// 「用了哪个供应方」才不是假的（`kernel.md` §2.3.3）。
-    pub text_provider: Box<dyn ModelAdapter>,
+    ///
+    /// **是 `Arc` 不是 `Box`**：创作的后台线程要自己一份
+    /// （`ModelAdapter: Send + Sync`，`Arc` 也就 `Send + Sync`）。
+    pub text_provider: Arc<dyn ModelAdapter>,
     /// 重排器：把召回的候选重新排一遍。
     ///
     /// **默认没有**：重排要调模型，每次检索多一次调用。
@@ -236,7 +240,7 @@ impl AppState {
             approvals: Mutex::new(OwnedApprovalRepository::open(&db_path)?),
             releases: Mutex::new(OwnedReleaseRepository::open(&db_path)?),
             provider: MockProvider::new(),
-            text_provider: provider::选文本供应方从(&settings, &环境, &凭据),
+            text_provider: Arc::from(provider::选文本供应方从(&settings, &环境, &凭据)),
             embedding: provider::选嵌入模型(&环境, &凭据),
             rerank: provider::选重排器(&settings, &环境, &凭据),
             assets_dir: 产物目录(root),
@@ -395,12 +399,44 @@ pub fn run() {
             skill::toggle_skill,
             skill::list_skill_versions,
             help::read_user_guide,
+            creation::start_creation_task,
+            creation::rerun_creation_step,
+            creation::creation_identity_doctor,
         ])
         .setup(|app| {
             // 一个应用实例对应一个独立的数据目录（kernel.md §11）。
             let root = app.path().app_data_dir()?;
             let mut state = AppState::open(&root, DEFAULT_PERSON_NAME)
                 .map_err(|错误| format!("v-people 启动失败：{错误}"))?;
+            // 上次没跑完的创作任务收尾成失败：应用被关掉时后台线程就没了，
+            // 任务不能永远停在「执行中」（`kernel.md` §2.6.3）。
+            // 收尾在句柄到手之后——它要往事件里报一句。
+            {
+                let 任务仓储 = state
+                    .tasks
+                    .lock()
+                    .map_err(|错误| format!("v-people 启动失败：{错误}"))?;
+                match vp_application::services::creation::收尾没跑完的创作任务(
+                    &*任务仓储,
+                    &state.instance.person_id,
+                ) {
+                    Ok(0) => {}
+                    Ok(收尾数) => {
+                        let _ = vp_storage::diagnostics::write_log(
+                            &root,
+                            "warn",
+                            &format!("收尾了 {收尾数} 个没跑完的创作任务"),
+                        );
+                    }
+                    Err(错误) => {
+                        let _ = vp_storage::diagnostics::write_log(
+                            &root,
+                            "warn",
+                            &format!("收尾没跑完的创作任务失败：{错误}"),
+                        );
+                    }
+                }
+            }
             // 句柄到手了，事件才发得出去：之前挂的是静默的。
             state.events = Box::new(events::Tauri事件发布器::new(app.handle().clone()));
             app.manage(state);

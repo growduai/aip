@@ -1,9 +1,11 @@
 //! 三步流水线的编排：任务、步骤、产物、状态。
 
-use vp_application::services::creation::{创作仓储组, 创作服务, 通道组};
+use vp_application::services::creation::{
+    收尾没跑完的创作任务, 创作仓储组, 创作服务, 通道组,
+};
 use vp_domain::persona::{Identity, PersonaContract, PersonaRelease, Stance, Taste, Tone};
 use vp_domain::ports::*;
-use vp_domain::task::{StepStatus, TaskStatus};
+use vp_domain::task::{StepStatus, Task, TaskStatus};
 use vp_executor_runtime::{执行通道, 通道错误};
 use vp_provider::MockProvider;
 use vp_storage::repository::{
@@ -371,4 +373,43 @@ fn 跑完了的任务不许重跑() {
         .重跑步骤("p1", &任务标识, 2)
         .expect_err("跑完的任务不许重跑");
     assert!(错.to_string().contains("completed"), "{err}", err = 错);
+}
+
+#[test]
+fn 后台任务被杀后任务落终态() {
+    // **应用被关掉，后台线程就没了**：任务却还记着「执行中」。
+    // 启动时得把这些任务收尾成 `failed`，用户看得见、能单独重跑。
+    let (仓储, 目录) = 造仓储();
+    种数字人(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组(false),
+        目录.path().join("作品"),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+
+    // 模拟「应用被关掉」：任务停在 running，线程没了。
+    let mut 任务 = 仓储.任务仓储().load_task(&任务标识).unwrap().unwrap();
+    任务.status = TaskStatus::Running;
+    仓储.任务仓储().save_task(&任务).unwrap();
+
+    // 聊天任务也在 running：收尾只管创作任务，别把聊天任务也拉下水。
+    let mut 聊天 = Task::new("p1", "chat-001".to_string(), "chat").expect("造聊天任务");
+    聊天.status = TaskStatus::Running;
+    仓储.任务仓储().save_task(&聊天).unwrap();
+
+    let 收尾 = 收尾没跑完的创作任务(仓储.任务仓储(), "p1").expect("收尾");
+    assert_eq!(收尾, 1, "只收创作任务：{收尾}");
+
+    let 任务 = 仓储.任务仓储().load_task(&任务标识).unwrap().unwrap();
+    assert_eq!(任务.status, TaskStatus::Failed);
+    assert!(
+        任务.error.clone().unwrap_or_default().contains("没跑完"),
+        "要说清为什么没跑完：{任务:?}"
+    );
+    // 聊天任务不受影响。
+    let 聊天 = 仓储.任务仓储().load_task("chat-001").unwrap().unwrap();
+    assert_eq!(聊天.status, TaskStatus::Running, "聊天任务不许被收尾");
 }

@@ -7,6 +7,7 @@
 #![allow(dead_code)]
 
 use std::path::Path;
+use std::sync::Arc;
 
 use v_people_desktop_lib::persona::{publish_persona_of, save_persona_draft_of};
 use v_people_desktop_lib::AppState;
@@ -18,7 +19,7 @@ use vp_provider::{LocalEmbedding, MockProvider};
 /// **测试不该被开发者本机的凭据文件带着跑**：真去调远程接口，
 /// 余额不足就红，余额够就飘。各测试文件自建状态时也要过这一道。
 pub fn 本地化(mut state: AppState) -> AppState {
-    state.text_provider = Box::new(MockProvider::new());
+    state.text_provider = Arc::new(MockProvider::new());
     state.embedding = Box::new(LocalEmbedding::new());
     state
 }

@@ -10,6 +10,8 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use v_people_desktop_lib::chat::{create_conversation_of, send_message_of};
 use v_people_desktop_lib::credentials::凭据;
 use v_people_desktop_lib::provider::{环境取值, 选文本供应方从, MINIMAX_PROVIDER_ID};
@@ -224,7 +226,7 @@ fn 真实供应方的回答会进对话与产物() {
         r#"{"content":[{"type":"text","text":"这是真供应方的回答"}],"model":"MiniMax-M3.1-Flash",
              "usage":{"input_tokens":5,"output_tokens":9}}"#,
     );
-    state.text_provider = Box::new(
+    state.text_provider = Arc::new(
         MiniMaxProvider::new(&地址, "sk-test", "MiniMax-M3.1-Flash").expect("建供应方"),
     );
 
@@ -355,7 +357,7 @@ fn openai形状的回答也会进对话() {
              "choices":[{"index":0,"message":{"role":"assistant","content":"公开平台形状的回答"},"finish_reason":"stop"}],
              "usage":{"prompt_tokens":8,"completion_tokens":4}}"#,
     );
-    state.text_provider = Box::new(
+    state.text_provider = Arc::new(
         MiniMaxProvider::with_shape(
             &地址,
             "sk-test",

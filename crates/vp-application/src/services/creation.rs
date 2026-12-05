@@ -247,11 +247,7 @@ impl<'a> 创作服务<'a> {
         任务标识: &str,
         步序: i64,
     ) -> Result<(), 创作错误> {
-        if 步序 < 0 || 步序 >= 三步.len() as i64 {
-            return Err(创作错误::任务(format!(
-                "没有第 {步序} 步（这条流水线一共三步）"
-            )));
-        }
+        校重跑请求(任务标识, 步序).map_err(创作错误::任务)?;
         let 步序 = 步序 as usize;
 
         let mut 任务 = self.载任务(任务标识)?;
@@ -558,6 +554,23 @@ impl<'a> 创作服务<'a> {
     }
 }
 
+/// 校看重跑请求：任务标识不能空，步序得在这条流水线之内。
+///
+/// **为什么单独拆出来**：界面点「重跑」要**当场**知道这个步序有没有。
+/// 重跑是在后台线程里跑的，线程里的错界面只能从任务里看——
+/// 按钮点了没反应是最糟的一种（`kernel.md` §9.1：说的话要有后台依据）。
+///
+/// **规矩住在这儿，不在壳里**：壳只做装配（`kernel.md` §9）。
+pub fn 校重跑请求(任务标识: &str, 步序: i64) -> Result<(), String> {
+    if 任务标识.trim().is_empty() {
+        return Err("没说要重跑哪一条任务".to_string());
+    }
+    if 步序 < 0 || 步序 >= 三步.len() as i64 {
+        return Err(format!("没有第 {步序} 步（这条流水线一共三步）"));
+    }
+    Ok(())
+}
+
 /// 在后台线程里跑三步。
 ///
 /// **线程内部自己造仓储**——端口 trait 一个 `Send`/`Sync` 都没有，
@@ -583,13 +596,70 @@ where
     F: FnOnce() -> Result<T, String> + Send + 'static,
     T: 创作仓储组 + 'static,
 {
+    起后台线程跑(作品目录, 模型, 造仓储, 造通道, move |服务| {
+        服务.跑三步(&person_id, &任务标识, &请求)
+    })
+}
+
+/// 在后台线程里跑一件事。
+///
+/// **线程内部自己造仓储**——端口 trait 一个 `Send`/`Sync` 都没有，
+/// 主线程的仓储借不进去（`vp-storage` 是 dev-dependency，
+/// 应用层造不出仓储来）。`造仓储` 由组合根给。
+///
+/// `干活` 拿到服务自己跑：跑三步与重跑某一步都走它。
+///
+/// **服务借给 `干活` 的那一下，借的是服务自己的 `'a`**：
+/// 跑三步要从服务里借通道，通道得活到调用结束。
+pub fn 起后台线程跑<T, F, W>(
+    作品目录: PathBuf,
+    模型: Arc<dyn ModelAdapter>,
+    造仓储: F,
+    造通道: impl FnOnce() -> 通道组 + Send + 'static,
+    干活: W,
+) -> std::thread::JoinHandle<Result<(), String>>
+where
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+    T: 创作仓储组 + 'static,
+    W: for<'x> FnOnce(&'x 创作服务<'x>) -> Result<(), 创作错误> + Send + 'static,
+{
     std::thread::spawn(move || {
         let 仓储 = 造仓储()?;
         let 服务 = 创作服务::new(&仓储, 造通道(), 作品目录, &*模型);
-        服务
-            .跑三步(&person_id, &任务标识, &请求)
-            .map_err(|错| 错.to_string())
+        干活(&服务).map_err(|错| 错.to_string())
     })
+}
+
+/// 启动时把上次没跑完的创作任务收尾。
+///
+/// **不能永远停在 `running`**：应用被关掉时后台线程就没了，
+/// 任务却还记着「执行中」。启动时扫一遍，把这种任务落成 `failed`
+/// 并写清楚原因——用户看得见、能单独重跑。
+///
+/// **只收创作任务**：聊天任务停在 `running` 有别的收尾办法，
+/// 这里不越界。
+///
+/// **走状态机**（`running → failed` 是合法的一条，`kernel.md` §2.6.1）：
+/// 直接改 `status` 会让数据库里的状态与状态图对不上。
+pub fn 收尾没跑完的创作任务(
+    仓储: &dyn TaskRepository,
+    person_id: &str,
+) -> Result<usize, RepositoryError> {
+    let 任务们 = 仓储.list_tasks(person_id, &[TaskStatus::Running])?;
+    let mut 收尾数 = 0;
+    for 任务 in 任务们 {
+        if 任务.task_type != "creation" {
+            continue;
+        }
+        let mut 任务 = 任务;
+        任务.record_error("应用在运行中被关掉，这一步没跑完。可以单独重跑。");
+        任务
+            .transition_to(TaskStatus::Failed)
+            .map_err(|错| RepositoryError::Storage(format!("任务状态转移失败：{错}")))?;
+        仓储.save_task(&任务)?;
+        收尾数 += 1;
+    }
+    Ok(收尾数)
 }
 
 /// 把任务推到 `running`。
@@ -655,6 +725,51 @@ fn 产物路径(步: &步子, 输出: &serde_json::Value, 作品目录: &Path) -
     }
 }
 
+/// 拼写母稿通道的人格提示：人格契约 + 形象契约。
+///
+/// **写母稿是「这个人在写」**：提示里得有「他是谁」与「他长什么样」。
+/// 人格契约那一份由 `vp_agent_runtime::system_prompt` 拼，
+/// 形象契约那一份从作品目录的 `model.json` 读。
+///
+/// **形象契约读不出来不是错误**：写母稿这一步不需要形象，
+/// 要形象的是成片那一步（aiv 的立绘贴片）。
+/// 读不出来就只用人格那一份——不为一个用不上的东西卡住整条流水线。
+pub fn 母稿人格提示(人格: &PersonaRuntimeContext, 作品目录: &Path) -> String {
+    let mut 段落 = vec![system_prompt(人格)];
+    if let Some(形象) = 形象段落(作品目录) {
+        段落.push(形象);
+    }
+    段落.join("\n\n")
+}
+
+/// 形象契约那一段提示。
+///
+/// **只取认得出的几项**：名字、定位、受众、禁忌、声音。
+/// 剩下的（品牌色、素材位置）是给引擎看的，不是给写字的人看的。
+fn 形象段落(作品目录: &Path) -> Option<String> {
+    let 文本 = std::fs::read_to_string(作品目录.join("model.json")).ok()?;
+    let 契约 = 身份契约::from_json(&文本).ok()?;
+    let mut 行: Vec<String> = Vec::new();
+    let 加 = |行: &mut Vec<String>, 标签: &str, 值: &str| {
+        let 值 = 值.trim();
+        if !值.is_empty() {
+            行.push(format!("{标签}：{值}"));
+        }
+    };
+    加(&mut 行, "名字", &契约.identity.name);
+    加(&mut 行, "定位", &契约.identity.positioning);
+    加(&mut 行, "受众", &契约.identity.audience);
+    if !契约.identity.taboos.is_empty() {
+        加(&mut 行, "禁忌", &契约.identity.taboos.join("、"));
+    }
+    加(&mut 行, "声音", &契约.voice.voice_name);
+    if 行.is_empty() {
+        None
+    } else {
+        Some(format!("形象：\n{}", 行.join("\n")))
+    }
+}
+
 /// 身份契约的版本：内容变了版本就变。
 ///
 /// **文件不在或读不了就留 `None`**：不留空字符串——
@@ -670,4 +785,97 @@ fn 最近一次完成的输出(行: &[TaskStep], 名字: &str) -> Option<String>
         .filter(|行| 行.name == 名字 && 行.status == StepStatus::Completed)
         .max_by_key(|行| 行.seq)
         .and_then(|行| 行.output.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 造一个只有身份标识的契约。
+    fn 契约(名字: &str) -> 身份契约 {
+        let mut 契约 = 身份契约::default();
+        契约.identity.name = 名字.to_string();
+        契约.identity.positioning = "写技术文的".to_string();
+        契约.voice.voice_name = "沉稳男声".to_string();
+        契约
+    }
+
+    #[test]
+    fn 形象契约在时提示里有它() {
+        let 目录 = tempfile::tempdir().expect("临时目录");
+        let 路径 = 目录.path().join("model.json");
+        std::fs::write(&路径, 契约("老王").to_json().expect("序列化")).expect("写契约");
+
+        let 提示 = 形象段落(目录.path()).expect("形象那一段");
+
+        assert!(提示.contains("老王"), "{提示}");
+        assert!(提示.contains("写技术文的"), "{提示}");
+        assert!(提示.contains("沉稳男声"), "{提示}");
+    }
+
+    #[test]
+    fn 契约不在时没有形象那一段() {
+        // **读不出来不是错误**：写母稿不需要形象，
+        // 为一个用不上的东西卡住整条流水线才是糟的。
+        let 目录 = tempfile::tempdir().expect("临时目录");
+        assert!(形象段落(目录.path()).is_none());
+    }
+
+    /// 造一个人格上下文。
+    fn 人格上下文() -> PersonaRuntimeContext {
+        PersonaRuntimeContext {
+            persona_id: "p1".to_string(),
+            persona_release_id: "r1".to_string(),
+            contract: vp_domain::persona::PersonaContract {
+                schema_version: "1.0".to_string(),
+                person_id: "p1".to_string(),
+                identity: vp_domain::persona::Identity {
+                    display_name: "老王".to_string(),
+                    positioning: "写技术文的".to_string(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            loaded_fields: vp_persona_runtime::policy::ALWAYS_LOADED.to_vec(),
+            redlines: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn 母稿提示里有人格也有形象() {
+        // **两样都要在**：提示里没有「他是谁」，
+        // 母稿就只是个没有出处的文章。
+        let 目录 = tempfile::tempdir().expect("临时目录");
+        std::fs::write(
+            目录.path().join("model.json"),
+            契约("老王").to_json().expect("序列化"),
+        )
+        .expect("写契约");
+
+        let 提示 = 母稿人格提示(&人格上下文(), 目录.path());
+
+        assert!(提示.contains("你是 老王"), "人格那一份要在：{提示}");
+        assert!(提示.contains("形象："), "形象那一份要在：{提示}");
+    }
+
+    #[test]
+    fn 没有形象契约时母稿提示里还是有人格() {
+        // **少一份不该少两份**：形象读不出来时，
+        // 人格那一份照样在（不然整条流水线就停了）。
+        let 目录 = tempfile::tempdir().expect("临时目录");
+
+        let 提示 = 母稿人格提示(&人格上下文(), 目录.path());
+
+        assert!(提示.contains("你是 老王"), "人格那一份要在：{提示}");
+        assert!(!提示.contains("形象："), "没有契约就不该有形象那一段：{提示}");
+    }
+
+    #[test]
+    fn 重跑请求要任务标识也要步序() {
+        assert!(校重跑请求("t-1", 0).is_ok());
+        assert!(校重跑请求("t-1", 2).is_ok());
+        assert!(校重跑请求("  ", 0).is_err(), "空任务标识要被拒");
+        assert!(校重跑请求("t-1", 3).is_err(), "越界的步序要被拒");
+        assert!(校重跑请求("t-1", -1).is_err(), "负的步序要被拒");
+    }
 }
