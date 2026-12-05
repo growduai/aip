@@ -128,7 +128,8 @@ npm --prefix apps/desktop run tauri:dev
 git worktree add --detach /tmp/验这条 <这条提交>
 cd /tmp/验这条 && cargo test --workspace --no-fail-fast && \
   cd apps/desktop && npm run test && \
-  cd ../.. && python3 tools/check-docs-consistency.py --cross
+  cd ../.. && python3.11 tools/check-docs-consistency.py --cross && \
+  python3.11 tools/test_check_docs_consistency.py
 ```
 
 **整棵工作树绿，不等于这条提交绿**——它可能引用了下一条才引入的文件。
@@ -218,8 +219,9 @@ npm run test
 # 3. Rust 全量测试与静态检查
 cd ../.. && cargo test --workspace --no-fail-fast && cargo clippy --workspace --all-targets
 
-# 4. 文档契约守卫
-python3 tools/check-docs-consistency.py --cross
+# 4. 文档契约守卫 + 守卫自己的测试
+python3.11 tools/check-docs-consistency.py --cross
+python3.11 tools/test_check_docs_consistency.py
 ```
 
 **clippy 必须是 0 警告**——仓库没有 `#[allow]` 压警告的惯例。
@@ -232,6 +234,23 @@ python3 tools/check-docs-consistency.py --cross
 多跑一遍**反向验证**：把缺陷注进去，确认它真的红。
 本仓库的验证脚本放在 `~/cwork/tools/reverse_verify_p*.py`（本机），
 每个新守卫配一个。
+
+**守卫脚本自己也是有测试的**（`tools/test_check_docs_consistency.py`）。
+改动 `tools/check-docs-consistency.py` 之后，除了跑一遍守卫，
+还要跑一遍守卫的测试：
+
+```bash
+python3.11 tools/test_check_docs_consistency.py
+```
+
+它测的不是「文档对不对」，而是**守卫自己**——造一个假的仓库，
+看它该红的时候红不红。守卫有 bug 时，文档守卫会变成「永远通过」的假守卫，
+而这种假守卫从外面看不出来。
+
+> 守卫的第 85 组判据查的是「测试文件还在不在、用例够不够多、
+> 关键用例的名字还在不在」。因为 `python -m unittest discover -s tools`
+> 找不到用例时报的是 `Ran 0 tests` 加一个 `OK`——**绿灯**。
+> 测试文件被删掉，跑测试照样「通过」，所以「跑测试」不等于「有测试」。
 
 ---
 
@@ -251,8 +270,9 @@ git status --short   # 应当没有输出
 
 ## 6.1 上游 CI
 
-推上去之后，CI 会跑三道：Rust 测试 / 前端 typecheck+vitest+build / 文档守卫。
-结果记在 `ci/status` 分支的 `ci-status.md`：
+推上去之后，CI 会跑六道检查：Rust 测试 / 前端 typecheck+vitest+build /
+文档守卫 + 守卫的测试 / 静态检查 / 依赖审计 / 桌面安装包打包，
+外加一道结果汇总。结果记在 `ci/status` 分支的 `ci-status.md`：
 
 ```bash
 git fetch origin 'refs/heads/ci/status:refs/remotes/origin/ci/status'

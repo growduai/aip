@@ -406,7 +406,7 @@ MSVC 工具链）、前后端各自的调试手段，以及常见故障的排查
 |---|---|
 | Rust 测试 | `cargo test --workspace --locked`（含 Tauri 桌面壳） |
 | 前端类型检查与测试 | `npm run typecheck` + `npm run test` + `npm run build` |
-| 文档一致性守卫 | `python tools/check-docs-consistency.py --cross` |
+| 文档一致性守卫 | `python tools/check-docs-consistency.py --cross` + 守卫脚本自己的测试 |
 | 静态检查 | `cargo clippy --workspace --all-targets --locked -- -D warnings`（门禁）+ `cargo fmt --all --check`（只报告，不拦截） |
 | 依赖审计 | `cargo audit` + `npm audit --audit-level=high` |
 | 桌面安装包打包 | `npm run desktop:build -- --ci --bundles deb`，产出 `.deb` 并上传 |
