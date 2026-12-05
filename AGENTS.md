@@ -316,7 +316,8 @@ git fetch origin 'refs/heads/ci/status:refs/remotes/origin/ci/status'
 git show origin/ci/status:ci-status.md | head -13
 ```
 
-CI 跑六道检查：Rust 测试 / 前端 typecheck+vitest+build / 文档守卫 /
+CI 跑六道检查：Rust 测试 / 前端 typecheck+vitest+build /
+文档守卫 + 守卫自己的测试 /
 **静态检查（clippy 门禁 + rustfmt 报告）** / **依赖审计** /
 **桌面安装包打包（Linux 的 .deb）**。
 
