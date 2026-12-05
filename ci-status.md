@@ -1,67 +1,18 @@
 # CI 流水线结果
 
-- 提交：`5b65a86acf876473ea84d9a08a30367e2b04fbb2`
+- 提交：`86743f8088829079e0cdd2c77609abcd75b63ec3`
 - 分支：`main`
-- 运行：47474748499（第 1 次尝试）
-- 时间：2026-12-05T03:45:00Z
+- 运行：47498302194（第 1 次尝试）
+- 时间：2026-12-05T08:18:31Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
-| Rust 测试 | success | cargo test = success |
+| Rust 测试 | failure | cargo test = failure |
 | 前端类型检查与测试 | success | typecheck = success / vitest = success / build = success |
 | 文档一致性守卫 | success | guard = success |
 
 ## docs-guard.log
 ```
-  PASS  后端: 壳注册了 memory::delete_memory
-  PASS  壳: memory.rs 有 delete_memory 命令
-  PASS  壳: memory.rs 有 delete_memory_of 可测函数
-  PASS  命令层: commands/memory.rs 有 删除记忆
-  PASS  前端: services/memory.ts 调了 contract.commands.delete
-  PASS  前端: 有 MemoryItem 类型声明
-  PASS  前端: services/memory.ts 用上了 MemoryItem
-  PASS  规范: kernel.md §9.1 列出了 delete_memory
-  PASS  契约: studio.json 里 getArtifact 指向 get_artifact
-  PASS  后端: 壳注册了 studio::get_artifact
-  PASS  壳: studio.rs 有 get_artifact 命令
-  PASS  壳: studio.rs 有 get_artifact_of 可测函数
-  PASS  命令层: commands/studio.rs 有 读产物详情
-  PASS  前端: services/studio.ts 调了 contract.commands.getArtifact
-  PASS  前端: 有 ArtifactDetail 类型声明
-  PASS  前端: services/studio.ts 用上了 ArtifactDetail
-  PASS  规范: kernel.md §9.1 列出了 get_artifact
-  PASS  契约: settings.json 里 getProviderConfig 指向 get_provider_config
-  PASS  后端: 壳注册了 settings::get_provider_config
-  PASS  壳: settings.rs 有 get_provider_config 命令
-  PASS  壳: settings.rs 有 get_provider_config_of 可测函数
-  PASS  命令层: commands/settings.rs 有 供应方详情
-  PASS  前端: services/settings.ts 调了 contract.commands.getProviderConfig
-  PASS  前端: 有 ProviderConfigDetail 类型声明
-  PASS  前端: services/settings.ts 用上了 ProviderConfigDetail
-  PASS  规范: kernel.md §9.1 列出了 get_provider_config
-  PASS  规范: kernel.md §4.4 写了记忆删除这项职责
-  PASS  规范: kernel.md §4.4 写明删除不物理删行、事件记 deleted
-  PASS  规范: kernel.md §7.5 写明读产物详情给本体、溯源与内容摘要
-  PASS  规范: kernel.md §11.2 写明读供应方配置只给非密信息
-  PASS  代码: ProviderConfigDetail 有 has_api_key_ref 布尔
-  PASS  代码: ProviderConfigDetail 没有 api_key_ref 字段
-
-[63] 事件机制与恢复执行器
-  PASS  规范: kernel.md §9.2 列了 21 个事件名（实际 21 个）
-  PASS  领域: vp-domain 的事件名清单与 kernel.md §9.2 一致
-  PASS  领域: vp-domain 有「全部事件名」清单供守卫核对
-  PASS  契约: contract/events.json 的事件名与 kernel.md §9.2 一致
-  PASS  前端: services/events.ts 从契约文件取事件名
-  PASS  前端: services/events.ts 有订阅与退订
-  PASS  壳: src-tauri/src/events.rs 实现了事件发布口
-  PASS  壳: 事件发布口真的把事件 emit 出去
-  PASS  规范: kernel.md §9.2 写明事件只负责通知
-  PASS  代码: 事件 artifact-created 有地方真的发（事件名::产物已创建）
-  PASS  代码: 事件 persona-draft-saved 有地方真的发（事件名::人格草稿已保存）
-  PASS  代码: 事件 persona-evaluation-completed 有地方真的发（事件名::人格评测已完成）
-  PASS  代码: 事件 task-reviewing 有地方真的发（事件名::任务在复核）
-  PASS  代码: 事件 task-waiting-tool 有地方真的发（事件名::任务在等工具）
-  PASS  代码: 事件 task-created 有地方真的发（事件名::任务已创建）
   PASS  代码: 事件 task-cancelled 有地方真的发（事件名::任务已取消）
   PASS  代码: 事件 task-started 有地方真的发（事件名::任务已启动）
   PASS  代码: 事件 task-failed 有地方真的发（事件名::任务已失败）
@@ -132,131 +83,84 @@
   PASS  代码: 骨架的路径由平台定
   PASS  代码: 骨架写盘落在 skeleton.yaml
 
-OK: 730 项检查全部通过
+[67] 创作通道清单（规范与代码各有一份，得对得上）
+  PASS  规范: §2.9.1 的通道清单里有 draft.write
+  PASS  规范: §2.9.1 里 draft.write 的权限含 write
+  PASS  规范: §2.9.1 的通道清单里有 aid.compile
+  PASS  规范: §2.9.1 里 aid.compile 的权限含 write
+  PASS  规范: §2.9.1 的通道清单里有 aiv.render
+  PASS  规范: §2.9.1 里 aiv.render 的权限含 write
+  PASS  规范: §2.9.1 里 aiv.render 的权限含 execute
+
+[68] 内置工具目录里的三条创作通道
+  PASS  代码: 母稿工具名 就是 draft.write
+  PASS  代码: 内置工具目录里有 draft.write 的权限声明
+  PASS  代码: draft.write 的权限含 write
+  PASS  代码: 图文工具名 就是 aid.compile
+  PASS  代码: 内置工具目录里有 aid.compile 的权限声明
+  PASS  代码: aid.compile 的权限含 write
+  PASS  代码: 成片工具名 就是 aiv.render
+  PASS  代码: 内置工具目录里有 aiv.render 的权限声明
+  PASS  代码: aiv.render 的权限含 write
+  PASS  代码: aiv.render 的权限含 execute
+
+[69] creation 技能的工作流
+  PASS  代码: 内置技能里有 creation
+  PASS  代码: creation 的三步依次是写母稿、图文编译、成片
+
+[70] 作品目录 data/works
+  PASS  规范: kernel.md 的数据目录树里有 works/
+  PASS  规范: docs/user-guide.md 的数据目录树里有 works/
+  PASS  规范: docs/ui-debugging-guide.md 的数据目录树里有 works/
+  PASS  规范: v-people-single-machine-architecture-v1.2.md 的数据目录树里有 works/
+  PASS  代码: bootstrap 里有 WORKS_DIRECTORY 常量
+  PASS  代码: DATA_DIRECTORIES 里有作品目录这一项
+
+[71] 权限补写的语义写准了
+  PASS  规范: §4.6 写了已有技能只在权限为空时补写
+  PASS  规范: §4.6 写明「没有权限（None）」也算空
+  PASS  规范: §4.6 写明空串也算空
+  PASS  规范: §4.6 写明空数组 `[]` 也算空
+  PASS  规范: §4.6 写明解析不出来就不动
+
+[72] 种技能的顺序
+  PASS  代码: 启动时种下内置技能
+  PASS  代码: 启动时种下内置工具
+  PASS  代码: 种技能排在种工具前面
+
+[73] creation 那张表与工作流一致
+  PASS  规范: §4.2 的表里三步依次是那三个工具
+  PASS  规范与代码: §4.2 的表与 creation 的工作流逐项一致
+
+OK: 765 项检查全部通过
 ```
 
 ## rust-test.log
 ```
+[1m[92m    Updating[0m crates.io index
+[1m[92m   Compiling[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
+[1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
+[1m[92m   Compiling[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
+[1m[91merror[0m: failed to run custom build command for `v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)`
+note: To improve backtraces for build dependencies, set the CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG=true environment variable to enable debug information generation.
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Caused by:
+  process didn't exit successfully: `/home/runner/work/v-people/v-people/target/debug/build/v-people-desktop/20de40095dbc2abb/out/build_script_build` (exit status: 1)
+  --- stdout
+  cargo:rerun-if-env-changed=TAURI_CONFIG
+  cargo:rustc-check-cfg=cfg(desktop)
+  cargo:rustc-cfg=desktop
+  cargo:rustc-check-cfg=cfg(mobile)
+  cargo:rerun-if-changed=/home/runner/work/v-people/v-people/apps/desktop/src-tauri/tauri.conf.json
+  cargo:rustc-env=TAURI_ANDROID_PACKAGE_NAME_APP_NAME=vpeople
+  cargo:rustc-env=TAURI_ANDROID_PACKAGE_NAME_PREFIX=cn_growduai
+  cargo:rustc-check-cfg=cfg(dev)
+  cargo:rustc-cfg=dev
 
-[1m[92m     Running[0m tests/task_lifecycle.rs (target/debug/build/vp-task-runtime/ff74293de0689ab9/out/task_lifecycle-ff74293de0689ab9)
-
-running 9 tests
-test 保存步骤会推进当前步骤并落库 ... ok
-test 保存步骤要求步骤属于该任务 ... ok
-test 创建任务会落库 ... ok
-test 取消任务会记下取消状态 ... ok
-test 推进状态会落库 ... ok
-test 暂停任务会记下暂停状态 ... ok
-test 运行时错误能透出仓储失败 ... ok
-test 重试任务会计上重试次数 ... ok
-test 非法转移不改变状态也不落库 ... ok
-
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m     Running[0m tests/task_recovery.rs (target/debug/build/vp-task-runtime/a1aae64979798919/out/task_recovery-a1aae64979798919)
-
-running 12 tests
-test 失败的步骤要重试 ... ok
-test 完成的步骤之后从下一步继续 ... ok
-test 已结束的任务不需要恢复 ... ok
-test 待执行的步骤从该步继续 ... ok
-test 执行中且有幂等键的步骤要重试 ... ok
-test 执行中且没有幂等键的步骤要人工处理 ... ok
-test 扫描只找可恢复的任务 ... ok
-test 扫描只看当前数字人的任务 ... ok
-test 扫描给出每个任务的恢复决策 ... ok
-test 找不到当前步骤时退回最后一步 ... ok
-test 没有步骤时从当前步骤继续 ... ok
-test 跳过的步骤之后从下一步继续 ... ok
-
-test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m   Doc-tests[0m v_people_desktop_lib
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
-
-[1m[92m   Doc-tests[0m vp_agent_runtime
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m   Doc-tests[0m vp_application
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m   Doc-tests[0m vp_common
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m   Doc-tests[0m vp_domain
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m   Doc-tests[0m vp_executor_runtime
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m   Doc-tests[0m vp_expression_runtime
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m   Doc-tests[0m vp_governance_runtime
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m   Doc-tests[0m vp_knowledge_runtime
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m   Doc-tests[0m vp_memory_runtime
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m   Doc-tests[0m vp_persona_runtime
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m   Doc-tests[0m vp_provider
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m   Doc-tests[0m vp_storage
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-[1m[92m   Doc-tests[0m vp_task_runtime
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
+        The `tauri` dependency features on the `Cargo.toml` file does not match the allowlist defined under `tauri.conf.json`.
+        Please run `tauri dev` or `tauri build` or add the `protocol-asset` feature.
+      
+[1m[33mwarning[0m: build failed, waiting for other jobs to finish...
 ```
 
 ## typecheck.log
@@ -275,7 +179,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 [36mvite v6.4.6 [32mbuilding for production...[36m[39m
 transforming...
-[32m✓[39m 108 modules transformed.
+[32m✓[39m 112 modules transformed.
 [33m[esbuild css minify]
 ▲ [WARNING] Unexpected "}" [css-syntax-error]
 
@@ -287,14 +191,13 @@ transforming...
 rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
-[2mdist/[22m[2massets/[22m[35mindex-joj3DMJI.css  [39m[1m[2m 31.02 kB[22m[1m[22m[2m │ gzip:   5.11 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-Cfm5llVm.js   [39m[1m[2m382.47 kB[22m[1m[22m[2m │ gzip: 115.51 kB[22m
-[32m✓ built in 2.47s[39m
+[2mdist/[22m[2massets/[22m[35mindex-1RPvKmbq.css  [39m[1m[2m 32.66 kB[22m[1m[22m[2m │ gzip:   5.30 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-DINg7zi2.js   [39m[1m[2m386.92 kB[22m[1m[22m[2m │ gzip: 116.93 kB[22m
+[32m✓ built in 2.04s[39m
 ```
 
 ## vitest.log
 ```
-
 act(() => {
   /* fire events that update state */
 });
@@ -402,17 +305,18 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 330[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 273[2mms[22m[39m
+ [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
 
-[2m Test Files [22m [1m[32m34 passed[39m[22m[90m (34)[39m
-[2m      Tests [22m [1m[32m318 passed[39m[22m[90m (318)[39m
-[2m   Start at [22m 03:43:05
-[2m   Duration [22m 48.43s[2m (transform 1.20s, setup 2.00s, collect 4.52s, tests 16.65s, environment 15.22s, prepare 4.28s)[22m
+[2m Test Files [22m [1m[32m37 passed[39m[22m[90m (37)[39m
+[2m      Tests [22m [1m[32m346 passed[39m[22m[90m (346)[39m
+[2m   Start at [22m 08:17:27
+[2m   Duration [22m 42.57s[2m (transform 1.11s, setup 1.70s, collect 4.22s, tests 15.16s, environment 12.57s, prepare 3.88s)[22m
 
 ```
 
