@@ -201,6 +201,17 @@ export function 渲染手册(文档: 手册文档): ReactNode {
   );
 }
 
+/**
+ * 渲染一段 Markdown 正文。
+ *
+ * **手册之外的 Markdown 也走这条路**：作品正文、说明文字这些
+ * 都是 Markdown 写的，让它们跟手册用同一套受控子集，界面上的
+ * 排版就一致了——认不出来的写法原样当文字留着，不会悄悄丢掉。
+ */
+export function 渲染正文(markdown: string): ReactNode {
+  return 渲染手册(解析手册(markdown));
+}
+
 /** 渲染一个块。 */
 function 渲染块(当前: 块, 序: number): ReactNode {
   switch (当前.类型) {

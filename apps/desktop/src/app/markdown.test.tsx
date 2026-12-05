@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { 解析手册, 渲染手册, 支持的写法 } from './markdown';
+import { 解析手册, 渲染手册, 渲染正文, 支持的写法 } from './markdown';
 
 /**
  * 手册渲染器的测试。
@@ -125,5 +125,25 @@ describe('手册渲染器', () => {
     };
 
     expect(Object.keys(样本).sort()).toEqual([...支持的写法].sort());
+  });
+});
+
+describe('通用正文渲染器', () => {
+  it('收一段 markdown，渲染出来的与手册那边一样', () => {
+    render(<div>{渲染正文('# 标题\n\n这是一段**粗体**。\n')}</div>);
+
+    expect(screen.getByRole('heading', { level: 1, name: '标题' })).toBeInTheDocument();
+    expect(screen.getByText('粗体').tagName).toBe('STRONG');
+  });
+
+  it('原文里的 HTML 还是当文字，不当标签', () => {
+    render(<div>{渲染正文('这段里有 <script>alert(1)</script>。\n')}</div>);
+
+    expect(screen.getByText(/alert\(1\)/)).toBeInTheDocument();
+    expect(document.querySelector('script')).toBeNull();
+  });
+
+  it('空正文也能渲染，不报错', () => {
+    expect(() => render(<div>{渲染正文('')}</div>)).not.toThrow();
   });
 });

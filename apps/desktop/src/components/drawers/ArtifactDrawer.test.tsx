@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ArtifactDrawerProvider,
@@ -139,6 +139,12 @@ beforeEach(() => {
   });
 });
 
+// `convertFileSrc` 读 `window.__TAURI_INTERNALS__`——浏览器里没有这个对象，
+// 垫上它渲染才不会炸；用完要撤掉，别漏给别的用例。
+afterEach(() => {
+  Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
+});
+
 describe('作品抽屉', () => {
   it('没打开的时候不渲染', () => {
     渲染();
@@ -240,6 +246,69 @@ describe('作品抽屉', () => {
       'src',
       'data:image/png;base64,iVBORw0KGgo=',
     );
+  });
+
+  it('视频产物给一个能播的播放器', async () => {
+    Object.defineProperty(window, '__TAURI_INTERNALS__', {
+      value: { convertFileSrc: (路径: string) => `asset://localhost/${路径}` },
+      configurable: true,
+      writable: true,
+    });
+
+    artifactsMock.mockResolvedValue([
+      产物({
+        artifact_id: 'art-v',
+        modality: 'video',
+        title: '成片',
+        path: '/tmp/a.mp4',
+        mime_type: 'video/mp4',
+      }),
+    ]);
+    // 视频走的是文件路径：`data_base64` 是 `null`。
+    contentMock.mockResolvedValue(
+      内容({
+        artifact_id: 'art-v',
+        modality: 'video',
+        mime_type: 'video/mp4',
+        text: null,
+        data_base64: null,
+      }),
+    );
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '成片' }));
+
+    const 播放器 = await screen.findByLabelText('视频预览');
+    expect(播放器.getAttribute('src')).toContain('a.mp4');
+  });
+
+  it('视频产物没有真路径就不给播放器', async () => {
+    Object.defineProperty(window, '__TAURI_INTERNALS__', {
+      value: { convertFileSrc: (路径: string) => `asset://localhost/${路径}` },
+      configurable: true,
+      writable: true,
+    });
+
+    artifactsMock.mockResolvedValue([
+      产物({ artifact_id: 'art-v', modality: 'video', title: '成片', path: '' }),
+    ]);
+    contentMock.mockResolvedValue(
+      内容({
+        artifact_id: 'art-v',
+        modality: 'video',
+        mime_type: 'video/mp4',
+        text: null,
+        data_base64: null,
+      }),
+    );
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '成片' }));
+
+    // **没有真路径就不渲染播放器**：拿假 URL 糊弄用户是最糟的一种。
+    expect(screen.queryByLabelText('视频预览')).toBeNull();
   });
 
   it('导出后把导出路径说清楚', async () => {

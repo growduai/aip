@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { convertFileSrc } from '@tauri-apps/api/core';
 
 import { useArtifactDrawer } from '../../app/providers/ArtifactDrawerProvider';
 import {
@@ -249,6 +250,19 @@ export function ArtifactDrawer() {
                   src={`data:${内容.mime_type};base64,${内容.data_base64}`}
                 />
               ) : null
+            ) : null}
+
+            {当前.modality === 'video' && 当前.path !== '' ? (
+              // **视频走的是文件路径**：文件背书的视频没有 base64，
+              // 塞进上面那条链里就永远进不去。路径用 Tauri 的 asset
+              // 协议转一下，scope 覆盖数据目录（`tauri.conf.json`）。
+              // **没有真路径就不渲染播放器**——拿假 URL 糊弄用户最糟。
+              <video
+                className="drawer-player"
+                controls
+                aria-label="视频预览"
+                src={convertFileSrc(当前.path)}
+              />
             ) : null}
 
             <div className="drawer-actions">
