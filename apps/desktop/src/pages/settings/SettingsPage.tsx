@@ -579,8 +579,8 @@ export function SettingsPage() {
           </ul>
           <p className="settings-note">
             音色、语速与音调归表达资产管（<code>kernel.md</code> §2.11），
-            <strong>但目前没有改它们的入口</strong>
-            ——身份资产那一栏只显示授权与模态，不是这些参数。
+            <strong>改它们的地方在创作工坊页的「声音」那一栏</strong>
+            ——这儿管的是供应方与模型档案，不是这些参数。
           </p>
 
           <h3 className="settings-subtitle">引擎</h3>

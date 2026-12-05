@@ -76,6 +76,30 @@ export async function listIdentityAssets(): Promise<IdentityAsset[]> {
   return await invoke<IdentityAsset[]>(contract.commands.listIdentityAssets);
 }
 
+/**
+ * 保存一份声音资产。
+ *
+ * **存的是新一版**：版本号 +1、校验和重算，旧版本留在清单里
+ * （`kernel.md` §2.11）。
+ *
+ * `pitch` / `speed` 传 `null` = 不调，用引擎的默认；
+ * 超出范围（音调 -12～12、语速 0.5～2.0）后端会拒，
+ * 这里把后端的报错原样带出去——不自己改口径。
+ */
+export async function saveVoiceAsset(input: {
+  voice_id: string;
+  pitch: number | null;
+  speed: number | null;
+  emotion: string | null;
+}): Promise<IdentityAsset> {
+  return await invoke<IdentityAsset>(contract.commands.saveVoiceAsset, {
+    voiceId: input.voice_id,
+    pitch: input.pitch,
+    speed: input.speed,
+    emotion: input.emotion,
+  });
+}
+
 /** 列出全部产物。 */
 export async function fetchArtifacts(): Promise<Artifact[]> {
   return await invoke<Artifact[]>(contract.commands.listArtifacts);

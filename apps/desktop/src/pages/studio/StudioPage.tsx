@@ -8,6 +8,7 @@ import {
   fetchArtifacts,
   listIdentityAssets,
   runStudioTask,
+  saveVoiceAsset,
   type MultimodalRun,
   type StudioRun,
 } from '../../services/studio';
@@ -111,6 +112,15 @@ export function StudioPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [assets, setAssets] = useState<IdentityAsset[]>([]);
+  // 声音参数（音色标识 / 音调 / 语速 / 情绪）。
+  //
+  // **存在组件里，不另设一份状态**：输入框的值就是当前这一版的值，
+  // 存完再读回来覆盖——界面显示的永远是最新的那一版。
+  const [voiceId, setVoiceId] = useState('');
+  const [pitch, setPitch] = useState('');
+  const [speed, setSpeed] = useState('');
+  const [emotion, setEmotion] = useState('');
+  const [savingVoice, setSavingVoice] = useState(false);
   const [capability, setCapability] = useState('article');
   const [modalities, setModalities] = useState<Modality[]>(['text']);
   const [scopes, setScopes] = useState('');
@@ -166,7 +176,20 @@ export function StudioPage() {
   useEffect(() => {
     void (async () => {
       try {
-        setAssets(await listIdentityAssets());
+        const 读到的 = await listIdentityAssets();
+        setAssets(读到的);
+        // 表单填上**最新那一版**的声音参数：清单里存着全部版本，
+        // 界面要显示的是现在生效的那一版，不是随便哪一版。
+        const 最新的 = 读到的
+          .filter((asset) => asset.kind === 'voice')
+          .sort((a, b) => b.version - a.version)[0];
+        const 参数 = 最新的?.params;
+        if (参数 && 参数.kind === 'voice') {
+          setVoiceId(参数.voice_id);
+          setPitch(参数.pitch === null ? '' : String(参数.pitch));
+          setSpeed(参数.speed === null ? '' : String(参数.speed));
+          setEmotion(参数.emotion ?? '');
+        }
       } catch {
         setAssets([]);
       }
@@ -222,6 +245,49 @@ export function StudioPage() {
       setNotice(`创作失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
     } finally {
       setRunning(false);
+    }
+  }
+
+  /**
+   * 保存声音资产。
+   *
+   * **存的是新一版**：版本号 +1、校验和重算，旧版本留在清单里。
+   * 存完用**后端存进去的那份**把输入框填回来——界面显示的必须是
+   * 真存进去的，不是本地那份输入（`kernel.md` §2.11）。
+   */
+  async function 保存声音() {
+    setNotice('');
+    const 音调值 = 解析数字(pitch);
+    const 语速值 = 解析数字(speed);
+    // **填了却读不出数字，当面说**：当成没填保存出去，
+    // 存出来的跟用户想的不一样。
+    if (Number.isNaN(音调值) || Number.isNaN(语速值)) {
+      setNotice('音调与语速得是数字（留空表示不调）');
+      return;
+    }
+    setSavingVoice(true);
+    try {
+      const 存好的 = await saveVoiceAsset({
+        voice_id: voiceId.trim(),
+        pitch: 音调值,
+        speed: 语速值,
+        emotion: emotion.trim() === '' ? null : emotion.trim(),
+      });
+      setNotice(`声音已保存（第 ${存好的.version} 版）`);
+      const 参数 = 存好的.params;
+      if (参数.kind === 'voice') {
+        setVoiceId(参数.voice_id);
+        setPitch(参数.pitch === null ? '' : String(参数.pitch));
+        setSpeed(参数.speed === null ? '' : String(参数.speed));
+        setEmotion(参数.emotion ?? '');
+      }
+      setAssets(await listIdentityAssets());
+    } catch (错误) {
+      // 范围超了之类的错由后端给，原样带出来——
+      // 前端不自己判范围，免得两处口径对不上。
+      setNotice(`保存失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    } finally {
+      setSavingVoice(false);
     }
   }
 
@@ -433,6 +499,47 @@ export function StudioPage() {
               </ul>
             </div>
           ) : null}
+
+          <div className="studio-voice">
+            <h3 className="studio-assets-title">声音</h3>
+            <p className="studio-note">
+              音色标识、音调、语速与情绪都在这儿改。存一次就是新的一版，
+              旧版还留着——产物记着自己用的是哪一版。
+            </p>
+            <div className="studio-voice-form">
+              <label htmlFor="studio-voice-id">音色标识</label>
+              <input
+                id="studio-voice-id"
+                value={voiceId}
+                placeholder="引擎认的音色标识"
+                onChange={(event) => setVoiceId(event.target.value)}
+              />
+              <label htmlFor="studio-voice-pitch">音调</label>
+              <input
+                id="studio-voice-pitch"
+                value={pitch}
+                placeholder="-12～12，留空不调"
+                onChange={(event) => setPitch(event.target.value)}
+              />
+              <label htmlFor="studio-voice-speed">语速</label>
+              <input
+                id="studio-voice-speed"
+                value={speed}
+                placeholder="0.5～2.0，留空不调"
+                onChange={(event) => setSpeed(event.target.value)}
+              />
+              <label htmlFor="studio-voice-emotion">情绪</label>
+              <input
+                id="studio-voice-emotion"
+                value={emotion}
+                placeholder="开心、平静……留空不指定"
+                onChange={(event) => setEmotion(event.target.value)}
+              />
+            </div>
+            <button type="button" disabled={savingVoice} onClick={() => void 保存声音()}>
+              {savingVoice ? '保存中' : '保存声音'}
+            </button>
+          </div>
 
           <div className="studio-assets">
             <h3 className="studio-assets-title">身份资产</h3>
@@ -657,6 +764,25 @@ function 解析范围(原文: string): string[] {
     .split(/[,，]/)
     .map((项) => 项.trim())
     .filter((项) => 项 !== '');
+}
+
+/**
+ * 解析一个可空的数字输入。
+ *
+ * 空 = 不填 = `null`（用引擎的默认）。
+ *
+ * **读不出数字就报出来，不当没填**：填了「abc」却当成没填，
+ * 保存出来的东西跟用户想的不一样。范围不在这里判——
+ * 那是领域层的事，前端自己判一遍就多一处口径
+ * （`kernel.md` §2.11）。
+ */
+function 解析数字(原文: string): number | null {
+  const 文本 = 原文.trim();
+  if (文本 === '') {
+    return null;
+  }
+  const 数 = Number(文本);
+  return Number.isNaN(数) ? Number.NaN : 数;
 }
 
 /**

@@ -27,6 +27,7 @@ use vp_domain::ports::{
 };
 use vp_domain::task::{Task, TaskExecutionOptions};
 
+use crate::services::asset::{AssetService, 保存声音资产入参};
 use crate::services::env::ExecutionEnv;
 use crate::services::multimodal::{MultimodalRequest, MultimodalService};
 use crate::services::studio::StudioService;
@@ -284,12 +285,20 @@ impl<'a> 表达命令<'a> {
 /// 身份资产命令：声音与视觉身份。
 pub struct 身份资产命令<'a> {
     identity_assets: &'a dyn IdentityAssetRepository,
+    /// 当前数字人。
+    ///
+    /// **主声音的标识要带上它**：一份实例一份声音，
+    /// 标识是定出来的（`voice-{person_id}`），不是随机的。
+    person_id: String,
 }
 
 impl<'a> 身份资产命令<'a> {
     /// 造一个身份资产命令。
-    pub fn new(identity_assets: &'a dyn IdentityAssetRepository) -> Self {
-        Self { identity_assets }
+    pub fn new(identity_assets: &'a dyn IdentityAssetRepository, person_id: &str) -> Self {
+        Self {
+            identity_assets,
+            person_id: person_id.to_string(),
+        }
     }
 
     /// 列出身份资产。
@@ -298,6 +307,18 @@ impl<'a> 身份资产命令<'a> {
     /// 「这个声音是谁的、还能用到什么时候」（`kernel.md` §2.11）。
     pub fn 列出身份资产(&self) -> Result<Vec<IdentityAsset>, String> {
         self.identity_assets.list_assets(None).map_err(to_string)
+    }
+
+    /// 保存一份声音资产。
+    ///
+    /// **存的是新一版**：版本号 +1、校验和重算，旧版本留在清单里
+    /// （`kernel.md` §2.11）。
+    ///
+    /// 音调、语速超范围的**存不进去**——报错由领域层给出，
+    /// 这一层不另写一套范围。
+    pub fn 保存声音资产(&self, 入参: &保存声音资产入参) -> Result<IdentityAsset, String> {
+        let 服务 = AssetService::new(self.identity_assets, &self.person_id);
+        服务.保存声音资产(入参).map_err(to_string)
     }
 }
 

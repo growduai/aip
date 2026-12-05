@@ -11,7 +11,7 @@ mod common;
 use v_people_desktop_lib::studio::{
     create_studio_task_of, export_artifact_of, express_multimodal_of, get_artifact_of,
     get_artifact_provenance_of, list_artifacts_of, list_identity_assets_of, read_artifact_content_of,
-    run_studio_task_of,
+    run_studio_task_of, save_voice_asset_of,
 };
 use vp_domain::artifact::Modality;
 use vp_domain::expression_asset::{
@@ -172,6 +172,7 @@ const REGISTERED_COMMANDS: &[&str] = &[
     "run_studio_task",
     "express_multimodal",
     "list_identity_assets",
+    "save_voice_asset",
     "list_artifacts",
     "get_artifact",
     "get_artifact_provenance",
@@ -288,6 +289,55 @@ fn 身份资产能被列出来() {
     assert_eq!(列表.len(), 2);
     assert!(列表.iter().any(|资产| 资产.asset_id == "voice-001"));
     assert!(列表.iter().any(|资产| 资产.asset_id == "visual-001"));
+}
+
+#[test]
+fn 保存声音资产存的是新一版() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    let 第一版 = save_voice_asset_of(
+        &state,
+        "male-qn-qingse".into(),
+        Some(0.0),
+        Some(1.0),
+        Some("平静".into()),
+    )
+    .expect("保存声音资产");
+    assert_eq!(第一版.version, 1);
+    assert_eq!(第一版.asset_id, format!("voice-{}", state.instance.person_id));
+
+    let 第二版 = save_voice_asset_of(
+        &state,
+        "female-shaonv".into(),
+        Some(2.0),
+        Some(1.2),
+        None,
+    )
+    .expect("保存声音资产");
+
+    assert_eq!(第二版.version, 2, "再存一次是第 2 版");
+    assert_ne!(第一版.checksum, 第二版.checksum, "参数变了校验和就变");
+
+    // **两版并存**：旧版还留着。
+    let 列表 = list_identity_assets_of(&state).expect("列出身份资产");
+    assert_eq!(列表.len(), 2);
+}
+
+#[test]
+fn 音调超范围保存会报错() {
+    let root = tempfile::tempdir().expect("创建临时目录");
+    let state = common::状态(root.path());
+
+    let 结果 = save_voice_asset_of(&state, "male-qn-qingse".into(), Some(99.0), None, None);
+
+    assert!(结果.is_err(), "超范围的音调不该存进去");
+    assert!(
+        list_identity_assets_of(&state)
+            .expect("列出身份资产")
+            .is_empty(),
+        "存不进去 = 清单里没有"
+    );
 }
 
 #[test]

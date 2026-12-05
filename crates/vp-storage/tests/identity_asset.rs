@@ -170,3 +170,36 @@ fn 清单坏掉时如实报错而不是当成空清单() {
     let 结果 = 仓储.list_assets(None);
     assert!(结果.is_err(), "坏掉的清单不能当成空清单悄悄吞掉");
 }
+
+#[test]
+fn 最新版本号取的是最大的那个() {
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 仓储(dir.path());
+
+    // **乱序存**：先存第 2 版再存第 1 版（补写一版旧版本是常事）。
+    // 按清单顺序取会取到第 1 版——那就把版本算错了。
+    仓储.save_asset(&声音资产("voice-001", 2)).expect("保存");
+    仓储.save_asset(&声音资产("voice-001", 1)).expect("保存");
+
+    assert_eq!(仓储.最新版本("voice-001").expect("问版本"), Some(2));
+}
+
+#[test]
+fn 没有这个资产时最新版本是空的() {
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 仓储(dir.path());
+
+    assert_eq!(仓储.最新版本("voice-001").expect("问版本"), None);
+}
+
+#[test]
+fn 最新版本只认同一个资产标识() {
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 仓储(dir.path());
+
+    仓储.save_asset(&声音资产("voice-001", 5)).expect("保存");
+    仓储.save_asset(&声音资产("voice-002", 1)).expect("保存");
+
+    assert_eq!(仓储.最新版本("voice-001").expect("问版本"), Some(5));
+    assert_eq!(仓储.最新版本("voice-002").expect("问版本"), Some(1));
+}

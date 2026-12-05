@@ -361,6 +361,7 @@ pub fn run() {
             studio::run_studio_task,
             studio::express_multimodal,
             studio::list_identity_assets,
+            studio::save_voice_asset,
             studio::list_artifacts,
             studio::get_artifact,
             studio::get_artifact_provenance,

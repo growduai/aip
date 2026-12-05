@@ -9,6 +9,7 @@
 
 use tauri::State;
 use vp_application::commands::studio::{创作命令, 产物命令, 表达命令, 身份资产命令};
+use vp_application::services::asset::保存声音资产入参;
 use vp_domain::artifact::{Artifact, Modality, Provenance};
 use vp_domain::expression_asset::IdentityAsset;
 use vp_domain::task::{Task, TaskExecutionOptions};
@@ -63,7 +64,44 @@ pub fn list_identity_assets_of(state: &AppState) -> Result<Vec<IdentityAsset>, S
         .lock()
         .map_err(|_| "身份资产仓储不可用".to_string())?;
 
-    身份资产命令::new(&*身份资产).列出身份资产()
+    身份资产命令::new(&*身份资产, &state.instance.person_id).列出身份资产()
+}
+
+/// 保存一份声音资产。
+#[tauri::command]
+pub fn save_voice_asset(
+    state: State<'_, AppState>,
+    voice_id: String,
+    pitch: Option<f64>,
+    speed: Option<f64>,
+    emotion: Option<String>,
+) -> Result<IdentityAsset, String> {
+    save_voice_asset_of(&state, voice_id, pitch, speed, emotion)
+}
+
+/// 保存一份声音资产。
+///
+/// **存的是新一版**：版本号 +1、校验和重算，旧版本留在清单里。
+/// 音调、语速超范围的存不进去，报错原样透出去
+/// （`kernel.md` §2.11）。
+pub fn save_voice_asset_of(
+    state: &AppState,
+    voice_id: String,
+    pitch: Option<f64>,
+    speed: Option<f64>,
+    emotion: Option<String>,
+) -> Result<IdentityAsset, String> {
+    let 身份资产 = state
+        .identity_assets
+        .lock()
+        .map_err(|_| "身份资产仓储不可用".to_string())?;
+
+    身份资产命令::new(&*身份资产, &state.instance.person_id).保存声音资产(&保存声音资产入参 {
+        voice_id,
+        pitch,
+        speed,
+        emotion,
+    })
 }
 
 /// 创建一个创作任务。

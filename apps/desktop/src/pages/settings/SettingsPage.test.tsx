@@ -501,12 +501,14 @@ describe('设置页', () => {
     expect(screen.getByText(/knowledge\.search/)).toBeInTheDocument();
   });
 
-  it('音色那段不把人指向一个没有这些参数的地方', async () => {
+  it('音色那段把人指向真有这些参数的地方', async () => {
     render(<SettingsPage />);
 
-    // 身份资产那一栏不显示音色参数——别再让人去那儿找。
+    // **指的地方得真的有这些参数**：身份资产那一栏不显示音色参数，
+    // 别再让人去那儿找；有入口的是创作工坊页的「声音」那一栏。
     expect(await screen.findByText(/音色/)).toBeInTheDocument();
     expect(screen.queryByText(/在身份资产里管/)).toBeNull();
+    expect(screen.getByText(/创作工坊页的「声音」那一栏/)).toBeInTheDocument();
   });
 });
 

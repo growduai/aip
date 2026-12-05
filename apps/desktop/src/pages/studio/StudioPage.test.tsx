@@ -15,6 +15,7 @@ import {
   listIdentityAssets,
   readArtifactContent,
   runStudioTask,
+  saveVoiceAsset,
   type MultimodalRun,
   type StudioRun,
 } from '../../services/studio';
@@ -58,6 +59,7 @@ vi.mock('../../services/studio', async (importOriginal) => {
     fetchProvenance: vi.fn(),
     expressMultimodal: vi.fn(),
     listIdentityAssets: vi.fn(),
+    saveVoiceAsset: vi.fn(),
     readArtifactContent: vi.fn(),
     exportArtifact: vi.fn(),
   };
@@ -85,6 +87,7 @@ const artifactsMock = vi.mocked(fetchArtifacts);
 const provenanceMock = vi.mocked(fetchProvenance);
 const multimodalMock = vi.mocked(expressMultimodal);
 const assetsMock = vi.mocked(listIdentityAssets);
+const saveVoiceMock = vi.mocked(saveVoiceAsset);
 const versionsMock = vi.mocked(fetchPersonaVersions);
 const knowledgeMock = vi.mocked(fetchKnowledgeItems);
 const profilesMock = vi.mocked(listModelProfiles);
@@ -251,6 +254,7 @@ beforeEach(() => {
     artifacts: [产物({ modality: 'audio', content_ir_id: 'ir-1' })],
   } as MultimodalRun);
   assetsMock.mockResolvedValue([身份资产()]);
+  saveVoiceMock.mockResolvedValue(身份资产({ version: 2 }));
   versionsMock.mockResolvedValue([
     {
       release_id: 'rel-001',
@@ -440,6 +444,164 @@ describe('创作工坊页面', () => {
       screen.getByText('归属：growdu · 授权截止：2027-01-01T00:00:00Z'),
     ).toBeInTheDocument();
     expect(screen.getByText('可用模态：audio、video')).toBeInTheDocument();
+  });
+
+  it('声音那一栏填上最新那一版的参数', async () => {
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    // **填的是最新那一版**：清单里存着全部版本，
+    // 界面要显示的是现在生效的那一版。
+    await waitFor(() => {
+      expect(screen.getByLabelText('音色标识')).toHaveValue(
+        'Chinese (Mandarin)_Radio_Host',
+      );
+    });
+    expect(screen.getByLabelText('音调')).toHaveValue('-2');
+    expect(screen.getByLabelText('语速')).toHaveValue('1');
+    expect(screen.getByLabelText('情绪')).toHaveValue('平静');
+  });
+
+  it('保存声音把四个参数发给后端', async () => {
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText('音色标识')).toHaveValue(
+        'Chinese (Mandarin)_Radio_Host',
+      );
+    });
+
+    await userEvent.clear(screen.getByLabelText('音色标识'));
+    await userEvent.type(screen.getByLabelText('音色标识'), 'male-qn-qingse');
+    await userEvent.click(screen.getByRole('button', { name: '保存声音' }));
+
+    await waitFor(() => {
+      expect(saveVoiceMock).toHaveBeenCalledWith({
+        voice_id: 'male-qn-qingse',
+        pitch: -2,
+        speed: 1,
+        emotion: '平静',
+      });
+    });
+  });
+
+  it('留空的音调与语速当作不调', async () => {
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText('音调')).toHaveValue('-2');
+    });
+
+    await userEvent.clear(screen.getByLabelText('音调'));
+    await userEvent.clear(screen.getByLabelText('语速'));
+    await userEvent.click(screen.getByRole('button', { name: '保存声音' }));
+
+    await waitFor(() => {
+      expect(saveVoiceMock).toHaveBeenCalledWith({
+        voice_id: 'Chinese (Mandarin)_Radio_Host',
+        pitch: null,
+        speed: null,
+        emotion: '平静',
+      });
+    });
+  });
+
+  it('音调填了不是数字就当面说，不当成没填', async () => {
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText('音调')).toHaveValue('-2');
+    });
+
+    await userEvent.clear(screen.getByLabelText('音调'));
+    await userEvent.type(screen.getByLabelText('音调'), 'abc');
+    await userEvent.click(screen.getByRole('button', { name: '保存声音' }));
+
+    expect(
+      await screen.findByText('音调与语速得是数字（留空表示不调）'),
+    ).toBeInTheDocument();
+    expect(saveVoiceMock).not.toHaveBeenCalled();
+  });
+
+  it('存完把输入框填回后端存进去的那一版', async () => {
+    // 后端存回来的那一版：音调与本地输入不一样（后端夹过）。
+    saveVoiceMock.mockResolvedValue(
+      身份资产({
+        version: 2,
+        params: {
+          kind: 'voice',
+          voice_id: 'female-shaonv',
+          pitch: 0,
+          speed: null,
+          emotion: null,
+          base_frequency: 120,
+          speech_rate: 4.5,
+          timbre: '沉稳',
+        },
+      }),
+    );
+
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText('音色标识')).toHaveValue(
+        'Chinese (Mandarin)_Radio_Host',
+      );
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '保存声音' }));
+
+    // **界面显示的是真存进去的那一版**：不是本地那份输入。
+    await waitFor(() => {
+      expect(screen.getByLabelText('音色标识')).toHaveValue('female-shaonv');
+    });
+    expect(screen.getByLabelText('音调')).toHaveValue('0');
+    expect(screen.getByLabelText('语速')).toHaveValue('');
+    expect(screen.getByLabelText('情绪')).toHaveValue('');
+  });
+
+  it('保存失败时把后端的错原样说出来', async () => {
+    saveVoiceMock.mockRejectedValue(new Error('身份资产参数不合法：音调 99 超出 -12～12'));
+
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText('音色标识')).toHaveValue(
+        'Chinese (Mandarin)_Radio_Host',
+      );
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '保存声音' }));
+
+    expect(
+      await screen.findByText(
+        '保存失败：身份资产参数不合法：音调 99 超出 -12～12',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('我的作品可以按模态筛选', async () => {

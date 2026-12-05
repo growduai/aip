@@ -4136,6 +4136,7 @@ def main() -> int:
         check_test_interpreter_contract(root, files, rep)
         check_engine_contract(root, files, rep)
         check_voice_params_contract(root, files, rep)
+        check_voice_asset_save_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -4995,6 +4996,245 @@ def check_voice_params_contract(root: Path, files: dict[str, str], rep: Report) 
             )
     else:
         rep.check(False, "界面: 存在 apps/desktop/src/services/model.ts")
+
+
+def check_voice_asset_save_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """声音资产的保存链路：存一版新的、校验和重算、界面上真有入口。
+
+    依据 `kernel.md` §2.11（声音与视觉身份资产）与 `ui.md` §4.8.2（语音配置）。
+
+    盯四件事：
+    - **版本号只有一个算法**：仓储报「现在最高是第几版」，
+      下一版由服务算——仓储不替调用方决定下一版是多少。
+    - **校验和由参数算**：调用方给校验和，「可追溯」就是空话。
+    - **授权沿用上一版**：改音色参数不等于换了一份授权；
+      第一版是本机自建的，**不编造别人的授权**。
+    - **界面上真有入口**：设置页原来那句「目前没有改它们的入口」
+      让人去找一个没有参数的地方——现在入口在创作工坊页的「声音」那一栏，
+      指向的地方得**真的有**那四个输入。
+    """
+    print("\n[78] 声音资产的保存链路与界面入口")
+
+    正文 = section_body(files[KERNEL], "## 2.11 声音与视觉身份资产", "## 2.12")
+    rep.check(
+        "保存就是存一版新的" in 正文,
+        "规范: §2.11 写明保存就是存一版新的",
+        "「保存」到底覆写还是新开一版，不写清楚实现与规范就对不上",
+    )
+    for 要点 in ["版本号 +1", "校验和重算", "授权沿用上一版"]:
+        rep.check(
+            要点 in 正文,
+            f"规范: §2.11 写明{要点}",
+            "这三条是「可追溯」的底线",
+        )
+    rep.check(
+        "超范围的存不进去" in 正文,
+        "规范: §2.11 写明超范围的声音参数存不进去",
+        "存进去再改就是让坏数据进清单",
+    )
+
+    # 仓储：只报最高版本号，不替调用方决定下一版。
+    端口 = root / "crates" / "vp-domain" / "src" / "ports.rs"
+    if 端口.exists():
+        端口内容 = 端口.read_text(encoding="utf-8")
+        仓储块 = section_body(端口内容, "pub trait IdentityAssetRepository", "pub trait SkillRepository")
+        rep.check(
+            "fn 最新版本(" in 仓储块,
+            "代码: 仓储接口有「最新版本」",
+            "没有它，版本号只能靠调用方自己数清单",
+        )
+        rep.check(
+            "版本号由调用方算" in 仓储块,
+            "代码: 仓储不替调用方决定下一版是多少",
+            "仓储自己加一的话，调用方与仓储两处口径",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/ports.rs")
+
+    # 仓储实现：取的是**最大的**那个版本，不是最后写进去的那个。
+    存储 = root / "crates" / "vp-storage" / "src" / "repository" / "identity_asset.rs"
+    if 存储.exists():
+        存储内容 = 存储.read_text(encoding="utf-8")
+        起点 = 存储内容.find("fn 最新版本(")
+        # 取这一段函数体：从函数头到**函数结尾那一行**为止。
+        # 不能往后截固定字数——截多了会把别的函数也算进来，
+        # 守卫就成了「文件里有没有 .max()」。
+        实现块 = ""
+        if 起点 >= 0:
+            段 = 存储内容[起点:]
+            结尾 = 段.find("\n    }")
+            实现块 = 段[: 结尾 + 6] if 结尾 >= 0 else 段[:600]
+        rep.check(
+            ".max()" in 实现块,
+            "代码: 最新版本取的是最大的那个",
+            "版本是乱序存的，按清单顺序取会取错",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/repository/identity_asset.rs")
+
+    # 服务：版本 +1、校验和重算、授权沿用上一版。
+    服务 = root / "crates" / "vp-application" / "src" / "services" / "asset.rs"
+    if 服务.exists():
+        服务内容 = 服务.read_text(encoding="utf-8").replace("\n", "")
+        rep.check(
+            "pub fn 保存声音资产(" in 服务内容,
+            "代码: 有保存声音资产的服务",
+        )
+        # 查的是**保存那一段里的调用**：文件里另有 `最新版本` 的转发方法，
+        # 全文搜会把自己也搜出来。
+        保存段 = ""
+        起点 = 服务内容.find("pub fn 保存声音资产(")
+        if 起点 >= 0:
+            尾 = 服务内容.find("pub fn 最新版本(", 起点)
+            保存段 = 服务内容[起点:尾] if 尾 > 起点 else 服务内容[起点:]
+        rep.check(
+            ".最新版本(&资产标识)" in 保存段,
+            "代码: 服务问仓储要最新版本号",
+            "自己数清单就与仓储两处口径",
+        )
+        rep.check(
+            "IdentityAsset::new(" in 保存段,
+            "代码: 保存走 IdentityAsset::new（校验和由它算）",
+            "自己拼一个资产出来，校验和就与参数对不上",
+        )
+        rep.check(
+            "资产.license.clone()" in 保存段,
+            "代码: 授权沿用上一版的",
+            "改音色参数不等于换了一份授权",
+        )
+        # 查的是**授权里那一行**：注释里也写着「本机创建」，
+        # 拿注释当证据等于没查。
+        rep.check(
+            'proof_ref: "本机创建".to_string()' in 服务内容,
+            "代码: 第一版的授权写「本机创建」",
+            "**不编造别人的授权**",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/asset.rs")
+
+    # 命令层：壳只转发，业务在命令层。
+    命令层 = root / "crates" / "vp-application" / "src" / "commands" / "studio.rs"
+    if 命令层.exists():
+        命令层内容 = 命令层.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 保存声音资产(" in 命令层内容,
+            "代码: 命令层有保存声音资产",
+            "壳里写业务、命令层没有——分层就破了",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/studio.rs")
+
+    # 三段接线：契约 → 壳注册 → 前端调用。
+    契约路径 = root / "apps" / "desktop" / "contract" / "studio.json"
+    if 契约路径.exists():
+        try:
+            契约命令 = json.loads(契约路径.read_text(encoding="utf-8")).get("commands", {}) or {}
+        except json.JSONDecodeError:
+            契约命令 = {}
+    else:
+        契约命令 = {}
+    rep.check(
+        契约命令.get("saveVoiceAsset") == "save_voice_asset",
+        "契约: studio.json 里 saveVoiceAsset 指向 save_voice_asset",
+        "契约键与命令名对不上——前端按契约调，名字错了后端收不到",
+    )
+
+    注册文件 = root / "apps" / "desktop" / "src-tauri" / "src" / "lib.rs"
+    注册清单 = 注册文件.read_text(encoding="utf-8") if 注册文件.exists() else ""
+    rep.check(
+        "studio::save_voice_asset," in 注册清单,
+        "后端: 壳注册了 studio::save_voice_asset",
+        "命令没进 generate_handler!——前端调了没人接",
+    )
+
+    壳文件 = root / "apps" / "desktop" / "src-tauri" / "src" / "studio.rs"
+    壳内容 = 壳文件.read_text(encoding="utf-8") if 壳文件.exists() else ""
+    rep.check(
+        "pub fn save_voice_asset(" in 壳内容,
+        "壳: studio.rs 有 save_voice_asset 命令",
+    )
+    rep.check(
+        "pub fn save_voice_asset_of(" in 壳内容,
+        "壳: studio.rs 有 save_voice_asset_of 可测函数",
+    )
+
+    服务文件 = root / "apps" / "desktop" / "src" / "services" / "studio.ts"
+    服务内容 = 服务文件.read_text(encoding="utf-8") if 服务文件.exists() else ""
+    rep.check(
+        "contract.commands.saveVoiceAsset" in 服务内容,
+        "前端: services/studio.ts 调了 contract.commands.saveVoiceAsset",
+        "契约里有键、前端没调——这条命令没有调用点",
+    )
+
+    # 界面：四个输入与保存按钮**真的在**创作工坊页上。
+    创作页 = root / "apps" / "desktop" / "src" / "pages" / "studio" / "StudioPage.tsx"
+    if 创作页.exists():
+        创作页内容 = 创作页.read_text(encoding="utf-8")
+        # 查的是**那一个输入框**：ID 与标签文字都要对得上——
+        # 只查「文件里有没有『音调』两个字」，别处的说明文字也算。
+        for 输入, 标识 in [
+            ("音色标识", "studio-voice-id"),
+            ("音调", "studio-voice-pitch"),
+            ("语速", "studio-voice-speed"),
+            ("情绪", "studio-voice-emotion"),
+        ]:
+            rep.check(
+                f'id="{标识}"' in 创作页内容 and f">{输入}<" in 创作页内容,
+                f"界面: 创作工坊页有「{输入}」的输入",
+                "四个输入缺一个，参数就少一路",
+            )
+        rep.check(
+            "saveVoiceAsset(" in 创作页内容,
+            "界面: 创作工坊页真的调了保存命令",
+            "认的是调用点，不是 import——import 了不调等于没接",
+        )
+    else:
+        rep.check(False, "界面: 存在 apps/desktop/src/pages/studio/StudioPage.tsx")
+
+    # 设置页：不再把人指向一个没有这些参数的地方。
+    设置页 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
+    if 设置页.exists():
+        设置页内容 = 设置页.read_text(encoding="utf-8")
+        rep.check(
+            "但目前没有改它们的入口" not in 设置页内容,
+            "界面: 设置页不再说「没有改它们的入口」",
+            "有入口了还这么说，就是拿假话当现状",
+        )
+        rep.check(
+            "创作工坊页的「声音」那一栏" in 设置页内容,
+            "界面: 设置页指向真的有这些参数的地方",
+            "指的是哪儿得说得准——指错了比不说更坏",
+        )
+    else:
+        rep.check(False, "界面: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
+
+    # 规范（ui.md）也得说清入口在哪儿。
+    界面规范 = files.get(UI, "")
+    语音节 = section_body(界面规范, "### 语音配置", "### 引擎")
+    rep.check(
+        "创作工坊页的「声音」那一栏" in 语音节,
+        "规范: ui.md 语音配置写明入口在创作工坊页",
+        "入口在哪儿是规范的一部分，不是实现自己定的事",
+    )
+    # 创作工坊页那一节也得有这栏：两处规范说的是同一件事。
+    工坊节 = section_body(界面规范, "# 4.6 创作工坊 Studio", "# 4.7 ")
+    # 查的是**那一句**：整节里「音色标识」几个字在别处也出现过，
+    # 逐词搜等于没查——说的是哪一句才要紧。
+    rep.check(
+        "音色标识、音调、语速、情绪四个输入" in 工坊节,
+        "规范: ui.md 创作工坊页有声音那一栏的四个输入",
+        "界面规范与设置页那处说的是同一件事",
+    )
+    rep.check(
+        "加一个保存按钮" in 工坊节,
+        "规范: ui.md 创作工坊页有保存声音的按钮",
+        "有输入没有保存按钮，等于改不了",
+    )
+    rep.check(
+        "保存是**存一版新的**" in 工坊节,
+        "规范: ui.md 写明保存是存一版新的",
+        "覆写还是新开一版，界面得说准",
+    )
 
 
 if __name__ == "__main__":

@@ -112,4 +112,16 @@ impl IdentityAssetRepository for FileIdentityAssetRepository {
         }
         self.write(&清单)
     }
+
+    fn 最新版本(&self, asset_id: &str) -> Result<Option<u32>, RepositoryError> {
+        let 清单 = self.read()?;
+        // **取最大的那个**，不是最后写进去的那个：
+        // 版本是乱序存的（补写一版旧版本是常事），按清单顺序取会取错。
+        Ok(清单
+            .assets
+            .iter()
+            .filter(|资产| 资产.asset_id == asset_id)
+            .map(|资产| 资产.version)
+            .max())
+    }
 }

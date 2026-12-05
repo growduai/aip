@@ -202,6 +202,14 @@ pub trait IdentityAssetRepository {
     /// 同一个资产标识与版本的重复保存是覆盖写入；
     /// 同一资产的新版本与旧版本并存。
     fn save_asset(&self, asset: &IdentityAsset) -> Result<(), RepositoryError>;
+
+    /// 这个资产标识的**最新版本号**。
+    ///
+    /// 没有这个资产就是 `None`。
+    ///
+    /// **新版本号由调用方算**（拿这个值加一）：版本号是资产的一部分，
+    /// 仓储只负责如实报现在最高的是第几版——它不替调用方决定下一版是多少。
+    fn 最新版本(&self, asset_id: &str) -> Result<Option<u32>, RepositoryError>;
 }
 
 /// 技能仓储。

@@ -4,6 +4,7 @@
     "runTask": "run_studio_task",
     "expressMultimodal": "express_multimodal",
     "listIdentityAssets": "list_identity_assets",
+    "saveVoiceAsset": "save_voice_asset",
     "listArtifacts": "list_artifacts",
     "getArtifact": "get_artifact",
     "getProvenance": "get_artifact_provenance",
