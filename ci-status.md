@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`86743f8088829079e0cdd2c77609abcd75b63ec3`
+- 提交：`175121340f25f7bd4d9cd602c4814336436fa716`
 - 分支：`main`
-- 运行：47498302194（第 1 次尝试）
-- 时间：2026-12-05T08:18:31Z
+- 运行：47498807512（第 1 次尝试）
+- 时间：2026-12-05T08:25:08Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,15 +13,6 @@
 
 ## docs-guard.log
 ```
-  PASS  代码: 事件 task-cancelled 有地方真的发（事件名::任务已取消）
-  PASS  代码: 事件 task-started 有地方真的发（事件名::任务已启动）
-  PASS  代码: 事件 task-failed 有地方真的发（事件名::任务已失败）
-  PASS  代码: 事件 task-completed 有地方真的发（事件名::任务已完成）
-  PASS  代码: 事件 task-resumed 有地方真的发（事件名::任务已恢复）
-  PASS  代码: 事件 task-paused 有地方真的发（事件名::任务已暂停）
-  PASS  代码: 事件 task-progress 有地方真的发（事件名::任务有进展）
-  PASS  代码: 事件 proposal-created 有地方真的发（事件名::提案已创建）
-  PASS  代码: 事件 feedback-received 有地方真的发（事件名::收到反馈）
   PASS  代码: 事件 task-step-completed 有地方真的发（事件名::步骤已完成）
   PASS  代码: 事件 release-published 有地方真的发（事件名::版本已发布）
   PASS  代码: 事件 release-rolled-back 有地方真的发（事件名::版本已回滚）
@@ -132,35 +123,140 @@
   PASS  规范: §4.2 的表里三步依次是那三个工具
   PASS  规范与代码: §4.2 的表与 creation 的工作流逐项一致
 
-OK: 765 项检查全部通过
+[74] 资产协议：配置与特性对得上
+  PASS  规范: kernel.md §9.3 写了资产协议这一节
+  PASS  规范: §9.3 写明 Cargo.toml 要开 protocol-asset 特性
+  PASS  规范: §9.3 写明配置里要开 assetProtocol 并给 scope
+  PASS  代码: tauri.conf.json 的 assetProtocol 是开着的
+  PASS  代码: tauri.conf.json 的 assetProtocol.scope 不是空的
+  PASS  代码: Cargo.toml 里有 tauri 依赖
+  PASS  代码: Cargo.toml 的 tauri 依赖开着 protocol-asset 特性
+
+OK: 772 项检查全部通过
 ```
 
 ## rust-test.log
 ```
-[1m[92m    Updating[0m crates.io index
-[1m[92m   Compiling[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
-[1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
-[1m[92m   Compiling[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
-[1m[91merror[0m: failed to run custom build command for `v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)`
-note: To improve backtraces for build dependencies, set the CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG=true environment variable to enable debug information generation.
+test services::channels::aid::tests::输入里没有上一步的输出要报错 ... ok
+test services::channels::aid::tests::通道的声明要跟契约对上 ... ok
+test services::channels::aiv::tests::契约指了不存在的立绘就不算有贴片 ... ok
+test services::channels::aiv::tests::契约里没有音色也算未配置音色 ... ok
+test services::channels::aiv::tests::抽口播稿不收下一个小节的内容 ... ok
+test services::channels::aiv::tests::抽口播稿小节里没有代码块要报错 ... ok
+test services::channels::aiv::tests::抽口播稿找不到小节要报错 ... ok
+test services::channels::aiv::tests::抽口播稿按aiv的口径取代码块里的句子 ... ok
+test services::channels::aiv::tests::有立绘时传参数且贴片为真 ... ok
+test services::channels::aiv::tests::没有立绘时第3步照常出片并说明降级 ... ok
+test services::channels::aiv::tests::没有音色供应方时第3步不编造产物 ... ok
+test services::channels::aiv::tests::调aiv时带上那两条缝 ... ok
+test services::channels::aiv::tests::身份契约还没有时也说未配置音色但说清是哪一种 ... ok
+test services::channels::aiv::tests::通道的声明要跟契约对上 ... ok
+test services::channels::draft::tests::写母稿会补齐索引链 ... ok
+test services::channels::draft::tests::分类里有上一级目录要被拦住 ... ok
+test services::channels::draft::tests::分类里有斜杠要被拦住 ... ok
+test services::channels::draft::tests::分类页的分类名与标题对得上 ... ok
+test services::channels::draft::tests::标题太长要被拦住 ... ok
+test services::channels::draft::tests::模型没给标题要报错并点名 ... ok
+test services::channels::draft::tests::模型给的不是json要报错 ... ok
+test services::channels::draft::tests::母稿树根部不补索引页 ... ok
+test services::channels::draft::tests::输入是空的在调模型之前就红 ... ok
+test services::channels::draft::tests::输出是单行的 ... ok
+test services::channels::draft::tests::通道的声明要跟契约对上 ... ok
+test services::channels::tests::传了环境子进程就真拿得到 ... ok
+test services::channels::tests::单行json不许内嵌换行 ... ok
+test services::channels::tests::没传环境就一个都不加 ... ok
+test services::channels::tests::没配仓的路径就报错不猜 ... ok
+test services::channels::tests::被信号杀掉的退出码是负一 ... FAILED
+test services::channels::tests::解析历史按行切开 ... ok
+test services::channels::tests::解析历史遇到坏行要报错不跳过 ... ok
+test services::channels::tests::解释器没配时是那个固定路径 ... ok
+test services::channels::tests::超时要中断子进程 ... FAILED
+test services::channels::tests::跑一个真解释器能拿到退出码与输出 ... FAILED
+test services::channels::tests::跑不起来的解释器要报跑不了 ... ok
+test services::creation::identity_export::tests::合人格把人格映射进契约 ... ok
+test services::creation::identity_export::tests::合资产把视觉资产映射进契约 ... ok
+test services::creation::identity_export::tests::合资产时坏颜色就不填 ... ok
+test services::creation::identity_export::tests::导出会写出model_json与相对路径的素材 ... ok
+test services::creation::identity_export::tests::导出的契约能被aim读 ... ok
+test commands::skill::tests::种下内置技能会写上权限 ... ok
+test services::creation::identity_export::tests::源和目标是同一个文件时跳过拷贝 ... ok
+test services::creation::identity_export::tests::硬缺项没补齐就不导出 ... ok
+test services::creation::identity_export::tests::素材是拷过去的且源没被毁掉 ... ok
+test services::creation::identity_export::tests::素材不在了就跳过不报错 ... ok
+test services::creation::identity_export::tests::颜色不像rrggbb的就不写进去 ... ok
+test services::creation::skeleton_writer::tests::体检挑得出超宽字幕 ... ok
+test services::creation::skeleton_writer::tests::写盘落在文档目录下的skeleton_yaml ... ok
+test services::creation::skeleton_writer::tests::标题取母稿的一级标题取不到就用期路径的文档名 ... ok
+test services::creation::skeleton_writer::tests::模型套了代码围栏也能读 ... ok
+test services::creation::skeleton_writer::tests::模型给的段没有visual也要炸 ... ok
+test services::creation::skeleton_writer::tests::模型给的骨架一个段都没有要报错 ... ok
+test services::creation::skeleton_writer::tests::模型给的骨架缺字段要报错不补 ... ok
+test services::creation::skeleton_writer::tests::模型调不通要说清是模型没成 ... ok
+test services::creation::skeleton_writer::tests::母稿是空的在调模型之前就红 ... ok
+test services::creation::tests::契约不在时没有形象那一段 ... ok
+test services::creation::skeleton_writer::tests::骨架的路径由平台定不由模型定 ... ok
+test services::creation::tests::母稿提示里有人格也有形象 ... ok
+test services::creation::tests::形象契约在时提示里有它 ... ok
+test services::creation::tests::没有形象契约时母稿提示里还是有人格 ... ok
+test services::creation::tests::重跑请求要任务标识也要步序 ... ok
+test services::governance::tests::基线分数表只收有分数的评测集 ... ok
+test services::governance::tests::总分只算能打分的评测集 ... ok
+test services::governance::tests::总分没有可打分的就返回空 ... ok
+test services::retrieval::tests::有重排器时召回池更大 ... ok
+test services::governance::tests::评测明细同时列出评测集与门禁 ... ok
+test services::retrieval::tests::没有重排器时不多召回 ... ok
 
-Caused by:
-  process didn't exit successfully: `/home/runner/work/v-people/v-people/target/debug/build/v-people-desktop/20de40095dbc2abb/out/build_script_build` (exit status: 1)
-  --- stdout
-  cargo:rerun-if-env-changed=TAURI_CONFIG
-  cargo:rustc-check-cfg=cfg(desktop)
-  cargo:rustc-cfg=desktop
-  cargo:rustc-check-cfg=cfg(mobile)
-  cargo:rerun-if-changed=/home/runner/work/v-people/v-people/apps/desktop/src-tauri/tauri.conf.json
-  cargo:rustc-env=TAURI_ANDROID_PACKAGE_NAME_APP_NAME=vpeople
-  cargo:rustc-env=TAURI_ANDROID_PACKAGE_NAME_PREFIX=cn_growduai
-  cargo:rustc-check-cfg=cfg(dev)
-  cargo:rustc-cfg=dev
+failures:
 
-        The `tauri` dependency features on the `Cargo.toml` file does not match the allowlist defined under `tauri.conf.json`.
-        Please run `tauri dev` or `tauri build` or add the `protocol-asset` feature.
-      
-[1m[33mwarning[0m: build failed, waiting for other jobs to finish...
+---- services::channels::tests::被信号杀掉的退出码是负一 stdout ----
+
+thread 'services::channels::tests::被信号杀掉的退出码是负一' (7486) panicked at crates/vp-application/src/services/channels/mod.rs:440:10:
+跑: Failed { name: "跑引擎", reason: "/home/dys/.local/bin/python3.11 跑不起来（解释器在不在？）：No such file or directory (os error 2)" }
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: core::result::unwrap_failed
+   3: <core::result::Result<vp_application::services::channels::子进程结果, vp_executor_runtime::channel::通道错误>>::expect
+   4: vp_application::services::channels::tests::被信号杀掉的退出码是负一
+   5: vp_application::services::channels::tests::被信号杀掉的退出码是负一::{closure#0}
+   6: <vp_application::services::channels::tests::被信号杀掉的退出码是负一::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+---- services::channels::tests::超时要中断子进程 stdout ----
+
+thread 'services::channels::tests::超时要中断子进程' (7491) panicked at crates/vp-application/src/services/channels/mod.rs:422:9:
+超时该报 Timeout：通道 跑引擎 执行失败：/home/dys/.local/bin/python3.11 跑不起来（解释器在不在？）：No such file or directory (os error 2)
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: vp_application::services::channels::tests::超时要中断子进程
+   3: vp_application::services::channels::tests::超时要中断子进程::{closure#0}
+   4: <vp_application::services::channels::tests::超时要中断子进程::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+---- services::channels::tests::跑一个真解释器能拿到退出码与输出 stdout ----
+
+thread 'services::channels::tests::跑一个真解释器能拿到退出码与输出' (7493) panicked at crates/vp-application/src/services/channels/mod.rs:404:10:
+跑: Failed { name: "跑引擎", reason: "/home/dys/.local/bin/python3.11 跑不起来（解释器在不在？）：No such file or directory (os error 2)" }
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: core::result::unwrap_failed
+   3: <core::result::Result<vp_application::services::channels::子进程结果, vp_executor_runtime::channel::通道错误>>::expect
+   4: vp_application::services::channels::tests::跑一个真解释器能拿到退出码与输出
+   5: vp_application::services::channels::tests::跑一个真解释器能拿到退出码与输出::{closure#0}
+   6: <vp_application::services::channels::tests::跑一个真解释器能拿到退出码与输出::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    services::channels::tests::被信号杀掉的退出码是负一
+    services::channels::tests::超时要中断子进程
+    services::channels::tests::跑一个真解释器能拿到退出码与输出
+
+test result: FAILED. 84 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+[1m[91merror[0m: test failed, to rerun pass `-p vp-application --lib`
 ```
 
 ## typecheck.log
@@ -193,7 +289,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-1RPvKmbq.css  [39m[1m[2m 32.66 kB[22m[1m[22m[2m │ gzip:   5.30 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-DINg7zi2.js   [39m[1m[2m386.92 kB[22m[1m[22m[2m │ gzip: 116.93 kB[22m
-[32m✓ built in 2.04s[39m
+[32m✓ built in 2.23s[39m
 ```
 
 ## vitest.log
@@ -305,18 +401,18 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 273[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 311[2mms[22m[39m
  [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
  [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m37 passed[39m[22m[90m (37)[39m
 [2m      Tests [22m [1m[32m346 passed[39m[22m[90m (346)[39m
-[2m   Start at [22m 08:17:27
-[2m   Duration [22m 42.57s[2m (transform 1.11s, setup 1.70s, collect 4.22s, tests 15.16s, environment 12.57s, prepare 3.88s)[22m
+[2m   Start at [22m 08:23:21
+[2m   Duration [22m 50.05s[2m (transform 1.23s, setup 2.17s, collect 4.77s, tests 17.08s, environment 15.85s, prepare 4.37s)[22m
 
 ```
 
