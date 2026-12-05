@@ -1059,7 +1059,7 @@ SQLite 和本地文件系统是两个不同的持久化资源。
 
 **IR 只说「说什么」，不说「怎么说」。** 音色、视觉风格属于声音与视觉身份资产，由各模态适配器在渲染时投影进来——换个声音不该重写一遍语义。
 
-**存放**：IR 是文件，落在实例的资产目录 `content-ir/<ir_id>.json`；产物通过 `artifacts.content_ir_id` 指回它。**不新增表**，`kernel.md` §6.1 仍是 31 张表。
+**存放**：IR 是文件，落在实例的资产目录 `content-ir/<ir_id>.json`；产物通过 `artifacts.content_ir_id` 指回它。**不新增表**，`kernel.md` §6.1 仍是 34 张表。
 
 **P5 已经落地。** 多模态表达是共享中间层的任务：一次表达先建一份 IR 落盘，
 再逐个模态渲染，各模态的产物都指回同一份 IR。
@@ -1244,6 +1244,10 @@ Agent Runtime 必须通过 Persona Runtime 获取人格上下文。
 
 **每步的输出是单行 JSON**（M17）——步骤之间靠 `{history}` 按行切开传字段。
 
+**权限跟着工具走**：写母稿与图文编译要 `write`，成片要 `write` + `execute`，
+所以 `creation` 这条技能的权限是 `write` 与 `execute`
+（由 §4.6 的 `工具权限` 按工作流里每个工具的声明算出来，不是手写的）。
+
 ## 4.3 Knowledge Runtime
 
 职责：
@@ -1332,6 +1336,10 @@ Agent Runtime 必须通过 Persona Runtime 获取人格上下文。
   **不写权限，权限闸查调用方技能那一半永远不通过**——
   今天就影响 `web-brief`（它调 `web.fetch`，要 `execute`）。
   **已有技能只在权限为空时补写**：用户改过的内置技能不能被下次启动覆盖回去。
+  **「空」有三种**：没有权限（`None`）、空串、以及 `[]`（空数组的文本）——
+  后者在语义上就是「没有权限」，与 `None` 是同一件事。
+  **解析不出来（不是合法的 JSON 数组）就不动它**：证不出它是空就不动——
+  数据坏了不是这里要修的事，动了是把别人的东西改掉。
 
 ## 4.7 Task Runtime
 
@@ -1440,7 +1448,7 @@ flowchart TD
 
 ## 6.1 核心实体
 
-核心数据划分为六组，共 **33 张表**。
+核心数据划分为六组，共 **34 张表**。
 
 ### A. 实例和人格（5 张）
 
@@ -1754,6 +1762,11 @@ v-people/
 ├── docs/
 └── Cargo.toml
 ```
+
+**这棵树是分层示意，不是文件清单**：`vp-provider/` 的模块是**平铺**的 `.rs`
+（`adapter.rs` / `embedding.rs` / `minimax.rs` / `mock.rs` / `rerank.rs` / `tts.rs`），
+`vp-storage/` 里是 `repository/` 与 `sqlite/` 两个子目录，迁移文件在**仓库根**的
+`migrations/`——照树去找 `crates/vp-provider/src/tts/` 会扑空。
 
 ## 8.1 模块依赖原则
 

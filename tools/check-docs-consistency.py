@@ -4125,6 +4125,13 @@ def main() -> int:
         check_runtime_behavior_contract(root, files, rep)
         check_tts_contract(root, files, rep)
         check_skeleton_shape_contract(root, files, rep)
+        check_creation_channels_contract(root, files, rep)
+        check_creation_tool_catalog_contract(root, files, rep)
+        check_creation_skill_contract(root, files, rep)
+        check_works_directory_contract(root, files, rep)
+        check_skill_permission_backfill_contract(root, files, rep)
+        check_skill_seeding_order_contract(root, files, rep)
+        check_creation_skill_workflow_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -4315,6 +4322,288 @@ def check_skeleton_shape_contract(root: Path, files: dict[str, str], rep: Report
         )
     else:
         rep.check(False, "代码: 存在 crates/vp-application/src/services/creation/skeleton_writer.rs")
+
+
+# ---------------------------------------------------------------- 创作三通道
+#
+# 「数字创作人」这一支的七个判据（Task 17）。
+#
+# **为什么这七个要盯**：创作这条流水线是**规范、代码、文档各写一份**的地方——
+# 通道清单在 `kernel.md` §2.9.1，工具目录在 `vp-domain`，工作流在
+# `vp-application`，作品目录在四份文档与 `vp-storage`。任一处改了，
+# 别处不会响——而这条流水线一跑就是三步、每步都可能写坏东西。
+
+
+def check_creation_channels_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """通道清单：`kernel.md` §2.9.1 里那三条通道，权限要写对。
+
+    **权限写错比通道写错更糟**：权限闸查的就是这张表，
+    通道要 `execute` 而清单里只写 `write`，那条通道就永远跑不了。
+    """
+    print("\n[67] 创作通道清单（规范与代码各有一份，得对得上）")
+
+    正文 = section_body(files[KERNEL], "### 2.9.1", "## 2.10")
+    期望 = [
+        ("draft.write", ["write"]),
+        ("aid.compile", ["write"]),
+        ("aiv.render", ["write", "execute"]),
+    ]
+    for 名称, 权限 in 期望:
+        行 = next(
+            (行 for 行 in 正文.split("\n") if 行.startswith(f"| `{名称}` |")),
+            "",
+        )
+        rep.check(
+            行 != "",
+            f"规范: §2.9.1 的通道清单里有 {名称}",
+            "三条创作通道是内置的，清单里少一条就有一类动作没法授权",
+        )
+        if 行 == "":
+            continue
+        格 = [格.strip() for 格 in 行.strip().strip("|").split("|")]
+        权限格 = 格[2] if len(格) > 2 else ""
+        for 一项 in 权限:
+            rep.check(
+                一项 in 权限格,
+                f"规范: §2.9.1 里 {名称} 的权限含 {一项}",
+                f"实际写的是「{权限格}」——权限闸查的就是这一格",
+            )
+
+
+def check_creation_tool_catalog_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """内置工具目录：那三个通道得在目录里，权限也得对。
+
+    **目录里没有 = 技能的工作流引用它会早失败**——沉淀出来的技能
+    要是调了个不存在的工具，跑到那一步才炸。
+    """
+    print("\n[68] 内置工具目录里的三条创作通道")
+
+    路径 = root / "crates" / "vp-domain" / "src" / "skill" / "tool.rs"
+    if not 路径.exists():
+        rep.check(False, "代码: 存在 crates/vp-domain/src/skill/tool.rs")
+        return
+    内容 = 路径.read_text(encoding="utf-8")
+    期望 = [
+        ("母稿工具名", "draft.write", ["write"]),
+        ("图文工具名", "aid.compile", ["write"]),
+        ("成片工具名", "aiv.render", ["write", "execute"]),
+    ]
+    for 常量, 工具名, 权限 in 期望:
+        rep.check(
+            re.search(rf"pub const {常量}:\s*&str\s*=\s*\"{re.escape(工具名)}\"", 内容) is not None,
+            f"代码: {常量} 就是 {工具名}",
+        )
+        条目 = re.search(
+            rf"名称:\s*{常量}.*?权限:\s*&\[(.*?)\]",
+            内容,
+            re.DOTALL,
+        )
+        rep.check(
+            条目 is not None,
+            f"代码: 内置工具目录里有 {工具名} 的权限声明",
+            "目录里没有它，技能引用它会早失败",
+        )
+        if 条目 is None:
+            continue
+        for 一项 in 权限:
+            rep.check(
+                f'"{一项}"' in 条目.group(1),
+                f"代码: {工具名} 的权限含 {一项}",
+                f"实际声明的是 {条目.group(1)}",
+            )
+
+
+def check_creation_skill_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """`creation` 技能：工作流的三个工具依次是那三步。
+
+    **次序也是契约**：三步是流水线，顺序反了母稿还没写就出片。
+    """
+    print("\n[69] creation 技能的工作流")
+
+    路径 = root / "crates" / "vp-application" / "src" / "commands" / "skill.rs"
+    if not 路径.exists():
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/skill.rs")
+        return
+    内容 = 路径.read_text(encoding="utf-8")
+    片段 = re.search(
+        r'"creation",\s*"[^"]*",\s*"[^"]*",\s*r#"(.*?)"#',
+        内容,
+        re.DOTALL,
+    )
+    rep.check(
+        片段 is not None,
+        "代码: 内置技能里有 creation",
+        "没有这条技能，用户点一下起不了流水线",
+    )
+    if 片段 is None:
+        return
+    try:
+        工作流 = json.loads(片段.group(1))
+    except json.JSONDecodeError as 错:
+        rep.check(False, "代码: creation 的工作流是合法 JSON", str(错))
+        return
+    工具 = [步.get("tool") for 步 in 工作流.get("steps", [])]
+    rep.check(
+        工具 == ["draft.write", "aid.compile", "aiv.render"],
+        "代码: creation 的三步依次是写母稿、图文编译、成片",
+        f"实际是 {工具}",
+    )
+
+
+def check_works_directory_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """作品目录 `data/works/`：四份文档的树里都有，代码里也建得出来。
+
+    **四份文档的树是同一个事实的四处抄写**——抄漏一处，
+    照那份文档找作品的人会扑空。
+    """
+    print("\n[70] 作品目录 data/works")
+
+    树 = re.compile(r"(?m)^[│\s├└─]*works/")
+    文档清单 = [
+        (KERNEL, files[KERNEL]),
+        ("docs/user-guide.md", (root / "docs" / "user-guide.md").read_text(encoding="utf-8")),
+        (GUIDE, files[GUIDE]),
+        (SINGLE, files[SINGLE]),
+    ]
+    for 名字, 正文 in 文档清单:
+        rep.check(
+            树.search(正文) is not None,
+            f"规范: {名字} 的数据目录树里有 works/",
+            "作品根得在树里——母稿、身份契约、期节目录都在它下面",
+        )
+
+    路径 = root / "crates" / "vp-storage" / "src" / "bootstrap.rs"
+    if not 路径.exists():
+        rep.check(False, "代码: 存在 crates/vp-storage/src/bootstrap.rs")
+        return
+    内容 = 路径.read_text(encoding="utf-8")
+    rep.check(
+        re.search(r'WORKS_DIRECTORY:\s*&str\s*=\s*"works"', 内容) is not None,
+        "代码: bootstrap 里有 WORKS_DIRECTORY 常量",
+    )
+    rep.check(
+        re.search(r"DATA_DIRECTORIES:[^;]*WORKS_DIRECTORY", 内容) is not None,
+        "代码: DATA_DIRECTORIES 里有作品目录这一项",
+        "没有它，作品目录不会被创建——第一次创作就会写不进去",
+    )
+
+
+def check_skill_permission_backfill_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """权限补写：「空」是哪几种，文档里要写全。
+
+    **这条语义是代码里已经这么判的**（Task 6 的修复轮 R1）。
+    文档不写准，将来照着文档实现的人会退回「只看文本是不是空串」的老写法，
+    `[]` 的老装机就补不上权限，P10 复发。
+    """
+    print("\n[71] 权限补写的语义写准了")
+
+    正文 = section_body(files[KERNEL], "## 4.6 Governance Runtime", "## 4.7")
+    行们 = 正文.split("\n")
+    起点 = next(
+        (序 for 序, 行 in enumerate(行们) if "权限为空时补写" in 行),
+        -1,
+    )
+    rep.check(
+        起点 >= 0,
+        "规范: §4.6 写了已有技能只在权限为空时补写",
+    )
+    if 起点 < 0:
+        return
+    # **看的是那一段，不只是那一行**：「空」有几种写在紧跟着的几行里。
+    段 = [行们[起点]]
+    for 行 in 行们[起点 + 1 :]:
+        if 行.strip() == "":
+            break
+        段.append(行)
+    那句 = "\n".join(段)
+    rep.check(
+        "None" in 那句 or "没有权限" in 那句,
+        "规范: §4.6 写明「没有权限（None）」也算空",
+    )
+    rep.check(
+        "空串" in 那句,
+        "规范: §4.6 写明空串也算空",
+    )
+    rep.check(
+        "`[]`" in 那句,
+        "规范: §4.6 写明空数组 `[]` 也算空",
+        "少了这一种，老装机（权限写成 `[]`）就补不上权限",
+    )
+    rep.check(
+        "解析" in 那句 and "不动" in 那句,
+        "规范: §4.6 写明解析不出来就不动",
+        "证不出是空就动它，是把别人的东西改掉",
+    )
+
+
+def check_skill_seeding_order_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """种技能要排在种工具前面。
+
+    **种子那一刻注册表里还没有那三条通道**，`工具权限` 的兜底
+    （退回内置工具目录）才是必须的。顺序反了，内置技能的权限算不出来。
+    """
+    print("\n[72] 种技能的顺序")
+
+    路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "lib.rs"
+    if not 路径.exists():
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/lib.rs")
+        return
+    内容 = 路径.read_text(encoding="utf-8")
+    # **找的是那两次调用，不是注释**：注释里也写着「种下内置技能」，
+    # 按名字全文搜会先命中注释，顺序反了也照样绿。
+    种技能 = 内容.find("种下内置技能(&")
+    种工具 = 内容.find("种下内置工具(&")
+    rep.check(种技能 >= 0, "代码: 启动时种下内置技能")
+    rep.check(种工具 >= 0, "代码: 启动时种下内置工具")
+    if 种技能 >= 0 and 种工具 >= 0:
+        rep.check(
+            种技能 < 种工具,
+            "代码: 种技能排在种工具前面",
+            "顺序反了，内置技能的权限算不出来（注册表那时还是空的）",
+        )
+
+
+def check_creation_skill_workflow_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """`kernel.md` §4.2 那张表与代码里的工作流，两边要一样。
+
+    **这张表和那段工作流各写各的**，改了一边另一边不会响——
+    文档说成片那一步用的是 `aiv.render`，代码里换成别的，界面照旧跑，
+    跑出来的东西却不是文档说的那个。
+    """
+    print("\n[73] creation 那张表与工作流一致")
+
+    正文 = section_body(files[KERNEL], "### creation 技能", "## 4.3")
+    表里的工具: list[str] = []
+    for 行 in 正文.split("\n"):
+        格 = [格.strip() for 格 in 行.strip().strip("|").split("|")] if 行.startswith("|") else []
+        if len(格) >= 2 and 格[1].startswith("`"):
+            表里的工具.append(格[1].strip("`"))
+    rep.check(
+        表里的工具 == ["draft.write", "aid.compile", "aiv.render"],
+        "规范: §4.2 的表里三步依次是那三个工具",
+        f"实际是 {表里的工具}",
+    )
+
+    路径 = root / "crates" / "vp-application" / "src" / "commands" / "skill.rs"
+    if not 路径.exists():
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/skill.rs")
+        return
+    内容 = 路径.read_text(encoding="utf-8")
+    片段 = re.search(
+        r'"creation",\s*"[^"]*",\s*"[^"]*",\s*r#"(.*?)"#',
+        内容,
+        re.DOTALL,
+    )
+    if 片段 is None:
+        rep.check(False, "代码: 内置技能里有 creation")
+        return
+    工作流 = json.loads(片段.group(1))
+    代码里的工具 = [步.get("tool") for 步 in 工作流.get("steps", [])]
+    rep.check(
+        代码里的工具 == 表里的工具,
+        "规范与代码: §4.2 的表与 creation 的工作流逐项一致",
+        f"表里是 {表里的工具}，代码里是 {代码里的工具}",
+    )
 
 
 if __name__ == "__main__":

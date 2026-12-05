@@ -134,6 +134,12 @@ UI → Application → Domain + Runtime → Infrastructure
 | 12 态任务状态机 | 生产代码里 **11 态都在用**。`Archived` 有运行时接口（`TaskRuntime::归档`），但**没有自动归档流程**，也没有对应命令——要归档得自己调 |
 | `crates/vp-persona-runtime/src/anchor.rs` 的 `check_output` | **不再是死代码**：`PersonaRuntime::检查产出` 包一层，智能体运行时在**最后一步**的产出上调用，违反禁语就判任务失败（`kernel.md` §2.1.3 第 6 条） |
 | `crates/vp-agent-runtime/src/runtime.rs` 的 `content_ir_id` | **不再是恒 `None`**：多模态表达会把 IR 标识写进执行上下文快照。单体模态（对话、常规创作）没有共享中间层，留空是事实 |
+| `crates/vp-application/src/services/creation/` | **「数字创作人」这条流水线**：写母稿 → 图文编译 → 成片，三步固定。后台线程跑，任务与步骤落在库里，失败那一步能单独重跑（重跑是**追加行**） |
+| `crates/vp-domain/src/creation/` | 形象契约与**骨架判据**（`骨架::体检()` 是形状判据的唯一定义处，应用层只许调它，不许自己再实现一遍） |
+| `crates/vp-storage/src/bootstrap.rs` 的 `WORKS_DIRECTORY` | 作品根 `data/works/`：母稿树、身份契约、期节目录都在它下面 |
+| `apps/desktop/src/pages/main/CreationFlow.tsx` | 创作流时间线：三步画在**对话流区域**里（不新增区域），失败那一步能单独重跑 |
+| `apps/desktop/src/components/panels/IdentityDoctorPanel.tsx` | 形象体检面板：**直接显示 `aim doctor` 的报告**，不另编一套体检口径 |
+| `apps/desktop/src/app/markdown.tsx` | `渲染正文` 是通用 Markdown 入口（解析 + 渲染），`渲染手册` 是它底下那层 |
 
 还有一条**已知的边界**（不是 bug，是刻意留的）：
 
@@ -176,7 +182,7 @@ UI → Application → Domain + Runtime → Infrastructure
 
 改了 `kernel.md` / `ui.md` / schema，就要有对应的实现；
 改了实现，就要有对应的规范。文档一致性守卫
-（`tools/check-docs-consistency.py`，当前 **730 项检查**）两头都查。
+（`tools/check-docs-consistency.py`，当前 **765 项检查**）两头都查。
 
 **「文档先写、实现后补」分两条提交**——只要其中一条还在树上，守卫就会红。
 
@@ -329,8 +335,8 @@ git commit -C <原提交>        # 保留原提交信息
 | 装依赖会改 `package-lock.json` | `git status` 里冒出来 | `npm ci` 不会改它；若真改了，别带进提交 |
 | **引擎仓的脚本要额外的包** | 跑 aid 的 `validate-tree.py` 报 `ModuleNotFoundError: No module named 'yaml'`；跑 aiv 的 `pyv.cli` 报 `No module named 'numpy'`（`pyv/cli.py` 的 `main()` 开头就 `from pyv import bgm`） | 那两个包**装不进 `/home/dys/.local/bin/python3.11`**（uv 管的，装了报 externally managed）。用 `VP_PYTHON` 指到一个装好了的解释器——本机已备好 `~/.local/share/vp-engine-venv/bin/python`（3.11 + PyYAML + numpy）。**缺包时报错会带上引擎的 stderr**，看那句 `ModuleNotFoundError` 就知道缺哪个 |
 
-**已知的环境偏差**：`python3.11` 跑守卫是 **730 项全通过**，
-`npm run typecheck` 干净、`npm run test` **34 个测试文件 / 318 个用例全过**。
+**已知的环境偏差**：`python3.11` 跑守卫是 **765 项全通过**，
+`npm run typecheck` 干净、`npm run test` **37 个测试文件 / 346 个用例全过**。
 
 ---
 

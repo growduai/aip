@@ -461,6 +461,29 @@ mod tests {
     }
 
     #[test]
+    fn creation技能的权限是写和执行() {
+        let 仓储 = 测试仓储();
+        种下内置技能(&仓储.技能, &仓储.工具).expect("种技能");
+
+        let 技能 = 仓储
+            .技能
+            .load_skill("creation")
+            .expect("读")
+            .expect("有");
+        let 权限: Vec<String> =
+            serde_json::from_str(&技能.permissions.unwrap_or_default()).unwrap_or_default();
+
+        // **权限跟着工具走**：写母稿与图文编译要 `write`，成片要
+        // `write` + `execute`。`aiv.render` 的权限声明一改，这条就红——
+        // 不然权限闸查调用方技能那一半永远不通过，三条通道一步也跑不了。
+        assert_eq!(
+            权限,
+            vec!["write".to_string(), "execute".to_string()],
+            "creation 的权限要跟着三个工具走：{权限:?}"
+        );
+    }
+
+    #[test]
     fn 内置技能不抢同一个任务类型() {
         // 两个技能服务同一个任务类型时，挑技能只能挑到一个——
         // 说不清是谁的活，用户看到的执行上下文也会含糊。

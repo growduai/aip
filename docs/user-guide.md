@@ -147,6 +147,28 @@ security add-generic-password -s minimax -a owner -w 'sk-...'
 
 **默认是保守的**：三个「允许」都关着，要往外发东西得自己开。
 
+## 2.5 配三个仓的路径
+
+「数字创作人」这条流水线要用三个引擎仓。**它们在平台外面**，路径靠环境变量指过去：
+
+| 环境变量 | 指哪个仓 | 干什么 |
+|---|---|---|
+| `VP_AIM_DIR` | aim 仓 | 形象契约与形象素材（身份体检、母稿的人格提示） |
+| `VP_AID_DIR` | aid 仓 | 图文编译（校验母稿树、产出内容单元与图文件） |
+| `VP_AIV_DIR` | aiv 仓 | 出片流水线（骨架 → 配音 → 分镜 → 渲染 → 合成） |
+
+再加一个 `VP_PYTHON`：跑引擎脚本的解释器，**要 3.7 以上**。
+
+```sh
+export VP_AIM_DIR=/work/ai/growudai/aim
+export VP_AID_DIR=/work/ai/growudai/aid
+export VP_AIV_DIR=/work/ai/growudai/aiv
+export VP_PYTHON=/usr/bin/python3.11
+```
+
+**没配就报错，不猜目录**：缺哪一个仓，那一步就说「没配 X 仓的路径」——
+平台不会替你在某个地方新建目录，也不会把产物写到自己都不知道的地方去。
+
 ---
 
 # 3. 使用
