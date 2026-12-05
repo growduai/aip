@@ -4137,6 +4137,7 @@ def main() -> int:
         check_engine_contract(root, files, rep)
         check_voice_params_contract(root, files, rep)
         check_voice_asset_save_contract(root, files, rep)
+        check_identity_export_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -5234,6 +5235,256 @@ def check_voice_asset_save_contract(root: Path, files: dict[str, str], rep: Repo
         "保存是**存一版新的**" in 工坊节,
         "规范: ui.md 写明保存是存一版新的",
         "覆写还是新开一版，界面得说准",
+    )
+
+
+
+def check_identity_export_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """身份契约的导出接线：跑成片之前先导出 `model.json`。
+
+    依据 `kernel.md` §2.9.1（跑成片之前先导出身份契约）与 §2.11（身份资产）。
+
+    盯四件事：
+    - **导出有生产调用方**：`身份导出器::导出` 以前在生产里没人调——
+      平台从来不写 `model.json`，而 aiv 的配音链路读的正是它，
+      第 3 步根本起不来。
+    - **导的是当前身份**：生效的人格契约 + 每个资产标识的最新一版资产。
+    - **硬缺项说清缺哪几项**：缺的是音色，就指到能改的地方。
+    - **平台用的与 aiv 读的是同一个文件**：导出之后从盘上读回来用。
+    """
+    print("\n[79] 身份契约的导出接线")
+
+    正文 = section_body(files[KERNEL], "### 2.9.1 执行器：对外做事的通道", "## 2.10 ")
+    rep.check(
+        "跑成片之前先导出身份契约" in 正文,
+        "规范: §2.9.1 写明跑成片之前先导出身份契约",
+        "aiv 的配音链路读的就是 model.json——平台不写它，第 3 步起不来",
+    )
+    rep.check(
+        "AssetService::生效资产" in 正文,
+        "规范: §2.9.1 写明导进契约的是每个资产标识的最新一版",
+        "全导进去的话哪一版生效取决于清单顺序",
+    )
+    rep.check(
+        "硬缺项当场说清缺哪几项" in 正文,
+        "规范: §2.9.1 写明硬缺项要说清缺哪几项",
+        "只丢一句「契约读不了」，用户会去反复配已经配过的东西",
+    )
+    rep.check(
+        "报进软缺项" in 正文,
+        "规范: §2.9.1 写明没生效的项要报进软缺项",
+        "悄悄丢掉就没人知道这一版的声音用的是引擎默认值",
+    )
+    rep.check(
+        "平台用的与 aiv 读的是同一个文件" in 正文,
+        "规范: §2.9.1 写明平台用的与 aiv 读的是同一个文件",
+        "拿内存里那份蒙混过去，平台与引擎会按两套参数干活",
+    )
+    rep.check(
+        "身份体检体检的是当前身份" in 正文,
+        "规范: §2.9.1 写明身份体检体检的是当前身份",
+        "体检上一次留下的旧文件，等于体检了一个已经过期的身份",
+    )
+
+    资产节 = section_body(files[KERNEL], "## 2.11 声音与视觉身份资产", "## 2.12")
+    rep.check(
+        "导进契约的是每个资产标识的最新一版" in 资产节,
+        "规范: §2.11 写明导进契约的是最新一版",
+    )
+    rep.check(
+        "声音资产只认主声音" in 资产节,
+        "规范: §2.11 写明声音资产只认主声音",
+        "契约里只有一份 voice",
+    )
+
+    # 应用层：导出器有「导出身份」这一入口。
+    导出文件 = root / "crates" / "vp-application" / "src" / "services" / "creation" / "identity_export.rs"
+    导出内容 = ""
+    if 导出文件.exists():
+        导出内容 = 导出文件.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 导出身份(" in 导出内容,
+            "代码: 身份导出器有「导出身份」这一入口",
+            "只有「导出」的话，人格与资产没人往里合",
+        )
+        # 查的是**导出身份这一段**：文件里另有「导出」与「合人格」，
+        # 全文搜会把自己也搜出来。
+        身份段 = ""
+        起点 = 导出内容.find("pub fn 导出身份(")
+        if 起点 >= 0:
+            尾 = 导出内容.find("\n    /// 体检", 起点)
+            身份段 = 导出内容[起点:尾] if 尾 > 起点 else 导出内容[起点:]
+        rep.check(
+            "self.合人格(" in 身份段,
+            "代码: 导出身份把人格合进契约",
+        )
+        rep.check(
+            "self.合资产(" in 身份段,
+            "代码: 导出身份把身份资产合进契约",
+        )
+        rep.check(
+            "self.导出(" in 身份段,
+            "代码: 导出身份最后落盘",
+            "合完不落盘等于没导出",
+        )
+        rep.check(
+            "结果.软缺项.extend(没生效)" in 身份段,
+            "代码: 没生效的项并进软缺项",
+            "超范围的音调与语速被剔掉了，不报出来就没人知道",
+        )
+        rep.check(
+            "人格.person_id" in 身份段,
+            "代码: 契约的 person 取自人格",
+            "person 取错了，引擎那边认的是另一个人",
+        )
+        rep.check(
+            "pub fn 导出错误文案(" in 导出内容,
+            "代码: 导出失败有统一的文案",
+            "两处各写一份文案，过两天就漂了",
+        )
+        # 查的是**文案这一段**：注释里也可能写着「声音」。
+        文案段 = ""
+        起点 = 导出内容.find("pub fn 导出错误文案(")
+        if 起点 >= 0:
+            尾 = 导出内容.find("\n}\n", 起点)
+            文案段 = 导出内容[起点:尾] if 尾 > 起点 else 导出内容[起点:]
+        rep.check(
+            "声音" in 文案段,
+            "代码: 硬缺项的文案指到能改的地方",
+            "只丢一句「契约读不了」，用户会去反复配已经配过的东西",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/creation/identity_export.rs")
+
+    # 通道：跑 aiv 之前先导出。
+    通道文件 = root / "crates" / "vp-application" / "src" / "services" / "channels" / "aiv.rs"
+    通道内容 = ""
+    if 通道文件.exists():
+        通道内容 = 通道文件.read_text(encoding="utf-8")
+        rep.check(
+            "身份: 身份来源" in 通道内容,
+            "代码: 成片通道拿着身份来源",
+            "没有身份来源就导不出契约",
+        )
+        rep.check(
+            "fn 导身份契约(" in 通道内容,
+            "代码: 成片通道有导出身份契约这一步",
+        )
+        # 查的是**执行这一段**：文件里另有「导身份契约」的定义，
+        # 全文搜「导身份契约」连定义带调用一起搜到了，等于没查。
+        执行段 = ""
+        起点 = 通道内容.find("fn 执行(&self, 输入: &str)")
+        if 起点 >= 0:
+            尾 = 通道内容.find("\n    }\n}", 起点)
+            执行段 = 通道内容[起点:尾] if 尾 > 起点 else 通道内容[起点:]
+        rep.check(
+            "self.导身份契约()?" in 执行段,
+            "代码: 成片通道执行时真的导了身份契约",
+            "**导出有生产调用方**——平台不写 model.json，第 3 步就起不来",
+        )
+        rep.check(
+            "读身份契约(&self.作品目录)" in 执行段,
+            "代码: 平台用的是盘上那一份契约",
+            "拿内存里那份蒙混过去，平台与引擎会按两套参数干活",
+        )
+        # 查的是**导身份契约这一段**：文案在那个方法里，
+        # 执行段里只有一句调用。
+        导出段 = ""
+        起点 = 通道内容.find("fn 导身份契约(")
+        if 起点 >= 0:
+            尾 = 通道内容.find("\n    }\n", 起点)
+            导出段 = 通道内容[起点:尾] if 尾 > 起点 else 通道内容[起点:]
+        rep.check(
+            "导出错误文案(" in 导出段,
+            "代码: 导出失败用的是统一文案",
+            "两处各写一份文案，过两天就漂了",
+        )
+        rep.check(
+            "身份导出器::new(" in 导出段,
+            "代码: 导出用的是作品目录与 aim 仓",
+        )
+        rep.check(
+            "跑成片之前把身份契约写出来" in 通道内容,
+            "用例: 有用例钉住「跑成片之前导出身份契约」",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/channels/aiv.rs")
+
+    # 壳：把身份来源搬进通道；体检命令先导出再体检。
+    壳文件 = root / "apps" / "desktop" / "src-tauri" / "src" / "creation.rs"
+    if 壳文件.exists():
+        壳内容 = 壳文件.read_text(encoding="utf-8")
+        rep.check(
+            "fn 装身份来源(" in 壳内容,
+            "壳: 组合根把身份来源取出来",
+            "端口 trait 没有 Send/Sync，仓储借不进后台线程——组合根得给",
+        )
+        rep.check(
+            "成片通道::new(" in 壳内容 and "身份.clone()" in 壳内容,
+            "壳: 成片通道拿得到身份来源",
+        )
+        rep.check(
+            "导出身份(" in 壳内容,
+            "壳: 体检命令会导出身份契约",
+        )
+        # 查的是**体检这一段**：导出必须在体检之前。
+        体检段 = ""
+        起点 = 壳内容.find("pub fn creation_identity_doctor_with(")
+        if 起点 >= 0:
+            尾 = 壳内容.find("\n}\n", 起点)
+            体检段 = 壳内容[起点:尾] if 尾 > 起点 else 壳内容[起点:]
+        导出位 = 体检段.find("导出身份(")
+        体检位 = 体检段.find(".体检()")
+        rep.check(
+            导出位 >= 0 and 体检位 >= 0 and 导出位 < 体检位,
+            "壳: 体检之前先导出身份契约",
+            "体检的是当前身份该有的样子，不是上一次留下的旧文件",
+        )
+    else:
+        rep.check(False, "壳: 存在 apps/desktop/src-tauri/src/creation.rs")
+
+    # 生效资产：每个资产标识的最新一版。
+    服务文件 = root / "crates" / "vp-application" / "src" / "services" / "asset.rs"
+    if 服务文件.exists():
+        服务内容 = 服务文件.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 生效资产(" in 服务内容,
+            "代码: 资产服务有「生效资产」",
+            "导出要的是当前生效的那一版",
+        )
+        生效段 = ""
+        起点 = 服务内容.find("pub fn 生效资产(")
+        if 起点 >= 0:
+            尾 = 服务内容.find("\n    }\n}", 起点)
+            生效段 = 服务内容[起点:尾] if 尾 > 起点 else 服务内容[起点:]
+        rep.check(
+            "list_assets(None)" in 生效段,
+            "代码: 生效资产从仓储列全部资产",
+        )
+        rep.check(
+            "资产.version > 槽.version" in 生效段,
+            "代码: 生效资产取的是最高的那一版",
+            "全导进去的话哪一版生效取决于清单顺序——那是随机的",
+        )
+        rep.check(
+            "资产.asset_id != 主声音" in 生效段,
+            "代码: 声音资产只认主声音",
+            "契约里只有一份 voice",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/asset.rs")
+
+    rep.check(
+        "导出身份把人格与声音资产写进model_json" in 导出内容,
+        "用例: 有用例钉住「导出身份写 model.json」",
+    )
+
+    界面规范 = files.get(UI, "")
+    体检节 = section_body(界面规范, "### 详情面板·形象体检", "### 详情面板·关键数据")
+    rep.check(
+        "体检前平台先把当前身份导成" in 体检节,
+        "规范: ui.md 形象体检写明体检前先导出",
+        "体检的是当前身份该有的样子，不是上一次留下的旧文件",
     )
 
 

@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use v_people_desktop_lib::creation::{
     creation_identity_doctor_with, rerun_creation_step_with, start_creation_task_with, 选音色密钥,
 };
+use v_people_desktop_lib::studio::save_voice_asset_of;
 use v_people_desktop_lib::AppState;
 use vp_application::services::channels::引擎路径;
 use vp_domain::ports::TaskRepository;
@@ -86,14 +87,41 @@ fn 空的任务标识不许重跑() {
 }
 
 #[test]
-fn 契约读不了时体检要报错() {
-    // **不许假装齐了**：aim 仓不在，doctor 跑不起来就得说跑不起来。
+fn 体检前先把身份契约导出来() {
+    // **体检的是当前身份该有的样子**，不是上一次跑创作时留下的旧文件。
+    // 平台以前压根不写 `model.json`，这一栏永远是坏的。
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let state = 状态(目录.path());
+    save_voice_asset_of(
+        &state,
+        "male-qn-qingse".to_string(),
+        None,
+        None,
+        None,
+    )
+    .expect("存声音资产");
+
+    // aim 仓不在，doctor 跑不起来——但**契约已经导出去了**。
+    let 错 = creation_identity_doctor_with(&state, PathBuf::from("/tmp/不存在的-aim"))
+        .expect_err("aim 仓不在就该报错");
+    assert!(!错.is_empty(), "错误得说清是什么错");
+    assert!(
+        state.instance.root.join("data/works/model.json").is_file(),
+        "体检前要导出身份契约"
+    );
+}
+
+#[test]
+fn 没配音色时体检要说出缺哪一项() {
+    // **不许假装齐了**，也不许只丢一句「契约读不了」——
+    // 得说清缺的是音色标识，还要指到能改的地方。
     let 目录 = tempfile::tempdir().expect("临时目录");
     let state = 状态(目录.path());
 
     let 错 = creation_identity_doctor_with(&state, PathBuf::from("/tmp/不存在的-aim"))
-        .expect_err("契约读不了要报错");
-    assert!(!错.is_empty(), "错误得说清是什么错");
+        .expect_err("没配音色就该报错");
+    assert!(错.contains("voice.voice_id"), "{err}", err = 错);
+    assert!(错.contains("声音"), "要指到能改的地方：{err}", err = 错);
 }
 
 #[test]

@@ -183,7 +183,7 @@ UI → Application → Domain + Runtime → Infrastructure
 
 改了 `kernel.md` / `ui.md` / schema，就要有对应的实现；
 改了实现，就要有对应的规范。文档一致性守卫
-（`tools/check-docs-consistency.py`，当前 **857 项检查**）两头都查。
+（`tools/check-docs-consistency.py`，当前 **890 项检查**）两头都查。
 
 **「文档先写、实现后补」分两条提交**——只要其中一条还在树上，守卫就会红。
 

@@ -62,6 +62,36 @@ pub struct 体检报告 {
     pub 齐了: bool,
 }
 
+/// 导出失败时的文案（面向人）。
+///
+/// **硬缺项要指路**：只丢一句「契约读不了」，用户会去反复配已经配过的东西。
+/// 硬缺项里真会缺的是 `voice.voice_id`——`schema` 与 `person` 是平台自己填的，
+/// 缺了就是平台自己的 bug。
+///
+/// **这一处是唯一的说法**：通道与体检命令都调它——
+/// 两处各写一份文案，过两天就漂了。
+pub fn 导出错误文案(错: &导出错误) -> String {
+    match 错 {
+        导出错误::契约读不了(清单) => format!(
+            "身份契约导不出来，{清单}——去创作工坊页的「声音」那一栏把音色配上"
+        ),
+        其它 => format!("身份契约导不出来：{其它}"),
+    }
+}
+
+/// 身份来源：导出身份契约要的两样东西——人格契约与身份资产。
+///
+/// **是数据，不是仓储**：端口 trait 一个 `Send`/`Sync` 都没有，
+/// 仓储借不进后台线程。组合根在起线程之前把数据取出来，
+/// 搬进通道里——后台线程要什么，组合根就给什么。
+#[derive(Debug, Clone)]
+pub struct 身份来源 {
+    /// 生效的人格契约。
+    pub 人格: PersonaContract,
+    /// 身份资产：每个资产标识的最新一版（`AssetService::生效资产`）。
+    pub 资产: Vec<IdentityAsset>,
+}
+
 /// 身份导出错误。
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum 导出错误 {
@@ -242,6 +272,32 @@ impl 身份导出器 {
             硬缺项: 落盘.硬缺项(),
             软缺项: 落盘.软缺项(),
         })
+    }
+
+    /// 导出身份：人格契约 + 身份资产 → `model.json`。
+    ///
+    /// **这是平台写 `model.json` 的唯一入口**：aiv 的配音链路读的
+    /// 就是这份文件（`AIM_MODEL` 指它）——平台不写它，
+    /// 第 3 步就卡在「身份契约还没有」（`kernel.md` §2.9.1）。
+    ///
+    /// **软缺项 = 契约自身的软缺项 + 合资产没生效的项**：
+    /// 超范围的音调与语速不写进契约，但要**如实报出来**——
+    /// 悄悄丢掉就没人知道参数被引擎按默认值用了。
+    ///
+    /// **素材是空的**：平台现在还没有形象素材文件的来源
+    /// （视觉资产里只有主色与构图，没有文件路径），
+    /// 素材缺失按 aim 的口径是降级，不是错误。
+    pub fn 导出身份(
+        &self,
+        人格: &PersonaContract,
+        资产: &[IdentityAsset],
+    ) -> Result<(身份契约, 导出结果), 导出错误> {
+        let mut 契约 = 身份契约::空(人格.person_id.clone());
+        self.合人格(人格, &mut 契约);
+        let 没生效 = self.合资产(资产, &mut 契约);
+        let mut 结果 = self.导出(&契约, &BTreeMap::new())?;
+        结果.软缺项.extend(没生效);
+        Ok((契约, 结果))
     }
 
     /// 体检：跑 aim 的 `scripts/doctor.py` 看这份契约齐不齐。
@@ -784,6 +840,86 @@ mod tests {
         assert!(
             没生效.iter().any(|项| 项.contains("voice.speed")),
             "该报出语速那项：{没生效:?}"
+        );
+    }
+
+    /// 一份人格契约：只要有 `person_id` 与显示名。
+    fn 假人格() -> PersonaContract {
+        PersonaContract {
+            person_id: "growdu".into(),
+            identity: vp_domain::persona::contract::Identity {
+                display_name: "Growdu".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn 导出身份把人格与声音资产写进model_json() {
+        // **这是平台写 `model.json` 的唯一入口**：aiv 的配音链路读它，
+        // 平台不写它，第 3 步就卡在「身份契约还没有」。
+        let 目录 = 临时作品目录();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "Chinese (Mandarin)_Radio_Host".into(),
+            pitch: Some(-3.5),
+            speed: Some(1.1),
+            emotion: Some("平静".into()),
+            ..Default::default()
+        });
+        let (契约, 结果) = 导出
+            .导出身份(&假人格(), &[资产])
+            .expect("导出身份");
+
+        let 契约路径 = 目录.path().join("model.json");
+        assert!(契约路径.is_file(), "导出身份要真的落 model.json");
+        let 文本 = std::fs::read_to_string(&契约路径).unwrap();
+        let 值: serde_json::Value = serde_json::from_str(&文本).expect("合法 JSON");
+        assert_eq!(值["voice"]["voice_id"], "Chinese (Mandarin)_Radio_Host", "{文本}");
+        assert_eq!(值["voice"]["pitch"], -3.5, "{文本}");
+        assert_eq!(值["person"], "growdu", "{文本}");
+        assert_eq!(值["identity"]["name"], "Growdu", "{文本}");
+        // 契约与落盘那一份是同一份。
+        assert_eq!(契约.voice.voice_id, "Chinese (Mandarin)_Radio_Host");
+        assert!(结果.硬缺项.is_empty(), "{结果:?}");
+    }
+
+    #[test]
+    fn 导出身份缺音色时报错要说清缺哪几项() {
+        // 硬缺项只有 `voice.voice_id` 会真的缺（`schema` 与 `person`
+        // 是平台自己填的）——报错要说出缺哪几项。
+        let 目录 = 临时作品目录();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "".into(),
+            ..Default::default()
+        });
+        let 错 = 导出
+            .导出身份(&假人格(), &[资产])
+            .expect_err("缺音色不该导出");
+        assert!(错.to_string().contains("voice.voice_id"), "{err}", err = 错);
+        assert!(
+            !目录.path().join("model.json").exists(),
+            "有硬缺项就不该落 model.json"
+        );
+    }
+
+    #[test]
+    fn 导出身份把没生效的项如实报进软缺项() {
+        // 超范围的音调不写进契约，但要**报出来**——
+        // 悄悄丢掉就没人知道这一版的声音是引擎的默认值。
+        let 目录 = 临时作品目录();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "v".into(),
+            pitch: Some(30.0),
+            ..Default::default()
+        });
+        let (_, 结果) = 导出.导出身份(&假人格(), &[资产]).expect("导出身份");
+        assert!(
+            结果.软缺项.iter().any(|项| 项.contains("voice.pitch")),
+            "超范围的音调要报进软缺项：{结果:?}"
         );
     }
 }

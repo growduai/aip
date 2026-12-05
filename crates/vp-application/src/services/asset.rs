@@ -10,6 +10,8 @@
 //! - **参数要过校验**：音调、语速超范围的存不进去
 //!   （范围见 `kernel.md` §2.11）。
 
+use std::collections::BTreeMap;
+
 use chrono::Utc;
 use vp_domain::expression_asset::{
     AssetLicense, AssetParams, IdentityAsset, IdentityAssetKind, VoiceParams,
@@ -152,6 +154,37 @@ impl<'a> AssetService<'a> {
         self.assets
             .最新版本(asset_id)
             .map_err(|错: RepositoryError| 资产错误::仓储(错.to_string()))
+    }
+
+    /// 这个数字人当前生效的身份资产：每个资产标识的最新一版。
+    ///
+    /// **只取每个资产标识的最高版本**：清单里存着全部版本，
+    /// 全导进契约的话哪一版生效取决于清单顺序——那是随机的。
+    ///
+    /// **声音资产只认主声音**：契约里只有一份 `voice`，
+    /// 别的声音资产不进契约（`kernel.md` §2.11）。
+    ///
+    /// **视觉资产全要**：契约的视觉段是从视觉资产来的，
+    /// 有几份就合几份。
+    pub fn 生效资产(&self) -> Result<Vec<IdentityAsset>, 资产错误> {
+        let 全部 = self
+            .assets
+            .list_assets(None)
+            .map_err(|错| 资产错误::仓储(错.to_string()))?;
+        let 主声音 = self.主声音标识();
+        let mut 最新: BTreeMap<String, IdentityAsset> = BTreeMap::new();
+        for 资产 in 全部 {
+            if 资产.kind == IdentityAssetKind::Voice && 资产.asset_id != 主声音 {
+                continue;
+            }
+            let 槽 = 最新
+                .entry(资产.asset_id.clone())
+                .or_insert_with(|| 资产.clone());
+            if 资产.version > 槽.version {
+                *槽 = 资产.clone();
+            }
+        }
+        Ok(最新.into_values().collect())
     }
 }
 

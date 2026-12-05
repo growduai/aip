@@ -10,21 +10,24 @@
 //! （`vp-executor-runtime` 的执行通道 trait 没这个约束），
 //! 主线程造好的通道跨不进线程。
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::Serialize;
 use tauri::State;
 use vp_application::commands::creation::创作命令;
+use vp_application::services::asset::AssetService;
 use vp_application::services::channels::aid::图文编译通道;
 use vp_application::services::channels::aiv::成片通道;
 use vp_application::services::channels::draft::写母稿通道;
 use vp_application::services::channels::引擎路径;
+use vp_application::services::creation::identity_export::{导出错误文案, 身份来源, 身份导出器};
 use vp_application::services::creation::{
     校重跑请求, 母稿人格提示, 创作仓储组, 创作服务, 起后台线程, 起后台线程跑, 通道组,
 };
 use vp_executor_runtime::{执行通道, 通道错误};
 use vp_domain::ports::SettingsRepository;
+use vp_persona_runtime::context::PersonaRuntimeContext;
 use vp_persona_runtime::runtime::PersonaRuntime;
 use vp_provider::tts::{TtsAdapter, 选音色供应方按, 音色配置};
 use vp_storage::bootstrap::database_path;
@@ -165,7 +168,10 @@ pub fn start_creation_task_with(
 
     // 人格提示：没有生效人格就别建任务。
     // 写母稿是「这个人在写」——没有人格的母稿不是这个人的作品。
-    let 人格提示 = 拼人格提示(state, &person_id, &作品)?;
+    let 人格上下文 = 装人格上下文(state, &person_id)?;
+    let 人格提示 = 母稿人格提示(&人格上下文, &作品);
+    // 身份来源：跑成片之前要把它导成 `model.json`（`kernel.md` §2.9.1）。
+    let 身份 = 装身份来源(state, &人格上下文)?;
 
     // 建任务：主线程的仓储就够（建任务只写一行任务记录）。
     let 仓储 = 造仓储(&数据库)?;
@@ -198,6 +204,7 @@ pub fn start_creation_task_with(
                     作品.clone(),
                     音色,
                     Arc::clone(&模型),
+                    身份.clone(),
                 )),
             }
         }
@@ -256,7 +263,9 @@ pub fn rerun_creation_step_with(
     let 作品 = 作品目录(state);
     let 数据库 = database_path(&state.instance.root);
 
-    let 人格提示 = 拼人格提示(state, &person_id, &作品)?;
+    let 人格上下文 = 装人格上下文(state, &person_id)?;
+    let 人格提示 = 母稿人格提示(&人格上下文, &作品);
+    let 身份 = 装身份来源(state, &人格上下文)?;
 
     let 模型 = Arc::clone(&state.text_provider);
     let 造仓储闭包 = {
@@ -279,6 +288,7 @@ pub fn rerun_creation_step_with(
                     作品.clone(),
                     音色,
                     Arc::clone(&模型),
+                    身份.clone(),
                 )),
             }
         }
@@ -314,7 +324,14 @@ pub fn creation_identity_doctor_with(
     aim仓: PathBuf,
 ) -> Result<身份体检Dto, String> {
     let 作品 = 作品目录(state);
-    let 导出器 = vp_application::services::creation::identity_export::身份导出器::new(作品, aim仓);
+    let 人格 = 装人格上下文(state, &state.instance.person_id)?;
+    let 身份 = 装身份来源(state, &人格)?;
+    let 导出器 = 身份导出器::new(作品, aim仓);
+    // **体检前先导出**：体检的是**当前身份该有的样子**，
+    // 不是上一次跑创作时留下的旧文件——那份文件可能早就过期了。
+    导出器
+        .导出身份(&身份.人格, &身份.资产)
+        .map_err(|错| 导出错误文案(&错))?;
     let 报告 = 导出器.体检().map_err(|错| 错.to_string())?;
     Ok(身份体检Dto {
         exit_code: 报告.退出码,
@@ -337,17 +354,35 @@ pub struct 身份体检Dto {
     pub ready: bool,
 }
 
-/// 拼写母稿通道的人格提示。
+/// 装生效的人格上下文。
 ///
 /// **没有生效人格就报错**：写母稿是「这个人在写」，
 /// 没有人格的母稿不是这个人的作品。
-fn 拼人格提示(state: &AppState, person_id: &str, 作品: &Path) -> Result<String, String> {
+fn 装人格上下文(state: &AppState, person_id: &str) -> Result<PersonaRuntimeContext, String> {
     let 人格仓储 = state.persona.lock().map_err(|_| "人格仓储不可用".to_string())?;
     let 运行时 = PersonaRuntime::new(&*人格仓储);
-    let 人格上下文 = 运行时.load_active(person_id, "creation").map_err(|错| {
+    运行时.load_active(person_id, "creation").map_err(|错| {
         format!("这个人还没有生效的人格版本（person_id={person_id}），先在人格页发布一版再创作：{错}")
-    })?;
-    Ok(母稿人格提示(&人格上下文, 作品))
+    })
+}
+
+/// 装身份来源：生效的人格契约 + 当前生效的身份资产。
+///
+/// **在主线程上问清楚**：端口 trait 一个 `Send`/`Sync` 都没有，
+/// 仓储借不进后台线程。组合根把数据取出来，搬进通道里——
+/// 后台线程要什么，组合根就给什么。
+fn 装身份来源(state: &AppState, 人格: &PersonaRuntimeContext) -> Result<身份来源, String> {
+    let 资产仓储 = state
+        .identity_assets
+        .lock()
+        .map_err(|_| "身份资产仓储不可用".to_string())?;
+    let 资产 = AssetService::new(&*资产仓储, &state.instance.person_id)
+        .生效资产()
+        .map_err(|错| 错.to_string())?;
+    Ok(身份来源 {
+        人格: 人格.contract.clone(),
+        资产,
+    })
 }
 
 /// 解析三个引擎仓的路径。

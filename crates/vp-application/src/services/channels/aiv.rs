@@ -21,6 +21,9 @@ use vp_provider::adapter::ModelAdapter;
 use vp_provider::tts::{TtsAdapter, 配音请求};
 
 use super::{子进程结果, 单行json, 引擎路径, 解释器, 解析历史, 跑python};
+use crate::services::creation::identity_export::{
+    导出结果, 导出错误, 导出错误文案, 身份来源, 身份导出器,
+};
 use crate::services::creation::skeleton_writer::骨架生成器;
 
 /// 成片通道的时限。
@@ -103,6 +106,8 @@ pub struct 成片通道 {
     音色: Option<Box<dyn TtsAdapter>>,
     /// 出骨架的模型。
     模型: Arc<dyn ModelAdapter>,
+    /// 身份来源：跑 aiv 之前要导成 `model.json` 的那两样东西。
+    身份: 身份来源,
 }
 
 impl 成片通道 {
@@ -112,18 +117,47 @@ impl 成片通道 {
         作品目录: PathBuf,
         音色: Option<Box<dyn TtsAdapter>>,
         模型: Arc<dyn ModelAdapter>,
+        身份: 身份来源,
     ) -> Self {
         Self {
             引擎,
             作品目录,
             音色,
             模型,
+            身份,
         }
     }
 
     /// 期目录的根：`<作品目录>/episodes/`。
     pub fn 期根(&self) -> PathBuf {
         self.作品目录.join("episodes")
+    }
+
+    /// 导出身份契约：跑 aiv 之前把 `model.json` 写出来。
+    ///
+    /// **aiv 的配音链路读的就是这份文件**（`AIM_MODEL` 指它）——
+    /// 平台不写它，第 3 步根本起不来。
+    ///
+    /// **失败就当场说清缺哪几项**：硬缺项里真会缺的是 `voice.voice_id`
+    /// （`schema` 与 `person` 是平台自己填的），所以文案把人指到
+    /// 创作工坊页的「声音」那一栏。
+    fn 导身份契约(&self) -> Result<导出结果, 通道错误> {
+        let 导出器 = 身份导出器::new(self.作品目录.clone(), self.引擎.aim.clone());
+        导出器
+            .导出身份(&self.身份.人格, &self.身份.资产)
+            .map(|(_, 结果)| 结果)
+            .map_err(|错| 通道错误::Failed {
+                name: "成片".into(),
+                reason: match &错 {
+                    // **缺项就是「未启用（未配置音色）」**：配不了音，出不了片。
+                    // 写盘失败不是这个毛病——那是别的问题，不许拿
+                    // 「没配音色」去盖。
+                    导出错误::契约读不了(_) => {
+                        format!("未启用（未配置音色）：{}", 导出错误文案(&错))
+                    }
+                    _ => 导出错误文案(&错),
+                },
+            })
     }
 }
 
@@ -155,13 +189,18 @@ impl 执行通道 for 成片通道 {
                 reason: "未启用（未配置音色）".into(),
             });
         };
+        // 二、**导出身份契约**（跑 aiv 之前）。
+        //    aiv 的配音链路读的就是 `<作品目录>/model.json`（`AIM_MODEL`
+        //    指它）——平台不写它，第 3 步根本起不来。
+        //    **硬缺项当场说清缺哪几项**：缺的是音色，就指到
+        //    创作工坊页的「声音」那一栏去配。
+        let 导出 = self.导身份契约()?;
+        // 三、**读回盘上那一份**：平台用的与 aiv 读的是同一个文件。
+        //    落盘那份坏了就当场报错——用内存里那份蒙混过去，
+        //    平台与引擎会按两套参数干活。
         let 契约 = 读身份契约(&self.作品目录).map_err(|理由| 通道错误::Failed {
             name: "成片".into(),
-            // **契约读不出来也是「未启用（未配置音色）」**——
-            // 契约里没有音色与契约整个不在，在这一条通道上是同一件事：
-            // 配不了音，出不了片。**但要说清是哪一种**，
-            // 不然用户会以为是自己没配音色，去反复配音色。
-            reason: format!("未启用（未配置音色）：{理由}"),
+            reason: format!("身份契约读不出来：{理由}"),
         })?;
         let 音色id = 契约.voice.voice_id.trim().to_string();
         if 音色id.is_empty() {
@@ -172,7 +211,7 @@ impl 执行通道 for 成片通道 {
             });
         }
 
-        // 二、从上一步的输出里取母稿相对路径。
+        // 四、从上一步的输出里取母稿相对路径。
         //    **从后往前找带「doc」的那一行**：母稿是第 1 步写的，
         //    倒数第二行只是「刚好在那儿」，不是「保证在那儿」。
         let 历史 = 解析历史(输入)?;
@@ -185,7 +224,7 @@ impl 执行通道 for 成片通道 {
                 reason: "上一步的输出里没有「doc」（母稿相对路径）这一项".into(),
             })?;
 
-        // 三、算出期目录。
+        // 五、算出期目录。
         let 期 = 期路径::从母稿(doc).map_err(|错| 通道错误::Failed {
             name: "成片".into(),
             reason: format!("母稿路径不在母稿树里：{错}"),
@@ -193,7 +232,7 @@ impl 执行通道 for 成片通道 {
         let 文档目录 = self.期根().join(期.文档目录());
         let 档位目录 = 文档目录.join(&期.档位);
 
-        // 四、读母稿 → 出骨架 → 体检 → 落盘。
+        // 六、读母稿 → 出骨架 → 体检 → 落盘。
         let 母稿路径 = self.作品目录.join(doc);
         let 母稿 = std::fs::read_to_string(&母稿路径).map_err(|错| 通道错误::Failed {
             name: "成片".into(),
@@ -209,7 +248,7 @@ impl 执行通道 for 成片通道 {
             reason: format!("骨架写不下去：{err}", err = 错),
         })?;
 
-        // 五、跑 aiv 的子命令链。
+        // 七、跑 aiv 的子命令链。
         let 流水线 = self.引擎.aiv.join("video").join("pipeline");
         let 环境 = aiv环境(&self.作品目录);
         let 借用: Vec<(&str, &Path)> = 环境.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
@@ -329,6 +368,9 @@ impl 执行通道 for 成片通道 {
             "配音": 配音路径.to_string_lossy(),
             "含形象贴片": 有贴片,
             "说明": 说明,
+            // **软缺项如实带出来**：超范围的音调与语速被剔掉了，
+            // 不说一声就没人知道这一版的声音是引擎的默认值。
+            "身份软缺项": 导出.软缺项,
         }))
     }
 }
@@ -478,21 +520,81 @@ mod tests {
     use super::*;
     use crate::services::channels::造命令;
     use crate::services::creation::test_support::假模型;
+    use vp_domain::expression_asset::{AssetLicense, AssetParams, IdentityAsset, IdentityAssetKind};
+    use vp_domain::expression_asset::VoiceParams;
+    use vp_domain::persona::contract::PersonaContract;
     use vp_provider::adapter::ProviderError;
     use vp_provider::tts::配音结果;
 
-    #[test]
-    fn 没有音色供应方时第3步不编造产物() {
-        let 目录 = tempfile::tempdir().unwrap();
-        let 通道 = 成片通道::new(
+    /// 一份人格契约：只要有 `person_id` 与显示名。
+    fn 假人格() -> PersonaContract {
+        PersonaContract {
+            person_id: "growdu".into(),
+            identity: vp_domain::persona::contract::Identity {
+                display_name: "Growdu".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    /// 一份声音资产。
+    fn 声音资产(音色标识: &str) -> IdentityAsset {
+        IdentityAsset {
+            asset_id: "voice-growdu".into(),
+            kind: IdentityAssetKind::Voice,
+            version: 1,
+            checksum: "abc".into(),
+            params: AssetParams::Voice(VoiceParams {
+                voice_id: 音色标识.into(),
+                ..Default::default()
+            }),
+            license: AssetLicense {
+                owner: "growdu".into(),
+                proof_ref: "本机创建".into(),
+                valid_from: None,
+                valid_until: None,
+                allowed_modalities: Vec::new(),
+                forbidden_scopes: Vec::new(),
+            },
+            created_at: chrono::Utc::now(),
+        }
+    }
+
+    /// 身份来源：人格 + 一份声音资产。
+    fn 身份来源带音色(音色标识: &str) -> 身份来源 {
+        身份来源 {
+            人格: 假人格(),
+            资产: vec![声音资产(音色标识)],
+        }
+    }
+
+    /// 造一条成片通道。
+    fn 造通道(
+        目录: &std::path::Path,
+        音色: Option<Box<dyn TtsAdapter>>,
+        身份: 身份来源,
+    ) -> 成片通道 {
+        成片通道::new(
             引擎路径 {
                 aim: PathBuf::from("/tmp"),
                 aid: PathBuf::from("/tmp"),
                 aiv: PathBuf::from("/tmp"),
             },
-            目录.path().to_path_buf(),
-            None, // 没配音色
+            目录.to_path_buf(),
+            音色,
             Arc::new(假模型(String::new())),
+            身份,
+        )
+    }
+
+    #[test]
+    fn 没有音色供应方时第3步不编造产物() {
+        let 目录 = tempfile::tempdir().unwrap();
+        let 通道 = 造通道(
+            目录.path(),
+            None, // 没配音色
+            身份来源带音色("v1"),
         );
         let 错 = 通道
             .执行("{\"doc\":\"docs/分类/一篇文章.md\"}")
@@ -506,67 +608,75 @@ mod tests {
             目录.path()
         );
         assert!(!目录.path().join("narration.mp3").exists(), "没配音色就不该写配音");
-    }
-
-    #[test]
-    fn 契约里没有音色也算未配置音色() {
-        // 有供应方，但 `model.json` 里没有 `voice.voice_id`——
-        // 一样是「未配置音色」，一样不许往下走。
-        let 目录 = tempfile::tempdir().unwrap();
-        std::fs::write(
-            目录.path().join("model.json"),
-            r#"{"schema":3,"person":"p","voice":{}}"#,
-        )
-        .unwrap();
-        let 通道 = 成片通道::new(
-            引擎路径 {
-                aim: PathBuf::from("/tmp"),
-                aid: PathBuf::from("/tmp"),
-                aiv: PathBuf::from("/tmp"),
-            },
-            目录.path().to_path_buf(),
-            Some(Box::new(假音色)),
-            Arc::new(假模型(String::new())),
-        );
-        let 错 = 通道
-            .执行("{\"doc\":\"docs/分类/一篇文章.md\"}")
-            .expect_err("没音色就不该出片");
-        assert!(错.to_string().contains("未配置音色"), "{err}", err = 错);
+        // **没启用就不该落盘**：通道都不跑，凭什么留下身份契约。
         assert!(
-            !目录.path().join("episodes").exists(),
-            "没配音色就不该建期目录"
+            !目录.path().join("model.json").exists(),
+            "没配音色就不该导身份契约"
         );
     }
 
     #[test]
-    fn 身份契约还没有时也说未配置音色但说清是哪一种() {
-        // **契约整个不在**与**契约里没有音色**是一回事（配不了音、出不了片），
-        // 但**不是同一种毛病**：前者是「先导出身份契约」，后者是「去配音色」。
-        // 混成一句话，用户会反复配音色，怎么配都不对。
+    fn 导不出身份契约时报错要说清缺哪几项并指路() {
+        // 声音资产里没有音色标识 → 导出时是硬缺项 `voice.voice_id`。
+        // **报错要说出缺哪几项，还要指到能改的地方**——
+        // 只丢一句「契约读不了」，用户会去反复配已经配过的东西。
         let 目录 = tempfile::tempdir().unwrap();
-        let 通道 = 成片通道::new(
-            引擎路径 {
-                aim: PathBuf::from("/tmp"),
-                aid: PathBuf::from("/tmp"),
-                aiv: PathBuf::from("/tmp"),
-            },
-            目录.path().to_path_buf(),
+        let 通道 = 造通道(
+            目录.path(),
             Some(Box::new(假音色)),
-            Arc::new(假模型(String::new())),
+            身份来源带音色(""),
         );
         let 错 = 通道
             .执行("{\"doc\":\"docs/分类/一篇文章.md\"}")
-            .expect_err("没契约就不该出片");
+            .expect_err("导不出契约就不该出片");
         let 文案 = 错.to_string();
         assert!(文案.contains("未配置音色"), "{文案}");
-        assert!(
-            文案.contains("身份契约还没有"),
-            "要说清是契约不在，而不是「你没配音色」：{文案}"
-        );
+        assert!(文案.contains("voice.voice_id"), "要说清缺哪一项：{文案}");
+        assert!(文案.contains("声音"), "要指到能改的地方：{文案}");
         assert!(
             !目录.path().join("episodes").exists(),
-            "没契约就不该建期目录"
+            "导不出契约就不该建期目录"
         );
+        // **导不出去就不该留下半份契约**：硬缺项时压根不落盘。
+        assert!(
+            !目录.path().join("model.json").exists(),
+            "硬缺项时不该落 model.json"
+        );
+    }
+
+    #[test]
+    fn 跑成片之前把身份契约写出来() {
+        // aiv 的配音链路读的就是 `<作品目录>/model.json`（`AIM_MODEL`）——
+        // 平台不写它，第 3 步根本起不来。
+        let 目录 = tempfile::tempdir().unwrap();
+        let 通道 = 造通道(
+            目录.path(),
+            Some(Box::new(假音色)),
+            身份来源带音色("Chinese (Mandarin)_Radio_Host"),
+        );
+        // 母稿不在，后面的步骤跑不成——但**契约已经写出去了**。
+        let _ = 通道.执行("{\"doc\":\"docs/分类/一篇文章.md\"}");
+
+        let 契约路径 = 目录.path().join("model.json");
+        assert!(契约路径.is_file(), "跑成片之前要导出身份契约");
+        let 文本 = std::fs::read_to_string(&契约路径).unwrap();
+        let 值: serde_json::Value = serde_json::from_str(&文本).expect("合法 JSON");
+        assert_eq!(
+            值["voice"]["voice_id"], "Chinese (Mandarin)_Radio_Host",
+            "契约里的音色要是声音资产里那个：{文本}"
+        );
+        assert_eq!(值["person"], "growdu", "{文本}");
+    }
+
+    #[test]
+    fn 契约读不出来要报错而不是蒙混过去() {
+        // 平台用的与 aiv 读的是同一个文件——读不了就报错。
+        let 目录 = tempfile::tempdir().unwrap();
+        let 错 = 读身份契约(目录.path()).expect_err("没有契约就该报错");
+        assert!(错.contains("身份契约还没有"), "{错}");
+        std::fs::write(目录.path().join("model.json"), "{不是 JSON").unwrap();
+        let 错 = 读身份契约(目录.path()).expect_err("坏契约就该报错");
+        assert!(错.contains("身份契约读不了"), "{错}");
     }
 
     #[test]
@@ -719,16 +829,7 @@ tier: full
         // `kernel.md` §2.9.1 的通道清单：权限 `write` + `execute`、
         // 不需人工确认、30 分钟。
         let 目录 = tempfile::tempdir().unwrap();
-        let 通道 = 成片通道::new(
-            引擎路径 {
-                aim: PathBuf::from("/tmp"),
-                aid: PathBuf::from("/tmp"),
-                aiv: PathBuf::from("/tmp"),
-            },
-            目录.path().to_path_buf(),
-            None,
-            Arc::new(假模型(String::new())),
-        );
+        let 通道 = 造通道(目录.path(), None, 身份来源带音色("v1"));
         assert_eq!(通道.名称(), "aiv.render");
         assert_eq!(通道.权限(), &["write", "execute"]);
         assert!(!通道.需人工确认());

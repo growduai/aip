@@ -256,3 +256,70 @@ fn 最新版本号问得出来() {
         Some(2)
     );
 }
+#[test]
+fn 生效资产取的是每个资产标识的最新一版() {
+    // **清单里存着全部版本**：全导进契约的话哪一版生效
+    // 取决于清单顺序——那是随机的。
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 仓储(dir.path());
+
+    服务(&仓储)
+        .保存声音资产(&保存声音资产入参 {
+            voice_id: "male-qn-qingse".to_string(),
+            ..Default::default()
+        })
+        .expect("保存第一版");
+    服务(&仓储)
+        .保存声音资产(&保存声音资产入参 {
+            voice_id: "female-shaonv".to_string(),
+            ..Default::default()
+        })
+        .expect("保存第二版");
+
+    let 生效 = 服务(&仓储).生效资产().expect("问生效资产");
+    assert_eq!(生效.len(), 1, "同一个资产标识只留一版：{生效:?}");
+    assert_eq!(生效[0].version, 2, "留的是最高的那一版");
+    assert_eq!(
+        生效[0].声音参数().map(|参数| 参数.voice_id.clone()),
+        Some("female-shaonv".to_string()),
+        "留的那一版就是最新的参数"
+    );
+}
+
+#[test]
+fn 生效资产不认别的主声音() {
+    // 契约里只有一份 `voice`：别的声音资产不进契约。
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 仓储(dir.path());
+
+    服务(&仓储)
+        .保存声音资产(&保存声音资产入参 {
+            voice_id: "male-qn-qingse".to_string(),
+            ..Default::default()
+        })
+        .expect("保存");
+
+    // 另存一份别人的声音资产（标识不是 `voice-{person_id}`）。
+    let 别人 = AssetService::new(&仓储, "别人");
+    别人
+        .保存声音资产(&保存声音资产入参 {
+            voice_id: "female-shaonv".to_string(),
+            ..Default::default()
+        })
+        .expect("保存别人的声音");
+
+    let 生效 = 服务(&仓储).生效资产().expect("问生效资产");
+    assert_eq!(生效.len(), 1, "别人的声音不进我的契约：{生效:?}");
+    assert_eq!(
+        生效[0].声音参数().map(|参数| 参数.voice_id.clone()),
+        Some("male-qn-qingse".to_string())
+    );
+}
+
+#[test]
+fn 没有资产时生效资产是空的() {
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let 仓储 = 仓储(dir.path());
+
+    assert!(服务(&仓储).生效资产().expect("问生效资产").is_empty());
+}
