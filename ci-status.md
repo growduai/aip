@@ -1,16 +1,16 @@
 # CI 流水线结果
 
-- 提交：`e952745cbc7bb4ee1bae806e4e429b64e13fafe9`
+- 提交：`3f0d6de3c9931a0a170f28a87588344bfe355f45`
 - 分支：`main`
-- 运行：47499879138（第 1 次尝试）
-- 时间：2026-12-05T08:44:50Z
+- 运行：47534935411（第 1 次尝试）
+- 时间：2026-12-05T15:16:42Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
 | Rust 测试 | success | cargo test = success |
 | 前端类型检查与测试 | success | typecheck = success / vitest = success / build = success |
 | 文档一致性守卫 | success | guard = success |
-| 静态检查 | success | clippy = success / rustfmt = failure（差异 926 处，只报告不拦截） |
+| 静态检查 | success | clippy = success / rustfmt = failure（差异 1074 处，只报告不拦截） |
 | 依赖审计 | success | cargo audit = success / npm audit = success |
 | 桌面安装包打包 | success | tauri build = success |
 
@@ -82,250 +82,146 @@
 
 ## clippy.log
 ```
-[1m[92m   Compiling[0m aho-corasick v1.1.5
-[1m[92m   Compiling[0m derive_more-impl v2.1.1
-[1m[92m   Compiling[0m cssparser-macros v0.7.1
-[1m[92m   Compiling[0m indexmap v1.9.3
-[1m[92m   Compiling[0m alloc-no-stdlib v3.0.0
-[1m[92m   Compiling[0m camino v1.2.6
-[1m[92m   Compiling[0m regex-syntax v0.8.12
-[1m[92m   Compiling[0m alloc-stdlib v0.3.0
-[1m[92m   Compiling[0m cssparser v0.37.0
-[1m[92m   Compiling[0m derive_more v2.1.1
-[1m[92m   Compiling[0m regex-automata v0.4.19
-[1m[92m   Compiling[0m markup5ever v0.39.0
-[1m[92m   Compiling[0m url v2.5.9
-[1m[92m   Compiling[0m servo_arc v0.4.3
-[1m[92m   Compiling[0m serde_derive_internals v0.29.1
-[1m[92m   Compiling[0m memoffset v0.9.1
-[1m[92m   Compiling[0m schemars v0.8.22
-[1m[92m   Compiling[0m hashbrown v0.12.3
-[1m[92m   Compiling[0m deranged v0.5.9
-[1m[92m   Compiling[0m bit-vec v0.8.0
-[1m[92m   Compiling[0m fnv v1.0.7
-[1m[92m   Compiling[0m rustc-hash v2.1.3
-[1m[92m   Compiling[0m powerfmt v0.2.1
-[1m[92m   Compiling[0m web-time v1.1.0
-[1m[92m   Compiling[0m cfb v0.14.0
-[1m[92m   Compiling[0m time v0.3.55
-[1m[92m   Compiling[0m bit-set v0.8.0
-[1m[92m   Compiling[0m schemars_derive v0.8.22
-[1m[92m   Compiling[0m regex v1.13.2
-[1m[92m   Compiling[0m html5ever v0.39.0
-[1m[92m   Compiling[0m brotli-decompressor v6.4.0
-[1m[92m    Checking[0m pango v0.18.3
-[1m[92m    Checking[0m gdk-pixbuf v0.18.5
-[1m[92m   Compiling[0m jsonptr v0.7.1
-[1m[92m   Compiling[0m field-offset v0.3.6
-[1m[92m    Checking[0m cairo-rs v0.18.5
-[1m[92m   Compiling[0m quick-xml v0.42.0
-[1m[92m   Compiling[0m toml_edit v0.19.15
-[1m[92m   Compiling[0m cargo-platform v0.1.9
-[1m[92m   Compiling[0m dyn-clone v1.0.20
-[1m[92m   Compiling[0m foldhash v0.2.0
-[1m[92m   Compiling[0m dunce v1.0.5
-[1m[92m   Compiling[0m same-file v1.0.6
-[1m[92m   Compiling[0m tauri-utils v2.10.4
-[1m[92m   Compiling[0m walkdir v2.5.1
-[1m[92m   Compiling[0m plist v1.10.4
-[1m[92m   Compiling[0m proc-macro-crate v1.3.1
-[1m[92m   Compiling[0m dom_query v0.28.0
-[1m[92m   Compiling[0m cargo_metadata v0.19.2
-[1m[92m    Checking[0m gdk v0.18.2
-[1m[92m   Compiling[0m json-patch v4.2.0
-[1m[92m   Compiling[0m brotli v9.1.3
-[1m[92m   Compiling[0m serde-untagged v0.1.9
-[1m[92m   Compiling[0m urlpattern v0.6.0
-[1m[92m   Compiling[0m infer v0.22.0
-[1m[92m   Compiling[0m serde_with v3.25.0
-[1m[92m   Compiling[0m javascriptcore-rs-sys v1.1.1
-[1m[92m   Compiling[0m soup3-sys v0.5.0
-[1m[92m   Compiling[0m gtk v0.18.2
-[1m[92m   Compiling[0m glob v0.3.4
-[1m[92m   Compiling[0m ctor v1.0.14
-[1m[92m   Compiling[0m gtk3-macros v0.18.2
-[1m[92m    Checking[0m atk v0.18.2
-[1m[92m   Compiling[0m time-macros v0.2.32
-[1m[92m   Compiling[0m webkit2gtk-sys v2.0.2
-[1m[92m   Compiling[0m x11 v2.21.0
-[1m[92m   Compiling[0m hybrid-array v0.4.15
-[1m[92m   Compiling[0m gdkx11-sys v0.18.2
-[1m[92m    Checking[0m bitflags v1.3.2
-[1m[92m   Compiling[0m crossbeam-utils v0.8.23
-[1m[92m   Compiling[0m x11-dl v2.21.0
-[1m[92m   Compiling[0m libdbus-sys v0.2.7
-[1m[92m    Checking[0m dpi v0.1.2
-[1m[92m   Compiling[0m cookie v0.18.3
-[1m[92m    Checking[0m javascriptcore-rs v1.1.2
-[1m[92m    Checking[0m soup3 v0.5.0
-[1m[92m   Compiling[0m crypto-common v0.2.2
-[1m[92m   Compiling[0m block-buffer v0.12.1
-[1m[92m   Compiling[0m miniz_oxide v0.8.9
-[1m[92m   Compiling[0m fdeflate v0.3.7
-[1m[92m   Compiling[0m option-ext v0.2.0
-[1m[92m   Compiling[0m const-oid v0.10.3
-[1m[92m    Checking[0m raw-window-handle v0.6.2
-[1m[92m    Checking[0m dirs-sys v0.5.0
-[1m[92m   Compiling[0m digest v0.11.3
-[1m[92m   Compiling[0m png v0.18.1
-[1m[92m    Checking[0m webkit2gtk v2.0.2
-[1m[92m    Checking[0m crossbeam-channel v0.5.17
-[1m[92m   Compiling[0m embed-resource v3.0.12
-[1m[92m   Compiling[0m dlopen2_derive v0.4.3
-[1m[92m   Compiling[0m tauri-runtime v2.12.4
-[1m[92m   Compiling[0m wry v0.57.4
-[1m[92m   Compiling[0m byteorder v1.5.0
-[1m[92m   Compiling[0m ico v0.6.0
-[1m[92m   Compiling[0m sha2 v0.11.2
-[1m[92m    Checking[0m dlopen2 v0.8.2
-[1m[92m   Compiling[0m tauri-winres v0.3.7
-[1m[92m    Checking[0m dbus v0.9.12
-[1m[92m   Compiling[0m dirs v7.0.0
-[1m[92m    Checking[0m gdkx11 v0.18.2
-[1m[92m   Compiling[0m tauri v2.12.7
-[1m[92m   Compiling[0m cargo_toml v1.0.1
-[1m[92m    Checking[0m gdkwayland-sys v0.18.2
-[1m[92m   Compiling[0m muda v0.20.0
-[1m[92m   Compiling[0m getrandom v0.3.4
-[1m[92m   Compiling[0m tauri-runtime-wry v2.12.5
-[1m[92m   Compiling[0m static_vcruntime v3.0.0
-[1m[92m    Checking[0m tao v0.37.3
-[1m[92m   Compiling[0m tauri-build v2.7.6
-[1m[92m   Compiling[0m tauri-codegen v2.7.6
-[1m[92m    Checking[0m keyboard-types v0.8.3
-[1m[92m   Compiling[0m serialize-to-javascript-impl v0.1.2
-[1m[92m    Checking[0m serialize-to-javascript v0.1.2
-[1m[92m   Compiling[0m tauri-macros v2.7.6
+[1m[92m    Updating[0m crates.io index
+[1m[92m    Checking[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
 [1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
-[1m[92m    Checking[0m tokio v1.54.1
-[1m[92m   Compiling[0m serde_repr v0.1.21
-[1m[92m    Checking[0m mime v0.3.18
-[1m[92m    Checking[0m http-range v0.1.6
-[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 2m 21s
+[1m[92m    Checking[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
+[1m[92m    Checking[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
+[1m[92m    Checking[0m vp-provider v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-provider)
+[1m[92m    Checking[0m vp-persona-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-persona-runtime)
+[1m[92m    Checking[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
+[1m[92m    Checking[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
+[1m[92m    Checking[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
+[1m[92m    Checking[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
+[1m[92m    Checking[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
+[1m[92m    Checking[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
+[1m[92m    Checking[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
+[1m[92m    Checking[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
+[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 23.99s
 ```
 
 ## docs-guard.log
 ```
-  PASS  代码: 恢复决策有 Finished 分支
-  PASS  代码: 恢复决策有 Resume 分支
-  PASS  代码: 恢复决策有 Retry 分支
-  PASS  代码: 恢复决策有 NeedsHuman 分支
-  PASS  代码: workflows/recovery.rs 有扫描与执行两件事
-  PASS  规范: kernel.md §2.6.3 写了 finished 这条恢复决策
-  PASS  规范: kernel.md §2.6.3 写了 resume 这条恢复决策
-  PASS  规范: kernel.md §2.6.3 写了 retry 这条恢复决策
-  PASS  规范: kernel.md §2.6.3 写了 needs_human 这条恢复决策
-  PASS  规范: kernel.md §2.6.3 写明重试要退回 pending 且退回是幂等的
-  PASS  代码: TaskStep::reset 允许退回 pending/running/failed 三态
+  PASS  规范: §2.13 写明本地供应方不要密钥
+  PASS  规范: §2.13 写明没有密钥就不发认证头
+  PASS  规范: §2.13 写明没选模型就不启用
+  PASS  规范: §2.13 写明供应方选择本地优先
+  PASS  规范: §2.13 写明模型列表与状态检查真的发请求
+  PASS  规范: §2.13 写明发不出去就报错不返回空列表
+  PASS  规范: §2.13 写明供应方标识不与本机 mock 撞
+  PASS  规范: §2.13 写明模型档案由应用层建
+  PASS  规范: §2.13 写明供应方标识只有后端一份
+  PASS  代码: 本地供应方标识是 local-openai
+  PASS  代码: 适配器有不要密钥与带密钥两个入口
+  PASS  代码: 密钥是可选的
+  PASS  代码: 没有密钥时那个分支不发认证头
+  PASS  代码: 模型列表真的发 GET {基址}/models
+  PASS  代码: 对话走 {基址}/chat/completions
+  PASS  代码: 端点不通时报错里带着那个地址
+  PASS  代码: 模型列表走适配器的那一次请求
+  PASS  代码: 状态检查给出连上与连不上两种结论
+  PASS  代码: 没配地址就说没配
+  PASS  代码: 选用本地模型的档案在应用层建
+  PASS  代码: 档案标识的规矩只有一处写
+  PASS  代码: 命令层有选用本地模型这一条
+  PASS  代码: 壳层有本地供应方的解析口
+  PASS  代码: 本地供应方的解析不问密钥
+  PASS  代码: 本地供应方的解析认的是那个标识
+  PASS  代码: 选供应方时本地优先
+  PASS  前端: 本地供应方标识不在前端自己写一份
+  PASS  前端: 有 fetchLocalModelEndpoint 的调用
+  PASS  前端: 有 saveLocalModelEndpoint 的调用
+  PASS  前端: 有 listLocalModels 的调用
+  PASS  前端: 有 checkLocalModel 的调用
+  PASS  前端: 有 selectLocalModel 的调用
+  PASS  前端: 选用本地模型走契约里的命令
+  PASS  前端: 生产代码里不写死本地供应方标识
+  PASS  契约: settings.json 里有 local_model_get_endpoint
+  PASS  契约: settings.json 里有 local_model_save_endpoint
+  PASS  契约: settings.json 里有 local_model_list
+  PASS  契约: settings.json 里有 local_model_status
+  PASS  契约: settings.json 里有 local_model_select
+  PASS  代码: 壳层有选用本地模型的薄壳与可测的变体
+  PASS  壳: 注册了 settings::local_model_get_endpoint
+  PASS  壳: 注册了 settings::local_model_save_endpoint
+  PASS  壳: 注册了 settings::local_model_list
+  PASS  壳: 注册了 settings::local_model_status
+  PASS  壳: 注册了 settings::local_model_select
+  PASS  界面: 设置页有「本地模型地址」
+  PASS  界面: 设置页有「读模型列表」
+  PASS  界面: 设置页有「状态检查」
+  PASS  界面: 设置页有「用它」
+  PASS  界面: 列表与状态走的是后端的调用
+  PASS  界面: 选模型走的是后端那条命令
+  PASS  界面: 选模型时界面自己不拼档案
+  PASS  规范: ui.md 设置页有「本地模型」这一块
+  PASS  规范: ui.md 写明本地模型有「地址」
+  PASS  规范: ui.md 写明本地模型有「模型列表」
+  PASS  规范: ui.md 写明本地模型有「状态检查」
+  PASS  规范: ui.md 写明本地模型有「选用模型」
+  PASS  规范: ui.md 写明本地模型没有密钥这一项
+  PASS  规范: ui.md 写明发不出去就报错
+  PASS  规范: ui.md 写明选模型时档案由后端建
+  PASS  用例: openai.rs 有用例钉住「模型列表是真的发请求读出来的」
+  PASS  用例: openai.rs 有用例钉住「对话能走通」
+  PASS  用例: openai.rs 有用例钉住「本地供应方不要密钥」
+  PASS  用例: openai.rs 有用例钉住「端点不通时如实报错不退回mock」
+  PASS  用例: openai.rs 有用例钉住「本地供应方标识不与mock撞」
+  PASS  用例: local_model.rs 有用例钉住「地址填进去存得下来读得回来」
+  PASS  用例: local_model.rs 有用例钉住「模型列表是真的发请求读出来的」
+  PASS  用例: local_model.rs 有用例钉住「端点不通时如实报错不静默」
+  PASS  用例: local_model.rs 有用例钉住「状态检查说清楚连上了没有」
+  PASS  用例: local_model.rs 有用例钉住「连不上时状态检查说不通」
+  PASS  用例: local_model.rs 有用例钉住「没配地址就说没配」
+  PASS  用例: local_model.rs 有用例钉住「选了模型就存成本地供应方的模型档案」
+  PASS  用例: local_model.rs 有用例钉住「没选模型就存不下档案」
+  PASS  用例: local_model.rs 有用例钉住「没配地址就选不了模型」
+  PASS  用例: provider_selection.rs 有用例钉住「本地供应方启用时优先用本地」
+  PASS  用例: provider_selection.rs 有用例钉住「本地供应方不借密钥」
+  PASS  用例: provider_selection.rs 有用例钉住「本地供应方没选模型就不启用」
+  PASS  用例: provider_selection.rs 有用例钉住「本地供应方停用时不用它」
+  PASS  用例: provider_selection.rs 有用例钉住「后选的模型压过先选的」
+  PASS  用例: SettingsPage.test.tsx 有用例钉住「本地模型地址能存下去」
+  PASS  用例: SettingsPage.test.tsx 有用例钉住「本地供应方不填密钥」
+  PASS  用例: SettingsPage.test.tsx 有用例钉住「模型列表是后端读出来的」
+  PASS  用例: SettingsPage.test.tsx 有用例钉住「读不到模型清单时如实报错」
+  PASS  用例: SettingsPage.test.tsx 有用例钉住「状态检查说清楚连上了没有」
+  PASS  用例: SettingsPage.test.tsx 有用例钉住「选了模型就请后端存成本地供应方的模型档案」
+  PASS  用例: SettingsPage.test.tsx 有用例钉住「存不下来的档案就说存不下来」
 
-[64] 运行时一致性（禁语检查、内容中间层、多模态任务）
-  PASS  代码: PersonaRuntime 有检查产出这一步
-  PASS  代码: AgentRuntime 调了人格一致性检查
-  PASS  代码: AgentError 有 Consistency 分支
-  PASS  规范: kernel.md §2.1.3 写明查禁语、且只查最后一步
-  PASS  规范: kernel.md §7.3 的 content_ir_id 不再是「预留」
-  PASS  规范: kernel.md §7.3 写清单体模态这一栏留空
-  PASS  代码: 多模态表达把 IR 标识写进执行上下文快照
-  PASS  代码: ExecutionRequest 带 content_ir_id
-  PASS  代码: 多模态表达有自己的任务类型
-  PASS  规范: kernel.md §5.2 写明多模态表达也是一个任务
+[83] 用户手册与现状收口
+  PASS  用户手册: 有「配本机推理服务」这一节
+  PASS  用户手册: 「配本机推理服务」写明 /v1
+  PASS  用户手册: 「配本机推理服务」写明 读模型列表
+  PASS  用户手册: 「配本机推理服务」写明 状态检查
+  PASS  用户手册: 「配本机推理服务」写明 没有密钥这一项
+  PASS  用户手册: 有「配声音」这一节
+  PASS  用户手册: 「配声音」写明 音色标识
+  PASS  用户手册: 「配声音」写明 音调
+  PASS  用户手册: 「配声音」写明 语速
+  PASS  用户手册: 「配声音」写明 情绪
+  PASS  用户手册: 「配声音」写明 创作工坊
+  PASS  用户手册: 有「设工具配额」这一节
+  PASS  用户手册: 「设工具配额」写明 窗口内最多调
+  PASS  用户手册: 「设工具配额」写明 窗口（秒）
+  PASS  用户手册: 「设工具配额」写明 审计表
+  PASS  用户手册: 引擎那一节写明了怎么体检
+  PASS  用户手册: 引擎那一节写明了解释器要 3.7 以上
+  PASS  README: 不再说配额与超时没做
+  PASS  README: 不再说发布执行器整块没做
+  PASS  README: 「未实施」里写明还剩 按技能或工具查执行过的任务
+  PASS  README: 「未实施」里写明还剩 别的发布渠道
+  PASS  README: 「未实施」里写明还剩 四类资产独立保存与独立版本化
+  PASS  落地文档: 「发布执行器」的状态按现状改了
+  PASS  落地文档: 「工具配额与超时」的状态按现状改了
+  PASS  落地文档: 「用户自定义工具」的状态按现状改了
+  PASS  落地文档: 「音色 / 语速 / 音调」的状态按现状改了
+  PASS  落地文档: 「本地模型链路」的状态按现状改了
 
-[65] 语音合成（密钥从组合根来、没配就说没配、替换不碰原稿）
-  PASS  规范: kernel.md 有 §2.5.4 语音合成适配器的契约
-  PASS  规范: §2.5.4 写了密钥从组合根来
-  PASS  规范: §2.5.4 写了没配就说没配
-  PASS  规范: §2.5.4 写了替换只在独立成词时做
-  PASS  规范: §2.5.4 写了返回的音频要验头
-  PASS  代码: 有语音合成适配器接口
-  PASS  代码: 有 MiniMax 语音合成实现
-  PASS  代码: 有按显式配置选供应方的入口
-  PASS  代码: 有十六进制解码
-  PASS  代码: 构造器拒空白密钥
-  PASS  代码: 适配器不读环境变量
-  PASS  代码: 配置的调试输出遮住密钥
-  PASS  代码: 供应方的调试输出遮住密钥
-  PASS  代码: 多音字替换只在独立成词时做
-  PASS  代码: 独立成词的词照抄 aiv 口径
-  PASS  代码: 复合前缀照抄 aiv 口径
-  PASS  代码: 选供应方分得清「没配」与「配错」
-  PASS  代码: 适配器不改口播稿本身
-  PASS  代码: vp-provider 释放了语音合成适配器
+[84] 仓库不许有残留的合并冲突标记
+  PASS  仓库: 没有残留的合并冲突标记
 
-[66] 骨架形状（规范说 aiv 会炸的，平台得先炸）
-  PASS  规范: 设计文档 §8.2.1 写了每段都要有 visual
-  PASS  规范: §8.2.1 那条规矩点出了 aiv 的出处
-  PASS  代码: 骨架错误里有「缺视觉」这一条
-  PASS  代码: 骨架体检查「段压根没有 visual」
-  PASS  代码: 骨架生成器调的是领域层那份体检
-  PASS  代码: 骨架的路径由平台定
-  PASS  代码: 骨架写盘落在 skeleton.yaml
-
-[67] 创作通道清单（规范与代码各有一份，得对得上）
-  PASS  规范: §2.9.1 的通道清单里有 draft.write
-  PASS  规范: §2.9.1 里 draft.write 的权限含 write
-  PASS  规范: §2.9.1 的通道清单里有 aid.compile
-  PASS  规范: §2.9.1 里 aid.compile 的权限含 write
-  PASS  规范: §2.9.1 的通道清单里有 aiv.render
-  PASS  规范: §2.9.1 里 aiv.render 的权限含 write
-  PASS  规范: §2.9.1 里 aiv.render 的权限含 execute
-
-[68] 内置工具目录里的三条创作通道
-  PASS  代码: 母稿工具名 就是 draft.write
-  PASS  代码: 内置工具目录里有 draft.write 的权限声明
-  PASS  代码: draft.write 的权限含 write
-  PASS  代码: 图文工具名 就是 aid.compile
-  PASS  代码: 内置工具目录里有 aid.compile 的权限声明
-  PASS  代码: aid.compile 的权限含 write
-  PASS  代码: 成片工具名 就是 aiv.render
-  PASS  代码: 内置工具目录里有 aiv.render 的权限声明
-  PASS  代码: aiv.render 的权限含 write
-  PASS  代码: aiv.render 的权限含 execute
-
-[69] creation 技能的工作流
-  PASS  代码: 内置技能里有 creation
-  PASS  代码: creation 的三步依次是写母稿、图文编译、成片
-
-[70] 作品目录 data/works
-  PASS  规范: kernel.md 的数据目录树里有 works/
-  PASS  规范: docs/user-guide.md 的数据目录树里有 works/
-  PASS  规范: docs/ui-debugging-guide.md 的数据目录树里有 works/
-  PASS  规范: v-people-single-machine-architecture-v1.2.md 的数据目录树里有 works/
-  PASS  代码: bootstrap 里有 WORKS_DIRECTORY 常量
-  PASS  代码: DATA_DIRECTORIES 里有作品目录这一项
-
-[71] 权限补写的语义写准了
-  PASS  规范: §4.6 写了已有技能只在权限为空时补写
-  PASS  规范: §4.6 写明「没有权限（None）」也算空
-  PASS  规范: §4.6 写明空串也算空
-  PASS  规范: §4.6 写明空数组 `[]` 也算空
-  PASS  规范: §4.6 写明解析不出来就不动
-
-[72] 种技能的顺序
-  PASS  代码: 启动时种下内置技能
-  PASS  代码: 启动时种下内置工具
-  PASS  代码: 种技能排在种工具前面
-
-[73] creation 那张表与工作流一致
-  PASS  规范: §4.2 的表里三步依次是那三个工具
-  PASS  规范与代码: §4.2 的表与 creation 的工作流逐项一致
-
-[74] 资产协议：配置与特性对得上
-  PASS  规范: kernel.md §9.3 写了资产协议这一节
-  PASS  规范: §9.3 写明 Cargo.toml 要开 protocol-asset 特性
-  PASS  规范: §9.3 写明配置里要开 assetProtocol 并给 scope
-  PASS  代码: tauri.conf.json 的 assetProtocol 是开着的
-  PASS  代码: tauri.conf.json 的 assetProtocol.scope 不是空的
-  PASS  代码: Cargo.toml 里有 tauri 依赖
-  PASS  代码: Cargo.toml 的 tauri 依赖开着 protocol-asset 特性
-
-[75] 引擎解释器：用例里不写死路径
-  PASS  规范: §2.9.1 写明用例里不写死解释器路径
-  PASS  规范: §2.9.1 写明找不到解释器就跳过并说一声
-  PASS  代码: channels 的测试模块里有找解释器的助手
-  PASS  代码: 测试模块里只在助手与固定路径那条断言里出现缺省解释器
-  PASS  代码: 三条跑解释器的用例都走那个助手
-
-OK: 777 项检查全部通过
+OK: 1121 项检查全部通过
 ```
 
 ## rust-test.log
@@ -370,7 +266,7 @@ test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 0 tests
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
 [1m[92m   Doc-tests[0m vp_agent_runtime
 
@@ -454,56 +350,56 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ## rustfmt.log
 ```
- 
-Diff in /home/runner/work/v-people/v-people/crates/vp-storage/tests/upgrade.rs:46:
- fn 迁移失败要说清数据是好的() {
-     let (_dir, root) = 会失败的实例();
- 
--    let 错误 = ensure_instance(&root, "v-people")
--        .unwrap_err()
--        .to_string();
-+    let 错误 = ensure_instance(&root, "v-people").unwrap_err().to_string();
- 
--    assert!(
--        错误.contains("回滚"),
--        "要告诉用户数据没坏：{错误}"
--    );
-+    assert!(错误.contains("回滚"), "要告诉用户数据没坏：{错误}");
- }
- 
- #[test]
-Diff in /home/runner/work/v-people/v-people/crates/vp-storage/tests/upgrade.rs:65:
-     let 备份 = create_backup(&root, &conn).expect("建备份");
-     drop(conn);
- 
--    let 错误 = ensure_instance(&root, "v-people")
--        .unwrap_err()
--        .to_string();
-+    let 错误 = ensure_instance(&root, "v-people").unwrap_err().to_string();
- 
--    assert!(
--        错误.contains(&备份.path),
--        "要说清该回哪份备份：{错误}"
--    );
-+    assert!(错误.contains(&备份.path), "要说清该回哪份备份：{错误}");
- }
- 
- #[test]
-Diff in /home/runner/work/v-people/v-people/crates/vp-storage/tests/upgrade.rs:79:
- fn 没有备份时也不能装作没事() {
-     let (_dir, root) = 会失败的实例();
- 
--    let 错误 = ensure_instance(&root, "v-people")
--        .unwrap_err()
--        .to_string();
-+    let 错误 = ensure_instance(&root, "v-people").unwrap_err().to_string();
- 
--    assert!(
--        错误.contains("备份"),
--        "没有备份也要说清楚：{错误}"
--    );
 +    assert!(错误.contains("备份"), "没有备份也要说清楚：{错误}");
  }
+ 
+Diff in /home/runner/work/v-people/v-people/crates/vp-storage/tests/user_tool_repository.rs:42:
+         .save_tool(&Tool::new("my.api", "我的接口", "说明", r#"["execute"]"#).expect("造工具"))
+         .expect("写工具");
+ 
+-    仓储.save_user_tool(&用户工具("my.api", "GET")).expect("保存用户工具");
++    仓储
++        .save_user_tool(&用户工具("my.api", "GET"))
++        .expect("保存用户工具");
+ 
+-    let 读到 = 仓储.load_user_tool("my.api").expect("读取").expect("工具在");
++    let 读到 = 仓储
++        .load_user_tool("my.api")
++        .expect("读取")
++        .expect("工具在");
+     assert_eq!(读到.tool_id, "my.api");
+     assert_eq!(读到.method, "GET");
+     assert_eq!(读到.url, "https://example.com/api");
+Diff in /home/runner/work/v-people/v-people/crates/vp-storage/tests/user_tool_repository.rs:67:
+     工具.url = "https://example.com/v2".to_string();
+     仓储.save_user_tool(&工具).expect("改一次");
+ 
+-    let 读到 = 仓储.load_user_tool("my.api").expect("读取").expect("工具在");
++    let 读到 = 仓储
++        .load_user_tool("my.api")
++        .expect("读取")
++        .expect("工具在");
+     assert_eq!(读到.method, "POST");
+     assert_eq!(读到.url, "https://example.com/v2");
+-    assert_eq!(仓储.list_user_tools().expect("列表").len(), 1, "不该多出一行");
++    assert_eq!(
++        仓储.list_user_tools().expect("列表").len(),
++        1,
++        "不该多出一行"
++    );
+ }
+ 
+ #[test]
+Diff in /home/runner/work/v-people/v-people/crates/vp-storage/tests/user_tool_repository.rs:98:
+     SqliteToolRepository::new(&conn)
+         .save_tool(&Tool::new("my.api", "我的接口", "说明", r#"["execute"]"#).expect("造工具"))
+         .expect("写工具");
+-    仓储.save_user_tool(&用户工具("my.api", "GET")).expect("保存");
++    仓储
++        .save_user_tool(&用户工具("my.api", "GET"))
++        .expect("保存");
+ 
+     仓储.delete_user_tool("my.api").expect("删除");
  
 Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/src/lifecycle.rs:47:
      /// 把任务推进到下一个状态并落库。
@@ -578,125 +474,53 @@ Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/tests/task_re
 
 ## tauri-build.log
 ```
-[1m[92m   Compiling[0m rustls v0.23.46
-[1m[92m   Compiling[0m rustls-webpki v0.103.17
-[1m[92m   Compiling[0m constant_time_eq v0.6.2
-[1m[92m   Compiling[0m encoding_rs v0.8.44
-[1m[92m   Compiling[0m dpi v0.1.2
-[1m[92m   Compiling[0m cookie v0.18.3
-[1m[92m   Compiling[0m libdbus-sys v0.2.7
-[1m[92m   Compiling[0m x11-dl v2.21.0
-[1m[92m   Compiling[0m cpufeatures v0.3.1
-[1m[92m   Compiling[0m subtle v2.6.1
-[1m[92m   Compiling[0m tinyvec v1.13.3
-[1m[92m   Compiling[0m unicode-normalization v0.1.26
-[1m[92m   Compiling[0m chacha20 v0.10.2
-[1m[92m   Compiling[0m ureq-proto v0.7.1
-[1m[92m   Compiling[0m javascriptcore-rs v1.1.2
-[1m[92m   Compiling[0m soup3 v0.5.0
-[1m[92m   Compiling[0m block-buffer v0.12.1
-[1m[92m   Compiling[0m crypto-common v0.2.2
-[1m[92m   Compiling[0m miniz_oxide v0.8.9
-[1m[92m   Compiling[0m webpki-roots v1.0.12
-[1m[92m   Compiling[0m fdeflate v0.3.7
-[1m[92m   Compiling[0m raw-window-handle v0.6.2
-[1m[92m   Compiling[0m core_detect v1.0.0
-[1m[92m   Compiling[0m multiversion_no_op v1.0.0
-[1m[92m   Compiling[0m pom v1.1.0
-[1m[92m   Compiling[0m const-oid v0.10.3
-[1m[92m   Compiling[0m option-ext v0.2.0
-[1m[92m   Compiling[0m vcpkg v0.2.15
-[1m[92m   Compiling[0m unicode-bidi v0.3.18
-[1m[92m   Compiling[0m simdutf8 v0.1.5
-[1m[92m   Compiling[0m bumpalo v3.20.4
-[1m[92m   Compiling[0m unicode-properties v0.1.5
-[1m[92m   Compiling[0m utf8-zero v0.8.1
-[1m[92m   Compiling[0m stringprep v0.1.5
-[1m[92m   Compiling[0m ureq v3.5.2
-[1m[92m   Compiling[0m zopfli v0.8.4
-[1m[92m   Compiling[0m dirs-sys v0.5.0
-[1m[92m   Compiling[0m libsqlite3-sys v0.35.0
-[1m[92m   Compiling[0m digest v0.11.3
-[1m[92m   Compiling[0m png v0.18.1
-[1m[92m   Compiling[0m webkit2gtk v2.0.2
-[1m[92m   Compiling[0m crossbeam-channel v0.5.17
-[1m[92m   Compiling[0m rand v0.10.4
-[1m[92m   Compiling[0m aes v0.8.4
-[1m[92m   Compiling[0m ecb v0.1.2
-[1m[92m   Compiling[0m cbc v0.1.2
-[1m[92m   Compiling[0m embed-resource v3.0.12
-[1m[92m   Compiling[0m md-5 v0.10.6
-[1m[92m   Compiling[0m nom v8.0.0
-[1m[92m   Compiling[0m dlopen2_derive v0.4.3
-[1m[92m   Compiling[0m rangemap v1.9.0
-[1m[92m   Compiling[0m weezl v0.1.12
-[1m[92m   Compiling[0m tauri-runtime v2.12.4
-[1m[92m   Compiling[0m byteorder v1.5.0
-[1m[92m   Compiling[0m ttf-parser v0.25.1
-[1m[92m   Compiling[0m foldhash v0.1.5
-[1m[92m   Compiling[0m typed-path v0.13.0
-[1m[92m   Compiling[0m wry v0.57.4
-[1m[92m   Compiling[0m lopdf v0.42.0
-[1m[92m   Compiling[0m zip v9.8.2
-[1m[92m   Compiling[0m hashbrown v0.15.5
-[1m[92m   Compiling[0m sha2 v0.11.2
-[1m[92m   Compiling[0m ico v0.6.0
-[1m[92m   Compiling[0m dlopen2 v0.8.2
-[1m[92m   Compiling[0m tauri-winres v0.3.7
-[1m[92m   Compiling[0m dbus v0.9.12
-[1m[92m   Compiling[0m dirs v7.0.0
-[1m[92m   Compiling[0m adobe-cmap-parser v0.4.1
-[1m[92m   Compiling[0m type1-encoding-parser v0.1.1
-[1m[92m   Compiling[0m gdkx11 v0.18.2
-[1m[92m   Compiling[0m tauri v2.12.7
-[1m[92m   Compiling[0m vp-persona-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-persona-runtime)
-[1m[92m   Compiling[0m cargo_toml v1.0.1
-[1m[92m   Compiling[0m gdkwayland-sys v0.18.2
-[1m[92m   Compiling[0m euclid v0.20.14
-[1m[92m   Compiling[0m static_vcruntime v3.0.0
-[1m[92m   Compiling[0m tauri-runtime-wry v2.12.5
-[1m[92m   Compiling[0m cff-parser v0.2.0
-[1m[92m   Compiling[0m muda v0.20.0
-[1m[92m   Compiling[0m postscript v0.14.1
-[1m[92m   Compiling[0m getrandom v0.3.4
-[1m[92m   Compiling[0m pdf-extract v0.12.1
-[1m[92m   Compiling[0m tauri-build v2.7.6
-[1m[92m   Compiling[0m tao v0.37.3
-[1m[92m   Compiling[0m tauri-codegen v2.7.6
-[1m[92m   Compiling[0m hashlink v0.10.0
-[1m[92m   Compiling[0m vp-provider v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-provider)
-[1m[92m   Compiling[0m keyboard-types v0.8.3
-[1m[92m   Compiling[0m roxmltree v0.21.2
-[1m[92m   Compiling[0m serialize-to-javascript-impl v0.1.2
-[1m[92m   Compiling[0m fallible-iterator v0.3.0
-[1m[92m   Compiling[0m fallible-streaming-iterator v0.1.9
-[1m[92m   Compiling[0m serialize-to-javascript v0.1.2
-[1m[92m   Compiling[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
-[1m[92m   Compiling[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
-[1m[92m   Compiling[0m tauri-macros v2.7.6
+
+> v-people-desktop@0.1.0 desktop:build
+> tauri build --ci --bundles deb
+
+        Info Looking up installed tauri packages to check mismatched versions...
+     Running beforeBuildCommand `npm run build`
+
+> v-people-desktop@0.1.0 build
+> tsc --noEmit && vite build
+
+[36mvite v6.4.6 [32mbuilding for production...[36m[39m
+transforming...
+[32m✓[39m 114 modules transformed.
+[33m[esbuild css minify]
+▲ [WARNING] Unexpected "}" [css-syntax-error]
+
+    <stdin>:728:0:
+      728 │ }
+          ╵ ^
+
+[39m
+rendering chunks...
+computing gzip size...
+[2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
+[2mdist/[22m[2massets/[22m[35mindex-D3i4pdo0.css  [39m[1m[2m 32.94 kB[22m[1m[22m[2m │ gzip:   5.32 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-BwFhLf-Y.js   [39m[1m[2m401.82 kB[22m[1m[22m[2m │ gzip: 121.10 kB[22m
+[32m✓ built in 2.19s[39m
+[1m[92m   Compiling[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
 [1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
+[1m[92m   Compiling[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
+[1m[92m   Compiling[0m vp-persona-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-persona-runtime)
+[1m[92m   Compiling[0m vp-provider v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-provider)
+[1m[92m   Compiling[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
 [1m[92m   Compiling[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
 [1m[92m   Compiling[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
-[1m[92m   Compiling[0m rusqlite v0.37.0
 [1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
 [1m[92m   Compiling[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
+[1m[92m   Compiling[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
 [1m[92m   Compiling[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
-[1m[92m   Compiling[0m tokio v1.54.1
-[1m[92m   Compiling[0m toml_datetime v0.7.5+spec-1.1.0
-[1m[92m   Compiling[0m serde_repr v0.1.21
-[1m[92m   Compiling[0m base64 v0.22.1
-[1m[92m   Compiling[0m http-range v0.1.6
-[1m[92m   Compiling[0m mime v0.3.18
-[1m[92m   Compiling[0m winnow v0.7.15
-[1m[92m   Compiling[0m toml v0.9.12+spec-1.1.0
 [1m[92m   Compiling[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
 [1m[92m   Compiling[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
-[1m[92m    Finished[0m `release` profile [optimized] target(s) in 7m 59s
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 44s
        Built application at: /home/runner/work/v-people/v-people/target/release/v-people-desktop
         Info Patching /home/runner/work/v-people/v-people/target/release/v-people-desktop with bundle type information: deb
     Bundling v-people_0.1.0_amd64.deb (/home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb)
     Finished 1 bundle at:
-        /home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb (7.94 MiB)
+        /home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb (8.08 MiB)
 
 ```
 
@@ -716,7 +540,7 @@ Diff in /home/runner/work/v-people/v-people/crates/vp-task-runtime/tests/task_re
 
 [36mvite v6.4.6 [32mbuilding for production...[36m[39m
 transforming...
-[32m✓[39m 112 modules transformed.
+[32m✓[39m 114 modules transformed.
 [33m[esbuild css minify]
 ▲ [WARNING] Unexpected "}" [css-syntax-error]
 
@@ -728,20 +552,18 @@ transforming...
 rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
-[2mdist/[22m[2massets/[22m[35mindex-1RPvKmbq.css  [39m[1m[2m 32.66 kB[22m[1m[22m[2m │ gzip:   5.30 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-DINg7zi2.js   [39m[1m[2m386.92 kB[22m[1m[22m[2m │ gzip: 116.93 kB[22m
-[32m✓ built in 2.28s[39m
+[2mdist/[22m[2massets/[22m[35mindex-D3i4pdo0.css  [39m[1m[2m 32.94 kB[22m[1m[22m[2m │ gzip:   5.32 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-BwFhLf-Y.js   [39m[1m[2m401.82 kB[22m[1m[22m[2m │ gzip: 121.10 kB[22m
+[32m✓ built in 1.56s[39m
 ```
 
 ## vitest.log
 ```
-act(() => {
-  /* fire events that update state */
-});
-/* assert on the output */
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
-An update to MemoryPage inside a test was not wrapped in act(...).
+
+[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m路径 settings 渲染对应页面
+[22m[39mAn update to SettingsPage inside a test was not wrapped in act(...).
 
 When testing, code that causes React state updates should be wrapped into act(...):
 
@@ -752,30 +574,8 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
-[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m路径 studio 渲染对应页面
-[22m[39mAn update to StudioPage inside a test was not wrapped in act(...).
-
-When testing, code that causes React state updates should be wrapped into act(...):
-
-act(() => {
-  /* fire events that update state */
-});
-/* assert on the output */
-
-This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
-An update to StudioPage inside a test was not wrapped in act(...).
-
-When testing, code that causes React state updates should be wrapped into act(...):
-
-act(() => {
-  /* fire events that update state */
-});
-/* assert on the output */
-
-This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
-
-[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m路径 evolution 渲染对应页面
-[22m[39mAn update to EvolutionPage inside a test was not wrapped in act(...).
+[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m路径 settings 渲染对应页面
+[22m[39mAn update to SettingsPage inside a test was not wrapped in act(...).
 
 When testing, code that causes React state updates should be wrapped into act(...):
 
@@ -842,18 +642,42 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 321[2mms[22m[39m
- [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 8[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 8[2mms[22m[39m
+[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m主界面不会在其它路径上误命中
+[22m[39mAn update to SettingsPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/app/router.test.tsx[2m > [22m[2m页面路由[2m > [22m[2m主界面不会在其它路径上误命中
+[22m[39mAn update to SettingsPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 211[2mms[22m[39m
+ [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m37 passed[39m[22m[90m (37)[39m
-[2m      Tests [22m [1m[32m346 passed[39m[22m[90m (346)[39m
-[2m   Start at [22m 08:35:35
-[2m   Duration [22m 50.00s[2m (transform 1.81s, setup 3.54s, import 5.80s, tests 18.84s, environment 16.28s)[22m
+[2m      Tests [22m [1m[32m381 passed[39m[22m[90m (381)[39m
+[2m   Start at [22m 15:13:39
+[2m   Duration [22m 34.32s[2m (transform 1.37s, setup 1.92s, import 3.94s, tests 15.04s, environment 9.73s)[22m
 
 ```
 
