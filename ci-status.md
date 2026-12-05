@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`d8551d67983cef8cb33e053aeb80d41e652a287b`
+- 提交：`5b65a86acf876473ea84d9a08a30367e2b04fbb2`
 - 分支：`main`
-- 运行：47473447657（第 1 次尝试）
-- 时间：2026-12-05T03:30:41Z
+- 运行：47474748499（第 1 次尝试）
+- 时间：2026-12-05T03:45:00Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -13,15 +13,6 @@
 
 ## docs-guard.log
 ```
-  PASS  代码: 桌面壳注册了提取候选的命令
-  PASS  契约: memory.json 里有提取候选的命令名
-  PASS  代码: 前端有提取候选的服务
-  PASS  代码: 记忆页真的调了提取
-  PASS  代码: 记忆页有提取的入口
-  PASS  ui.md: 记忆页要能从会话提取候选
-
-[62] 命令接线（契约 ↔ 后端注册 ↔ 前端调用）
-  PASS  契约: memory.json 里 delete 指向 delete_memory
   PASS  后端: 壳注册了 memory::delete_memory
   PASS  壳: memory.rs 有 delete_memory 命令
   PASS  壳: memory.rs 有 delete_memory_of 可测函数
@@ -132,7 +123,16 @@
   PASS  代码: 适配器不改口播稿本身
   PASS  代码: vp-provider 释放了语音合成适配器
 
-OK: 723 项检查全部通过
+[66] 骨架形状（规范说 aiv 会炸的，平台得先炸）
+  PASS  规范: 设计文档 §8.2.1 写了每段都要有 visual
+  PASS  规范: §8.2.1 那条规矩点出了 aiv 的出处
+  PASS  代码: 骨架错误里有「缺视觉」这一条
+  PASS  代码: 骨架体检查「段压根没有 visual」
+  PASS  代码: 骨架生成器调的是领域层那份体检
+  PASS  代码: 骨架的路径由平台定
+  PASS  代码: 骨架写盘落在 skeleton.yaml
+
+OK: 730 项检查全部通过
 ```
 
 ## rust-test.log
@@ -145,8 +145,8 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 9 tests
 test 保存步骤会推进当前步骤并落库 ... ok
 test 保存步骤要求步骤属于该任务 ... ok
-test 取消任务会记下取消状态 ... ok
 test 创建任务会落库 ... ok
+test 取消任务会记下取消状态 ... ok
 test 推进状态会落库 ... ok
 test 暂停任务会记下暂停状态 ... ok
 test 运行时错误能透出仓储失败 ... ok
@@ -177,7 +177,7 @@ test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 0 tests
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
 [1m[92m   Doc-tests[0m vp_agent_runtime
 
@@ -289,7 +289,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-joj3DMJI.css  [39m[1m[2m 31.02 kB[22m[1m[22m[2m │ gzip:   5.11 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-Cfm5llVm.js   [39m[1m[2m382.47 kB[22m[1m[22m[2m │ gzip: 115.51 kB[22m
-[32m✓ built in 1.62s[39m
+[32m✓ built in 2.47s[39m
 ```
 
 ## vitest.log
@@ -402,17 +402,17 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 197[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 330[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m34 passed[39m[22m[90m (34)[39m
 [2m      Tests [22m [1m[32m318 passed[39m[22m[90m (318)[39m
-[2m   Start at [22m 03:28:49
-[2m   Duration [22m 29.62s[2m (transform 799ms, setup 1.14s, collect 2.89s, tests 10.06s, environment 9.04s, prepare 2.59s)[22m
+[2m   Start at [22m 03:43:05
+[2m   Duration [22m 48.43s[2m (transform 1.20s, setup 2.00s, collect 4.52s, tests 16.65s, environment 15.22s, prepare 4.28s)[22m
 
 ```
 
