@@ -8748,8 +8748,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     平台这边什么都不会红，等用户装完应用才发现那条流水线跑不通。
 
     盯五件事：
-    - **规范说了要核**：§2.12.6 写着那五条用例与「流水线里不许跳过」。
-    - **用例真的在**：测试文件在，五条用例在，跑的是真引擎的入口
+    - **规范说了要核**：§2.12.6 写着那七条用例与「流水线里不许跳过」。
+    - **用例真的在**：测试文件在，七条用例在，跑的是真引擎的入口
       （`validate-tree.py` / `build-content-units.py` / `doctor.py` / `pyv.cli`）。
     - **用例走的是平台自己那条路**：图文编译走 `图文编译通道`、
       身份体检走 `身份导出器`、aiv 那两步走 `aiv流水线` / `派生参数` /
@@ -8776,15 +8776,17 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     用例名 = (
         "aid的闸门认平台的母稿树",
         "aid能把母稿树编成内容单元",
+        "aid的脚本都认平台给的参数",
         "aim的体检认平台导出的契约",
         "aiv能从骨架派生出口播稿",
         "aiv能体检平台派生的口播稿",
+        "aiv的每条子命令都认平台给的参数",
     )
     for 名 in 用例名:
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "五条缝各有一条用例——少一条就有一条缝没人核",
+            "七条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -8831,9 +8833,14 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "身份导出器",
         "编译器脚本",
         "编译参数",
+        "闸门脚本",
+        "校验参数",
         "aiv流水线",
         "派生参数",
         "体检参数",
+        "对齐参数",
+        "渲染参数",
+        "合成参数",
         "aiv环境",
     ):
         rep.check(
@@ -8900,6 +8907,16 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
             f"代码: 成片通道调的是 {函数}",
             "通道里手搓了一份 argv——用例核的是那些函数，核不到通道",
         )
+    # —— 参数名对着真引擎的 --help 核 ——
+    # **平台自己那份永远是「对」的**：问真引擎一句才作数。
+    for 探针 in ("--help", "aiv子命令帮助", "aid脚本帮助"):
+        rep.check(
+            探针 in 用例,
+            f"代码: 用例里问真引擎 {探针}",
+            "不问真引擎，参数名对不对就没人核——引擎改了参数名，"
+            "平台这边什么都不会红",
+        )
+
     # —— aid 的 CLI 形状同样只有一处 ——
     aid相对 = "crates/vp-application/src/services/channels/aid.rs"
     aid路径 = root / aid相对

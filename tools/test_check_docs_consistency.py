@@ -1959,6 +1959,64 @@ class 跨仓契约(守卫夹具):
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 编译参数", 报告)
 
+    def test_规范里少写那条参数探针会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "kernel.md",
+            "| `aiv的每条子命令都认平台给的参数` |",
+            "| 别的用例 |",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "规范: §2.12.6 写了「aiv的每条子命令都认平台给的参数」这条用例",
+            报告,
+        )
+
+    def test_代码里少那条参数探针会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "fn aiv的每条子命令都认平台给的参数()",
+            "fn 别的用例()",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: 用例文件里有「aiv的每条子命令都认平台给的参数」这条用例",
+            报告,
+        )
+
+    def test_用例不问真引擎的help会红(self) -> None:
+        """不问真引擎，参数名对不对就没人核。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "--help",
+            "--问一句",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例里问真引擎 --help", 报告)
+
+    def test_用例手搓对齐参数会红(self) -> None:
+        """对齐/渲染/合成那几步平台自己拼参数，用例就核不到了。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "对齐参数",
+            "手搓对齐参",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例走的是平台自己的 对齐参数", 报告)
+
+    def test_用例手搓闸门参数会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "校验参数",
+            "手搓校验参",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例走的是平台自己的 校验参数", 报告)
+
 
 class 解释器只有一份(守卫夹具):
     """第 94 组判据：解释器只有一份解析结果。

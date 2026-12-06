@@ -20,8 +20,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use vp_application::services::channels::aid::{编译器脚本, 图文编译通道, 编译参数};
-use vp_application::services::channels::aiv::{aiv环境, aiv流水线, 体检参数, 派生参数};
+use vp_application::services::channels::aid::{
+    编译器脚本, 图文编译通道, 编译参数, 校验参数, 闸门脚本,
+};
+use vp_application::services::channels::aiv::{
+    aiv环境, aiv流水线, 体检参数, 合成参数, 对齐参数, 派生参数, 渲染参数,
+};
 use vp_application::services::channels::draft::写母稿通道;
 use vp_application::services::channels::{子进程结果, 引擎路径, 跑python};
 use vp_application::services::creation::identity_export::身份导出器;
@@ -303,6 +307,163 @@ fn aid能把母稿树编成内容单元() {
         .expect("读内容单元目录")
         .count();
     assert!(条目数 > 0, "内容单元目录是空的——编译跑过了却什么都没编出来");
+}
+
+/// 跑一条 aiv 子命令的 `--help`：**真引擎自己说它认哪些参数**。
+///
+/// **为什么要问它，不问自己**：平台给的参数名对不对，
+/// 只有真引擎说了算——自己那一份永远「对」。
+/// 这一条把 align / render / compose 也盖住了：
+/// 那几步要配音与分镜才跑得起来，参数名对不对不用真跑一遍就知道。
+fn aiv子命令帮助(引擎: &真引擎, 现场: &真aiv现场, 子命令: &[&str]) -> String {
+    let 流水线 = aiv流水线(&引擎.aiv);
+    let 环境 = aiv环境(&现场.作品目录);
+    let 借用: Vec<(&str, &Path)> = 环境.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
+    // **子命令可能不止一段**（`persona check` 是两段）——
+    // 拼成一段的话 argparse 认不出来。
+    let mut 参数: Vec<&str> = vec!["-m", "pyv.cli"];
+    参数.extend_from_slice(子命令);
+    参数.push("--help");
+    let 结果 = 跑python(&引擎.python, &流水线, &参数, &借用, 时限).expect("跑 aiv 的 --help");
+    assert_eq!(
+        结果.退出码,
+        0,
+        "aiv 的「{} --help」跑不起来：\n{}",
+        子命令.join(" "),
+        摊开(&结果)
+    );
+    format!("{}\n{}", 结果.标准输出, 结果.标准错误)
+}
+
+/// 平台给的每个参数名，真引擎认不认。
+fn 断言参数都被认(帮助: &str, 参数: &[String], 子命令: &str) {
+    for 项 in 参数.iter().filter(|项| 项.starts_with("--")) {
+        assert!(
+            帮助.contains(项.as_str()),
+            "aiv 的「{子命令}」不认平台给的参数 {项}——引擎改了参数名，平台要跟着改"
+        );
+    }
+}
+
+/// 平台给的参数名，真引擎认不认（aid 那边的编译器用同一个口径）。
+
+#[test]
+fn aiv的每条子命令都认平台给的参数() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 现场 = 摆真aiv现场(&引擎);
+    // **占位路径**：这一步只核参数名，不核文件在不在。
+    let 占位 = 现场.作品目录.join("占位");
+
+    let 各条: Vec<(&[&str], Vec<String>)> = vec![
+        (
+            &["derive"],
+            派生参数(&现场.骨架路径, &现场.档位, &现场.档位目录),
+        ),
+        (
+            &["persona", "check"],
+            体检参数(&占位.join("口播稿.md")),
+        ),
+        (
+            &["align"],
+            对齐参数(
+                &占位.join("配音.mp3"),
+                &占位.join("口播稿.md"),
+                &占位.join("分镜.json"),
+                &占位.join("契约.json"),
+            ),
+        ),
+        (
+            &["render"],
+            渲染参数(
+                &占位.join("分镜.json"),
+                &占位.join("片段"),
+                Some(&占位.join("立绘.png")),
+            ),
+        ),
+        (
+            &["compose"],
+            合成参数(
+                &占位.join("分镜.json"),
+                &占位.join("片段"),
+                &占位.join("片子.mp4"),
+            ),
+        ),
+    ];
+    for (子命令, 参数) in 各条 {
+        let 帮助 = aiv子命令帮助(&引擎, &现场, 子命令);
+        断言参数都被认(&帮助, &参数, &子命令.join(" "));
+    }
+}
+
+/// 跑一个 aid 脚本的 `--help`。
+fn aid脚本帮助(引擎: &真引擎, 脚本: &Path) -> String {
+    let 脚本文本 = 脚本.to_string_lossy().into_owned();
+    let 结果 = 跑python(
+        &引擎.python,
+        &引擎.aid,
+        &[脚本文本.as_str(), "--help"],
+        &[],
+        时限,
+    )
+    .expect("跑 aid 脚本的 --help");
+    assert_eq!(
+        结果.退出码,
+        0,
+        "aid 的 {} --help 跑不起来：\n{}",
+        脚本.display(),
+        摊开(&结果)
+    );
+    format!("{}\n{}", 结果.标准输出, 结果.标准错误)
+}
+
+#[test]
+fn aid的脚本都认平台给的参数() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 母稿树 = 目录.path().join("docs");
+    let 单元目录 = 目录.path().join("units");
+
+    // 闸门：母稿树是**位置参数**（`root`），看它的用法行认不认。
+    let 闸门 = 闸门脚本(&引擎.aid);
+    assert!(闸门.is_file(), "aid 仓里没有 tools/validate-tree.py：{}", 闸门.display());
+    let 闸门帮助 = aid脚本帮助(&引擎, &闸门);
+    let 用法行 = 闸门帮助
+        .lines()
+        .find(|行| 行.trim_start().starts_with("usage:"))
+        .unwrap_or_else(|| panic!("aid 的闸门没给用法行：\n{闸门帮助}"));
+    assert!(
+        用法行.contains("root"),
+        "aid 的闸门不认母稿树这个位置参数了：{用法行}"
+    );
+    // 平台给闸门的就是一个位置参数——**没有别的**。
+    assert_eq!(
+        校验参数(&引擎.aid, &母稿树).len(),
+        2,
+        "平台给闸门的参数不止一个：{:?}",
+        校验参数(&引擎.aid, &母稿树)
+    );
+
+    // 编译器：`--docs` 与 `--units` 是它自己说的。
+    let 编译器 = 编译器脚本(&引擎.aid);
+    assert!(
+        编译器.is_file(),
+        "aid 仓里没有 tools/build-content-units.py：{}",
+        编译器.display()
+    );
+    let 编译器帮助 = aid脚本帮助(&引擎, &编译器);
+    for 参数 in 编译参数(&引擎.aid, &母稿树, &单元目录)
+        .iter()
+        .filter(|项| 项.starts_with("--"))
+    {
+        assert!(
+            编译器帮助.contains(参数.as_str()),
+            "aid 的编译器不认平台给的参数 {参数}——引擎改了参数名，平台要跟着改"
+        );
+    }
 }
 
 #[test]
