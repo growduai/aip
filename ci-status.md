@@ -1,20 +1,25 @@
 # CI 流水线结果
 
-- 提交：`5614f902766ad50a229d3c34c84d01ab7e9c5a1b`
+- 提交：`5cc1fb8c73d801cabd5880045b2a67a75245cfdb`
 - 分支：`main`
-- 运行：47664023272（第 1 次尝试）
-- 时间：2026-12-06T15:00:54Z
+- 运行：47664199074（第 1 次尝试）
+- 时间：2026-12-06T15:08:09Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
-| Rust 测试 | cancelled | cargo test = cancelled |
+| Rust 测试 | success | cargo test = success |
 | 前端类型检查与测试 | success | typecheck = success / vitest = success / build = success |
 | 文档一致性守卫 | success | guard = success / guard tests = success |
 | 静态检查 | success | clippy = success / rustfmt = failure（差异 1180 处，只报告不拦截） |
 | 依赖审计 | success | cargo audit = success / npm audit = success |
-| 桌面安装包打包（Linux） | cancelled | tauri build = cancelled |
-| 桌面安装包打包（Windows） | cancelled | tauri build = skipped / 桌面壳用例 = skipped |
+| 桌面安装包打包（Linux） | success | tauri build = success |
+| 桌面安装包打包（Windows） | success | tauri build = success / 桌面壳用例 = success |
 | 真引擎的跨仓契约 | failure | 拉引擎 = failure / 契约用例 = skipped |
+
+## 安装包
+
+- `target/release/bundle/deb/v-people_0.1.0_amd64.deb`
+- `target/release/bundle/nsis/v-people_0.1.0_x64-setup.exe`
 
 ## cargo-audit.log
 ```
@@ -95,7 +100,7 @@
 [1m[92m    Checking[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
 [1m[92m    Checking[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
 [1m[92m    Checking[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
-[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 27.55s
+[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 24.62s
 ```
 
 ## docs-guard.log
@@ -230,9 +235,9 @@ Collecting pyyaml>=6.0
 Collecting numpy>=1.26
   Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (6.6 kB)
 Downloading pyyaml-6.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (828 kB)
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 828.0/828.0 kB 33.3 MB/s  0:00:00
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 828.0/828.0 kB 30.2 MB/s  0:00:00
 Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (16.9 MB)
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 16.9/16.9 MB 80.3 MB/s  0:00:00
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 16.9/16.9 MB 77.9 MB/s  0:00:00
 Installing collected packages: pyyaml, numpy
 
 Successfully installed numpy-2.4.6 pyyaml-6.0.4
@@ -357,133 +362,133 @@ test_通道用错口径会红 (test_check_docs_consistency.退出码口径.test_
 用错一份比不用更糟：把「内容不合格」说成「命令写错了」。 ... ok
 
 ----------------------------------------------------------------------
-Ran 227 tests in 2.831s
+Ran 227 tests in 2.772s
 
 OK
 ```
 
 ## rust-test.log
 ```
-test 系统环境读不出没设的变量 ... ok
-test 缺一个仓就报带指路的错 ... ok
-test 解释器跑不起来就如实说不通过 ... ok
-test 配置存得下也读得回 ... ok
-test 版本对不上是提醒不是不通过 ... ok
 
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-[1m[92m     Running[0m tests/engine_contract.rs (target/debug/build/vp-application/47b9da985effbda9/out/engine_contract-47b9da985effbda9)
+[1m[92m     Running[0m tests/task_lifecycle.rs (target/debug/build/vp-task-runtime/ff74293de0689ab9/out/task_lifecycle-ff74293de0689ab9)
 
-running 21 tests
-test aid改了判据平台跟着改 ... ok
-test aid改了字段上限平台跟着改 ... ok
-test aid改了限额平台跟着改 ... ok
-test aid的脚本都认平台给的参数 ... ok
-test aid的闸门用契约层那套退出码 ... ok
-test aid的闸门认平台的母稿树 ... ok
-test aid能把母稿树编成内容单元 ... ok
-test aim的体检有它自己那套退出码 ... ok
-test aim的体检认平台导出的契约 ... ok
-test aiv的人格体检有它自己那套退出码 ... ok
-test aiv的每条子命令都认平台给的参数 ... ok
-test aiv的派生用契约层那套退出码 ... ok
-test aiv能从骨架派生出口播稿 ... ok
-test aiv能体检平台派生的口播稿 ... ok
-test 两份规则对不上平台当场就停 ... ok
-test 发到微信的限额照aid声明的能力来 ... ok
-test 平台写出来的稿子合aid声明的字段 ... ok
-test 平台写出来的稿子编得出内容单元 ... ok
-test 平台的母稿树照着aid的形状写 ... ok
-test 撞保留名的稿平台自己就拦住 ... ok
-test 母稿的字段上限照aid声明的契约来 ... ok
+running 9 tests
+test 保存步骤要求步骤属于该任务 ... ok
+test 保存步骤会推进当前步骤并落库 ... ok
+test 创建任务会落库 ... ok
+test 取消任务会记下取消状态 ... ok
+test 推进状态会落库 ... ok
+test 暂停任务会记下暂停状态 ... ok
+test 运行时错误能透出仓储失败 ... ok
+test 重试任务会计上重试次数 ... ok
+test 非法转移不改变状态也不落库 ... ok
 
-test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-[1m[92m     Running[0m tests/executor_gates.rs (target/debug/build/vp-application/d2f7f16071c7ba5f/out/executor_gates-d2f7f16071c7ba5f)
+[1m[92m     Running[0m tests/task_recovery.rs (target/debug/build/vp-task-runtime/a1aae64979798919/out/task_recovery-a1aae64979798919)
 
-running 14 tests
-test 内置目录里的浏览网页是执行权限不是读权限 ... ok
-test 成功也留审计 ... ok
-test 失败也留审计 ... ok
-test 批准只对它批准的那件事有效 ... ok
-test 批准只能用一次 ... ok
-test 权限够就放行而且真的调了通道 ... ok
-test 有副作用的通道在确认闸就绪前一律跑不了 ... ok
-test 没有批准就拦住有副作用的通道 ... ok
-test 注册表把权限收紧了就不再放行 ... ok
-test 注册表里没有这个工具就拒绝 ... ok
-test 确认闸说批准了就放行 ... ok
-test 调用方技能有权限就放行 ... ok
-test 调用方技能没有权限就拒绝 ... ok
-test 通道声明的时限超过上限就拒绝 ... ok
+running 12 tests
+test 失败的步骤要重试 ... ok
+test 完成的步骤之后从下一步继续 ... ok
+test 已结束的任务不需要恢复 ... ok
+test 待执行的步骤从该步继续 ... ok
+test 执行中且有幂等键的步骤要重试 ... ok
+test 执行中且没有幂等键的步骤要人工处理 ... ok
+test 扫描只找可恢复的任务 ... ok
+test 扫描只看当前数字人的任务 ... ok
+test 扫描给出每个任务的恢复决策 ... ok
+test 找不到当前步骤时退回最后一步 ... ok
+test 没有步骤时从当前步骤继续 ... ok
+test 跳过的步骤之后从下一步继续 ... ok
 
-test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-[1m[92m     Running[0m tests/governance_service.rs (target/debug/build/vp-application/20e3301db5b4d3e2/out/governance_service-20e3301db5b4d3e2)
+[1m[92m   Doc-tests[0m v_people_desktop_lib
 
-running 14 tests
-test 事实类反馈走不到人格提案 ... ok
-test 人工新建提案可以指定改哪一项 ... ok
-test 人工纠正分类后归属跟着变并留痕 ... ok
-test 从反馈生成提案并指向证据 ... ok
-test 删红线的提案过不了门禁也发不出去 ... ok
-test 发布后新版本生效且漂移正常 ... ok
-test 回滚会记下已回滚 ... ok
-test 审批通过后可以发布并留下凭据 ... ok
-test 审计事件按时间排列 ... ok
-test 提交评测会构建候选并给出门禁结论 ... ok
-test 没批准的提案发不出去 ... ok
-test 没有生效人格版本时不能提交评测 ... ok
-test 记录反馈会分类并留痕 ... ok
-test 立场层变更必须人工批准 ... ok
+running 0 tests
 
-test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
-[1m[92m     Running[0m tests/home_service.rs (target/debug/build/vp-application/85c242ad3c2fd18f/out/home_service-85c242ad3c2fd18f)
+[1m[92m   Doc-tests[0m vp_agent_runtime
 
-running 6 tests
-test 只有一次评测时通过率就是那一次 ... ok
-test 关键数据各是多少 ... ok
-test 数字人不存在时也要给得出概览 ... ok
-test 成长评分取评测的门禁通过率 ... ok
-test 最近活动按时间倒序且标明类别 ... ok
-test 记忆类型不参与首页统计 ... ok
+running 0 tests
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-[1m[92m     Running[0m tests/instance_service.rs (target/debug/build/vp-application/1fdfdbbbb1df2e8f/out/instance_service-1fdfdbbbb1df2e8f)
+[1m[92m   Doc-tests[0m vp_application
 
-running 6 tests
-test 实例概览在数字人缺失时显示名为空 ... ok
-test 实例概览经由仓储接口读取显示名 ... ok
-test 可以查询当前数字人 ... ok
-test 已存在的数字人不会被重复报告为新建 ... ok
-test 首次创建数字人会被识别为新建 ... ok
-test 应用层不依赖具体存储实现 ... ok
+running 0 tests
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-[1m[92m     Running[0m tests/knowledge_document.rs (target/debug/build/vp-application/1728e7d381fda83b/out/knowledge_document-1728e7d381fda83b)
+[1m[92m   Doc-tests[0m vp_common
 
-running 7 tests
-test 图片文件报不支持 ... ok
-test 导入markdown文件后条目生效且标题取自一级标题 ... ok
-test 导入后来源指向原文件 ... ok
-test 显式标题优先于自动识别的标题 ... ok
-test 未知扩展名报错 ... ok
-test 没有可识别标题时用文件名 ... ok
-test 空文件报解析错误 ... ok
+running 0 tests
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-[1m[92m     Running[0m tests/knowledge_service.rs (target/debug/build/vp-application/95ab373a58d24280/out/knowledge_service-95ab373a58d24280)
+[1m[92m   Doc-tests[0m vp_domain
 
-running 8 tests
-test 人工裁决不通过则条目驳回 ... ok
-test 人工裁决让待复核条目生效 ... ok
-test 删除不存在的条目会报错 ... ok
-test 删除条目后检索不到 ... ok
-test 可以按核验状态列出条目 ... ok
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_executor_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_expression_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_governance_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_knowledge_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_memory_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_persona_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_provider
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_storage
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m vp_task_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
 ```
 
 ## rustfmt.log
@@ -638,7 +643,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-TQAmhMk0.css  [39m[1m[2m 33.37 kB[22m[1m[22m[2m │ gzip:   5.42 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-BeYYaUIb.js   [39m[1m[2m407.18 kB[22m[1m[22m[2m │ gzip: 122.93 kB[22m
-[32m✓ built in 2.17s[39m
+[32m✓ built in 2.38s[39m
 [1m[92m   Compiling[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
 [1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
 [1m[92m   Compiling[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
@@ -653,6 +658,13 @@ computing gzip size...
 [1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
 [1m[92m   Compiling[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
 [1m[92m   Compiling[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 41s
+       Built application at: /home/runner/work/v-people/v-people/target/release/v-people-desktop
+        Info Patching /home/runner/work/v-people/v-people/target/release/v-people-desktop with bundle type information: deb
+    Bundling v-people_0.1.0_amd64.deb (/home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb)
+    Finished 1 bundle at:
+        /home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb (8.17 MiB)
+
 ```
 
 ## typecheck.log
@@ -685,7 +697,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-TQAmhMk0.css  [39m[1m[2m 33.37 kB[22m[1m[22m[2m │ gzip:   5.42 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-BeYYaUIb.js   [39m[1m[2m407.18 kB[22m[1m[22m[2m │ gzip: 122.93 kB[22m
-[32m✓ built in 1.90s[39m
+[32m✓ built in 1.83s[39m
 ```
 
 ## vitest.log
@@ -797,18 +809,142 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 269[2mms[22m[39m
- [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 259[2mms[22m[39m
+ [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
  [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
  [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m37 passed[39m[22m[90m (37)[39m
 [2m      Tests [22m [1m[32m408 passed[39m[22m[90m (408)[39m
-[2m   Start at [22m 14:58:50
-[2m   Duration [22m 44.80s[2m (transform 1.71s, setup 2.49s, import 4.89s, tests 20.07s, environment 12.86s)[22m
+[2m   Start at [22m 15:01:16
+[2m   Duration [22m 42.44s[2m (transform 1.46s, setup 2.48s, import 4.46s, tests 18.65s, environment 12.58s)[22m
+
+```
+
+## windows-test.log
+```
+running 13 tests
+test 供应方配置能存能列 ... ok
+test 供应方详情只给非密信息 ... ok
+test 契约文件里的命令与注册的命令一一对应 ... ok
+test 供应方里混进密钥明文时保存被拒 ... ok
+test 实例目录清单齐活 ... ok
+test 必开核验层关不掉 ... ok
+test 模型档案能存能列并按供应方筛 ... ok
+test 能力配置能挂在数字人上 ... ok
+test 能力配置能读能列 ... ok
+test 设开关后能读回来 ... ok
+test 语义核验能显式打开 ... ok
+test 读不存在的供应方详情会报错 ... ok
+test 选用本地模型存成本地供应方的档案 ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.08s
+
+[1m[92m     Running[0m tests\setup_commands.rs (target\debug\build\v-people-desktop/e2b2eeae9c1fefd1\out\setup_commands-e2b2eeae9c1fefd1.exe)
+
+running 5 tests
+test 改名后实例信息里也是新名字 ... ok
+test 改名后状态里是新名字 ... ok
+test 新实例要走向导 ... ok
+test 标完之后不再走向导 ... ok
+test 空名字改名会报错 ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.53s
+
+[1m[92m     Running[0m tests\skill_commands.rs (target\debug\build\v-people-desktop/131474e5c91622d2\out\skill_commands-131474e5c91622d2.exe)
+
+running 7 tests
+test 全新实例自带至少两个内置技能 ... ok
+test 契约文件里的命令与注册的命令一一对应 ... ok
+test 启停不存在的技能会报错 ... ok
+test 技能版本能列出来 ... ok
+test 技能能列出来 ... ok
+test 技能能启停 ... ok
+test 用户改过的内置技能不会被下次启动覆盖 ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.73s
+
+[1m[92m     Running[0m tests\studio_commands.rs (target\debug\build\v-people-desktop/0a2d0c7afdfa41d2\out\studio_commands-0a2d0c7afdfa41d2.exe)
+
+running 21 tests
+test 产物溯源能追到模型人格知识与模板版本 ... ok
+test 一次多模态表达产出多个模态并共享同一份内容中间层 ... ok
+test 保存声音资产存的是新一版 ... ok
+test 产物详情带着本体溯源与内容摘要 ... ok
+test 契约文件里的命令与注册的命令一一对应 ... ok
+test 创建创作任务后任务立刻落库并出现在列表里 ... ok
+test 对不存在的任务运行会报错 ... ok
+test 导出不存在的产物会报错 ... ok
+test 导出产物会复制一份出来且不动原件 ... ok
+test 我的作品列出全部产物 ... ok
+test 没有身份资产时语音模态不出活 ... ok
+test 空的创作要求会被拒绝 ... ok
+test 读不存在的产物会报错 ... ok
+test 读不存在的产物溯源不会报错但也没有内容 ... ok
+test 读不存在的产物详情会报错 ... ok
+test 读图像产物给的是base64 ... ok
+test 读文本产物能拿到正文 ... ok
+test 读视频产物给的是分镜清单正文 ... ok
+test 跑创作任务会走完多步骤并把产物落盘 ... ok
+test 身份资产能被列出来 ... ok
+test 音调超范围保存会报错 ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.17s
+
+[1m[92m     Running[0m tests\task_commands.rs (target\debug\build\v-people-desktop/05424b3bf90a0714\out\task_commands-05424b3bf90a0714.exe)
+
+running 16 tests
+test 列出任务可以按状态过滤 ... ok
+test 任务详情包含步骤与执行上下文 ... ok
+test 反查只认当前数字人的任务 ... ok
+test 删除任务记录后任务没了但产物还在 ... ok
+test 契约文件里列出的状态与状态机的十二个状态一致 ... ok
+test 契约文件里的命令与注册的命令一一对应 ... ok
+test 取消任务后状态变成已取消 ... ok
+test 恢复扫描只报未完成的任务并给出继续决策 ... ok
+test 按工具能查到登记过与真调过的任务 ... ok
+test 按技能能查到这个技能跑过的任务 ... ok
+test 暂停任务后状态变成已暂停 ... ok
+test 未知的状态字符串会被拒绝 ... ok
+test 没有未完成任务时恢复扫描返回空列表 ... ok
+test 继续任务后回到排队状态 ... ok
+test 读不存在的任务详情会报错 ... ok
+test 重试任务后回到排队状态且重试次数加一 ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.79s
+
+[1m[92m     Running[0m tests\tool_commands.rs (target\debug\build\v-people-desktop/272e429cbe5918e9\out\tool_commands-272e429cbe5918e9.exe)
+
+running 18 tests
+test 停用工具会记住 ... ok
+test 写方法标出来要人点头 ... ok
+test 启停不存在的工具会报错 ... ok
+test 密钥只存引用不存密钥本身 ... ok
+test 密钥填了密钥本身会报错 ... ok
+test 工具带着它的版本号 ... ok
+test 没有的工具没有版本 ... ok
+test 没配配额的工具余量是空的 ... ok
+test 注册用户工具能存下来 ... ok
+test 用户工具也进工具注册表 ... ok
+test 用户工具能列出来 ... ok
+test 用户工具能删掉 ... ok
+test 能列出某个工具的全部版本 ... ok
+test 跟内置工具撞名会报错 ... ok
+test 配额余量是真的数出来的 ... ok
+test 配额只填一半会报错 ... ok
+test 配额设了会记住 ... ok
+test 首次启动就有内置工具 ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.16s
+
+[1m[92m   Doc-tests[0m v_people_desktop_lib
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 ```
 
