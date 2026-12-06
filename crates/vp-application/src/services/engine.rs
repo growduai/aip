@@ -18,7 +18,10 @@ use std::time::Duration;
 use vp_domain::ports::{RepositoryError, SettingsRepository};
 use vp_domain::settings::{CapabilityConfig, SettingsError};
 
+use super::channels::aiv::aiv入口;
+use super::channels::aid::闸门脚本;
 use super::channels::{子进程结果, 引擎路径, 缺档解释器};
+use crate::services::creation::identity_export::体检脚本;
 
 /// 引擎配置存在哪项能力配置里。
 ///
@@ -347,11 +350,11 @@ impl<'a> 引擎服务<'a> {
         }
 
         // 三个仓：目录在不在、关键入口在不在。
-        for (仓名, 键, 入口) in [
-            ("aim 仓", "aim", "scripts/doctor.py"),
-            ("aid 仓", "aid", "tools/validate-tree.py"),
-            ("aiv 仓", "aiv", "video/pipeline/pyv/cli.py"),
-        ] {
+        // **入口路径从平台自己的那几处取**（`体检脚本` / `闸门脚本` /
+        // `aiv入口`）——**这里再写一遍字面量，就是第二处出处**：
+        // 引擎挪了入口，体检说「这个仓里没有那个入口」，
+        // 而真正调它的那条路还在跑。
+        for (仓名, 键) in [("aim 仓", "aim"), ("aid 仓", "aid"), ("aiv 仓", "aiv")] {
             let 路径 = 状态
                 .按键(键)
                 .生效
@@ -365,14 +368,19 @@ impl<'a> 引擎服务<'a> {
                 项.push(体检项::不通过(仓名, format!("{路径} 不是个目录")));
                 continue;
             }
-            if !目录.join(入口).exists() {
+            let 入口 = match 键 {
+                "aim" => 体检脚本(目录),
+                "aid" => 闸门脚本(目录),
+                _ => aiv入口(目录),
+            };
+            if !入口.exists() {
                 项.push(体检项::不通过(
                     仓名,
-                    format!("{路径} 里没有 {入口}（不是那个仓，或版本不对）"),
+                    format!("{} 不在（不是那个仓，或版本不对）", 入口.display()),
                 ));
                 continue;
             }
-            项.push(体检项::通过(仓名, format!("{路径}（{入口} 在）")));
+            项.push(体检项::通过(仓名, format!("{路径}（{} 在）", 入口.display())));
         }
 
         // 版本：能读出提交号就报出来；钉了期望值的顺便比一比。

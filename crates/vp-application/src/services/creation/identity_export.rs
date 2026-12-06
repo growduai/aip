@@ -16,6 +16,15 @@ use vp_domain::expression_asset::{
 };
 use vp_domain::persona::contract::PersonaContract;
 
+/// aim 的体检脚本：`<aim仓>/scripts/doctor.py`。
+///
+/// **入口路径是缝的一部分**（`kernel.md` §2.12.6）：引擎挪了入口，
+/// 平台这边什么都不会红——所以收在这里，
+/// 体检的调用处与引擎体检都从这里取。
+pub fn 体检脚本(aim仓: &Path) -> PathBuf {
+    aim仓.join("scripts").join("doctor.py")
+}
+
 /// 身份导出器：把契约导成 aim 的 `model.json`。
 #[derive(Debug, Clone)]
 pub struct 身份导出器 {
@@ -323,7 +332,7 @@ impl 身份导出器 {
     /// 素材不见了的原因是多样的（没生成 / 路径写错 / 素材在别的机器上），
     /// 自作主张补一个空文件只会把问题盖住。
     pub fn 体检(&self) -> Result<体检报告, 导出错误> {
-        let 脚本 = self.aim仓.join("scripts").join("doctor.py");
+        let 脚本 = 体检脚本(&self.aim仓);
         let 契约路径 = self.作品目录.join("model.json");
         // **解释器没配就说没配**：不许自己找一个顶上——
         // 自己找的那个与体检用的可能不是同一个。

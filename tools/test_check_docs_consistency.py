@@ -2007,6 +2007,52 @@ class 跨仓契约(守卫夹具):
         报告, _ = self.跑这一组()
         self.断言红("代码: 用例走的是平台自己的 对齐参数", 报告)
 
+    def test_规范里不说入口路径只有一处会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "体检脚本", "体检入口")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 体检脚本", 报告)
+
+    def test_体检里再写一遍入口路径会红(self) -> None:
+        """体检里再写一遍：引擎挪了入口，体检就与真正调它的那条路对不上。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine.rs",
+            "let 入口 = match 键 {",
+            'let _字面量 = "scripts/doctor.py";\n        let 入口 = match 键 {',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/engine.rs 里没有再写 scripts/doctor.py",
+            报告,
+        )
+
+    def test_体检不用平台那几处算入口会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine.rs",
+            "体检脚本",
+            "手搓脚本",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/engine.rs 用的是 体检脚本",
+            报告,
+        )
+
+    def test_平台少一个入口函数会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "pub fn 体检脚本(",
+            "pub fn 没了体检脚本(",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/creation/identity_export.rs 里定义了 pub fn 体检脚本",
+            报告,
+        )
+
     def test_用例手搓闸门参数会红(self) -> None:
         self.造仓库()
         self.改(
@@ -2070,7 +2116,7 @@ class 守卫自己有测试(守卫夹具):
 
     def test_文档里的用例条数对不上会红(self) -> None:
         self.造仓库()
-        self.改("docs/ci.md", "守卫自己的用例有 164 条", "守卫自己的用例有 163 条")
+        self.改("docs/ci.md", "守卫自己的用例有 168 条", "守卫自己的用例有 167 条")
         报告, _ = self.跑这一组()
         self.断言红("文档: docs/ci.md 说的守卫用例条数与守卫自己的一样", 报告)
 

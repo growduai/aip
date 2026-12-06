@@ -8943,6 +8943,45 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
             "平台这边什么都不会红",
         )
 
+    # —— 引擎入口的路径只有一处 ——
+    # **体检那一处再写一遍字面量**：引擎挪了入口，
+    # 体检说「这个仓里没有那个入口」，而真正跑它的那条路还在跑。
+    体检相对 = "crates/vp-application/src/services/engine.rs"
+    体检路径 = root / 体检相对
+    体检内容 = 体检路径.read_text(encoding="utf-8") if 体检路径.exists() else ""
+    for 字面量 in ("scripts/doctor.py", "tools/validate-tree.py", "video/pipeline/pyv/cli.py"):
+        rep.check(
+            字面量 not in 体检内容,
+            f"代码: {体检相对} 里没有再写 {字面量}",
+            "入口路径要由平台那几处算出来——体检里再写一遍，"
+            "引擎挪了入口，体检就与真正调它的那条路对不上了",
+        )
+    for 函数 in ("体检脚本", "闸门脚本", "aiv入口"):
+        rep.check(
+            函数 in 体检内容,
+            f"代码: {体检相对} 用的是 {函数}",
+            "体检里的入口路径要从平台那几处取——"
+            "两处各算一遍，缝就断在两处之间",
+        )
+    for 相对, 函数 in (
+        ("crates/vp-application/src/services/creation/identity_export.rs", "pub fn 体检脚本"),
+        ("crates/vp-application/src/services/channels/aiv.rs", "pub fn aiv入口"),
+        ("crates/vp-application/src/services/channels/aid.rs", "pub fn 闸门脚本"),
+    ):
+        路径 = root / 相对
+        内容 = 路径.read_text(encoding="utf-8") if 路径.exists() else ""
+        rep.check(
+            函数 in 内容,
+            f"代码: {相对} 里定义了 {函数}",
+            "入口路径要有唯一出处——散着写迟早写出两套",
+        )
+    for 形状 in ("体检脚本", "aiv入口"):
+        rep.check(
+            形状 in 正文,
+            f"规范: §2.12.6 写了 {形状}",
+            "入口路径只有一处这件事是领域口径，得写进领域 SSOT",
+        )
+
     # —— aid 的 CLI 形状同样只有一处 ——
     aid相对 = "crates/vp-application/src/services/channels/aid.rs"
     aid路径 = root / aid相对

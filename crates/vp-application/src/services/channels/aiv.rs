@@ -76,6 +76,15 @@ pub fn aiv流水线(aiv仓: &Path) -> PathBuf {
     aiv仓.join("video").join("pipeline")
 }
 
+/// aiv 的 CLI 入口文件：`<aiv仓>/video/pipeline/pyv/cli.py`。
+///
+/// **与 `aiv流水线` 是同一处知识的两个面**：一个是工作目录，
+/// 一个是那个目录里的入口文件。**不许各写一遍**——
+/// 引擎挪了入口，平台这边要一起改。
+pub fn aiv入口(aiv仓: &Path) -> PathBuf {
+    aiv流水线(aiv仓).join("pyv").join("cli.py")
+}
+
 /// 派生口播稿与视觉契约的子命令参数。
 ///
 /// **收在这里是为了只有一处形状**：平台那条路与跨仓契约用例
