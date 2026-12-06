@@ -29,6 +29,7 @@ use vp_persona_runtime::runtime::PersonaRuntime;
 use vp_provider::adapter::ModelAdapter;
 
 use super::executor::执行器工具;
+use super::layout::身份契约路径;
 
 /// 三条通道跑完的产物。
 ///
@@ -781,7 +782,7 @@ pub fn 母稿人格提示(人格: &PersonaRuntimeContext, 作品目录: &Path) -
 /// **只取认得出的几项**：名字、定位、受众、禁忌、声音。
 /// 剩下的（品牌色、素材位置）是给引擎看的，不是给写字的人看的。
 fn 形象段落(作品目录: &Path) -> Option<String> {
-    let 文本 = std::fs::read_to_string(作品目录.join("model.json")).ok()?;
+    let 文本 = std::fs::read_to_string(身份契约路径(作品目录)).ok()?;
     let 契约 = 身份契约::from_json(&文本).ok()?;
     let mut 行: Vec<String> = Vec::new();
     let 加 = |行: &mut Vec<String>, 标签: &str, 值: &str| {
@@ -809,7 +810,7 @@ fn 形象段落(作品目录: &Path) -> Option<String> {
 /// **文件不在或读不了就留 `None`**：不留空字符串——
 /// 空字符串会被当成「有一个叫空的版本」。
 fn 身份契约版本(作品目录: &Path) -> Option<String> {
-    let 文本 = std::fs::read_to_string(作品目录.join("model.json")).ok()?;
+    let 文本 = std::fs::read_to_string(身份契约路径(作品目录)).ok()?;
     身份契约::from_json(&文本).ok().map(|契约| 契约.版本())
 }
 

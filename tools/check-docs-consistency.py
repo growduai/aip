@@ -257,6 +257,37 @@ def 块里有代码(块: str, 片段: str) -> bool:
     return False
 
 
+def 生产部分(text: str) -> str:
+    """只留生产代码——把末尾的测试模块整块去掉。
+
+    **为什么要去掉**：测试里**故意**写死 `model.json` 这类路径，
+    那是测试的职责（拿它核对布局本身）。判据盯的是**生产代码**里
+    还有没有第二处出处——测试模块不算。
+
+    **怎么切**：Rust 里测试模块惯例放在文件末尾，形式是
+    `#[cfg(test)]` 紧跟着 `mod 某某 {`。所以找**第一个**这样
+    配对的标记行，它之后的都是测试。
+
+    **为什么不按 `#[cfg(test)]` 直接切**：那个标记也可能出现在
+    注释里（`creation.rs` 的文档注释就提了一嘴），
+    或者挂在 `mod 某某;` 那种声明上（`test_support`）——
+    那两种都不是测试模块的起点，照着切会把生产代码也切掉。
+    """
+    行 = text.split("\n")
+    for i, 本行 in enumerate(行):
+        if 本行.strip() != "#[cfg(test)]":
+            continue
+        for j in range(i + 1, min(i + 4, len(行))):
+            下一 = 行[j].strip()
+            if not 下一 or 下一.startswith("//"):
+                continue
+            # `mod 某某 {` 是内联的测试模块；`mod 某某;` 是声明，不是。
+            if re.match(r"^(pub(\([^)]*\))?\s+)?mod\s+[^\s{;]+[^{]*\{", 下一):
+                return "\n".join(行[:i])
+            break
+    return text
+
+
 # ---------------------------------------------------------------- 自洽性
 
 def check_self_consistency(files: dict[str, str], rep: Report) -> None:
@@ -4389,6 +4420,7 @@ def main() -> int:
         check_platform_target_contract(root, files, rep)
         check_engine_contract_contract(root, files, rep)
         check_interpreter_single_source_contract(root, files, rep)
+        check_work_layout_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -9117,6 +9149,120 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "文档: docs/ci.md 写明了令牌这个秘密",
         "秘密没配就红——文档得告诉下一个人去哪儿配",
     )
+
+
+def check_work_layout_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """作品目录的布局只有一处：平台写的与引擎读的必须是同一个文件。
+
+    依据 `kernel.md` §2.12.6（跨仓契约）里的「作品目录的布局只有一处」。
+
+    **为什么要有这一组**：`model.json` 曾在好几处各算一遍——
+    导出器写它、aiv 的 `AIM_MODEL` 指它、创作服务读它、成片通道读它。
+    哪一处单独改了，平台与引擎就按两套文件干活，
+    而那样多半是**悄悄读错**：不报错，只是读到旧的那份，
+    直到成片出来的东西不对才有人发现。
+
+    盯四件事：
+    - **规范说了**：§2.12.6 写着那五个函数与这件事。
+    - **实现只有一处**：`services/layout.rs` 里五个函数各算一次，
+      `services/mod.rs` 注册了它。
+    - **别处不再自己拼**：生产代码里不许再出现
+      `join("model.json")` 这类字面量（测试模块不算——
+      那里写死是故意的）。
+    - **调用点真的在用**：各通道与导出器用的是那几个函数。
+    """
+    print("\n[95] 作品目录的布局只有一处")
+
+    kernel = files.get(KERNEL, "")
+    正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
+    rep.check(
+        "作品目录的布局只有一处" in 正文,
+        "规范: kernel.md §2.12.6 写了「作品目录的布局只有一处」",
+        "布局只有一处是领域口径，得写进领域 SSOT",
+    )
+    for 函数 in ("母稿树路径", "内容单元路径", "身份契约路径", "期目录路径", "素材路径"):
+        rep.check(
+            函数 in 正文,
+            f"规范: §2.12.6 写了 {函数}",
+            "规范没点名那几个函数，守卫盯的就不是同一件事",
+        )
+
+    # —— 实现只有一处 ——
+    布局相对 = "crates/vp-application/src/services/layout.rs"
+    布局路径 = root / 布局相对
+    rep.check(
+        布局路径.exists(),
+        f"代码: 存在 {布局相对}",
+        "没有这个文件，那几个路径就散在各处拼——正是要防的事",
+    )
+    布局内容 = 布局路径.read_text(encoding="utf-8") if 布局路径.exists() else ""
+    for 函数 in ("母稿树路径", "内容单元路径", "身份契约路径", "期目录路径", "素材路径"):
+        rep.check(
+            f"pub fn {函数}" in 布局内容,
+            f"代码: {布局相对} 里定义了 {函数}",
+            "布局要有唯一出处——散着拼迟早拼出两套",
+        )
+    模块相对 = "crates/vp-application/src/services/mod.rs"
+    模块路径 = root / 模块相对
+    模块内容 = 模块路径.read_text(encoding="utf-8") if 模块路径.exists() else ""
+    rep.check(
+        "pub mod layout;" in 模块内容,
+        f"代码: {模块相对} 里注册了 layout 模块",
+        "模块没注册就是死代码——那几个函数没人调得到",
+    )
+
+    # —— 别处不再自己拼 ——
+    # **只扫生产代码**：测试模块里写死 `model.json` 是**故意的**
+    # （那是在核对布局本身），不该被这条判据误伤。
+    src = root / "crates" / "vp-application" / "src"
+    违规: list[str] = []
+    if src.exists():
+        for 路径 in sorted(src.rglob("*.rs")):
+            if 路径 == 布局路径:
+                continue
+            生产 = 生产部分(路径.read_text(encoding="utf-8"))
+            for 号, 行 in enumerate(生产.split("\n"), 1):
+                for 片 in ("docs", "model.json", "units", "episodes", "assets"):
+                    if f'join("{片}")' not in 行:
+                        continue
+                    # **实例数据根那一层不是作品目录**：`data/assets/knowledge`
+                    # 由 `知识资产目录` 管，那儿已经自己收成一处了。
+                    if 片 == "assets" and 'join("data")' in 行:
+                        continue
+                    违规.append(f"{路径.relative_to(root).as_posix()}:{号} 行的 join(\"{片}\")")
+    rep.check(
+        not 违规,
+        "代码: 生产代码里没有再自己拼作品目录那几个名字",
+        "作品目录的布局只能有一处出处——"
+        + ("；".join(违规[:5]) if 违规 else "别处又拼了一遍"),
+    )
+
+    # —— 调用点真的在用 ——
+    # **定义了不用等于没有**：那一处改成自己拼，缝就断在那儿。
+    调用点 = {
+        "crates/vp-application/src/services/creation.rs": ("身份契约路径",),
+        "crates/vp-application/src/services/creation/identity_export.rs": (
+            "身份契约路径",
+            "素材路径",
+        ),
+        "crates/vp-application/src/services/channels/aiv.rs": (
+            "母稿树路径",
+            "身份契约路径",
+            "期目录路径",
+        ),
+        "crates/vp-application/src/services/channels/aid.rs": ("母稿树路径", "内容单元路径"),
+        "crates/vp-application/src/services/channels/draft.rs": ("母稿树路径",),
+    }
+    for 相对, 函数们 in 调用点.items():
+        路径 = root / 相对
+        内容 = 生产部分(路径.read_text(encoding="utf-8")) if 路径.exists() else ""
+        for 函数 in 函数们:
+            rep.check(
+                f"{函数}(" in 内容,
+                f"代码: {相对} 用的是 {函数}",
+                "布局的出处只有一处，但这一处没走那儿——"
+                "拼的还是老路径，平台与引擎对不上",
+            )
 
 
 if __name__ == "__main__":

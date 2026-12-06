@@ -12,6 +12,7 @@ pub mod home;
 pub mod instance;
 pub mod knowledge;
 pub mod knowledge_judge;
+pub mod layout;
 pub mod memory;
 pub mod multimodal;
 pub mod persona;

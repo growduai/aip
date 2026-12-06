@@ -16,6 +16,8 @@ use vp_domain::expression_asset::{
 };
 use vp_domain::persona::contract::PersonaContract;
 
+use crate::services::layout::{身份契约路径, 素材路径};
+
 /// aim 的体检脚本：`<aim仓>/scripts/doctor.py`。
 ///
 /// **入口路径是缝的一部分**（`kernel.md` §2.12.6）：引擎挪了入口，
@@ -284,7 +286,7 @@ impl 身份导出器 {
         std::fs::create_dir_all(&self.作品目录).map_err(|错| {
             导出错误::写不出(format!("{} 建不出来：{错}", self.作品目录.display()))
         })?;
-        let 契约路径 = self.作品目录.join("model.json");
+        let 契约路径 = 身份契约路径(&self.作品目录);
         std::fs::write(&契约路径, 文本).map_err(|错| {
             导出错误::写不出(format!("{} 写不出去：{错}", 契约路径.display()))
         })?;
@@ -333,7 +335,7 @@ impl 身份导出器 {
     /// 自作主张补一个空文件只会把问题盖住。
     pub fn 体检(&self) -> Result<体检报告, 导出错误> {
         let 脚本 = 体检脚本(&self.aim仓);
-        let 契约路径 = self.作品目录.join("model.json");
+        let 契约路径 = 身份契约路径(&self.作品目录);
         // **解释器没配就说没配**：不许自己找一个顶上——
         // 自己找的那个与体检用的可能不是同一个。
         let 解释器 = self.解释器.trim();
@@ -430,7 +432,7 @@ fn 拷素材(
     素材: &BTreeMap<String, PathBuf>,
     契约: &mut 身份契约,
 ) -> Result<(), 导出错误> {
-    let 素材目录 = 作品目录.join("assets");
+    let 素材目录 = 素材路径(作品目录);
     for (键, 源) in 素材 {
         // **不认识的键不进契约**——aim 的素材段就那五个位置。
         // 连拷贝都不做：拷了没人引用，只是白占地方。

@@ -25,6 +25,7 @@ use crate::services::creation::identity_export::{
     导出结果, 导出错误, 导出错误文案, 身份来源, 身份导出器,
 };
 use crate::services::creation::skeleton_writer::骨架生成器;
+use crate::services::layout::{期目录路径, 身份契约路径, 母稿树路径};
 
 /// 成片通道的时限。
 ///
@@ -59,8 +60,8 @@ const 分镜名: &str = "storyboard.json";
 /// **一条都不许少**：少一条不是「aiv 报错」，是「aiv 悄悄读错」或「aiv 起不来」。
 pub fn aiv环境(作品目录: &Path) -> Vec<(&'static str, PathBuf)> {
     vec![
-        ("AIK_DOCS", 作品目录.join("docs")),
-        ("AIM_MODEL", 作品目录.join("model.json")),
+        ("AIK_DOCS", 母稿树路径(作品目录)),
+        ("AIM_MODEL", 身份契约路径(作品目录)),
     ]
 }
 
@@ -180,7 +181,7 @@ pub fn 合成参数(分镜路径: &Path, 片段目录: &Path, 片子路径: &Pat
 /// **不能瞎传**：aiv 的 `render --character` 遇到不存在的文件会**退出码 1**，
 /// 整条片子就出不来。返回 `(参数值, 有没有贴片, 说明)`。
 pub fn 立绘贴片(作品目录: &Path) -> (Option<PathBuf>, bool, String) {
-    let 契约 = 作品目录.join("model.json");
+    let 契约 = 身份契约路径(作品目录);
     let 路径 = std::fs::read_to_string(&契约)
         .ok()
         .and_then(|文本| serde_json::from_str::<serde_json::Value>(&文本).ok())
@@ -241,7 +242,7 @@ impl 成片通道 {
 
     /// 期目录的根：`<作品目录>/episodes/`。
     pub fn 期根(&self) -> PathBuf {
-        self.作品目录.join("episodes")
+        期目录路径(&self.作品目录)
     }
 
     /// 导出身份契约：跑 aiv 之前把 `model.json` 写出来。
@@ -445,7 +446,7 @@ impl 执行通道 for 成片通道 {
 
 /// 读作品目录里的身份契约。
 fn 读身份契约(作品目录: &Path) -> Result<身份契约, String> {
-    let 路径 = 作品目录.join("model.json");
+    let 路径 = 身份契约路径(作品目录);
     let 文本 = std::fs::read_to_string(&路径).map_err(|错| {
         format!("身份契约还没有（{}）：{错}", 路径.display())
     })?;

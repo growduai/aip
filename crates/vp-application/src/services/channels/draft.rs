@@ -19,6 +19,7 @@ use vp_provider::adapter::{GenerationRequest, ModelAdapter};
 
 use super::单行json;
 use crate::services::creation::skeleton_writer::剥围栏;
+use crate::services::layout::母稿树路径;
 
 /// 写母稿用的模型标识。
 ///
@@ -60,7 +61,7 @@ impl 写母稿通道 {
 
     /// 母稿树：`<作品目录>/docs/`。
     pub fn 母稿树(&self) -> PathBuf {
-        self.作品目录.join("docs")
+        母稿树路径(&self.作品目录)
     }
 }
 

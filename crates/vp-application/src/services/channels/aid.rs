@@ -13,6 +13,7 @@ use std::time::Duration;
 use vp_executor_runtime::{执行通道, 通道错误};
 
 use super::{失败说明, 单行json, 引擎路径, 解析历史, 跑python};
+use crate::services::layout::{内容单元路径, 母稿树路径};
 
 /// 图文编译通道的时限。
 const 时限: Duration = Duration::from_secs(5 * 60);
@@ -33,12 +34,12 @@ impl 图文编译通道 {
 
     /// 母稿树：`<作品目录>/docs`。
     pub fn 母稿树(&self) -> PathBuf {
-        self.作品目录.join("docs")
+        母稿树路径(&self.作品目录)
     }
 
     /// 内容单元目录：`<作品目录>/units`。
     pub fn 单元目录(&self) -> PathBuf {
-        self.作品目录.join("units")
+        内容单元路径(&self.作品目录)
     }
 }
 

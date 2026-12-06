@@ -2064,6 +2064,153 @@ class 跨仓契约(守卫夹具):
         self.断言红("代码: 用例走的是平台自己的 校验参数", 报告)
 
 
+class 作品目录布局(守卫夹具):
+    """第 95 组判据：作品目录的布局只有一处。
+
+    **为什么要有这一组**：`model.json` 曾在好几处各算一遍——
+    导出器写它、aiv 的 `AIM_MODEL` 指它、创作服务读它、成片通道读它。
+    哪一处单独改了，平台与引擎就按两套文件干活，
+    而那样多半是**悄悄读错**：不报错，只是读到旧的那份，
+    直到成片出来的东西不对才有人发现。
+
+    注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "crates/vp-application/src/services/layout.rs",
+        "crates/vp-application/src/services/mod.rs",
+        "crates/vp-application/src/services/creation.rs",
+        "crates/vp-application/src/services/creation/identity_export.rs",
+        "crates/vp-application/src/services/channels/aiv.rs",
+        "crates/vp-application/src/services/channels/aid.rs",
+        "crates/vp-application/src/services/channels/draft.rs",
+        # **实例数据根那一层**：`data/assets` 不是作品目录，
+        # 判据得知道这两层不是一回事——它归 `知识资产目录` 管。
+        "crates/vp-application/src/commands/knowledge.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范与代码，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        真文件才能保证注入的那一处之外，其余判据真的是绿的。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_work_layout_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 追加(self, 相对: str, 尾巴: str) -> None:
+        路径 = self.根 / 相对
+        路径.write_text(路径.read_text(encoding="utf-8") + 尾巴, encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说布局只有一处会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "作品目录的布局只有一处", "布局要统一")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: kernel.md §2.12.6 写了「作品目录的布局只有一处」", 报告)
+
+    def test_规范里少写一个布局函数会红(self) -> None:
+        """规范没点名那几个函数，守卫盯的就不是同一件事。"""
+        self.造仓库()
+        self.改("kernel.md", "身份契约路径", "身份契约位置")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 身份契约路径", 报告)
+
+    def test_布局文件缺一个函数会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/layout.rs",
+            "pub fn 素材路径",
+            "pub fn 素材目录",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/layout.rs 里定义了 素材路径",
+            报告,
+        )
+
+    def test_模块没注册会红(self) -> None:
+        """模块没注册就是死代码——那几个函数没人调得到。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/mod.rs",
+            "pub mod layout;",
+            "pub mod 布局;",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/mod.rs 里注册了 layout 模块",
+            报告,
+        )
+
+    def test_生产代码里又自己拼会红(self) -> None:
+        """这正是要防的那一种：第二处出处。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "use super::layout::身份契约路径;",
+            'use super::layout::身份契约路径;\n    let _手拼 = 作品目录.join("model.json");',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 生产代码里没有再自己拼作品目录那几个名字", 报告)
+
+    def test_测试模块里写死不报红(self) -> None:
+        """测试里写死路径是**故意的**——那是在核对布局本身。"""
+        self.造仓库()
+        self.追加(
+            "crates/vp-application/src/services/creation.rs",
+            '\n#[cfg(test)]\nmod 补的测试 {\n    fn 核对() {\n        let _ = std::path::Path::new("x").join("model.json");\n    }\n}\n',
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"测试模块里的写法不该报红：{输出}")
+
+    def test_实例数据根那一层不算违规(self) -> None:
+        """`data/assets` 是另一层——它归 `知识资产目录` 管。"""
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"实例数据根那一层不该报红：{输出}")
+
+    def test_调用点不用布局函数会红(self) -> None:
+        """定义了不用等于没有：那一处改成自己拼，缝就断在那儿。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "身份契约路径(作品目录)",
+            "身份契约路径改(作品目录)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/creation.rs 用的是 身份契约路径",
+            报告,
+        )
+
+
 class 守卫自己有测试(守卫夹具):
     """第 85 组判据：守卫脚本自己有测试。
 
@@ -2110,13 +2257,13 @@ class 守卫自己有测试(守卫夹具):
 
     def test_文档里的组数对不上会红(self) -> None:
         self.造仓库()
-        self.改("docs/ci.md", "守卫有 96 组判据", "守卫有 95 组判据")
+        self.改("docs/ci.md", "守卫有 97 组判据", "守卫有 96 组判据")
         报告, _ = self.跑这一组()
         self.断言红("文档: docs/ci.md 说的守卫组数与守卫自己的一样", 报告)
 
     def test_文档里的用例条数对不上会红(self) -> None:
         self.造仓库()
-        self.改("docs/ci.md", "守卫自己的用例有 168 条", "守卫自己的用例有 167 条")
+        self.改("docs/ci.md", "守卫自己的用例有 177 条", "守卫自己的用例有 176 条")
         报告, _ = self.跑这一组()
         self.断言红("文档: docs/ci.md 说的守卫用例条数与守卫自己的一样", 报告)
 
