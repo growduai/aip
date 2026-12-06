@@ -7,7 +7,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::lifecycle::KnowledgeLifecycle;
-use super::verification::{VerificationOutcome, VerificationStatus, Verifier};
+use super::verification::{
+    summary_of, LayerOutcome, VerificationLayer, VerificationOutcome, VerificationRecord,
+    VerificationStatus, Verifier,
+};
 
 /// 知识条目的敏感级别。
 ///
@@ -111,6 +114,16 @@ pub struct KnowledgeItem {
     pub verification_status: VerificationStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verification_layers: Option<String>,
+    /// 逐层核验明细：每层一条，含说明、核验人与核验时间。
+    ///
+    /// **摘要串管「一眼看结论」，明细管「说得清为什么」**：
+    /// 只存 `L0:pass,L1:pass,L2:skip,L3:n/a` 这样的摘要，
+    /// 用户问「为什么 L0 没过」时答不上来——判据逐条结果没落库。
+    ///
+    /// **空也照样序列化**：字段可能缺，界面就得防一手；
+    /// 契约上给一个「这一栏恒定是数组」的形状更省心。
+    #[serde(default)]
+    pub verification_details: Vec<VerificationRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verifier: Option<Verifier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -178,6 +191,7 @@ impl KnowledgeItem {
             valid_until: None,
             verification_status: VerificationStatus::Unverified,
             verification_layers: None,
+            verification_details: Vec::new(),
             verifier: None,
             verified_at: None,
             confidence: None,
@@ -224,15 +238,21 @@ impl KnowledgeItem {
 
         self.verification_status = outcome.decision.verification_status();
         self.verification_layers = Some(outcome.summary());
+        // 逐层明细一起存：摘要答「结论是什么」，明细答「为什么是这个结论」。
+        self.verification_details = outcome.layers.clone();
         self.confidence = outcome.confidence;
         self.verified_at = Some(Utc::now());
-        self.verifier = Some(if outcome.layers.iter().any(|record| {
-            record.layer == super::verification::VerificationLayer::L2
-                && record.outcome != super::verification::LayerOutcome::Skipped
-        }) {
-            Verifier::Model
-        } else {
-            Verifier::Deterministic
+        self.verifier = outcome.verifier.clone().or_else(|| {
+            // 没有整体核验人时按层推一个：L2 跑过就是模型核的，
+            // 否则是确定性判据核的。宁可推出一个，也不留空——
+            // 留空会让界面显示「核验人：」，看着像没人管。
+            if outcome.layers.iter().any(|record| {
+                record.layer == VerificationLayer::L2 && record.outcome != LayerOutcome::Skipped
+            }) {
+                Some(Verifier::Model)
+            } else {
+                Some(Verifier::Deterministic)
+            }
         });
         self.updated_at = Utc::now();
 
@@ -250,6 +270,10 @@ impl KnowledgeItem {
     }
 
     /// 记录人工裁决结果（L3）。
+    ///
+    /// **裁决要落在逐层明细里，摘要也要跟着改**：只改状态不改摘要，
+    /// 库里就会留下「状态：通过，摘要：L3:pending」这种自相矛盾的记录——
+    /// 用户展开核验记录看见的是「待核验」，界面上却是「核验通过」。
     pub fn record_human_review(
         &mut self,
         approved: bool,
@@ -261,14 +285,55 @@ impl KnowledgeItem {
             });
         }
 
-        self.verifier = Some(match editor_id {
+        let 裁决人 = match editor_id {
             Some(editor_id) if !editor_id.trim().is_empty() => {
                 Verifier::HumanBy(editor_id.to_string())
             }
             _ => Verifier::Human,
-        });
-        self.verified_at = Some(Utc::now());
-        self.updated_at = Utc::now();
+        };
+        let 时刻 = Utc::now();
+
+        // L3 那条明细改成裁决结论。找不到就补一条——
+        // 补一条比不动强：不补的话裁决没有落点，
+        // 「谁裁的」就只留在条目那两个字段里，展开核验记录时看不见。
+        let 结论 = if approved {
+            LayerOutcome::Pass
+        } else {
+            LayerOutcome::Fail
+        };
+        // **原来的说明留着**：触发人工的理由（敏感、抽样、L2 判不准）
+        // 是「为什么这条进了复核队列」的答案，裁决结论不替它。
+        let 旧说明 = self
+            .verification_details
+            .iter()
+            .find(|记录| 记录.layer == VerificationLayer::L3)
+            .and_then(|记录| 记录.note.clone());
+        let 裁决说明 = if approved {
+            "人工复核通过"
+        } else {
+            "人工复核驳回"
+        };
+        let 说明 = match 旧说明 {
+            Some(旧) => format!("{旧}；{裁决说明}"),
+            None => 裁决说明.to_string(),
+        };
+        let 新明细 = VerificationRecord::new(VerificationLayer::L3, 结论, Some(说明))
+            .记核验(裁决人.clone(), 时刻);
+        match self
+            .verification_details
+            .iter_mut()
+            .find(|记录| 记录.layer == VerificationLayer::L3)
+        {
+            Some(记录) => *记录 = 新明细,
+            None => self.verification_details.push(新明细),
+        }
+
+        // 摘要跟着明细走：改掉 L3 那一段，别把别的层抹掉。
+        self.verification_layers = Some(self.新摘要(结论));
+
+        self.verifier = Some(裁决人);
+        self.verified_at = Some(时刻);
+        self.updated_at = 时刻;
 
         if approved {
             self.verification_status = VerificationStatus::Passed;
@@ -278,6 +343,48 @@ impl KnowledgeItem {
             self.transition_to(KnowledgeLifecycle::Rejected)?;
         }
         Ok(())
+    }
+
+    /// 改掉摘要串里 L3 那一段的结论。
+    ///
+    /// **只动 L3 那一段**：整串重算看着省事，可老条目根本没有明细
+    /// （明细是这一轮才落库的），重算会把别的层抹成空白。
+    fn 新摘要(&self, 结论: LayerOutcome) -> String {
+        let 新段 = format!("L3:{}", 结论.as_str());
+        let 摘要 = self.verification_layers.as_deref().unwrap_or("");
+        let 段: Vec<&str> = 摘要
+            .split(',')
+            .map(|一段| 一段.trim())
+            .filter(|一段| !一段.is_empty())
+            .collect();
+
+        if 段.is_empty() {
+            // 没有摘要串可改：明细齐全就用明细重算，
+            // 明细也没有就留空——空摘要比假摘要诚实。
+            return if self.verification_details.is_empty() {
+                String::new()
+            } else {
+                summary_of(&self.verification_details)
+            };
+        }
+
+        if 段.iter().any(|一段| 一段.starts_with("L3:")) {
+            段.iter()
+                .map(|一段| {
+                    if 一段.starts_with("L3:") {
+                        新段.clone()
+                    } else {
+                        一段.to_string()
+                    }
+                })
+                .collect::<Vec<String>>()
+                .join(",")
+        } else {
+            // 没有 L3 段就补上——L3 是最后一层，追加不打乱别的层。
+            let mut 全部: Vec<String> = 段.iter().map(|一段| 一段.to_string()).collect();
+            全部.push(新段);
+            全部.join(",")
+        }
     }
 }
 

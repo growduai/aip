@@ -284,7 +284,7 @@ v-people-instance/
 | 组 | 表 |
 |---|---|
 | **A. 实例和人格** | `app_meta` `v_people` `persona_assets` `persona_releases` `persona_release_items` |
-| **B. 知识** | `knowledge_items` `knowledge_chunks` `knowledge_sources` `knowledge_snapshots` `knowledge_indexes` |
+| **B. 知识** | `knowledge_items` `knowledge_chunks` `knowledge_sources` `knowledge_snapshots` `knowledge_indexes` `verification_layer_records` |
 | **C. 记忆** | `memory_items` `memory_events` `memory_snapshots` `memory_sources` |
 | **D. 任务与表达** | `tasks` `task_steps` `task_contexts` `conversations` `messages` `artifacts` `provenance` |
 | **E. 治理和反馈** | `feedback_events` `change_proposals` `evaluations` `releases` `audit_events` |

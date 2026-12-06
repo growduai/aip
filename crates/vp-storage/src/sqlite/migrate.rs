@@ -63,6 +63,11 @@ pub fn migrations() -> &'static [Migration] {
             name: "user_tools",
             sql: include_str!("../../../../migrations/009_user_tools.sql"),
         },
+        Migration {
+            version: 10,
+            name: "verification_layer_records",
+            sql: include_str!("../../../../migrations/010_verification_layer_records.sql"),
+        },
     ]
 }
 

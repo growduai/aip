@@ -7,7 +7,7 @@
 use chrono::Utc;
 use vp_application::services::knowledge::{KnowledgeError, KnowledgeService};
 use vp_domain::knowledge::{KnowledgeFilter, KnowledgeLifecycle, Sensitivity, VerificationStatus};
-use vp_domain::ports::PersonRepository;
+use vp_domain::ports::{KnowledgeRepository, PersonRepository};
 use vp_knowledge_runtime::ImportRequest;
 use vp_storage::repository::{
     SqliteKnowledgeRepository, SqliteKnowledgeSearchRepository, SqlitePersonRepository,
@@ -181,4 +181,47 @@ fn 人工裁决不通过则条目驳回() {
 
     assert_eq!(reviewed.lifecycle, KnowledgeLifecycle::Rejected);
     assert_eq!(reviewed.verification_status, VerificationStatus::Rejected);
+}
+
+#[test]
+fn 裁决要落库并且摘要跟着改() {
+    // 裁决只改状态不改摘要，库里就留下「状态通过、摘要 L3:pending」这种矛盾；
+    // 裁决不落明细，用户展开核验记录就看不见是谁裁的。
+    let (_dir, conn) = 数据库!();
+    let knowledge = SqliteKnowledgeRepository::new(&conn);
+    let search = SqliteKnowledgeSearchRepository::new(&conn);
+    let service = KnowledgeService::new(&knowledge, &search);
+
+    let mut request = 请求();
+    request.needs_human = Some(true);
+    let outcome = service.import(request).expect("导入应当成功");
+
+    service
+        .human_review(&outcome.item.knowledge_id, true, "editor-1")
+        .expect("裁决应当成功");
+
+    // 从库里读回来：裁决的结果与依据都得在。
+    let loaded = knowledge
+        .load_item(&outcome.item.knowledge_id)
+        .expect("应当读得回条目")
+        .expect("条目应当还在");
+
+    assert_eq!(
+        loaded.verification_layers.as_deref(),
+        Some("L0:pass,L1:pass,L2:skip,L3:pass"),
+        "摘要要跟裁决一起改"
+    );
+
+    let l3 = loaded
+        .verification_details
+        .iter()
+        .find(|记录| 记录.layer == vp_domain::knowledge::VerificationLayer::L3)
+        .expect("应有 L3 明细");
+    assert_eq!(l3.outcome, vp_domain::knowledge::LayerOutcome::Pass);
+    assert_eq!(
+        l3.verifier,
+        Some(vp_domain::knowledge::Verifier::HumanBy("editor-1".into())),
+        "裁决人要记在明细里"
+    );
+    assert!(l3.verified_at.is_some(), "裁决要有时间");
 }

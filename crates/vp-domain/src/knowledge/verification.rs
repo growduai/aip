@@ -10,6 +10,7 @@
 //! 结论记录可拼成 `kernel.md` §2.7.5 规定的 `verification_layers` 字符串，
 //! 例如 `L0:pass,L1:pass,L2:skip,L3:n/a`。
 
+use chrono::{DateTime, Utc};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -87,7 +88,22 @@ impl VerificationLayer {
             VerificationLayer::L3 => "L3",
         }
     }
+
+    /// 解析层标识。
+    ///
+    /// **认不出来就报错**：把一个陌生标识当成某一层，等于替用户编造核验事实。
+    pub fn parse(text: &str) -> Result<Self, VerificationLayerParseError> {
+        VerificationLayer::all()
+            .into_iter()
+            .find(|layer| layer.as_str() == text)
+            .ok_or_else(|| VerificationLayerParseError(text.to_string()))
+    }
 }
+
+/// 核验层标识解析失败。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("未知的核验层：{0}")]
+pub struct VerificationLayerParseError(pub String);
 
 impl Serialize for VerificationLayer {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -98,10 +114,7 @@ impl Serialize for VerificationLayer {
 impl<'de> Deserialize<'de> for VerificationLayer {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
-        VerificationLayer::all()
-            .into_iter()
-            .find(|layer| layer.as_str() == text)
-            .ok_or_else(|| D::Error::custom(format!("未知的核验层：{text}")))
+        VerificationLayer::parse(&text).map_err(|e| D::Error::custom(e.to_string()))
     }
 }
 
@@ -131,7 +144,28 @@ impl LayerOutcome {
             LayerOutcome::NotApplicable => "n/a",
         }
     }
+
+    /// 解析结论标识。
+    ///
+    /// **认不出来就报错**：把它当成「不适用」，
+    /// 等于把一条看不懂的核验记录说成「这一层按规则不用做」——
+    /// 那是在替用户下结论。
+    pub fn parse(text: &str) -> Result<Self, LayerOutcomeParseError> {
+        match text {
+            "pass" => Ok(LayerOutcome::Pass),
+            "fail" => Ok(LayerOutcome::Fail),
+            "skip" => Ok(LayerOutcome::Skipped),
+            "pending" => Ok(LayerOutcome::Pending),
+            "n/a" => Ok(LayerOutcome::NotApplicable),
+            _ => Err(LayerOutcomeParseError(text.to_string())),
+        }
+    }
 }
+
+/// 核验结论标识解析失败。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("未知的核验结论：{0}")]
+pub struct LayerOutcomeParseError(pub String);
 
 impl Serialize for LayerOutcome {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -142,17 +176,7 @@ impl Serialize for LayerOutcome {
 impl<'de> Deserialize<'de> for LayerOutcome {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
-        ["pass", "fail", "skip", "pending", "n/a"]
-            .into_iter()
-            .map(|s| match s {
-                "pass" => LayerOutcome::Pass,
-                "fail" => LayerOutcome::Fail,
-                "skip" => LayerOutcome::Skipped,
-                "pending" => LayerOutcome::Pending,
-                _ => LayerOutcome::NotApplicable,
-            })
-            .find(|outcome| outcome.as_str() == text)
-            .ok_or_else(|| D::Error::custom(format!("未知的核验结论：{text}")))
+        LayerOutcome::parse(&text).map_err(|e| D::Error::custom(e.to_string()))
     }
 }
 
@@ -255,6 +279,15 @@ pub struct VerificationRecord {
     pub outcome: LayerOutcome,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// 这一层是谁核的：确定性判据、模型，还是人工（`human:<editor_id>`）。
+    ///
+    /// **没跑过的层没有核验人**：被跳过的层没被人看过，
+    /// 给它挂一个核验人等于说「有人核过这一层」——那是假话。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verifier: Option<Verifier>,
+    /// 这一层核完的时间。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_at: Option<DateTime<Utc>>,
 }
 
 impl VerificationRecord {
@@ -264,7 +297,20 @@ impl VerificationRecord {
             layer,
             outcome,
             note,
+            verifier: None,
+            verified_at: None,
         }
+    }
+
+    /// 记上这一层的核验人与核验时间。
+    ///
+    /// **为什么逐层要记人**：整体核验人只说得出「这次核验是模型做的」，
+    /// 逐层记下来才答得出「哪一层是谁做的」——L0 与 L1 是确定性判据，
+    /// L2 是模型，L3 是人，混成一句「模型核验过」就把事实说糊了。
+    pub fn 记核验(mut self, verifier: Verifier, at: DateTime<Utc>) -> Self {
+        self.verifier = Some(verifier);
+        self.verified_at = Some(at);
+        self
     }
 }
 
@@ -380,6 +426,13 @@ pub struct VerificationOutcome {
     /// 置信度；仅在启用 L2 且 L2 通过时由模型给出。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confidence: Option<f64>,
+    /// 本次核验的整体核验人。
+    ///
+    /// **整体是谁做的**与**逐层是谁做的**是两回事：整体只说明
+    /// 「这次核验里有没有模型参与」，逐层才说得出 L0 是判据、
+    /// L2 是模型、L3 是人。两者都记，界面才不用替用户猜。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verifier: Option<Verifier>,
 }
 
 impl VerificationOutcome {
@@ -400,15 +453,21 @@ pub fn verify(
     needs_human: bool,
 ) -> VerificationOutcome {
     let mut layers: Vec<VerificationRecord> = Vec::with_capacity(VerificationLayer::all().len());
+    // 一次核验里的各层共用同一个时刻：层与层之间只隔了几毫秒，
+    // 记两个时间戳只会让「哪层先跑的」看不出来，没有信息量。
+    let 时刻 = Utc::now();
 
     // L0 确定性：不通过直接驳回，后续层不再运行。
     let l0_failures = deterministic.failures();
     if !l0_failures.is_empty() {
-        layers.push(VerificationRecord::new(
-            VerificationLayer::L0,
-            LayerOutcome::Fail,
-            Some(l0_failures.join("、")),
-        ));
+        layers.push(
+            VerificationRecord::new(
+                VerificationLayer::L0,
+                LayerOutcome::Fail,
+                Some(l0_failures.join("、")),
+            )
+            .记核验(Verifier::Deterministic, 时刻),
+        );
         layers.push(VerificationRecord::new(
             VerificationLayer::L1,
             LayerOutcome::Skipped,
@@ -428,22 +487,25 @@ pub fn verify(
             decision: VerificationDecision::Reject,
             layers,
             confidence: None,
+            verifier: Some(Verifier::Deterministic),
         };
     }
-    layers.push(VerificationRecord::new(
-        VerificationLayer::L0,
-        LayerOutcome::Pass,
-        None,
-    ));
+    layers.push(
+        VerificationRecord::new(VerificationLayer::L0, LayerOutcome::Pass, None)
+            .记核验(Verifier::Deterministic, 时刻),
+    );
 
     // L1 结构：不通过退回候选补齐元数据。
     let l1_failures = structural.failures();
     if !l1_failures.is_empty() {
-        layers.push(VerificationRecord::new(
-            VerificationLayer::L1,
-            LayerOutcome::Fail,
-            Some(l1_failures.join("、")),
-        ));
+        layers.push(
+            VerificationRecord::new(
+                VerificationLayer::L1,
+                LayerOutcome::Fail,
+                Some(l1_failures.join("、")),
+            )
+            .记核验(Verifier::Deterministic, 时刻),
+        );
         layers.push(VerificationRecord::new(
             VerificationLayer::L2,
             LayerOutcome::Skipped,
@@ -458,13 +520,13 @@ pub fn verify(
             decision: VerificationDecision::ReturnToCandidate,
             layers,
             confidence: None,
+            verifier: Some(Verifier::Deterministic),
         };
     }
-    layers.push(VerificationRecord::new(
-        VerificationLayer::L1,
-        LayerOutcome::Pass,
-        None,
-    ));
+    layers.push(
+        VerificationRecord::new(VerificationLayer::L1, LayerOutcome::Pass, None)
+            .记核验(Verifier::Deterministic, 时刻),
+    );
 
     // L2 语义：只在 L0、L1 均通过后运行；无升级权。
     let mut confidence = None;
@@ -489,11 +551,10 @@ pub fn verify(
                     (LayerOutcome::Pending, "语义核验无法判定".to_string())
                 }
             };
-            layers.push(VerificationRecord::new(
-                VerificationLayer::L2,
-                layer_outcome,
-                Some(note),
-            ));
+            layers.push(
+                VerificationRecord::new(VerificationLayer::L2, layer_outcome, Some(note))
+                    .记核验(Verifier::Model, 时刻),
+            );
             if layer_outcome == LayerOutcome::Pass {
                 confidence = outcome.confidence;
             }
@@ -527,6 +588,12 @@ pub fn verify(
         decision,
         layers,
         confidence,
+        // 模型参与过就算模型核验过——哪怕它判的是「不一致」。
+        verifier: Some(if semantic.is_some() {
+            Verifier::Model
+        } else {
+            Verifier::Deterministic
+        }),
     }
 }
 

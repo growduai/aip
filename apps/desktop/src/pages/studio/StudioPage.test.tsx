@@ -285,6 +285,7 @@ beforeEach(() => {
       valid_until: null,
       verification_status: 'passed',
       verification_layers: null,
+      verification_details: [],
       verifier: null,
       verified_at: null,
       confidence: null,

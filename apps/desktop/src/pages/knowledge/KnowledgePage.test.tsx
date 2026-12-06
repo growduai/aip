@@ -52,6 +52,7 @@ function 条目(overrides: Partial<KnowledgeItem> = {}): KnowledgeItem {
     valid_until: null,
     verification_status: 'passed',
     verification_layers: 'L0:pass,L1:pass,L2:skip,L3:n/a',
+    verification_details: [],
     verifier: 'deterministic',
     verified_at: '2026-01-02T00:00:00Z',
     confidence: null,
@@ -146,6 +147,75 @@ describe('知识页面', () => {
     // 没启用 L2 就不是「通过」——那会把没做的核验说成做了。
     expect(await screen.findByText('L2 语义核验：未启用')).toBeInTheDocument();
     expect(screen.queryByText('L2 语义核验：通过')).toBeNull();
+  });
+
+  it('展开后显示每层的说明、核验人与核验时间', async () => {
+    // 「为什么没过」要答得上来：判据逐条结果、谁核的、什么时候核的
+    // 都在明细里（`kernel.md` §2.7.5）。
+    fetchItemsMock.mockResolvedValue([
+      条目({
+        verification_details: [
+          {
+            layer: 'L0',
+            outcome: 'pass',
+            note: null,
+            verifier: 'deterministic',
+            verified_at: '2026-01-02T00:00:00Z',
+          },
+          {
+            layer: 'L1',
+            outcome: 'fail',
+            note: '元数据不完整、时效字段缺失',
+            verifier: 'deterministic',
+            verified_at: '2026-01-02T00:00:00Z',
+          },
+          {
+            layer: 'L3',
+            outcome: 'pass',
+            note: '人工复核通过',
+            verifier: 'human:editor-1',
+            verified_at: '2026-01-03T00:00:00Z',
+          },
+        ],
+      }),
+    ]);
+
+    render(<KnowledgePage />);
+    await userEvent.click(await screen.findByRole('button', { name: '核验记录' }));
+
+    expect(
+      await screen.findByText('L1 结构核验：未通过——元数据不完整、时效字段缺失'),
+    ).toBeInTheDocument();
+    // L0 与 L1 都是确定性判据核的，同一句话出现两次
+    expect(
+      screen.getAllByText('（确定性判据，2026-01-02T00:00:00Z）'),
+    ).toHaveLength(2);
+    expect(screen.getByText('L3 人工复核：通过——人工复核通过')).toBeInTheDocument();
+    expect(
+      screen.getByText('（人工复核（editor-1），2026-01-03T00:00:00Z）'),
+    ).toBeInTheDocument();
+  });
+
+  it('没跑过的层说没人核过', async () => {
+    fetchItemsMock.mockResolvedValue([
+      条目({
+        verification_details: [
+          {
+            layer: 'L2',
+            outcome: 'skip',
+            note: '语义核验未启用',
+            verifier: null,
+            verified_at: null,
+          },
+        ],
+      }),
+    ]);
+
+    render(<KnowledgePage />);
+    await userEvent.click(await screen.findByRole('button', { name: '核验记录' }));
+
+    // 没跑过的层没有核验人——显示「系统核验」是把没做的事说成做了。
+    expect(await screen.findByText('L2 语义核验：未启用——语义核验未启用')).toBeInTheDocument();
   });
 
   it('核验未做时说不曾核验', async () => {

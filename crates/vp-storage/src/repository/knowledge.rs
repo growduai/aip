@@ -8,7 +8,8 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, Row};
 use vp_domain::knowledge::{
     KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeLifecycle, KnowledgeSnapshot,
-    KnowledgeSource, Sensitivity, VerificationStatus, Verifier,
+    KnowledgeSource, LayerOutcome, Sensitivity, VerificationLayer, VerificationRecord,
+    VerificationStatus, Verifier,
 };
 use vp_domain::ports::{KnowledgeRepository, RepositoryError};
 
@@ -22,6 +23,79 @@ pub struct SqliteKnowledgeRepository<'a> {
 impl<'a> SqliteKnowledgeRepository<'a> {
     pub fn new(conn: &'a Connection) -> Self {
         Self { conn }
+    }
+
+    /// 写某个条目的逐层核验明细。
+    ///
+    /// **先删后写**：明细是条目的全量状态，不是增量日志——
+    /// 旧行留着就是假的（条目重新核验过，旧结论还在库里）。
+    fn save_verification_details(
+        &self,
+        knowledge_id: &str,
+        records: &[VerificationRecord],
+    ) -> Result<(), RepositoryError> {
+        self.conn
+            .execute(
+                "DELETE FROM verification_layer_records WHERE knowledge_id = ?1",
+                [knowledge_id],
+            )
+            .map_err(storage_err)?;
+
+        for record in records {
+            self.conn
+                .execute(
+                    "INSERT INTO verification_layer_records
+                        (knowledge_id, layer, outcome, note, verifier, verified_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    rusqlite::params![
+                        knowledge_id,
+                        record.layer.as_str(),
+                        record.outcome.as_str(),
+                        record.note,
+                        record.verifier.as_ref().map(|v| v.as_str()),
+                        record.verified_at.map(format_time),
+                    ],
+                )
+                .map_err(storage_err)?;
+        }
+        Ok(())
+    }
+
+    /// 读一批条目的逐层核验明细。
+    ///
+    /// **一次查完，不按条目来回查**：列一次知识要几十上百条，
+    /// 一条一条查就是几十上百次往返——库里慢，界面也跟着卡。
+    fn load_verification_details(
+        &self,
+        knowledge_ids: &[String],
+    ) -> Result<Vec<(String, VerificationRecord)>, RepositoryError> {
+        if knowledge_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let 占位符 = (1..=knowledge_ids.len())
+            .map(|序号| format!("?{序号}"))
+            .collect::<Vec<String>>()
+            .join(", ");
+        let sql = format!(
+            "SELECT knowledge_id, layer, outcome, note, verifier, verified_at
+             FROM verification_layer_records
+             WHERE knowledge_id IN ({占位符})
+             ORDER BY knowledge_id,
+                      CASE layer WHEN 'L0' THEN 0 WHEN 'L1' THEN 1
+                                 WHEN 'L2' THEN 2 ELSE 3 END"
+        );
+
+        let mut stmt = self.conn.prepare(&sql).map_err(storage_err)?;
+        let mut rows = stmt
+            .query(rusqlite::params_from_iter(knowledge_ids.iter()))
+            .map_err(storage_err)?;
+
+        let mut 明细 = Vec::new();
+        while let Some(row) = rows.next().map_err(storage_err)? {
+            明细.push((row.get(0).map_err(storage_err)?, detail_from_row(row)?));
+        }
+        Ok(明细)
     }
 }
 
@@ -124,6 +198,9 @@ impl KnowledgeRepository for SqliteKnowledgeRepository<'_> {
                 ],
             )
             .map_err(storage_err)?;
+        // 逐层明细跟着条目一起写：它们是同一次核验的两面
+        // （摘要串是结论，明细是依据），分开写就会出现只有一面在的情况。
+        self.save_verification_details(&item.knowledge_id, &item.verification_details)?;
         Ok(())
     }
 
@@ -138,7 +215,13 @@ impl KnowledgeRepository for SqliteKnowledgeRepository<'_> {
         let Some(row) = rows.next().map_err(storage_err)? else {
             return Ok(None);
         };
-        Ok(Some(item_from_row(row)?))
+        let mut item = item_from_row(row)?;
+        item.verification_details = self
+            .load_verification_details(std::slice::from_ref(&item.knowledge_id))?
+            .into_iter()
+            .map(|(_, 明细)| 明细)
+            .collect();
+        Ok(Some(item))
     }
 
     fn list_items(
@@ -178,6 +261,18 @@ impl KnowledgeRepository for SqliteKnowledgeRepository<'_> {
         let mut items = Vec::new();
         while let Some(row) = rows.next().map_err(storage_err)? {
             items.push(item_from_row(row)?);
+        }
+
+        // 明细一次查完再挂到各条目上：按条目来回查是 N+1，
+        // 知识一多界面就卡。
+        let 标识: Vec<String> = items.iter().map(|条目| 条目.knowledge_id.clone()).collect();
+        let 明细表 = self.load_verification_details(&标识)?;
+        for 条目 in items.iter_mut() {
+            条目.verification_details = 明细表
+                .iter()
+                .filter(|(knowledge_id, _)| knowledge_id == &条目.knowledge_id)
+                .map(|(_, 明细)| 明细.clone())
+                .collect();
         }
         Ok(items)
     }
@@ -404,6 +499,8 @@ fn item_from_row(row: &Row<'_>) -> Result<KnowledgeItem, RepositoryError> {
         verification_status: VerificationStatus::parse(&verification_status)
             .map_err(|e| RepositoryError::InvalidData(e.to_string()))?,
         verification_layers,
+        // 逐层明细单独存一张表，这里先留空——读出来的时候再挂上。
+        verification_details: Vec::new(),
         verifier: verifier
             .as_deref()
             .map(Verifier::parse)
@@ -419,6 +516,29 @@ fn item_from_row(row: &Row<'_>) -> Result<KnowledgeItem, RepositoryError> {
             .map_err(|e| RepositoryError::InvalidData(e.to_string()))?,
         supersedes,
         conflicts_with,
+    })
+}
+
+/// 从一行结果读出逐层核验明细。
+fn detail_from_row(row: &Row<'_>) -> Result<VerificationRecord, RepositoryError> {
+    let layer: String = row.get(1).map_err(storage_err)?;
+    let outcome: String = row.get(2).map_err(storage_err)?;
+    let note: Option<String> = row.get(3).map_err(storage_err)?;
+    let verifier: Option<String> = row.get(4).map_err(storage_err)?;
+    let verified_at: Option<String> = row.get(5).map_err(storage_err)?;
+
+    Ok(VerificationRecord {
+        layer: VerificationLayer::parse(&layer)
+            .map_err(|e| RepositoryError::InvalidData(e.to_string()))?,
+        outcome: LayerOutcome::parse(&outcome)
+            .map_err(|e| RepositoryError::InvalidData(e.to_string()))?,
+        note,
+        verifier: verifier
+            .as_deref()
+            .map(Verifier::parse)
+            .transpose()
+            .map_err(|e| RepositoryError::InvalidData(e.to_string()))?,
+        verified_at: verified_at.as_deref().map(parse_time).transpose()?,
     })
 }
 

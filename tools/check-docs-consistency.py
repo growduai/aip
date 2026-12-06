@@ -61,7 +61,7 @@ MEMORY_TYPES = [
     "preference", "experience", "project", "context", "interaction", "reflection",
 ]
 PERSONA_ASSETS = ["identity", "tone", "stance", "taste"]
-EXPECTED_TABLE_COUNT = 35
+EXPECTED_TABLE_COUNT = 36
 EXPECTED_NAV_PAGES = 8
 # 注册用户工具的入参字段：前端发的键与后端结构体的字段逐字一致。
 # 顺序也重要——两边对不上，界面上的东西就进不去后端。
@@ -4278,6 +4278,7 @@ def main() -> int:
         check_setup_guide_and_status(root, files, rep)
         check_persona_asset_version_contract(root, files, rep)
         check_markdown_body_contract(root, files, rep)
+        check_verification_detail_contract(root, files, rep)
         check_no_conflict_markers(root, rep)
         check_guard_has_own_tests(root, rep)
         check_guard_tests_run_in_ci(root, rep)
@@ -7751,6 +7752,191 @@ def check_markdown_body_contract(root: Path, files: dict[str, str], rep: Report)
         )
     else:
         rep.check(False, "代码: 存在 crates/vp-application/src/services/creation.rs")
+
+
+def check_verification_detail_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """核验要说得清为什么：逐层明细落库，界面显示得出来。
+
+    依据 `kernel.md` §2.7.5、`ui.md` §知识核验展示。
+
+    这一项以前是「规范写了，实现没做」：`ui.md` 早就写着「校验项逐条结果」
+    与「复核人、复核时间」，可库里只有一串摘要
+    （`L0:pass,L1:pass,L2:skip,L3:n/a`）——问「为什么这条没过」答不上来，
+    人工裁决是谁裁的也没地方记。更糟的是裁决只改状态不改摘要，
+    库里会留下「状态通过、摘要 L3:pending」这种自相矛盾的记录。
+
+    判据分五段看：规范说了什么、迁移与表在不在、领域模型带不带明细、
+    存不存得进去、界面显不显示。少一段就是没落地。
+    """
+    print("\n[90] 核验逐层明细落库")
+    kernel = files.get(KERNEL, "")
+    ui = files.get(UI, "")
+
+    # ---- 规范 ----
+    核验节 = section_body(kernel, "### 2.7.5 知识条目完整字段", "### 2.7.6")
+    rep.check(
+        "verification_layer_records" in 核验节,
+        "规范: kernel.md §2.7.5 写明逐层明细表 verification_layer_records",
+        "摘要串答不了「为什么」——判据逐条结果得有个落点",
+    )
+    rep.check(
+        "没跑过的层没有核验人" in 核验节,
+        "规范: kernel.md §2.7.5 写明没跑过的层没有核验人",
+        "给它挂个核验人等于说「有人核过这一层」",
+    )
+    rep.check(
+        "摘要与明细不许互相矛盾" in 核验节,
+        "规范: kernel.md §2.7.5 写明摘要与明细不许互相矛盾",
+        "裁决改了 L3，摘要里 L3 那一段必须跟着改",
+    )
+
+    展示节 = section_body(ui, "### 知识核验展示", "### 知识详情")
+    rep.check(
+        "数据来源是逐层明细" in 展示节,
+        "规范: ui.md 写明核验面板显示的是逐层明细",
+        "界面现编的话，用户看到的还是假数据",
+    )
+    rep.check(
+        "没核过" in 展示节,
+        "规范: ui.md 写明没跑过的层显示「没核过」",
+        "显示「系统核验」是把没做的事说成做了",
+    )
+
+    手册路径 = root / "docs" / "user-guide.md"
+    if 手册路径.exists():
+        手册 = 手册路径.read_text(encoding="utf-8")
+        rep.check(
+            "没核过" in 手册,
+            "规范: 手册讲明没跑过的层显示「没核过」",
+        )
+        rep.check(
+            "核验人" in 手册 and "核验时间" in 手册,
+            "规范: 手册讲明逐层有核验人与核验时间",
+        )
+    else:
+        rep.check(False, "代码: 存在 docs/user-guide.md")
+
+    # ---- 迁移与表 ----
+    迁移路径 = root / "migrations" / "010_verification_layer_records.sql"
+    if 迁移路径.exists():
+        迁移 = 迁移路径.read_text(encoding="utf-8")
+        for 列 in ("knowledge_id", "layer", "outcome", "note", "verifier", "verified_at"):
+            rep.check(
+                列 in 迁移,
+                f"迁移: verification_layer_records 有 {列} 列",
+                "逐层明细缺这一列，就答不出这一层的问题",
+            )
+    else:
+        rep.check(False, "代码: 存在 migrations/010_verification_layer_records.sql")
+
+    迁移器路径 = root / "crates" / "vp-storage" / "src" / "sqlite" / "migrate.rs"
+    if 迁移器路径.exists():
+        迁移器 = 迁移器路径.read_text(encoding="utf-8")
+        rep.check(
+            "010_verification_layer_records.sql" in 迁移器,
+            "代码: 迁移执行器登记了第 10 号迁移",
+            "迁移文件写了不登记，等于没建表",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/sqlite/migrate.rs")
+
+    # ---- 领域模型 ----
+    领域路径 = root / "crates" / "vp-domain" / "src" / "knowledge" / "verification.rs"
+    if 领域路径.exists():
+        内容 = 领域路径.read_text(encoding="utf-8")
+        记录块 = 取函数块(内容, "pub struct VerificationRecord")
+        rep.check(
+            "pub verifier: Option<Verifier>" in 记录块,
+            "代码: 单层核验记录带核验人",
+            "没有核验人，就答不出「哪一层是谁做的」",
+        )
+        rep.check(
+            "pub verified_at: Option<DateTime<Utc>>" in 记录块,
+            "代码: 单层核验记录带核验时间",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/knowledge/verification.rs")
+
+    条目路径 = root / "crates" / "vp-domain" / "src" / "knowledge" / "item.rs"
+    if 条目路径.exists():
+        内容 = 条目路径.read_text(encoding="utf-8")
+        rep.check(
+            "pub verification_details: Vec<VerificationRecord>" in 内容,
+            "代码: 知识条目带逐层明细",
+            "明细不挂在条目上，存进去就没地方取",
+        )
+        核验块 = 取函数块(内容, "pub fn apply_verification(")
+        rep.check(
+            "self.verification_details = outcome.layers.clone();" in 核验块,
+            "代码: 核验结果连同明细一起存",
+            "只存摘要，明细就丢了",
+        )
+        裁决块 = 取函数块(内容, "pub fn record_human_review(")
+        rep.check(
+            "self.verification_layers = Some(self.新摘要(结论));" in 裁决块,
+            "代码: 人工裁决把摘要一起改掉",
+            "只改状态不改摘要，库里会留下「状态通过、摘要 L3:pending」",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/knowledge/item.rs")
+
+    # ---- 存得进去 ----
+    仓储路径 = (
+        root / "crates" / "vp-storage" / "src" / "repository" / "knowledge.rs"
+    )
+    if 仓储路径.exists():
+        内容 = 仓储路径.read_text(encoding="utf-8")
+        rep.check(
+            "INSERT INTO verification_layer_records" in 内容,
+            "代码: 仓储把逐层明细写进库",
+            "不落库，界面上的说明是现编的",
+        )
+        rep.check(
+            "DELETE FROM verification_layer_records WHERE knowledge_id = ?1" in 内容,
+            "代码: 重写明细前先删旧的",
+            "明细是全量状态不是增量日志——旧行留着就是假的",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/repository/knowledge.rs")
+
+    # ---- 界面显示 ----
+    知识页路径 = root / "apps" / "desktop" / "src" / "pages" / "knowledge" / "KnowledgePage.tsx"
+    if 知识页路径.exists():
+        内容 = 知识页路径.read_text(encoding="utf-8")
+        rep.check(
+            "item.verification_details" in 内容,
+            "代码: 知识页读逐层明细",
+            "明细落库了却没人看，等于没做",
+        )
+        # **三样都要渲染出来**：只读明细却不显示说明与时间，
+        # 用户看到的还是一句「通过」——那跟以前没区别。
+        rep.check(
+            "一层.note" in 内容,
+            "代码: 知识页显示每一层的说明",
+            "判据逐条结果不给用户看，「为什么没过」还是答不上来",
+        )
+        rep.check(
+            "一层.verified_at" in 内容,
+            "代码: 知识页显示每一层的核验时间",
+        )
+        rep.check(
+            "核验人说法" in 内容,
+            "代码: 知识页把核验人显示成人话",
+            "直接显示 deterministic，用户看不懂",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/knowledge/KnowledgePage.tsx")
+
+    服务路径 = root / "apps" / "desktop" / "src" / "services" / "knowledge.ts"
+    if 服务路径.exists():
+        内容 = 服务路径.read_text(encoding="utf-8")
+        rep.check(
+            "verification_details: VerificationRecord[];" in 内容,
+            "契约: 前端条目类型带逐层明细",
+            "类型对不上，后端多发的字段前端就看不见",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/services/knowledge.ts")
 
 
 if __name__ == "__main__":

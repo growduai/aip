@@ -23,6 +23,13 @@ export interface KnowledgeItem {
   valid_until: string | null;
   verification_status: VerificationStatus;
   verification_layers: string | null;
+  /**
+   * 逐层核验明细：每层的结论、说明、核验人与核验时间。
+   *
+   * `verification_layers` 是摘要串（一眼看结论），
+   * 这一栏是「为什么」——判据逐条结果、谁核的、什么时候核的。
+   */
+  verification_details: VerificationRecord[];
   verifier: string | null;
   verified_at: string | null;
   confidence: number | null;
@@ -60,6 +67,15 @@ export interface VerificationRecord {
   layer: VerificationLayer;
   outcome: LayerOutcome;
   note: string | null;
+  /**
+   * 这一层是谁核的。
+   *
+   * **没跑过的层没有核验人**：后端给的是 `null`，
+   * 界面就显示「没核过」——不能自己补一个「系统」。
+   */
+  verifier: string | null;
+  /** 这一层核完的时间。 */
+  verified_at: string | null;
 }
 
 /** 一次核验的结论。 */

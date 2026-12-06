@@ -6,7 +6,7 @@
 use chrono::Utc;
 use vp_domain::knowledge::{
     KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeLifecycle, KnowledgeSource,
-    Sensitivity, VerificationStatus, Verifier,
+    LayerOutcome, Sensitivity, VerificationLayer, VerificationRecord, VerificationStatus, Verifier,
 };
 use vp_domain::ports::{KnowledgeRepository, PersonRepository, VPerson};
 use vp_storage::repository::{SqliteKnowledgeRepository, SqlitePersonRepository};
@@ -93,6 +93,114 @@ fn 条目保存后可以读回() {
     assert_eq!(loaded.conflicts_with, item.conflicts_with);
     assert_eq!(loaded.created_at, item.created_at);
     assert_eq!(loaded.updated_at, item.updated_at);
+}
+
+#[test]
+fn 逐层核验明细能存能读回() {
+    // 明细是「为什么」的落点：判据逐条结果、每层的核验人，都得在库里。
+    let (_dir, conn) = 数据库();
+    建人(&conn);
+
+    let 时刻 = Utc::now();
+    let mut item = 条目("k-1", "Rust 所有权");
+    item.verification_status = VerificationStatus::Passed;
+    item.verification_layers = Some("L0:pass,L1:pass,L2:skip,L3:n/a".into());
+    item.verification_details = vec![
+        VerificationRecord::new(VerificationLayer::L0, LayerOutcome::Pass, None)
+            .记核验(Verifier::Deterministic, 时刻),
+        VerificationRecord::new(
+            VerificationLayer::L1,
+            LayerOutcome::Fail,
+            Some("元数据不完整".into()),
+        )
+        .记核验(Verifier::Deterministic, 时刻),
+        VerificationRecord::new(
+            VerificationLayer::L2,
+            LayerOutcome::Skipped,
+            Some("语义核验未启用".into()),
+        ),
+        VerificationRecord::new(
+            VerificationLayer::L3,
+            LayerOutcome::Pending,
+            Some("已触发人工裁决".into()),
+        ),
+    ];
+
+    仓储(&conn).save_item(&item).unwrap();
+
+    let loaded = 仓储(&conn).load_item("k-1").unwrap().expect("应当读回条目");
+    assert_eq!(loaded.verification_details.len(), 4, "四层明细都要读回");
+
+    let l0 = &loaded.verification_details[0];
+    assert_eq!(l0.layer, VerificationLayer::L0);
+    assert_eq!(l0.outcome, LayerOutcome::Pass);
+    assert_eq!(l0.verifier, Some(Verifier::Deterministic));
+    assert!(l0.verified_at.is_some());
+
+    let l1 = &loaded.verification_details[1];
+    assert_eq!(l1.note.as_deref(), Some("元数据不完整"), "判据说明要存得住");
+
+    let l2 = &loaded.verification_details[2];
+    assert_eq!(
+        l2.verifier, None,
+        "没跑过的层没有核验人——空就是空，不能替它编一个"
+    );
+}
+
+#[test]
+fn 重新核验后旧明细不留着() {
+    // 明细是全量状态，不是增量日志：留着的旧行就是假的。
+    let (_dir, conn) = 数据库();
+    建人(&conn);
+
+    let 时刻 = Utc::now();
+    let mut item = 条目("k-1", "Rust 所有权");
+    item.verification_details = vec![VerificationRecord::new(
+        VerificationLayer::L0,
+        LayerOutcome::Fail,
+        Some("内容为空".into()),
+    )
+    .记核验(Verifier::Deterministic, 时刻)];
+    仓储(&conn).save_item(&item).unwrap();
+
+    item.verification_details = vec![VerificationRecord::new(
+        VerificationLayer::L0,
+        LayerOutcome::Pass,
+        None,
+    )
+    .记核验(Verifier::Deterministic, 时刻)];
+    仓储(&conn).save_item(&item).unwrap();
+
+    let loaded = 仓储(&conn).load_item("k-1").unwrap().expect("应当读回条目");
+    assert_eq!(loaded.verification_details.len(), 1, "旧的那条要被替换掉");
+    assert_eq!(loaded.verification_details[0].outcome, LayerOutcome::Pass);
+    assert_eq!(loaded.verification_details[0].note, None);
+}
+
+#[test]
+fn 列出条目时明细也跟着挂上() {
+    let (_dir, conn) = 数据库();
+    建人(&conn);
+
+    let 时刻 = Utc::now();
+    let mut item = 条目("k-1", "Rust 所有权");
+    item.verification_details = vec![VerificationRecord::new(
+        VerificationLayer::L0,
+        LayerOutcome::Pass,
+        None,
+    )
+    .记核验(Verifier::Deterministic, 时刻)];
+    仓储(&conn).save_item(&item).unwrap();
+
+    let 列出 = 仓储(&conn)
+        .list_items("v-people-growdu", &KnowledgeFilter::new())
+        .unwrap();
+    assert_eq!(列出.len(), 1);
+    assert_eq!(
+        列出[0].verification_details.len(),
+        1,
+        "列表里的条目也要带明细"
+    );
 }
 
 #[test]

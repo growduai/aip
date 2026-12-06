@@ -174,6 +174,131 @@ fn 人工裁决把条目推进到终态() {
 }
 
 #[test]
+fn 核验后逐层明细跟着条目走() {
+    // 明细是「为什么」的落点：只有摘要串，用户问「为什么 L0 没过」就答不上来。
+    let mut item = 条目();
+    item.transition_to(KnowledgeLifecycle::Validating).unwrap();
+
+    let (deterministic, structural) = 全部通过();
+    let outcome = verify(&deterministic, &structural, None, false);
+    item.apply_verification(&outcome).unwrap();
+
+    assert_eq!(item.verification_details.len(), 4, "四层各留一条明细");
+    let l0 = item
+        .verification_details
+        .iter()
+        .find(|record| record.layer == VerificationLayer::L0)
+        .expect("应有 L0 明细");
+    assert_eq!(l0.outcome, LayerOutcome::Pass);
+    assert_eq!(
+        l0.verifier,
+        Some(Verifier::Deterministic),
+        "L0 是确定性判据，核验人是判据不是人"
+    );
+    assert!(l0.verified_at.is_some(), "跑过的层要有核验时间");
+}
+
+#[test]
+fn 没跑过的层没有核验人() {
+    // L2 没启用就没人核过它——挂个核验人等于说「有人核过这一层」。
+    let mut item = 条目();
+    item.transition_to(KnowledgeLifecycle::Validating).unwrap();
+
+    let (deterministic, structural) = 全部通过();
+    let outcome = verify(&deterministic, &structural, None, false);
+    item.apply_verification(&outcome).unwrap();
+
+    let l2 = item
+        .verification_details
+        .iter()
+        .find(|record| record.layer == VerificationLayer::L2)
+        .expect("应有 L2 明细");
+    assert_eq!(l2.outcome, LayerOutcome::Skipped);
+    assert_eq!(l2.verifier, None, "没跑过的层没有核验人");
+    assert_eq!(l2.verified_at, None, "没跑过的层没有核验时间");
+}
+
+#[test]
+fn 人工裁决把明细与摘要一起改掉() {
+    // 只改状态不改摘要，库里就会留下「状态通过、摘要 L3:pending」这种自相矛盾。
+    let mut item = 条目();
+    item.transition_to(KnowledgeLifecycle::Validating).unwrap();
+
+    let (deterministic, structural) = 全部通过();
+    let outcome = verify(&deterministic, &structural, None, true);
+    item.apply_verification(&outcome).unwrap();
+    assert_eq!(
+        item.verification_layers.as_deref(),
+        Some("L0:pass,L1:pass,L2:skip,L3:pending"),
+        "裁决前摘要说 L3 待裁决"
+    );
+
+    item.record_human_review(true, Some("editor-1")).unwrap();
+
+    assert_eq!(
+        item.verification_layers.as_deref(),
+        Some("L0:pass,L1:pass,L2:skip,L3:pass"),
+        "裁决后摘要要跟着改"
+    );
+    let l3 = item
+        .verification_details
+        .iter()
+        .find(|record| record.layer == VerificationLayer::L3)
+        .expect("应有 L3 明细");
+    assert_eq!(l3.outcome, LayerOutcome::Pass);
+    assert_eq!(l3.verifier, Some(Verifier::HumanBy("editor-1".to_string())));
+    assert!(l3.verified_at.is_some(), "裁决要有时间");
+    assert!(
+        l3.note.as_deref().unwrap_or_default().contains("已触发人工裁决"),
+        "触发人工的理由要留着——裁决结论不替它回答「为什么进了复核队列」"
+    );
+}
+
+#[test]
+fn 人工驳回也把摘要改成不通过() {
+    let mut item = 条目();
+    item.transition_to(KnowledgeLifecycle::Validating).unwrap();
+
+    let (deterministic, structural) = 全部通过();
+    let outcome = verify(&deterministic, &structural, None, true);
+    item.apply_verification(&outcome).unwrap();
+
+    item.record_human_review(false, None).unwrap();
+
+    assert_eq!(
+        item.verification_layers.as_deref(),
+        Some("L0:pass,L1:pass,L2:skip,L3:fail"),
+        "驳回后摘要说 L3 未通过"
+    );
+    assert_eq!(item.verification_status, VerificationStatus::Rejected);
+}
+
+#[test]
+fn 核验不通过时判据逐条结果写进明细() {
+    // L0 没过要说清是哪几条判据没过——这是「为什么」的落点。
+    let mut item = 条目();
+    item.transition_to(KnowledgeLifecycle::Validating).unwrap();
+
+    let (deterministic, mut structural) = 全部通过();
+    structural.metadata_complete = false;
+    structural.validity_fields_present = false;
+    let outcome = verify(&deterministic, &structural, None, false);
+    item.apply_verification(&outcome).unwrap();
+
+    let l1 = item
+        .verification_details
+        .iter()
+        .find(|record| record.layer == VerificationLayer::L1)
+        .expect("应有 L1 明细");
+    assert_eq!(l1.outcome, LayerOutcome::Fail);
+    let 说明 = l1.note.clone().unwrap_or_default();
+    assert!(
+        说明.contains("元数据不完整") && 说明.contains("时效字段缺失"),
+        "判据逐条结果要写进说明，实际：{说明}"
+    );
+}
+
+#[test]
 fn 高敏感条目默认要求人工裁决() {
     let mut item = 条目();
     item.sensitivity = Sensitivity::High;

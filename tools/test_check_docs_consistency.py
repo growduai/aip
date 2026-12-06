@@ -1006,6 +1006,183 @@ class 稿子看得见(守卫夹具):
         self.assertTrue(报告.failures, "注释里的同名串骗过了守卫")
 
 
+class 核验明细落库(守卫夹具):
+    """第 90 组判据：核验逐层明细落库，界面显示得出来。
+
+    这一组横跨规范、迁移、领域、存储与界面——
+    任一段没落地，「为什么这条没过」就还是答不上来。
+    """
+
+    需要文件 = [
+        "kernel.md",
+        "ui.md",
+        "docs/user-guide.md",
+        "migrations/010_verification_layer_records.sql",
+        "crates/vp-storage/src/sqlite/migrate.rs",
+        "crates/vp-domain/src/knowledge/verification.rs",
+        "crates/vp-domain/src/knowledge/item.rs",
+        "crates/vp-storage/src/repository/knowledge.rs",
+        "apps/desktop/src/pages/knowledge/KnowledgePage.tsx",
+        "apps/desktop/src/services/knowledge.ts",
+    ]
+
+    def 造真仓库(self) -> None:
+        """拿真仓库当夹具：复制这一组判据要读的那些文件。
+
+        **为什么用真仓库而不是手写**：手写的夹具只保证「对守卫友好」——
+        守卫若在真代码上判错了，红的也是夹具不是真代码。
+        """
+        for 相对 in self.需要文件:
+            源 = 仓库根 / 相对
+            目标 = self.根 / 相对
+            目标.parent.mkdir(parents=True, exist_ok=True)
+            目标.write_text(源.read_text(encoding="utf-8"), encoding="utf-8")
+
+    def 改文件(self, 相对: str, 原文: str, 替换: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(原文, 内容, f"夹具没对上：{相对} 里找不到 {原文!r}")
+        路径.write_text(内容.replace(原文, 替换, 1), encoding="utf-8")
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_verification_detail_contract")
+
+    def 改全部(self, 相对: str, 原文: str, 替换: str) -> None:
+        """把所有出现都换掉。
+
+        **为什么不用只换第一次**：`AGENTS.md` §5.2 记的坑——
+        只换首次出现时，后面的还在，判据照样绿。注入缺陷要真注入。
+        """
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(原文, 内容, f"夹具没对上：{相对} 里找不到 {原文!r}")
+        路径.write_text(内容.replace(原文, 替换), encoding="utf-8")
+
+    def test_真仓库跑这一组必须绿(self) -> None:
+        self.造真仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"这一组判据在本仓上必须全绿：{输出}")
+
+    def test_规范不再说没跑过的层没有核验人会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "kernel.md",
+            "**没跑过的层没有核验人。**",
+            "**没跑过的层也算核验人。**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范不再说没跑过的层没有核验人，守卫必须报红")
+
+    def test_规范不再说摘要与明细不许矛盾会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "kernel.md",
+            "**摘要与明细不许互相矛盾。**",
+            "**摘要与明细各说各的。**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范不再说摘要与明细不许矛盾，守卫必须报红")
+
+    def test_规范里那张表名删了会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "kernel.md",
+            "`verification_layer_records`",
+            "`verification_records`",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范里不再提那张表，守卫必须报红")
+
+    def test_迁移文件不在了会红(self) -> None:
+        self.造真仓库()
+        (self.根 / "migrations/010_verification_layer_records.sql").unlink()
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "迁移文件没了，守卫必须报红")
+
+    def test_迁移没登记会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-storage/src/sqlite/migrate.rs",
+            "010_verification_layer_records.sql",
+            "999_never_registered.sql",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "迁移写了不登记等于没建表，守卫必须报红")
+
+    def test_领域不存明细会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-domain/src/knowledge/item.rs",
+            "self.verification_details = outcome.layers.clone();",
+            "self.verification_details = Vec::new();",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "领域不存明细，守卫必须报红")
+
+    def test_裁决不改摘要会红(self) -> None:
+        # 只改状态不改摘要，库里会留下「状态通过、摘要 L3:pending」。
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-domain/src/knowledge/item.rs",
+            "self.verification_layers = Some(self.新摘要(结论));",
+            "self.verification_layers = None;",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "裁决不改摘要，守卫必须报红")
+
+    def test_记录里没有核验人会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-domain/src/knowledge/verification.rs",
+            "pub verifier: Option<Verifier>",
+            "pub verifier: Option<String>",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "记录里没有核验人字段，守卫必须报红")
+
+    def test_仓储不写明细会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-storage/src/repository/knowledge.rs",
+            "INSERT INTO verification_layer_records",
+            "INSERT INTO somewhere_else",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "仓储不落明细，守卫必须报红")
+
+    def test_界面不显示明细会红(self) -> None:
+        self.造真仓库()
+        self.改全部(
+            "apps/desktop/src/pages/knowledge/KnowledgePage.tsx",
+            "item.verification_details",
+            "item.verification_layers",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "界面不显示明细，守卫必须报红")
+
+    def test_界面只读明细却不显示说明会红(self) -> None:
+        # 明细读了却不渲染说明——用户看到的还是一句「通过」，
+        # 跟以前没区别。这种「半落地」也要红。
+        self.造真仓库()
+        self.改全部(
+            "apps/desktop/src/pages/knowledge/KnowledgePage.tsx",
+            "一层.note",
+            "一层.title",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "界面不显示每层的说明，守卫必须报红")
+
+    def test_手册不讲没核过会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "docs/user-guide.md",
+            "**没跑过的层显示「没核过」**",
+            "**没跑过的层显示「通过」**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "手册不讲「没核过」，守卫必须报红")
+
+
 class 元测试(unittest.TestCase):
     """最后一道：守卫在本仓上必须真的绿。
 

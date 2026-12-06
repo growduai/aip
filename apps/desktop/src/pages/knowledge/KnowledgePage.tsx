@@ -58,7 +58,7 @@ const OUTCOME_LABELS: Record<string, string> = {
  *
  * 库里存的是摘要串（`kernel.md` §2.7.5 的
  * `verification_layers`，形如 `L0:pass,L1:pass,L2:skip,L3:n/a`），
- * 逐层的说明没有落库——那要改表结构，不在这一轮。
+ * 它答的是「结论是什么」。
  *
  * 拆不出层的时候宁可少说，不猜：格式认不出来就原样显示，
  * 让用户看见存的是什么。
@@ -79,6 +79,31 @@ function 逐层结论(摘要串: string | null): { 层: string; 结论: string }
     });
   }
   return 结果;
+}
+
+/**
+ * 核验人怎么显示。
+ *
+ * **没人核过的层显示「没核过」**：那一层要么没跑，要么没跑完——
+ * 说成「系统核验」是把没做的事说成做了。
+ */
+function 核验人说法(verifier: string | null): string {
+  if (verifier === null || verifier.trim() === '') {
+    return '没核过';
+  }
+  if (verifier.startsWith('human:')) {
+    return `人工复核（${verifier.slice('human:'.length)}）`;
+  }
+  if (verifier === 'human') {
+    return '人工复核';
+  }
+  if (verifier === 'model') {
+    return '模型';
+  }
+  if (verifier === 'deterministic') {
+    return '确定性判据';
+  }
+  return verifier;
 }
 
 /** 分类导航（`ui.md` §4.4.2）。 */
@@ -363,7 +388,26 @@ export function KnowledgePage() {
                   </div>
                   {expanded === item.knowledge_id ? (
                     <div className="knowledge-verification">
-                      {逐层结论(item.verification_layers).length > 0 ? (
+                      {item.verification_details.length > 0 ? (
+                        // 有明细就显示明细：判据逐条结果、谁核的、什么时候核的
+                        // 都在这儿（`kernel.md` §2.7.5）。
+                        <ul className="knowledge-verification-layers">
+                          {item.verification_details.map((一层) => (
+                            <li key={一层.layer}>
+                              {LAYER_LABELS[一层.layer] ?? 一层.layer}：
+                              {OUTCOME_LABELS[一层.outcome] ?? 一层.outcome}
+                              {一层.note === null ? null : `——${一层.note}`}
+                              {一层.verified_at === null ? null : (
+                                <span className="knowledge-verification-meta">
+                                  （{核验人说法(一层.verifier)}，
+                                  {一层.verified_at}）
+                                </span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : 逐层结论(item.verification_layers).length > 0 ? (
+                        // 没有明细的老条目只显示摘要：结论还在，依据已经查不到了
                         <ul className="knowledge-verification-layers">
                           {逐层结论(item.verification_layers).map((一层) => (
                             <li key={一层.层}>{一层.层}：{一层.结论}</li>
@@ -372,7 +416,9 @@ export function KnowledgePage() {
                       ) : (
                         <p>尚未核验</p>
                       )}
-                      {item.verifier === null ? null : <p>核验人：{item.verifier}</p>}
+                      {item.verifier === null ? null : (
+                        <p>核验人：{核验人说法(item.verifier)}</p>
+                      )}
                       {item.verified_at === null ? null : (
                         <p>核验时间：{item.verified_at}</p>
                       )}
