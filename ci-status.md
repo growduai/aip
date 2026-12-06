@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`2536195e83270befb94a05d79c8491baf6eb1aff`
+- 提交：`4732ee3013ab3bc431b6b048295da6db0a73055b`
 - 分支：`main`
-- 运行：47682001477（第 1 次尝试）
-- 时间：2026-12-06T18:03:24Z
+- 运行：47686992509（第 1 次尝试）
+- 时间：2026-12-06T18:49:41Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -100,33 +100,11 @@
 [1m[92m    Checking[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
 [1m[92m    Checking[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
 [1m[92m    Checking[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
-[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 26.86s
+[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 25.23s
 ```
 
 ## docs-guard.log
 ```
-[97] 母稿树的形状只有一处
-  PASS  规范: kernel.md §2.12.6 写了「母稿树的形状只有一处」
-  PASS  规范: §2.12.6 写了 rules/docs-tree.json
-  PASS  规范: §2.12.6 写了 docs_tree.rs
-  PASS  规范: §2.12.6 写了 查撞名
-  PASS  代码: 存在 crates/vp-application/src/services/docs_tree.rs
-  PASS  代码: crates/vp-application/src/services/docs_tree.rs 里定义了 形状文件
-  PASS  代码: crates/vp-application/src/services/docs_tree.rs 里定义了 读形状
-  PASS  代码: crates/vp-application/src/services/docs_tree.rs 里定义了 查撞名
-  PASS  代码: crates/vp-application/src/services/docs_tree.rs 里定义了 会被跳过
-  PASS  代码: crates/vp-application/src/services/mod.rs 里注册了 docs_tree 模块
-  PASS  代码: crates/vp-application/src/services/docs_tree.rs 里指着 "rules"
-  PASS  代码: crates/vp-application/src/services/docs_tree.rs 里指着 "docs-tree.json"
-  PASS  代码: 生产代码里没有再自己写死母稿树那几个名字
-  PASS  代码: crates/vp-application/src/services/channels/draft.rs 用的是 读形状(
-  PASS  代码: crates/vp-application/src/services/channels/draft.rs 用的是 查撞名(
-  PASS  代码: crates/vp-application/src/services/channels/aid.rs 用的是 读形状(
-  PASS  代码: crates/vp-application/src/services/channels/aid.rs 用的是 会被跳过(
-
-[98] 母稿的字段口径只有一处
-  PASS  规范: kernel.md §2.12.6 写了「母稿的字段口径只有一处」
-  PASS  规范: §2.12.6 写了 rules/tree-rules.json
   PASS  规范: §2.12.6 写了 tree_rules.rs
   PASS  规范: §2.12.6 写了 核对两份规则
   PASS  代码: 存在 crates/vp-application/src/services/tree_rules.rs
@@ -224,7 +202,29 @@
   PASS  代码: 用例文件里有「aim改了形状版本平台当场就红」这条用例
   PASS  代码: 用例真的读 aim 仓里的形状规则文件
 
-OK: 1635 项检查全部通过
+[103] 档位的词汇只有一处
+  PASS  规范: kernel.md §2.12.6 写了「档位的词汇只有一处」
+  PASS  规范: §2.12.6 写了 rules/episode-shape.json
+  PASS  规范: §2.12.6 写了 episode_shape.rs
+  PASS  规范: §2.12.6 写了 核档位
+  PASS  规范: §2.12.6 写了 tiers
+  PASS  代码: 存在 crates/vp-application/src/services/episode_shape.rs
+  PASS  代码: crates/vp-application/src/services/episode_shape.rs 里写着 pub fn 核档位
+  PASS  代码: crates/vp-application/src/services/episode_shape.rs 里写着 pub 档位集合
+  PASS  代码: crates/vp-application/src/services/mod.rs 里注册了 episode_shape 模块
+  PASS  代码: crates/vp-application/src/services/episode_shape.rs 里指着 "rules"
+  PASS  代码: crates/vp-application/src/services/episode_shape.rs 里指着 "episode-shape.json"
+  PASS  代码: crates/vp-application/src/services/episode_shape.rs 里指着 "tiers"
+  PASS  代码: 生产代码里没有再自己写死档位名
+  PASS  代码: crates/vp-application/src/services/channels/aiv.rs 里核了档位
+  PASS  代码: crates/vp-domain/src/creation/episode.rs 里写着平台第一版要做哪一档
+  PASS  代码: crates/vp-domain/src/creation/episode.rs 指着 rules/episode-shape.json
+  PASS  代码: crates/vp-domain/src/creation/episode.rs 指着 episode_shape.rs
+  PASS  代码: 用例文件里有「档位词汇照aiv声明的来」这条用例
+  PASS  代码: 用例文件里有「aiv改了档位词汇平台当场就红」这条用例
+  PASS  代码: 用例真的跟 aiv 自己的档位词汇对拍
+
+OK: 1659 项检查全部通过
 ```
 
 ## engine-deps.log
@@ -235,9 +235,9 @@ Collecting pyyaml>=6.0
 Collecting numpy>=1.26
   Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (6.6 kB)
 Downloading pyyaml-6.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (828 kB)
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 828.0/828.0 kB 52.7 MB/s  0:00:00
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 828.0/828.0 kB 5.6 MB/s  0:00:00
 Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (16.9 MB)
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 16.9/16.9 MB 68.2 MB/s  0:00:00
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 16.9/16.9 MB 62.0 MB/s  0:00:00
 Installing collected packages: pyyaml, numpy
 
 Successfully installed numpy-2.4.6 pyyaml-6.0.4
@@ -362,7 +362,7 @@ test_通道用错口径会红 (test_check_docs_consistency.退出码口径.test_
 用错一份比不用更糟：把「内容不合格」说成「命令写错了」。 ... ok
 
 ----------------------------------------------------------------------
-Ran 249 tests in 2.440s
+Ran 260 tests in 3.539s
 
 OK
 ```
@@ -378,12 +378,12 @@ OK
 [1m[92m   Compiling[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
 [1m[92m   Compiling[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
 [1m[92m   Compiling[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
-[1m[92m   Compiling[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
 [1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
+[1m[92m   Compiling[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
 [1m[92m   Compiling[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
 [1m[92m   Compiling[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
 [1m[92m   Compiling[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
-[1m[92m    Finished[0m `test` profile [unoptimized] target(s) in 53.03s
+[1m[92m    Finished[0m `test` profile [unoptimized] target(s) in 51.28s
 [1m[92m     Running[0m unittests src/lib.rs (target/debug/build/v-people-desktop/0a609f9117076e4f/out/v_people_desktop_lib-0a609f9117076e4f)
 
 running 9 tests
@@ -393,8 +393,8 @@ test credentials::tests::权限过宽要提醒 ... ok
 test credentials::tests::格式不对要说清是哪个文件 ... ok
 test credentials::tests::空的段落也能读 ... ok
 test credentials::tests::读出_minimax_的凭据 ... ok
-test provider::tests::环境变量没设时解析不出来 ... ok
 test provider::tests::环境变量形式的引用能解析出来 ... ok
+test provider::tests::环境变量没设时解析不出来 ... ok
 test provider::tests::钥匙串形式的引用不乱猜 ... ok
 
 test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -412,7 +412,7 @@ test 编辑不存在的产物会报错 ... ok
 test 编辑作品不动原产物 ... ok
 test 编辑作品会产生一条反馈事件 ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
 
 [1m[92m     Running[0m tests/backup_commands.rs (target/debug/build/v-people-desktop/66cb5ba2a835f4dc/out/backup_commands-66cb5ba2a835f4dc)
 
@@ -423,7 +423,7 @@ test 恢复新版本的备份会被挡住并说清原因 ... ok
 test 恢复要重启之后才生效 ... ok
 test 能建备份也能列出来 ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.47s
 
 [1m[92m     Running[0m tests/chat_commands.rs (target/debug/build/v-people-desktop/7840c21b0fa9a650/out/chat_commands-7840c21b0fa9a650)
 
@@ -440,7 +440,7 @@ test 没有发布人格时发消息会报错 ... ok
 test 空消息会被拒绝 ... ok
 test 第一条消息会定下会话标题 ... ok
 
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.56s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
 
 [1m[92m     Running[0m tests/creation_commands.rs (target/debug/build/v-people-desktop/988d38dfbe8ae809/out/creation_commands-988d38dfbe8ae809)
 
@@ -459,7 +459,7 @@ failures:
 
 ---- 体检前先把身份契约导出来 stdout ----
 
-thread '体检前先把身份契约导出来' (7298) panicked at apps/desktop/src-tauri/tests/creation_commands.rs:115:5:
+thread '体检前先把身份契约导出来' (7312) panicked at apps/desktop/src-tauri/tests/creation_commands.rs:115:5:
 体检前要导出身份契约
 stack backtrace:
    0: __rustc::rust_begin_unwind
@@ -471,7 +471,7 @@ note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose bac
 
 ---- 没配音色时体检要说出缺哪一项 stdout ----
 
-thread '没配音色时体检要说出缺哪一项' (7301) panicked at apps/desktop/src-tauri/tests/creation_commands.rs:134:5:
+thread '没配音色时体检要说出缺哪一项' (7315) panicked at apps/desktop/src-tauri/tests/creation_commands.rs:134:5:
 身份契约导不出来：契约写不出去：读不到 aim 的模型形状规则 /tmp/不存在的-aim/rules/model-schema.json：No such file or directory (os error 2)（aim 仓配对了吗）
 stack backtrace:
    0: __rustc::rust_begin_unwind
@@ -486,7 +486,7 @@ failures:
     体检前先把身份契约导出来
     没配音色时体检要说出缺哪一项
 
-test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.41s
 
 [1m[91merror[0m: test failed, to rerun pass `-p v-people-desktop --test creation_commands`
 ```
@@ -643,7 +643,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-TQAmhMk0.css  [39m[1m[2m 33.37 kB[22m[1m[22m[2m │ gzip:   5.42 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-BeYYaUIb.js   [39m[1m[2m407.18 kB[22m[1m[22m[2m │ gzip: 122.93 kB[22m
-[32m✓ built in 1.95s[39m
+[32m✓ built in 2.03s[39m
 [1m[92m   Compiling[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
 [1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
 [1m[92m   Compiling[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
@@ -658,7 +658,7 @@ computing gzip size...
 [1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
 [1m[92m   Compiling[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
 [1m[92m   Compiling[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
-[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 23s
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 09s
        Built application at: /home/runner/work/v-people/v-people/target/release/v-people-desktop
         Info Patching /home/runner/work/v-people/v-people/target/release/v-people-desktop with bundle type information: deb
     Bundling v-people_0.1.0_amd64.deb (/home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb)
@@ -697,7 +697,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-TQAmhMk0.css  [39m[1m[2m 33.37 kB[22m[1m[22m[2m │ gzip:   5.42 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-BeYYaUIb.js   [39m[1m[2m407.18 kB[22m[1m[22m[2m │ gzip: 122.93 kB[22m
-[32m✓ built in 2.30s[39m
+[32m✓ built in 1.40s[39m
 ```
 
 ## vitest.log
@@ -809,18 +809,18 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 342[2mms[22m[39m
- [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 180[2mms[22m[39m
+ [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 3[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m37 passed[39m[22m[90m (37)[39m
 [2m      Tests [22m [1m[32m408 passed[39m[22m[90m (408)[39m
-[2m   Start at [22m 17:55:20
-[2m   Duration [22m 56.64s[2m (transform 2.22s, setup 3.56s, import 6.27s, tests 25.02s, environment 16.27s)[22m
+[2m   Start at [22m 18:43:33
+[2m   Duration [22m 31.59s[2m (transform 1.24s, setup 1.76s, import 3.60s, tests 14.31s, environment 8.69s)[22m
 
 ```
 
@@ -828,25 +828,25 @@ This ensures that you're testing the behavior the user would see in the browser.
 ```
 [1m[92m   Compiling[0m vp-agent-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-agent-runtime)
 [1m[92m   Compiling[0m vp-governance-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-governance-runtime)
-[1m[92m   Compiling[0m vp-task-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-task-runtime)
+[1m[92m   Compiling[0m vp-memory-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-memory-runtime)
 [1m[92m   Compiling[0m vp-knowledge-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-knowledge-runtime)
 [1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-executor-runtime)
-[1m[92m   Compiling[0m vp-memory-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-memory-runtime)
-[1m[92m   Compiling[0m vp-application v0.1.0 (D:\a\v-people\v-people\crates\vp-application)
+[1m[92m   Compiling[0m vp-task-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-task-runtime)
 [1m[92m   Compiling[0m vp-storage v0.1.0 (D:\a\v-people\v-people\crates\vp-storage)
-[1m[92m    Finished[0m `test` profile [unoptimized] target(s) in 1m 00s
+[1m[92m   Compiling[0m vp-application v0.1.0 (D:\a\v-people\v-people\crates\vp-application)
+[1m[92m    Finished[0m `test` profile [unoptimized] target(s) in 1m 01s
 [1m[92m     Running[0m unittests src\lib.rs (target\debug\build\v-people-desktop/4b8357761fd63e01\out\v_people_desktop_lib-4b8357761fd63e01.exe)
 
 running 7 tests
 test credentials::tests::文件不存在不算错误 ... ok
-test credentials::tests::空的段落也能读 ... ok
 test credentials::tests::格式不对要说清是哪个文件 ... ok
+test credentials::tests::空的段落也能读 ... ok
+test credentials::tests::读出_minimax_的凭据 ... ok
 test provider::tests::环境变量形式的引用能解析出来 ... ok
 test provider::tests::环境变量没设时解析不出来 ... ok
 test provider::tests::钥匙串形式的引用不乱猜 ... ok
-test credentials::tests::读出_minimax_的凭据 ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
 [1m[92m     Running[0m unittests src\main.rs (target\debug\build\v-people-desktop/c58f204cba916e02\out\v_people_desktop-c58f204cba916e02.exe)
 
@@ -861,7 +861,7 @@ test 编辑不存在的产物会报错 ... ok
 test 编辑作品不动原产物 ... ok
 test 编辑作品会产生一条反馈事件 ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.42s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.70s
 
 [1m[92m     Running[0m tests\backup_commands.rs (target\debug\build\v-people-desktop/c3fdb2ec683ce1db\out\backup_commands-c3fdb2ec683ce1db.exe)
 
@@ -872,7 +872,7 @@ test 恢复新版本的备份会被挡住并说清原因 ... ok
 test 恢复要重启之后才生效 ... ok
 test 能建备份也能列出来 ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.03s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.08s
 
 [1m[92m     Running[0m tests\chat_commands.rs (target\debug\build\v-people-desktop/7b4572d9683a09a5\out\chat_commands-7b4572d9683a09a5.exe)
 
@@ -889,7 +889,7 @@ test 没有发布人格时发消息会报错 ... ok
 test 空消息会被拒绝 ... ok
 test 第一条消息会定下会话标题 ... ok
 
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.81s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.77s
 
 [1m[92m     Running[0m tests\creation_commands.rs (target\debug\build\v-people-desktop/99f4b7c77a8f5e38\out\creation_commands-99f4b7c77a8f5e38.exe)
 
@@ -908,7 +908,7 @@ failures:
 
 ---- 体检前先把身份契约导出来 stdout ----
 
-thread '体检前先把身份契约导出来' (1140) panicked at apps\desktop\src-tauri\tests\creation_commands.rs:115:5:
+thread '体检前先把身份契约导出来' (5720) panicked at apps\desktop\src-tauri\tests\creation_commands.rs:115:5:
 体检前要导出身份契约
 stack backtrace:
    0: std::panicking::panic_handler
@@ -924,7 +924,7 @@ note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose bac
 
 ---- 没配音色时体检要说出缺哪一项 stdout ----
 
-thread '没配音色时体检要说出缺哪一项' (4648) panicked at apps\desktop\src-tauri\tests\creation_commands.rs:134:5:
+thread '没配音色时体检要说出缺哪一项' (2332) panicked at apps\desktop\src-tauri\tests\creation_commands.rs:134:5:
 身份契约导不出来：契约写不出去：读不到 aim 的模型形状规则 /tmp/不存在的-aim\rules\model-schema.json：The system cannot find the path specified. (os error 3)（aim 仓配对了吗）
 stack backtrace:
    0: std::panicking::panic_handler
@@ -943,7 +943,7 @@ failures:
     体检前先把身份契约导出来
     没配音色时体检要说出缺哪一项
 
-test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.67s
+test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.28s
 
 [1m[91merror[0m: test failed, to rerun pass `-p v-people-desktop --test creation_commands`
 ```
