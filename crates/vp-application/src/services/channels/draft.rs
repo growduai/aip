@@ -6,13 +6,22 @@
 //! **格式照 aid 的内容契约**：aid 的编译器用 PyYAML 读 front matter，
 //! `date` 不带引号会被读成日期对象，然后它以为「没写日期」，
 //! 去 git 里找——平台的作品目录不在 git 里，于是编译报「找不到日期」。
-//! 分类页的 `cascade.categories` 必须是**嵌套块**（不是 `categories: [...]`），
-//! 且 `title` 必须**等于** `categories[0]`（aid 的 G4 就查这一条）。
+//! 分类页的分类链必须是**嵌套块**（不能写成一行数组），
+//! 且 `title` 必须**等于**链里的第一项（aid 的 G4 就查这一条）。
+//! **键名从哪来**：读 aid 的闸门判据（`rules/tree-rules.json`），
+//! 不在这儿写死。
 //!
 //! **树的形状读 aid 的规则文件**（`services/docs_tree.rs`）：
 //! 分类页叫什么、哪些名字是保留名，都不在这儿写死。
 //! 撞上保留名的东西 aid **一声不吭地跳过**——稿子写出来了，
 //! 页面上没有，用户只会去怀疑编译器。
+//!
+//! **字段的口径也读 aid 的规则文件**（`services/tree_rules.rs`）：
+//! 分类页要哪些字段、文章要哪些字段、标题要等于链里的第几项，
+//! 全是 aid 的闸门判据，不在这儿写死。
+//! 写死一份，aid 改了判据，平台这边还在按旧的写——
+//! 闸门报的是「内容不合格」，用户会去改稿子，
+//! 想不到是平台按着旧规则写的。
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -26,6 +35,7 @@ use super::单行json;
 use crate::services::creation::skeleton_writer::剥围栏;
 use crate::services::docs_tree::{母稿树形状, 读形状};
 use crate::services::layout::母稿树路径;
+use crate::services::tree_rules::{字段路径, 核对两份规则, 读判据, 闸门判据};
 
 /// 写母稿用的模型标识。
 ///
@@ -108,6 +118,18 @@ impl 执行通道 for 写母稿通道 {
             name: "写母稿".into(),
             reason: 错,
         })?;
+        // **再读判据**：母稿要有哪些字段、标题要等于链里的第几项，
+        // 是 aid 的闸门判据。判据不知道，写出去的稿子过不了 aid 的闸门。
+        let 判据 = 读判据(&self.aid仓).map_err(|错| 通道错误::Failed {
+            name: "写母稿".into(),
+            reason: 错,
+        })?;
+        // **两份规则要对得上**：对不上，平台不知道该写哪个键——
+        // 与其写一个错的，不如当场说清。
+        核对两份规则(&形状, &判据).map_err(|错| 通道错误::Failed {
+            name: "写母稿".into(),
+            reason: 错,
+        })?;
 
         let 请求 = GenerationRequest {
             provider_id: self.模型.provider_id().to_string(),
@@ -152,6 +174,9 @@ impl 执行通道 for 写母稿通道 {
                 ),
             });
         }
+        // **文章要哪些字段**：aid 的判据。缺了当场停——
+        // 稿子写出来，页面上少一句话，没人说得清是怎么少的。
+        核文章字段(&判据, &描述)?;
 
         // **撞保留名就不写**：撞上的稿子 aid 编不出内容单元——
         // 稿子还在，页面上没有。用户只会去怀疑编译器。
@@ -177,7 +202,7 @@ impl 执行通道 for 写母稿通道 {
                 reason: format!("{} 写不出去：{错}", 稿件路径.display()),
             }
         })?;
-        补索引链(&母稿树, &分类, &日期, &形状)?;
+        补索引链(&母稿树, &分类, &日期, &形状, &判据)?;
 
         // **相对路径从真路径算出来**：作品目录下的哪一层叫什么，
         // 布局那一处说了算（`services/layout.rs`）。
@@ -214,13 +239,24 @@ fn 母稿正文(标题: &str, 日期: &str, 描述: &str, 正文: &str) -> Strin
 
 /// 分类页的正文模板。
 ///
-/// **分类链的键名读规则文件**（`cascade_key`）：aid 改了键名，
-/// 平台这边要跟着改——写死的键名，引擎读不到，
-/// 那一级的分类就**静悄悄消失**（稿子还在，页面少了）。
+/// **分类链的键名读判据**（`rules/tree-rules.json` 的
+/// `category_title_equals`）：链的键、链里那一列的键、
+/// 标题要等于链里的第几项——全是 aid 的规则。
+/// 写死一份，aid 改了判据，平台这边还在按旧的写，
+/// 闸门报的是「内容不合格」，用户会去改稿子。
 ///
-/// **`cascade.categories` 必须是嵌套块**（不是 `categories: [...]`），
-/// 且 `title` 必须**等于** `categories[0]`（aid 的 G4 就查这一条）。
-fn 索引正文(分类: &str, 日期: &str, 形状: &母稿树形状) -> String {
+/// **分类链必须是嵌套块**（不能写成一行数组），
+/// 且 `title` 必须**等于**链里的那一项（aid 的 G4 就查这一条）。
+///
+/// **链里那一列的键名从判据来**（叫什么不是平台说了算）：
+/// 判据里没这一列就是规则文件坏了——当场报错，
+/// 别拿一个猜的键名去写 front matter。
+fn 索引正文(
+    分类: &str,
+    日期: &str,
+    形状: &母稿树形状,
+    判据: &闸门判据,
+) -> Result<String, 通道错误> {
     let 头 = format!(
         "---\ntitle: {}\ndate: {}\ndescription: {}\n",
         yaml引号(分类),
@@ -229,14 +265,107 @@ fn 索引正文(分类: &str, 日期: &str, 形状: &母稿树形状) -> String 
     );
     // **规则说不报就不报**：写了没人读，多余的字段也是漂移源。
     if !形状.分类页要报分类名 {
-        return format!("{头}---\n\n# {分类}\n");
+        return Ok(format!("{头}---\n\n# {分类}\n"));
     }
-    format!(
-        "{头}{}:\n  categories:\n    - {}\n---\n\n# {}\n",
-        形状.分类链键,
+    let 链里的名 = 判据.链里的名().ok_or_else(|| 通道错误::Failed {
+        name: "写母稿".into(),
+        reason: format!(
+            "aid 的闸门判据里没有分类链那一列的键名（{}）——分类页写不出来",
+            判据.标题等于.原文
+        ),
+    })?;
+    // **标题要等于链里的第几项**：平台只写得出第一项。
+    // 规则要第 N 项（N ≠ 0）——当场停，别写一个对不上的分类页。
+    if 判据.标题取第几个() != 0 {
+        return Err(通道错误::Failed {
+            name: "写母稿".into(),
+            reason: format!(
+                "aid 的闸门判据要分类页的标题等于分类链里的第 {} 项——\
+                 平台只写得出一项的链",
+                判据.标题取第几个()
+            ),
+        });
+    }
+    // **分类页要哪些字段**：平台写得出来的就那几样。
+    // 规则要别的字段 → 当场报错，别写一个不合规的分类页出去。
+    核分类页字段(判据)?;
+    Ok(format!(
+        "{头}{}:\n  {}:\n    - {}\n---\n\n# {}\n",
+        判据.分类链键(),
+        链里的名,
         yaml引号(分类),
         分类
-    )
+    ))
+}
+
+/// 按判据核一遍分类页写得对不对。
+///
+/// **平台写得出来的字段**：标题、日期、描述、分类链。
+/// 判据要别的字段——**当场报错**：写出去的分类页不合规，
+/// 而闸门报的是「内容不合格」，用户会以为稿子写坏了。
+fn 核分类页字段(判据: &闸门判据) -> Result<(), 通道错误> {
+    let 链里的名 = 判据.链里的名().unwrap_or_default();
+    let 写了 = [
+        字段路径::单段("title"),
+        字段路径::单段("date"),
+        字段路径::单段("description"),
+        字段路径::两级(判据.分类链键(), 链里的名),
+    ];
+    for 路径 in &判据.分类页要哪些字段 {
+        if !写了.iter().any(|写| 写.同一字段(路径)) {
+            return Err(通道错误::Failed {
+                name: "写母稿".into(),
+                reason: format!(
+                    "aid 的闸门判据要求分类页有「{}」——平台写不出来\
+                     （平台写得出来的就标题、日期、描述与分类链）",
+                    路径.原文
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// 按判据核一遍文章写得对不对。
+///
+/// **aid 的判据要哪些字段，平台就写得出哪些**：
+/// 标题、日期、描述。判据要别的字段 → **当场报错**，
+/// 别写一个不合规的稿子出去。
+///
+/// **描述不许是空的**：判据把它列成必填，
+/// 而它是页面上那句话——空着就是「页面上少一句话」，
+/// 而没人说得清是怎么少的。
+fn 核文章字段(判据: &闸门判据, 描述: &str) -> Result<(), 通道错误> {
+    for 路径 in &判据.文章要哪些字段 {
+        if 路径.同一字段(&字段路径::单段("title")) {
+            // 标题已经校验过非空。
+            continue;
+        }
+        if 路径.同一字段(&字段路径::单段("date")) {
+            // 日期平台自己写。
+            continue;
+        }
+        if 路径.同一字段(&字段路径::单段("description")) {
+            if 描述.trim().is_empty() {
+                return Err(通道错误::Failed {
+                    name: "写母稿".into(),
+                    reason: "模型没给「描述」——aid 的判据要求文章有 description，\
+                             页面上那句话就是它（重写一篇）"
+                        .into(),
+                });
+            }
+            continue;
+        }
+        return Err(通道错误::Failed {
+            name: "写母稿".into(),
+            reason: format!(
+                "aid 的闸门判据要求文章有「{}」——平台写不出来\
+                 （平台写得出来的就标题、日期与描述）",
+                路径.原文
+            ),
+        });
+    }
+    Ok(())
 }
 
 /// YAML 的单引号标量：里面的单引号要写成两个。
@@ -261,6 +390,7 @@ fn 补索引链(
     分类: &str,
     日期: &str,
     形状: &母稿树形状,
+    判据: &闸门判据,
 ) -> Result<(), 通道错误> {
     let mut 当前 = 母稿树.join(分类);
     while 当前 != 母稿树 {
@@ -270,7 +400,8 @@ fn 补索引链(
                 .file_name()
                 .map(|名| 名.to_string_lossy().into_owned())
                 .unwrap_or_else(|| 分类.to_string());
-            std::fs::write(&索引, 索引正文(&名字, 日期, 形状)).map_err(|错| 通道错误::Failed {
+            let 正文 = 索引正文(&名字, 日期, 形状, 判据)?;
+            std::fs::write(&索引, 正文).map_err(|错| 通道错误::Failed {
                 name: "写母稿".into(),
                 reason: format!("{} 写不出去：{错}", 索引.display()),
             })?;
@@ -396,7 +527,8 @@ const 母稿格式底稿: &str = "\
 mod tests {
     use super::*;
     use crate::services::creation::test_support::{假模型, 草稿json};
-    use crate::services::docs_tree::测试件::{写规则, 造aid仓};
+    use crate::services::docs_tree::测试件::写规则;
+    use crate::services::tree_rules::测试件::{写判据, 造aid仓};
 
     /// 一套现场：作品目录与「aid 仓」（母稿树的形状规则在它那儿）。
     ///
@@ -596,6 +728,12 @@ mod tests {
         // **规则文件写在 aid 仓里**：通道读的是那儿那一份。
         let aid = 引擎.path().join("aid");
         写规则(&aid, &规则);
+        // **两份规则要一起改**：形状说键叫「分类链」，判据也得说「分类链」——
+        // 对不上平台当场就停（那是另一个用例）。
+        写判据(
+            &aid,
+            &crate::services::tree_rules::测试件::判据.replace("cascade", "分类链"),
+        );
         let 模型 = Arc::new(假模型(草稿json()));
         let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
         通道.执行("写一篇讲行锁的").expect("执行");
@@ -603,6 +741,71 @@ mod tests {
         assert!(分类页.is_file(), "分类页要照规则文件的名字写");
         let 文本 = std::fs::read_to_string(&分类页).unwrap();
         assert!(文本.contains("分类链:"), "分类链的键要照规则文件写：{文本}");
+    }
+
+    #[test]
+    fn 分类链里那一列的键照判据来() {
+        // **判据里那一列叫什么，平台就写什么**：
+        // 写死一份，aid 改了判据，平台这边还在写旧的——
+        // 闸门报「分类页缺那一列」，而用户只看到「内容不合格」。
+        let (目录, 引擎, _aid) = 现场();
+        let aid = 引擎.path().join("aid");
+        写判据(
+            &aid,
+            &crate::services::tree_rules::测试件::判据.replace("categories", "分类列"),
+        );
+        let 模型 = Arc::new(假模型(草稿json()));
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
+        通道.执行("写一篇讲行锁的").expect("执行");
+        let 分类页 = 目录.path().join("docs").join("技术").join("_index.md");
+        let 文本 = std::fs::read_to_string(&分类页).unwrap();
+        assert!(文本.contains("分类列:"), "链里那一列要照判据写：{文本}");
+        assert!(!文本.contains("categories:"), "旧的那一列不许还留着：{文本}");
+    }
+
+    #[test]
+    fn 两份规则对不上要报错() {
+        // **形状规则与闸门判据对不上**：平台不知道该写哪个键——
+        // 与其写一个错的，不如当场说清。
+        let (目录, 引擎, _aid) = 现场();
+        let aid = 引擎.path().join("aid");
+        写判据(
+            &aid,
+            &crate::services::tree_rules::测试件::判据.replace("cascade", "chain"),
+        );
+        let 模型 = Arc::new(假模型(草稿json()));
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
+        let 错 = 通道.执行("写一篇").expect_err("两份规则对不上");
+        let 文案 = 错.to_string();
+        assert!(文案.contains("两份规则对不上"), "{文案}");
+        // **不许落盘**：写出去的分类页引擎读不到那个键。
+        assert!(
+            !目录.path().join("docs").join("技术").exists(),
+            "两份规则对不上时不该落盘"
+        );
+    }
+
+    #[test]
+    fn 模型没给描述要报错() {
+        // **aid 的判据把描述列成必填**：描述是页面上那句话，
+        // 空着就是「页面上少一句话」，而没人说得清是怎么少的。
+        let (目录, _引擎, aid) = 现场();
+        let 模型 = Arc::new(假模型(
+            serde_json::json!({
+                "分类": "技术",
+                "标题": "行锁是怎么回事",
+                "正文": "正文。",
+            })
+            .to_string(),
+        ));
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
+        let 错 = 通道.执行("写一篇").expect_err("没给描述");
+        let 文案 = 错.to_string();
+        assert!(文案.contains("描述"), "{文案}");
+        assert!(
+            !目录.path().join("docs").join("技术").exists(),
+            "不合规的稿子不该落盘"
+        );
     }
 
     #[test]

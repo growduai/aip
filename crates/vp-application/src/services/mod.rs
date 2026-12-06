@@ -25,3 +25,4 @@ pub mod tool;
 pub mod studio;
 pub mod task;
 pub mod tools;
+pub mod tree_rules;

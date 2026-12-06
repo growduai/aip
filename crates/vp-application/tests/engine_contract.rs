@@ -179,18 +179,59 @@ fn 骨架json() -> String {
 /// **走的是真的写母稿通道**：平台写出来的形状（front matter、引号、
 /// 分类页的 `cascade`）要能被 aid 的闸门认，这一层不能糊弄。
 fn 造母稿树(作品目录: &Path, aid仓: &Path) -> String {
+    let 输出 = 写一篇(作品目录, aid仓).expect("写母稿");
+    let 值: serde_json::Value = serde_json::from_str(&输出).expect("单行 JSON");
+    值["doc"]
+        .as_str()
+        .expect("doc")
+        .to_string()
+}
+
+/// 让平台写一篇稿子。
+///
+/// **错了就把错带回来**：有的用例要核的是「平台当场就停」，
+/// 那种错不能 `expect` 掉。
+fn 写一篇(作品目录: &Path, aid仓: &Path) -> Result<String, String> {
     let 通道 = 写母稿通道::new(
         Arc::new(假模型(草稿json())),
         "你是老兵".into(),
         作品目录.to_path_buf(),
         aid仓.to_path_buf(),
     );
-    let 输出 = 通道.执行("写一篇讲行锁的").expect("写母稿");
-    let 值: serde_json::Value = serde_json::from_str(&输出).expect("单行 JSON");
-    值["doc"]
-        .as_str()
-        .expect("doc")
-        .to_string()
+    通道
+        .执行("写一篇讲行锁的")
+        .map_err(|错| 错.to_string())
+}
+
+/// 抄一份真 aid 的规则（形状 + 判据）到临时目录。
+///
+/// **底是真引擎的那两份**：改的是「引擎改了规则」这件事，
+/// 不是造一份假规则——假规则核不到缝。
+fn 抄真规则(引擎: &真引擎, 目录: &Path) -> PathBuf {
+    let 规则目录 = 目录.join("rules");
+    std::fs::create_dir_all(&规则目录).expect("建规则目录");
+    for 名 in ["docs-tree.json", "tree-rules.json"] {
+        let 源 = 引擎.aid.join("rules").join(名);
+        assert!(
+            源.is_file(),
+            "aid 仓里没有 rules/{名}：{}",
+            源.display()
+        );
+        std::fs::copy(&源, 规则目录.join(名)).expect("抄规则文件");
+    }
+    目录.to_path_buf()
+}
+
+/// 改抄过来的规则文件里的一个字面量。
+fn 改规则(仓: &Path, 文件: &str, 旧: &str, 新: &str) {
+    let 路径 = 仓.join("rules").join(文件);
+    let 文本 = std::fs::read_to_string(&路径).expect("读规则文件");
+    assert!(
+        文本.contains(旧),
+        "规则文件里没有「{旧}」：{}",
+        路径.display()
+    );
+    std::fs::write(&路径, 文本.replace(旧, 新)).expect("写规则文件");
 }
 
 /// 一份够用的声音资产。
@@ -999,5 +1040,145 @@ fn 撞保留名的稿平台自己就拦住() {
             !作品目录.join("docs").join(&分类).exists(),
             "撞保留名的稿子不该落盘：{分类}"
         );
+    }
+}
+
+/// aid 改了判据，**平台跟着改**——不是自己写死一份。
+///
+/// **为什么核这个**：分类页的字段口径（链的键叫什么、链里那一列叫什么、
+/// 标题要等于链里的第几项）是 aid 的闸门判据
+/// （`rules/tree-rules.json`）。平台自己写死一份，
+/// aid 改了判据，平台这边还在按旧的写——闸门报的是「内容不合格」，
+/// 用户会去改稿子，想不到是平台按着旧规则写的。
+///
+/// **底是真引擎的规则文件**：改的是「引擎改了规则」这件事，
+/// 不是造一份假规则——假规则核不到缝。
+#[test]
+fn aid改了判据平台跟着改() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 假aid = 抄真规则(&引擎, 目录.path());
+    // **两份规则一起改**：形状说分类链的键叫 chain，判据也得说 chain。
+    改规则(&假aid, "docs-tree.json", "\"cascade\"", "\"chain\"");
+    改规则(&假aid, "tree-rules.json", "cascade.", "chain.");
+
+    let 作品 = tempfile::tempdir().expect("临时目录");
+    let 作品目录 = 作品.path().to_path_buf();
+    let doc = 造母稿树(&作品目录, &假aid);
+    assert!(作品目录.join(&doc).is_file(), "母稿要真的落盘");
+
+    let 分类页 = 作品目录.join("docs").join("技术").join("_index.md");
+    assert!(
+        分类页.is_file(),
+        "分类页没写出来：{}",
+        分类页.display()
+    );
+    let 文本 = std::fs::read_to_string(&分类页).expect("读分类页");
+    assert!(
+        文本.contains("chain:"),
+        "分类链的键要照判据写（写死一份就红）：{文本}"
+    );
+    assert!(
+        文本.contains("categories:"),
+        "链里那一列要照判据写：{文本}"
+    );
+    assert!(
+        !文本.contains("cascade:"),
+        "旧的那个键不许还留着：{文本}"
+    );
+}
+
+/// 两份规则对不上，**平台当场就停**——不知道该写哪个键就别写。
+///
+/// **为什么核这个**：形状规则（`rules/docs-tree.json`）的 `cascade_key`
+/// 与闸门判据（`rules/tree-rules.json`）里字段路径的头一段
+/// 必须是同一个键。对不上，平台写出去的分类页引擎读不到那个键——
+/// 那一级的分类就**静悄悄消失**（稿子还在，页面少了）。
+/// aid 那边也是当场就停的（`tools/validate-tree.py` 的 `load_rules`）。
+#[test]
+fn 两份规则对不上平台当场就停() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 假aid = 抄真规则(&引擎, 目录.path());
+    // **只改判据**：形状还说着 `cascade`，判据改成了 `chain`。
+    改规则(&假aid, "tree-rules.json", "cascade.", "chain.");
+
+    let 作品 = tempfile::tempdir().expect("临时目录");
+    let 作品目录 = 作品.path().to_path_buf();
+    let 错 = 写一篇(&作品目录, &假aid).expect_err("两份规则对不上");
+    assert!(错.contains("两份规则对不上"), "{错}");
+    assert!(
+        !作品目录.join("docs").exists(),
+        "对不上时不该落盘：写出去的分类页引擎读不到那个键"
+    );
+}
+
+/// 平台写出来的稿子，**合真 aid 声明的字段**。
+///
+/// **为什么核这个**：文章要哪些字段、分类页要哪些字段，
+/// 是 aid 判据里写着的。aid 改了判据（多要一个字段），
+/// 平台写不出来就得**当场说清**——不许闷头写一个不合规的稿子。
+#[test]
+fn 平台写出来的稿子合aid声明的字段() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    // **判据从真 aid 仓里读**：这条用例核的就是「平台与引擎对同一份判据」。
+    let 判据路径 = 引擎.aid.join("rules").join("tree-rules.json");
+    assert!(
+        判据路径.is_file(),
+        "aid 仓里没有 rules/tree-rules.json：{}",
+        判据路径.display()
+    );
+    let 判据: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&判据路径).expect("读判据"))
+            .expect("判据是合法 JSON");
+    let 取列表 = |键: &str| -> Vec<String> {
+        判据[键]
+            .as_array()
+            .unwrap_or_else(|| panic!("{键} 是列表"))
+            .iter()
+            .map(|项| 项.as_str().expect("列表里是字符串").to_string())
+            .collect()
+    };
+    let 文章要 = 取列表("article_required_fields");
+    let 分类页要 = 取列表("category_required_fields");
+
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 作品目录 = 目录.path().to_path_buf();
+    match 写一篇(&作品目录, &引擎.aid) {
+        Ok(输出) => {
+            // **写出来了**：那就得满足真判据要的每一个字段。
+            let 值: serde_json::Value = serde_json::from_str(&输出).expect("单行 JSON");
+            let doc = 值["doc"].as_str().expect("doc");
+            let 稿件 = 作品目录.join(doc);
+            let 稿文本 = std::fs::read_to_string(&稿件).expect("读母稿");
+            for 字段 in &文章要 {
+                assert!(
+                    稿文本.contains(&format!("{字段}:")),
+                    "母稿缺判据要的「{字段}」：{稿文本}"
+                );
+            }
+            let 分类页 = 稿件.parent().expect("稿件在分类目录里").join("_index.md");
+            let 页文本 = std::fs::read_to_string(&分类页).expect("读分类页");
+            for 字段 in &分类页要 {
+                // **嵌套字段拆成两段**：`cascade.categories` 说的是
+                // 「链的键是 cascade、链里那一列是 categories」。
+                for 段 in 字段.split('.') {
+                    assert!(
+                        页文本.contains(&format!("{段}:")),
+                        "分类页缺判据要的「{字段}」：{页文本}"
+                    );
+                }
+            }
+        }
+        Err(错) => {
+            // **写不出来**：那就得说清是什么要不来，不许闷头不响。
+            assert!(错.contains("判据"), "平台拒绝了却没说是判据的事：{错}");
+        }
     }
 }

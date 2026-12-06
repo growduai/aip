@@ -2533,6 +2533,167 @@ class 母稿树形状(守卫夹具):
         )
 
 
+class 母稿字段口径(守卫夹具):
+    """第 98 组判据：母稿的字段口径只有一处。
+
+    **为什么要有这一组**：分类页要哪些字段、文章要哪些字段、
+    分类页的标题要等于分类链里的第几项——都是 aid 的闸门判据
+    （`rules/tree-rules.json`）。写死一份，aid 改了判据，
+    平台这边还在按旧的写：闸门报的是「内容不合格」，
+    用户会去改稿子，想不到是平台按着旧规则写的。
+
+    注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "crates/vp-application/src/services/tree_rules.rs",
+        "crates/vp-application/src/services/mod.rs",
+        "crates/vp-application/src/services/channels/draft.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范与代码，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_tree_rules_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 追加(self, 相对: str, 尾巴: str) -> None:
+        路径 = self.根 / 相对
+        路径.write_text(路径.read_text(encoding="utf-8") + 尾巴, encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说字段口径只有一处会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "母稿的字段口径只有一处", "母稿的字段口径要统一")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: kernel.md §2.12.6 写了「母稿的字段口径只有一处」", 报告)
+
+    def test_规范里少写一处出处会红(self) -> None:
+        """规范没点名那几处出处，守卫盯的就不是同一件事。"""
+        self.造仓库()
+        self.改("kernel.md", "核对两份规则", "对一下规则")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 核对两份规则", 报告)
+
+    def test_判据文件缺一个函数会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/tree_rules.rs",
+            "pub fn 读判据",
+            "pub fn 取判据",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/tree_rules.rs 里定义了 读判据",
+            报告,
+        )
+
+    def test_模块没注册会红(self) -> None:
+        """模块没注册就是死代码——那几个函数没人调得到。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/mod.rs",
+            "pub mod tree_rules;",
+            "pub mod 判据;",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/mod.rs 里注册了 tree_rules 模块",
+            报告,
+        )
+
+    def test_生产代码里又自己写死会红(self) -> None:
+        """这正是要防的那一种：第二处出处。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/draft.rs",
+            'const 模型标识: &str = "draft-writer";',
+            'const 模型标识: &str = "draft-writer";\n    const 写死的列: &str = "categories";',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 生产代码里没有再自己写死分类链里那一列的键名", 报告)
+
+    def test_写盘那一处写死了键名会红(self) -> None:
+        """写 front matter 的只有那一处——它写死了就是又一份判据。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/draft.rs",
+            "判据.链里的名()",
+            '"categories"',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/draft.rs 里没有写死分类链里那一列的键名",
+            报告,
+        )
+
+    def test_测试模块里写死不报红(self) -> None:
+        """测试里写死那个键名是**故意的**——那是在核对判据本身。"""
+        self.造仓库()
+        self.追加(
+            "crates/vp-application/src/services/channels/draft.rs",
+            '\n#[cfg(test)]\nmod 补的测试 {\n    fn 核对() {\n        let _ = "categories";\n    }\n}\n',
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"测试模块里的写法不该报红：{输出}")
+
+    def test_判据文件路径写错会红(self) -> None:
+        """判据文件的位置是缝的一部分——引擎挪了位置，平台这边什么都不会红。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/tree_rules.rs",
+            '"tree-rules.json"',
+            '"别的.json"',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            '代码: crates/vp-application/src/services/tree_rules.rs 里指着 "tree-rules.json"',
+            报告,
+        )
+
+    def test_调用点不用判据会红(self) -> None:
+        """定义了不用等于没有：那一处改成自己写死，缝就断在那儿。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/draft.rs",
+            "读判据(",
+            "自己读(",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/draft.rs 用的是 读判据(",
+            报告,
+        )
+
+
 class 守卫自己有测试(守卫夹具):
     """第 85 组判据：守卫脚本自己有测试。
 

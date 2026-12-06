@@ -4423,6 +4423,7 @@ def main() -> int:
         check_work_layout_contract(root, files, rep)
         check_exit_code_contract(root, files, rep)
         check_docs_tree_contract(root, files, rep)
+        check_tree_rules_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -7474,9 +7475,9 @@ def check_guard_has_own_tests(root: Path, rep: Report) -> None:
         if 守卫源路径.exists()
         else 0
     )
-    说的组数 = re.search(r"守卫有\s*(\d+)\s*组判据", ci文档)
+    说的组数 = re.findall(r"守卫有\s*(\d+)\s*组判据", ci文档)
     rep.check(
-        说的组数 is not None and int(说的组数.group(1)) == 组数,
+        bool(说的组数) and all(int(数) == 组数 for 数 in 说的组数),
         "文档: docs/ci.md 说的守卫组数与守卫自己的一样",
         f"守卫自己数出来是 {组数} 组——文档说的数对不上，"
         "读文档的人就会读到过期的现状",
@@ -8848,12 +8849,15 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "平台的母稿树照着aid的形状写",
         "平台写出来的稿子编得出内容单元",
         "撞保留名的稿平台自己就拦住",
+        "aid改了判据平台跟着改",
+        "两份规则对不上平台当场就停",
+        "平台写出来的稿子合aid声明的字段",
     )
     for 名 in 用例名:
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "十四条缝各有一条用例——少一条就有一条缝没人核",
+            "十七条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -9521,6 +9525,121 @@ def check_docs_tree_contract(root: Path, files: dict[str, str], rep: Report) -> 
                 "形状的出处只有一处，但这一处没走那儿——"
                 "平台与引擎对不上同一棵树",
             )
+
+
+def check_tree_rules_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """母稿的字段口径只有一处：读 aid 的闸门判据，平台不自己写死。
+
+    依据 `kernel.md` §2.12.6（跨仓契约）里的「母稿的字段口径只有一处」。
+
+    **为什么要有这一组**：分类页要哪些字段、文章要哪些字段、
+    分类页的标题要等于分类链里的第几项——都是 aid 的判据
+    （`rules/tree-rules.json`）。写死一份，aid 改了判据，
+    平台这边还在按旧的写：闸门报的是「内容不合格」，
+    用户会去改稿子，想不到是平台按着旧规则写的。
+
+    盯五件事：
+    - **规范说了**：§2.12.6 写着那件事与那几处出处。
+    - **判据只有一处**：`services/tree_rules.rs` 里那几个函数，
+      `services/mod.rs` 注册了它。
+    - **别处不再自己写死**：生产代码里不许再出现那个键名。
+    - **调用点真的在用**：写母稿通道先读判据再写分类页。
+    - **读的是 aid 仓里那一份**：路径是 `<aid仓>/rules/tree-rules.json`。
+    """
+    print("\n[98] 母稿的字段口径只有一处")
+
+    kernel = files.get(KERNEL, "")
+    正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
+    rep.check(
+        "母稿的字段口径只有一处" in 正文,
+        "规范: kernel.md §2.12.6 写了「母稿的字段口径只有一处」",
+        "母稿的字段口径是跨仓口径，得写进领域 SSOT",
+    )
+    for 出处 in ("rules/tree-rules.json", "tree_rules.rs", "核对两份规则"):
+        rep.check(
+            出处 in 正文,
+            f"规范: §2.12.6 写了 {出处}",
+            "规范没点名那几处出处，守卫盯的就不是同一件事",
+        )
+
+    # —— 判据只有一处 ——
+    判据相对 = "crates/vp-application/src/services/tree_rules.rs"
+    判据路径 = root / 判据相对
+    rep.check(
+        判据路径.exists(),
+        f"代码: 存在 {判据相对}",
+        "没有这个文件，母稿的字段口径就散在各处——正是要防的事",
+    )
+    判据内容 = 判据路径.read_text(encoding="utf-8") if 判据路径.exists() else ""
+    for 函数 in ("判据文件", "读判据", "核对两份规则"):
+        rep.check(
+            f"pub fn {函数}" in 判据内容,
+            f"代码: {判据相对} 里定义了 {函数}",
+            "判据要有唯一出处——散着拼迟早拼出两套",
+        )
+    模块相对 = "crates/vp-application/src/services/mod.rs"
+    模块路径 = root / 模块相对
+    模块内容 = 模块路径.read_text(encoding="utf-8") if 模块路径.exists() else ""
+    rep.check(
+        "pub mod tree_rules;" in 模块内容,
+        f"代码: {模块相对} 里注册了 tree_rules 模块",
+        "模块没注册就是死代码——那几个函数没人调得到",
+    )
+
+    # —— 读的是 aid 仓里那一份 ——
+    生产判据 = 生产部分(判据内容)
+    for 片 in ('"rules"', '"tree-rules.json"'):
+        rep.check(
+            片 in 生产判据,
+            f"代码: {判据相对} 里指着 {片}",
+            "判据文件的位置是缝的一部分——引擎挪了位置，平台这边什么都不会红",
+        )
+
+    # —— 别处不再自己写死 ——
+    # **只扫生产代码**：测试模块里写死那个键名是**故意的**
+    # （那是在核对判据本身），不该被这条判据误伤。
+    违规: list[str] = []
+    for 根 in ("crates/vp-application/src", "apps/desktop/src-tauri/src"):
+        源 = root / 根
+        if not 源.exists():
+            continue
+        for 路径 in sorted(源.rglob("*.rs")):
+            生产 = 生产部分(路径.read_text(encoding="utf-8"))
+            for 号, 行 in enumerate(生产.split("\n"), 1):
+                if '"categories"' in 行:
+                    违规.append(f"{路径.relative_to(root).as_posix()}:{号} 行的 \"categories\"")
+    rep.check(
+        not 违规,
+        "代码: 生产代码里没有再自己写死分类链里那一列的键名",
+        "那个键名只能从判据来（aid 的 rules/tree-rules.json）——"
+        + ("；".join(违规[:5]) if 违规 else "别处又写死了一遍"),
+    )
+    # **写 front matter 的只有一处**（写母稿通道）：
+    # 那一处的键名得从判据来，不许自己写一个。
+    写盘相对 = "crates/vp-application/src/services/channels/draft.rs"
+    写盘路径 = root / 写盘相对
+    写盘内容 = 生产部分(写盘路径.read_text(encoding="utf-8")) if 写盘路径.exists() else ""
+    写死 = [
+        f"{号} 行"
+        for 号, 行 in enumerate(写盘内容.split("\n"), 1)
+        if "categories" in 行
+    ]
+    rep.check(
+        not 写死,
+        f"代码: {写盘相对} 里没有写死分类链里那一列的键名",
+        "那一列的键名只能从判据来——"
+        + ("；".join(写死[:5]) if 写死 else "aid 改了判据，平台这边还在写旧的"),
+    )
+
+    # —— 调用点真的在用 ——
+    # **定义了不用等于没有**：那一处改成自己写死，缝就断在那儿。
+    for 样子 in ("读判据(", "核对两份规则(", "判据.链里的名(", "判据.分类链键("):
+        rep.check(
+            样子 in 写盘内容,
+            f"代码: {写盘相对} 用的是 {样子}",
+            "判据的出处只有一处，但这一处没走那儿——"
+            "平台与引擎对不上同一份判据",
+        )
 
 
 if __name__ == "__main__":
