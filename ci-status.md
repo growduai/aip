@@ -1,16 +1,16 @@
 # CI 流水线结果
 
-- 提交：`0f2fd0f500e55c8e62613b9956830a627e1cd201`
+- 提交：`f944b2eec58c3e76c49b40c1e4858d73647a835a`
 - 分支：`main`
-- 运行：47658341299（第 1 次尝试）
-- 时间：2026-12-06T14:11:18Z
+- 运行：47659684281（第 1 次尝试）
+- 时间：2026-12-06T14:23:09Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
 | Rust 测试 | success | cargo test = success |
 | 前端类型检查与测试 | success | typecheck = success / vitest = success / build = success |
 | 文档一致性守卫 | success | guard = success / guard tests = success |
-| 静态检查 | success | clippy = success / rustfmt = failure（差异 1164 处，只报告不拦截） |
+| 静态检查 | success | clippy = success / rustfmt = failure（差异 1170 处，只报告不拦截） |
 | 依赖审计 | success | cargo audit = success / npm audit = success |
 | 桌面安装包打包（Linux） | success | tauri build = success |
 | 桌面安装包打包（Windows） | success | tauri build = success / 桌面壳用例 = success |
@@ -92,39 +92,19 @@
 [1m[92m    Checking[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
 [1m[92m    Checking[0m vp-provider v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-provider)
 [1m[92m    Checking[0m vp-persona-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-persona-runtime)
-[1m[92m    Checking[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
 [1m[92m    Checking[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
+[1m[92m    Checking[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
 [1m[92m    Checking[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
 [1m[92m    Checking[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
 [1m[92m    Checking[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
 [1m[92m    Checking[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
 [1m[92m    Checking[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
 [1m[92m    Checking[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
-[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 23.65s
+[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 24.77s
 ```
 
 ## docs-guard.log
 ```
-  PASS  CI: 流水线里设了 VP_AID_DIR
-  PASS  CI: 流水线里设了 VP_AIV_DIR
-  PASS  CI: 流水线里契约用例不许跳过
-  PASS  CI: 流水线跑的是那条契约用例
-  PASS  CI: 流水线用令牌拉私有引擎仓
-  PASS  文档: docs/ci.md 写明了真引擎契约这个任务
-  PASS  文档: docs/ci.md 写明了令牌这个秘密
-
-[94] 解释器：只有一份解析结果
-  PASS  规范: §2.12.1 写明解析结果只有一份
-  PASS  规范: §2.12.1 写明第三档按平台（Windows 上从 PATH 里探）
-  PASS  规范: §2.12.1 写明没配解释器要报错并指路
-  PASS  规范: §2.9.1 写明解释器只有一份解析结果
-  PASS  代码: crates/vp-application/src/services/channels/mod.rs 的生产代码里没有再读 VP_PYTHON
-  PASS  代码: crates/vp-application/src/services/channels/aid.rs 的生产代码里没有再读 VP_PYTHON
-  PASS  代码: crates/vp-application/src/services/channels/aiv.rs 的生产代码里没有再读 VP_PYTHON
-  PASS  代码: crates/vp-application/src/services/creation/identity_export.rs 的生产代码里没有再读 VP_PYTHON
-  PASS  代码: 引擎路径带着解析出来的解释器
-  PASS  代码: 缺档（第三档）的候选与探针在通道这一层
-  PASS  代码: 缺档候选按平台给
   PASS  代码: 图文编译通道用的是引擎路径里那个解释器
   PASS  代码: 成片通道用的是引擎路径里那个解释器
   PASS  代码: 导出器里没有第二个缺省解释器常量
@@ -224,7 +204,27 @@
   PASS  代码: crates/vp-application/src/services/channels/draft.rs 用的是 判据.链里的名(
   PASS  代码: crates/vp-application/src/services/channels/draft.rs 用的是 判据.分类链键(
 
-OK: 1546 项检查全部通过
+[99] 发到微信的限额只有一处
+  PASS  规范: kernel.md §2.12.6 写了「发到微信的限额只有一处」
+  PASS  规范: §2.12.6 写了 platforms/wechat/capability.toml
+  PASS  规范: §2.12.6 写了 channels/wechat.rs
+  PASS  规范: §2.12.6 写了 读限额
+  PASS  规范: §2.12.6 写了 按限额核
+  PASS  代码: 存在 crates/vp-application/src/services/channels/wechat.rs
+  PASS  代码: crates/vp-application/src/services/channels/wechat.rs 里定义了 能力文件
+  PASS  代码: crates/vp-application/src/services/channels/wechat.rs 里定义了 读限额
+  PASS  代码: crates/vp-application/src/services/channels/mod.rs 里注册了 wechat 模块
+  PASS  代码: crates/vp-application/src/services/channels/wechat.rs 里指着 "platforms"
+  PASS  代码: crates/vp-application/src/services/channels/wechat.rs 里指着 "wechat"
+  PASS  代码: crates/vp-application/src/services/channels/wechat.rs 里指着 "capability.toml"
+  PASS  代码: 生产代码里没有再自己写死微信的限额
+  PASS  代码: crates/vp-executor-runtime/src/wechat.rs 里先按限额核再取令牌
+  PASS  代码: crates/vp-executor-runtime/src/wechat.rs 里裁摘要时省略号算在上限里
+  PASS  代码: crates/vp-application/src/commands/executor.rs 用的是读限额
+  PASS  代码: crates/vp-application/src/commands/executor.rs 把限额交给通道
+  PASS  代码: apps/desktop/src-tauri/src/executor.rs 解析出 aid 仓的路径
+
+OK: 1568 项检查全部通过
 ```
 
 ## engine-deps.log
@@ -235,9 +235,9 @@ Collecting pyyaml>=6.0
 Collecting numpy>=1.26
   Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (6.6 kB)
 Downloading pyyaml-6.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (828 kB)
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 828.0/828.0 kB 101.7 MB/s  0:00:00
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 828.0/828.0 kB 76.8 MB/s  0:00:00
 Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (16.9 MB)
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 16.9/16.9 MB 255.2 MB/s  0:00:00
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 16.9/16.9 MB 222.7 MB/s  0:00:00
 Installing collected packages: pyyaml, numpy
 
 Successfully installed numpy-2.4.6 pyyaml-6.0.4
@@ -362,7 +362,7 @@ test_通道用错口径会红 (test_check_docs_consistency.退出码口径.test_
 用错一份比不用更糟：把「内容不合格」说成「命令写错了」。 ... ok
 
 ----------------------------------------------------------------------
-Ran 207 tests in 2.572s
+Ran 218 tests in 2.814s
 
 OK
 ```
@@ -379,8 +379,8 @@ test 保存步骤会推进当前步骤并落库 ... ok
 test 保存步骤要求步骤属于该任务 ... ok
 test 创建任务会落库 ... ok
 test 取消任务会记下取消状态 ... ok
-test 暂停任务会记下暂停状态 ... ok
 test 推进状态会落库 ... ok
+test 暂停任务会记下暂停状态 ... ok
 test 运行时错误能透出仓储失败 ... ok
 test 重试任务会计上重试次数 ... ok
 test 非法转移不改变状态也不落库 ... ok
@@ -390,8 +390,8 @@ test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 [1m[92m     Running[0m tests/task_recovery.rs (target/debug/build/vp-task-runtime/a1aae64979798919/out/task_recovery-a1aae64979798919)
 
 running 12 tests
-test 完成的步骤之后从下一步继续 ... ok
 test 失败的步骤要重试 ... ok
+test 完成的步骤之后从下一步继续 ... ok
 test 已结束的任务不需要恢复 ... ok
 test 待执行的步骤从该步继续 ... ok
 test 执行中且有幂等键的步骤要重试 ... ok
@@ -400,8 +400,8 @@ test 扫描只找可恢复的任务 ... ok
 test 扫描只看当前数字人的任务 ... ok
 test 扫描给出每个任务的恢复决策 ... ok
 test 找不到当前步骤时退回最后一步 ... ok
-test 没有步骤时从当前步骤继续 ... ok
 test 跳过的步骤之后从下一步继续 ... ok
+test 没有步骤时从当前步骤继续 ... ok
 
 test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -409,7 +409,7 @@ test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 0 tests
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
 [1m[92m   Doc-tests[0m vp_agent_runtime
 
@@ -643,27 +643,27 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-TQAmhMk0.css  [39m[1m[2m 33.37 kB[22m[1m[22m[2m │ gzip:   5.42 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-BeYYaUIb.js   [39m[1m[2m407.18 kB[22m[1m[22m[2m │ gzip: 122.93 kB[22m
-[32m✓ built in 1.67s[39m
+[32m✓ built in 2.40s[39m
 [1m[92m   Compiling[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
 [1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
 [1m[92m   Compiling[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
 [1m[92m   Compiling[0m vp-persona-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-persona-runtime)
 [1m[92m   Compiling[0m vp-provider v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-provider)
 [1m[92m   Compiling[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
-[1m[92m   Compiling[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
 [1m[92m   Compiling[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
+[1m[92m   Compiling[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
 [1m[92m   Compiling[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
 [1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
 [1m[92m   Compiling[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
 [1m[92m   Compiling[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
 [1m[92m   Compiling[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
 [1m[92m   Compiling[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
-[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 04s
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 41s
        Built application at: /home/runner/work/v-people/v-people/target/release/v-people-desktop
         Info Patching /home/runner/work/v-people/v-people/target/release/v-people-desktop with bundle type information: deb
     Bundling v-people_0.1.0_amd64.deb (/home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb)
     Finished 1 bundle at:
-        /home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb (8.13 MiB)
+        /home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb (8.17 MiB)
 
 ```
 
@@ -697,7 +697,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-TQAmhMk0.css  [39m[1m[2m 33.37 kB[22m[1m[22m[2m │ gzip:   5.42 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-BeYYaUIb.js   [39m[1m[2m407.18 kB[22m[1m[22m[2m │ gzip: 122.93 kB[22m
-[32m✓ built in 2.41s[39m
+[32m✓ built in 1.49s[39m
 ```
 
 ## vitest.log
@@ -809,26 +809,26 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 348[2mms[22m[39m
- [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 13[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 8[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 205[2mms[22m[39m
+ [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m37 passed[39m[22m[90m (37)[39m
 [2m      Tests [22m [1m[32m408 passed[39m[22m[90m (408)[39m
-[2m   Start at [22m 14:01:39
-[2m   Duration [22m 57.23s[2m (transform 1.82s, setup 3.47s, import 5.93s, tests 25.58s, environment 16.58s)[22m
+[2m   Start at [22m 14:14:58
+[2m   Duration [22m 34.53s[2m (transform 1.46s, setup 1.99s, import 3.91s, tests 15.57s, environment 9.46s)[22m
 
 ```
 
 ## windows-test.log
 ```
 running 13 tests
-test 供应方详情只给非密信息 ... ok
 test 供应方配置能存能列 ... ok
+test 供应方详情只给非密信息 ... ok
 test 契约文件里的命令与注册的命令一一对应 ... ok
 test 供应方里混进密钥明文时保存被拒 ... ok
 test 实例目录清单齐活 ... ok
@@ -841,9 +841,9 @@ test 语义核验能显式打开 ... ok
 test 读不存在的供应方详情会报错 ... ok
 test 选用本地模型存成本地供应方的档案 ... ok
 
-test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.63s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.36s
 
-[1m[92m     Running[0m tests\setup_commands.rs (target\debug\build\v-people-desktop/7be649eab7555fbe\out\setup_commands-7be649eab7555fbe.exe)
+[1m[92m     Running[0m tests\setup_commands.rs (target\debug\build\v-people-desktop/e2b2eeae9c1fefd1\out\setup_commands-e2b2eeae9c1fefd1.exe)
 
 running 5 tests
 test 改名后状态里是新名字 ... ok
@@ -852,9 +852,9 @@ test 新实例要走向导 ... ok
 test 标完之后不再走向导 ... ok
 test 空名字改名会报错 ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.45s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.27s
 
-[1m[92m     Running[0m tests\skill_commands.rs (target\debug\build\v-people-desktop/53bbf503c9f351f4\out\skill_commands-53bbf503c9f351f4.exe)
+[1m[92m     Running[0m tests\skill_commands.rs (target\debug\build\v-people-desktop/131474e5c91622d2\out\skill_commands-131474e5c91622d2.exe)
 
 running 7 tests
 test 全新实例自带至少两个内置技能 ... ok
@@ -865,9 +865,9 @@ test 技能能列出来 ... ok
 test 技能能启停 ... ok
 test 用户改过的内置技能不会被下次启动覆盖 ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.52s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.49s
 
-[1m[92m     Running[0m tests\studio_commands.rs (target\debug\build\v-people-desktop/69de9b91ec0bc3f5\out\studio_commands-69de9b91ec0bc3f5.exe)
+[1m[92m     Running[0m tests\studio_commands.rs (target\debug\build\v-people-desktop/0a2d0c7afdfa41d2\out\studio_commands-0a2d0c7afdfa41d2.exe)
 
 running 21 tests
 test 产物溯源能追到模型人格知识与模板版本 ... ok
@@ -892,9 +892,9 @@ test 跑创作任务会走完多步骤并把产物落盘 ... ok
 test 身份资产能被列出来 ... ok
 test 音调超范围保存会报错 ... ok
 
-test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.88s
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.89s
 
-[1m[92m     Running[0m tests\task_commands.rs (target\debug\build\v-people-desktop/e07d14c84be3247c\out\task_commands-e07d14c84be3247c.exe)
+[1m[92m     Running[0m tests\task_commands.rs (target\debug\build\v-people-desktop/05424b3bf90a0714\out\task_commands-05424b3bf90a0714.exe)
 
 running 16 tests
 test 列出任务可以按状态过滤 ... ok
@@ -914,13 +914,13 @@ test 继续任务后回到排队状态 ... ok
 test 读不存在的任务详情会报错 ... ok
 test 重试任务后回到排队状态且重试次数加一 ... ok
 
-test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.87s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.41s
 
-[1m[92m     Running[0m tests\tool_commands.rs (target\debug\build\v-people-desktop/c958a1dabaabdc98\out\tool_commands-c958a1dabaabdc98.exe)
+[1m[92m     Running[0m tests\tool_commands.rs (target\debug\build\v-people-desktop/272e429cbe5918e9\out\tool_commands-272e429cbe5918e9.exe)
 
 running 18 tests
-test 写方法标出来要人点头 ... ok
 test 停用工具会记住 ... ok
+test 写方法标出来要人点头 ... ok
 test 启停不存在的工具会报错 ... ok
 test 密钥只存引用不存密钥本身 ... ok
 test 密钥填了密钥本身会报错 ... ok
@@ -938,7 +938,7 @@ test 配额只填一半会报错 ... ok
 test 配额设了会记住 ... ok
 test 首次启动就有内置工具 ... ok
 
-test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.16s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.69s
 
 [1m[92m   Doc-tests[0m v_people_desktop_lib
 
