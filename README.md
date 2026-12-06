@@ -374,7 +374,7 @@ V1.0 是否完成，以 `v-people-single-machine-architecture-v1.2.md` §13 的�
 | 完整备份、恢复和迁移 | 已完成 | `crates/vp-storage/src/backup.rs`（zip 备份包 + sha256 校验和 + 待恢复区 + 引用完整性检查）与 `migrate.rs`；恢复前查 schema 兼容性，迁移失败给出恢复路径 |
 | 自动化测试、安装说明和用户手册 | 已完成 | `docs/ui-debugging-guide.md` 覆盖环境准备、启动、打包与排障；`docs/user-guide.md` 覆盖安装、配置、使用、隐私、备份与故障排查，并**随应用打包**（顶栏「帮助」直接看） |
 | Linux 桌面安装包（deb） | 已完成 | CI 的打包任务真的打出 `.deb`（`.github/workflows/ci.yml` 的 `release` job，`npm run desktop:build -- --ci --bundles deb`），产物作为 artifact `desktop-bundle-linux` 上传，用 `if-no-files-found: error` 卡住「打不出来也算成功」 |
-| Windows 桌面安装包（NSIS） | **未完成** | 打包配置对它成立（`tauri.conf.json` 的 bundle targets 是 `all`，图标里有 `icon.ico`），但流水线里没有 Windows runner，产物一次都没打过 |
+| Windows 桌面安装包（NSIS） | **未完成** | 流水线里已经接上了（`ci.yml` 的 `release-windows` job，`npm run desktop:build -- --ci --bundles nsis`，产物作为 artifact `desktop-bundle-windows` 上传，用 `if-no-files-found: error` 卡住「打不出来也算成功」）；但**还没跑出来过一个真的 `.exe`**，所以先不勾——「任务写好了」不算证据 |
 
 ## 环境要求
 
@@ -410,7 +410,7 @@ MSVC 工具链）、前后端各自的调试手段，以及常见故障的排查
 
 ## 持续集成
 
-`.github/workflows/ci.yml` 在每次 push 到 `main` 与每个 PR 上跑六道检查：
+`.github/workflows/ci.yml` 在每次 push 到 `main` 与每个 PR 上跑七道检查：
 
 | 任务 | 内容 |
 |---|---|
@@ -419,20 +419,22 @@ MSVC 工具链）、前后端各自的调试手段，以及常见故障的排查
 | 文档一致性守卫 | `python tools/check-docs-consistency.py --cross` + 守卫脚本自己的测试 |
 | 静态检查 | `cargo clippy --workspace --all-targets --locked -- -D warnings`（门禁）+ `cargo fmt --all --check`（只报告，不拦截） |
 | 依赖审计 | `cargo audit` + `npm audit --audit-level=high` |
-| 桌面安装包打包 | `npm run desktop:build -- --ci --bundles deb`，产出 `.deb` 并上传 |
+| 桌面安装包打包（Linux） | `npm run desktop:build -- --ci --bundles deb`，产出 `.deb` 并上传 |
+| 桌面安装包打包（Windows） | `npm run desktop:build -- --ci --bundles nsis`，产出 NSIS `.exe` 并上传；这个 job 还在 Windows 上跑一遍桌面壳的用例（平台差异只有在本平台上跑才暴露） |
 
-Rust 相关的任务都跑在 Linux runner 上，必须先装 Tauri 2 的系统依赖
+Rust 相关的任务大部分跑在 Linux runner 上，必须先装 Tauri 2 的系统依赖
 （`libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev` 等），
-否则桌面壳 crate 编译不过。
+否则桌面壳 crate 编译不过。Windows 那道跑在 `windows-latest` 上，
+用 MSVC 工具链，runner 自带 WebView2 与链接器。
 
 打包任务用的是**真前端产物**：`tauri build` 会先跑 `npm run build`，
 再把产物嵌进二进制——这条链路以前一次都没在 CI 里跑过。
 
 每次运行的结论与日志尾部会写到 `ci/status` 分支的 `ci-status.md`，
-不打开 GitHub 网页也能看到六道检查各自的结果。
+不打开 GitHub 网页也能看到七道检查各自的结果。
 
 流水线的完整说明——每个 job 跑什么、当前覆盖规模、结果怎么回写到 `ci/status`
-分支、以及已知缺口（release 只出 Linux 的包、只跑 Linux、rustfmt 还没设门禁等）——
+分支、以及已知缺口（安装包没签名、Rust 全量测试仍只跑 Linux、rustfmt 还没设门禁等）——
 见 [`docs/ci.md`](docs/ci.md)。
 
 ## 本机数据目录

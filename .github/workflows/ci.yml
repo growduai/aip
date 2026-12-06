@@ -383,11 +383,105 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  # Windows 也要真的打出安装包。
+  #
+  # **为什么单独一个 job 而不是矩阵**：矩阵里 Linux 与 Windows 的
+  # 依赖、bundle 类型、产物路径全都不一样，用 `include` 塞进去
+  # 反而难读；而且 Windows 这一段还要多跑一遍桌面壳的用例
+  # （Linux 上的绿不代表 Windows 上的绿）。
+  #
+  # **为什么在 Windows 上也跑桌面壳的用例**：那 227 个用例里有路径、
+  # 权限与进程相关的断言，平台差异只有在本平台上跑才暴露。
+  release-windows:
+    name: 桌面安装包打包（Windows）
+    runs-on: windows-latest
+    timeout-minutes: 90
+    outputs:
+      bundle: ${{ steps.bundle.outcome }}
+      test: ${{ steps.test.outcome }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Rust 工具链
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: 缓存 Rust 构建产物
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          cache-on-failure: true
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      # 锁文件必须跟清单对得上，否则 --locked 会在这里就报错。
+      - name: 校验锁文件与清单一致
+        shell: bash
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
+      - name: 安装前端依赖
+        working-directory: apps/desktop
+        run: npm ci
+
+      # tauri 的 generate_context! 会把前端产物嵌进去。
+      # 先放一个占位目录，保证全新检出时也能编译通过
+      # （打包那一步会把它换成真的前端产物）。
+      - name: 准备前端资源占位目录
+        shell: bash
+        run: |
+          mkdir -p apps/desktop/dist
+          printf '<!doctype html><title>placeholder</title>' > apps/desktop/dist/index.html
+
+      - name: 打包桌面安装包
+        id: bundle
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run desktop:build -- --ci --bundles nsis 2>&1 | tee tauri-build-windows.log
+
+      - name: 上传安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-bundle-windows
+          path: |
+            target/release/bundle/nsis/*.exe
+            apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      # 用例放在上传之后：安装包是交付物，先落袋。
+      # 用例红照样让这一步红、结论照样进报告——但产物已经交出去了。
+      - name: 桌面壳的用例在 Windows 上跑一遍
+        id: test
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test -p v-people-desktop --locked 2>&1 | tee windows-test.log
+
+      - name: 上传打包日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-log
+          path: |
+            apps/desktop/tauri-build-windows.log
+            windows-test.log
+          if-no-files-found: warn
+          retention-days: 7
+
   # 把本次运行各项检查的结论与日志尾部写回仓库的 ci/status 分支。
   # 这样不看 GitHub 网页也能读到流水线结果，也方便事后复盘。
   report:
     name: 流水线结果汇总
-    needs: [rust, frontend, docs, lint, audit, release]
+    needs: [rust, frontend, docs, lint, audit, release, release-windows]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -446,6 +540,9 @@ jobs:
           AUDIT_NPM: ${{ needs.audit.outputs.npm }}
           RELEASE_RESULT: ${{ needs.release.result }}
           RELEASE_BUNDLE: ${{ needs.release.outputs.bundle }}
+          RELEASE_WINDOWS_RESULT: ${{ needs.release-windows.result }}
+          RELEASE_WINDOWS_BUNDLE: ${{ needs.release-windows.outputs.bundle }}
+          RELEASE_WINDOWS_TEST: ${{ needs.release-windows.outputs.test }}
         run: |
           # grep -c 没有匹配时会打印 0 并且退出码非零，所以要吃掉退出码，
           # 不然 "|| echo 0" 会多打一行，把表格撑坏。
@@ -465,7 +562,8 @@ jobs:
             echo "| 文档一致性守卫 | ${DOCS_RESULT} | guard = ${DOCS_GUARD:-n/a} / guard tests = ${DOCS_GUARD_TESTS:-n/a} |"
             echo "| 静态检查 | ${LINT_RESULT} | clippy = ${LINT_CLIPPY:-n/a} / rustfmt = ${LINT_FMT:-n/a}（差异 ${FMT_DIFF} 处，只报告不拦截） |"
             echo "| 依赖审计 | ${AUDIT_RESULT} | cargo audit = ${AUDIT_CARGO:-n/a} / npm audit = ${AUDIT_NPM:-n/a} |"
-            echo "| 桌面安装包打包 | ${RELEASE_RESULT} | tauri build = ${RELEASE_BUNDLE:-n/a} |"
+            echo "| 桌面安装包打包（Linux） | ${RELEASE_RESULT} | tauri build = ${RELEASE_BUNDLE:-n/a} |"
+            echo "| 桌面安装包打包（Windows） | ${RELEASE_WINDOWS_RESULT} | tauri build = ${RELEASE_WINDOWS_BUNDLE:-n/a} / 桌面壳用例 = ${RELEASE_WINDOWS_TEST:-n/a} |"
             echo
           } > ci-status.md
           if [ -d bundles ]; then

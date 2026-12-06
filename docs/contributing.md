@@ -275,9 +275,9 @@ git status --short   # 应当没有输出
 
 ## 6.1 上游 CI
 
-推上去之后，CI 会跑六道检查：Rust 测试 / 前端 typecheck+vitest+build /
-文档守卫 + 守卫的测试 / 静态检查 / 依赖审计 / 桌面安装包打包，
-外加一道结果汇总。结果记在 `ci/status` 分支的 `ci-status.md`：
+推上去之后，CI 会跑七道检查：Rust 测试 / 前端 typecheck+vitest+build /
+文档守卫 + 守卫的测试 / 静态检查 / 依赖审计 / 桌面安装包打包（Linux）/
+桌面安装包打包（Windows），外加一道结果汇总。结果记在 `ci/status` 分支的 `ci-status.md`：
 
 ```bash
 git fetch origin 'refs/heads/ci/status:refs/remotes/origin/ci/status'

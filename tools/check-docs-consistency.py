@@ -1043,7 +1043,10 @@ def check_source_encoding(root: Path, rep: Report) -> None:
 # 清单不是许愿池：勾上的项，代码里必须找得到对应的东西。
 # 全靠人记，迟早会记错——所以每项都挂一个代码标记，守卫逐条查。
 交付清单: list[tuple[str, list[tuple[str, str]]]] = [
-    ("Windows 桌面安装包（NSIS）", []),
+    ("Windows 桌面安装包（NSIS）", [
+        (".github/workflows/ci.yml", "--bundles nsis"),
+        (".github/workflows/ci.yml", "desktop-bundle-windows"),
+    ]),
     ("Linux 桌面安装包（deb）", [
         (".github/workflows/ci.yml", "--bundles deb"),
         (".github/workflows/ci.yml", "desktop-bundle-linux"),
@@ -8362,13 +8365,14 @@ def check_platform_target_contract(root: Path, files: dict[str, str], rep: Repor
     清单里写着两个平台、手册里教人从 macOS 装、CI 里只打 Linux 的包。
     界面上说的每个状态都得有后台依据，文档也是（`AGENTS.md` §9.1）。
 
-    盯七件事：
+    盯四件事：
     - **清单里有两条**：Windows（NSIS）与 Linux（deb），macOS 那条没了。
     - **规范说的是同一件事**：`ui.md` 的目标平台、`kernel.md` §13.7、
       `README.md` 的边界、`AGENTS.md` 的里程碑表。
     - **手册教的是装得上的那套**：平台行、数据目录的三个路径、
       安装包从哪儿来。
-    - **CI 打的是那两个包**：runner 与 bundle 类型对得上，产物真的上传。
+    - **CI 打的是那两个包**：runner 与 bundle 类型对得上，产物真的上传，
+      没打出来就算失败。
     """
     print("\n[92] 目标平台：Windows 与 Linux")
 
@@ -8472,11 +8476,81 @@ def check_platform_target_contract(root: Path, files: dict[str, str], rep: Repor
         "文档: docs/ci.md 写明目标平台",
         "流水线说明得说清这一轮打的是哪两个平台的包",
     )
+    rep.check(
+        "release-windows" in ci文档,
+        "文档: docs/ci.md 写明了 Windows 那个打包任务",
+        "流水线里多了一个 job，说明文档没跟上——"
+        "下一个人会以为 Windows 的包还是没人打",
+    )
 
-    # —— CI 那半截跟 Windows 打包任务同一个提交落地 ——
+    # —— CI：流水线里打的是那两个包 ——
     #
-    # 「规范 + 守卫 + 实现，同批落地」：判据先写、任务后上，
-    # 中间那棵树上的守卫会一直红——每条提交都得自己绿。
+    # 这一段跟 Windows 打包任务同一个提交落地：判据先写、任务后上，
+    # 中间那棵树上的守卫会一直红——仓库的规矩是每条提交都得自己绿。
+    工作流路径 = root / ".github" / "workflows" / "ci.yml"
+    if not 工作流路径.exists():
+        rep.check(False, "CI: 有流水线定义文件", ".github/workflows/ci.yml 不在")
+        return
+    工作流 = 工作流路径.read_text(encoding="utf-8")
+    windows块 = 取_ci_作业块(工作流, "release-windows")
+    linux块 = 取_ci_作业块(工作流, "release")
+    rep.check(
+        "runs-on: windows-latest" in windows块,
+        "CI: 流水线里有 Windows runner",
+        "目标平台是 Windows 与 Linux，流水线里却没有 Windows runner——"
+        "那个平台的安装包永远打不出来",
+    )
+    # 只看**命令行**，不看注释——注释里提一句「Windows」不算真有这个 job。
+    windows命令行 = [
+        行.strip() for 行 in windows块.splitlines()
+        if 行.strip() and not 行.strip().startswith("#")
+    ]
+    rep.check(
+        any("--bundles nsis" in 行 for 行 in windows命令行),
+        "CI: Windows 的打包命令真的写了 nsis",
+        "目标平台有 Windows，打包命令却只有 deb",
+    )
+    rep.check(
+        any("desktop-bundle-windows" in 行 for 行 in windows命令行),
+        "CI: Windows 的安装包作为 artifact 上传",
+        "打出来不交出去，等于没打",
+    )
+    rep.check(
+        any("if-no-files-found: error" in 行 for 行 in windows命令行),
+        "CI: Windows 没打出来就算失败",
+        "上传清单里没卡这一条，「没打出包」也会算成功",
+    )
+    rep.check(
+        any("--bundles deb" in 行 for 行 in [
+            行.strip() for 行 in linux块.splitlines()
+            if 行.strip() and not 行.strip().startswith("#")
+        ]),
+        "CI: Linux 的打包命令真的写了 deb",
+        "Linux 那一路不能因为加了 Windows 就没了",
+    )
+
+
+def 取_ci_作业块(工作流: str, 作业名: str) -> str:
+    """截出 yml 里某个 job 的正文（按缩进取）。
+
+    **为什么要按 job 取块**：全文搜 `if-no-files-found: error` 会命中
+    Linux 那个 job——判据得落在**这一份**作业里，
+    否则改错了地方照样绿（`AGENTS.md` §5.2 记的坑）。
+    """
+    行们 = 工作流.splitlines()
+    起 = -1
+    for 序, 行 in enumerate(行们):
+        if 行.strip() == f"{作业名}:" and 行.startswith("  "):
+            起 = 序
+            break
+    if 起 < 0:
+        return ""
+    正文: list[str] = []
+    for 行 in 行们[起 + 1 :]:
+        if 行.strip() and not 行.startswith("    "):
+            break
+        正文.append(行)
+    return "\n".join(正文)
 
 
 if __name__ == "__main__":

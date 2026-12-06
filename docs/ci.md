@@ -21,20 +21,21 @@
 
 **环境变量**：全流程 `CARGO_TERM_COLOR=always`、`RUST_BACKTRACE=1`。
 
-## 七个 job
+## 八个 job
 
 ```
 push / PR → main
-   ├─ rust      Rust 测试                 ~2 min
-   ├─ frontend  前端类型检查与测试        ~1 min
-   ├─ docs      文档一致性守卫            ~7 s
-   ├─ lint      clippy 门禁 + rustfmt 报告 ~5 min
-   ├─ audit     依赖漏洞审计              ~1 min
-   ├─ release   桌面安装包打包            ~10 min
-   └─ report    流水线结果汇总（等前六个跑完，无论成败）
+   ├─ rust             Rust 测试                       ~2 min
+   ├─ frontend         前端类型检查与测试              ~1 min
+   ├─ docs             文档一致性守卫                  ~7 s
+   ├─ lint             clippy 门禁 + rustfmt 报告       ~5 min
+   ├─ audit            依赖漏洞审计                    ~1 min
+   ├─ release          桌面安装包打包（Linux）          ~10 min
+   ├─ release-windows  桌面安装包打包（Windows）        ~20 min
+   └─ report           流水线结果汇总（等前七个跑完，无论成败）
 ```
 
-六个检查互相独立，可以并行；`report` 等它们全跑完再汇总。
+七个检查互相独立，可以并行；`report` 等它们全跑完再汇总。
 
 ### rust —— Rust 测试
 
@@ -174,12 +175,42 @@ push / PR → main
 > Windows 的安装包还没在 CI 里产出过，README 验收表里「Windows 桌面安装包（NSIS）」
 > 仍然是**未完成**；macOS 不在本轮范围。
 
+### release-windows —— 桌面安装包打包（Windows）
+
+- runner：`windows-latest`，超时 90 分钟。
+- 工具链：`stable`（MSVC 主机工具链，runner 自带 Build Tools）、
+  Node.js 22（npm 缓存照旧）。Windows 不装 apt 那套系统依赖——
+  WebView2 与 MSVC 链接器 runner 上已经有了。
+- **锁文件校验**：`cargo metadata --locked`（跟 Linux 那一路一样，
+  `tauri build` 自己跑 cargo，不接受 `--locked`）。
+- **前端资源占位目录**：跟 `rust` job 一样先放一个占位 `dist/index.html`——
+  这一步是给桌面壳的用例用的，release 构建下 `generate_context!`
+  会把前端产物嵌进去。
+- **桌面壳的用例在 Windows 上跑一遍**（`cargo test -p v-people-desktop`）：
+  那 227 个用例里有路径、权限与进程相关的断言，**Linux 上的绿不代表
+  Windows 上的绿**——平台差异只有在本平台上跑才暴露。
+  仓库其余 13 个 crate 的用例仍只在 Linux 上跑（见「已知缺口」第 2 条）。
+- **打包**：`npm run desktop:build -- --ci --bundles nsis`，
+  产物在 `target/release/bundle/nsis/*.exe`（工作区在仓库根时）
+  或 `apps/desktop/src-tauri/target/release/bundle/nsis/*.exe`，
+  两个路径都写进上传清单。artifact 名 `desktop-bundle-windows`，
+  保留 14 天，上传用 `if-no-files-found: error`——
+  **没打出安装包就当失败**，不会悄悄放过。
+- 打包日志与用例日志一起上传（artifact 名 `release-windows-log`）。
+
+> **为什么单独一个 job 而不是矩阵**：矩阵里 Linux 与 Windows 的依赖、
+> bundle 类型、产物路径全都不一样，用 `include` 塞进矩阵反而难读；
+> 而且 Windows 这一段还要多跑一遍桌面壳的用例，那不是「同一件事的两种平台」。
+>
+> **NSIS 从哪儿来**：Tauri 打包时自己下载（`tauri` 的 bundler 会拉
+> NSIS 工具链），runner 上不用预装。
+
 ### report —— 流水线结果汇总
 
-- `needs: [rust, frontend, docs, lint, audit, release]`，`if: always()`：
-  前六个无论成败都跑。
+- `needs: [rust, frontend, docs, lint, audit, release, release-windows]`，
+  `if: always()`：前七个无论成败都跑。
 - `continue-on-error: true`：汇总本身出问题不拖累流水线结论。
-- 流程：下载六个 job 的日志 → 切到 `ci/status` 分支 → 生成 `ci-status.md` → 提交推送。
+- 流程：下载各 job 的日志 → 切到 `ci/status` 分支 → 生成 `ci-status.md` → 提交推送。
 - `ci-status.md` 里有一张结论表（任务 / 结论 / 关键步骤），
   后面是安装包清单（如果有）和各日志尾部 120 行。
 
@@ -226,21 +257,25 @@ cd apps/desktop && npm audit --registry=https://registry.npmjs.org --audit-level
 # 文档：CI 的 docs job
 python3 tools/check-docs-consistency.py --cross
 
-# 桌面安装包（CI 的 release job）
+# 桌面安装包（CI 的 release job，Linux）
 cd apps/desktop
 npm run desktop:build -- --ci --bundles deb
+
+# 桌面安装包（CI 的 release-windows job，Windows）
+cd apps/desktop
+npm run desktop:build -- --ci --bundles nsis
 ```
 
 ## 已知缺口
 
 按严重程度排：
 
-1. **release 只出 Linux 的 `.deb`。** 本轮的目标平台是 Windows 与 Linux，
-   Windows 的安装包还没在 CI 里构建过。签名（Windows 的 Authenticode）需要证书，
-   仓库里放不了，这部分得在 CI 之外解决——但不签名也能装，只是系统会告警。
-2. **只跑 ubuntu-latest。** 这是个 Tauri 桌面应用，主力用户在 Windows 上，
-   但流水线里没有任何 Windows / macOS 矩阵。前端测试跑在 jsdom 上，碰不到真实
-   WebView 的差异。
+1. **安装包没有签名。** Windows 的 Authenticode 签名要证书，仓库里放不了——
+   不签名也能装，只是系统会弹一句「未知发布者」。macOS 的公证同样要证书，
+   而 macOS 已经不在本轮范围了。
+2. **Rust 全量测试仍只跑 ubuntu-latest。** 桌面壳的用例在 Windows 上也跑
+   （`release-windows` job），但其余 13 个 crate 的用例只有 Linux 一份。
+   前端测试跑在 jsdom 上，碰不到真实 WebView 的差异。
 3. **rustfmt 没有门禁。** 仓库当前写法与 rustfmt 有 1085 处出入（CI 实测），lint job 只报告不拦截。
    这些出入大多是**中文标识符的排序**（rustfmt 想把 CJK 排到 ASCII 前面，
    仓库的写法是 ASCII 在前、CJK 在后）与**手工换行**——不是笔误，

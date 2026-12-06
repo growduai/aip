@@ -605,9 +605,14 @@ V1.0 是否完成，以以下实际软件产物为准：
 > 把交付压在「要证书才能出包」的那条路上，等于把交付押在一件本轮做不了的事上。
 >
 > 因此清单里有两条：Windows 桌面安装包（NSIS）与 Linux 桌面安装包（deb）。
-> 两条都由 CI 真的打出来（`.github/workflows/ci.yml` 的打包任务），
-> 打包配置在 `apps/desktop/src-tauri/tauri.conf.json` 的 bundle targets，
+> 两条都由 CI 打出来（`.github/workflows/ci.yml` 的两个打包任务：
+> `release` 与 `release-windows`），打包配置在
+> `apps/desktop/src-tauri/tauri.conf.json` 的 bundle targets，
 > 打包与签名的说明在 `docs/ui-debugging-guide.md` §3.3。
+>
+> **清单项按证据勾**：Linux 的 `.deb` 每次流水线都真打出来，勾上了；
+> Windows 的 NSIS 包在流水线里接上了（`release-windows` job），
+> 但要等它真的产出过一个 `.exe` 才勾——「任务写好了」不算证据。
 >
 > **签名仍然是欠着的**：Windows 的 Authenticode 签名同样要证书，
 > 仓库里放不了——所以清单里认的是「打出安装包」，不是「打出已签名的安装包」。

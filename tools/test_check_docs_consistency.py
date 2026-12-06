@@ -1514,6 +1514,7 @@ class 目标平台(守卫夹具):
             "docs/user-guide.md",
             "docs/ui-debugging-guide.md",
             "docs/ci.md",
+            ".github/workflows/ci.yml",
         ):
             路径 = self.根 / 相对
             路径.parent.mkdir(parents=True, exist_ok=True)
@@ -1597,6 +1598,52 @@ class 目标平台(守卫夹具):
         报告, 输出 = self.跑这一组()
         self.assertTrue(报告.failures, "README 验收表少了一行，守卫必须报红")
 
+
+    def test_流水线没有Windows_runner会红(self) -> None:
+        self.造仓库()
+        self.改(
+            ".github/workflows/ci.yml",
+            "    runs-on: windows-latest",
+            "    runs-on: ubuntu-latest",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "Windows runner 没了，守卫必须报红")
+        self.assertIn("Windows", 输出, "报红时要说清是 Windows 那道")
+
+    def test_打包命令只有deb会红(self) -> None:
+        self.造仓库()
+        self.改(
+            ".github/workflows/ci.yml",
+            "npm run desktop:build -- --ci --bundles nsis",
+            "npm run desktop:build -- --ci --bundles deb",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "Windows 的打包命令写成 deb 了，守卫必须报红")
+
+    def test_产物没上传会红(self) -> None:
+        self.造仓库()
+        self.改(
+            ".github/workflows/ci.yml",
+            "          name: desktop-bundle-windows",
+            "          name: windows-bundle",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "产物没上传，守卫必须报红")
+
+    def test_没打出来也算成功会红(self) -> None:
+        self.造仓库()
+        路径 = self.根 / ".github" / "workflows" / "ci.yml"
+        内容 = 路径.read_text(encoding="utf-8")
+        # 只改 Windows 那一份的：Linux 那份本来就该留着 error。
+        起 = 内容.find("  release-windows:")
+        止 = 内容.find("  # 把本次运行各项检查的结论")
+        块 = 内容[起:止]
+        路径.write_text(
+            内容[:起] + 块.replace("if-no-files-found: error", "if-no-files-found: warn") + 内容[止:],
+            encoding="utf-8",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "「没打出来也算成功」，守卫必须报红")
 
 class 元测试(unittest.TestCase):
     """最后一道：守卫在本仓上必须真的绿。

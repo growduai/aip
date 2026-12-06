@@ -317,10 +317,10 @@ git fetch origin 'refs/heads/ci/status:refs/remotes/origin/ci/status'
 git show origin/ci/status:ci-status.md | head -13
 ```
 
-CI 跑六道检查：Rust 测试 / 前端 typecheck+vitest+build /
+CI 跑七道检查：Rust 测试 / 前端 typecheck+vitest+build /
 文档守卫 + 守卫自己的测试 /
 **静态检查（clippy 门禁 + rustfmt 报告）** / **依赖审计** /
-**桌面安装包打包（Linux 的 .deb）**。
+**桌面安装包打包（Linux 的 .deb）** / **桌面安装包打包（Windows 的 NSIS .exe）**。
 
 **clippy 进了 CI 当门禁**（`-D warnings`），跟本地跑的是同一个工具链
 （`stable`）——本地过了它才可能过。每道 job 跑什么、覆盖多大、
