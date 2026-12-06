@@ -8747,12 +8747,19 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     改了退出码、换了参数名，仓里的假通道与假引擎仓一律照旧绿——
     平台这边什么都不会红，等用户装完应用才发现那条流水线跑不通。
 
-    盯四件事：
-    - **规范说了要核**：§2.12.6 写着那四条用例与「流水线里不许跳过」。
-    - **用例真的在**：测试文件在，四条用例在，跑的是真引擎的入口
+    盯五件事：
+    - **规范说了要核**：§2.12.6 写着那五条用例与「流水线里不许跳过」。
+    - **用例真的在**：测试文件在，五条用例在，跑的是真引擎的入口
       （`validate-tree.py` / `build-content-units.py` / `doctor.py` / `pyv.cli`）。
-    - **版本钉住了**：三个仓各一个提交号，一个都不少。
-    - **三处说的是同一个号**：代码里的常量、`kernel.md` 的表、
+    - **用例走的是平台自己那条路**：图文编译走 `图文编译通道`、
+      身份体检走 `身份导出器`、aiv 那两步走 `aiv流水线` / `派生参数` /
+      `体检参数` / `aiv环境`——手搓一遍 argv 的话，
+      通道把参数拼错了用例照样绿。
+    - **aiv 的 CLI 形状只有一处**：`aiv.rs` 里那些参数函数是唯一出处，
+      通道与契约用例都从这里取。两处各拼一遍，改了一处另一处还在，
+      缝就断在两处之间。
+    - **版本钉住了**：三个仓各一个提交号，一个都不少；
+      **三处说的是同一个号**：代码里的常量、`kernel.md` 的表、
       流水线里 `git checkout` 的那个号。三处不一致，
       就有一处拿着没核对过的号当标准——那正是本节要防的事。
     """
@@ -8771,12 +8778,13 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aid能把母稿树编成内容单元",
         "aim的体检认平台导出的契约",
         "aiv能从骨架派生出口播稿",
+        "aiv能体检平台派生的口播稿",
     )
     for 名 in 用例名:
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "四条缝各有一条用例——少一条就有一条缝没人核",
+            "五条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -8807,7 +8815,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
             f"代码: 用例文件里有「{名}」这条用例",
             "规范里写的用例在代码里没有——文档说了不算",
         )
-    for 入口 in ("validate-tree.py", "build-content-units.py", "doctor.py", "pyv.cli"):
+    for 入口 in ("validate-tree.py", "build-content-units.py", "doctor.py"):
         rep.check(
             入口 in 用例,
             f"代码: 用例真的调了引擎的 {入口}",
@@ -8817,7 +8825,14 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     # **用例跑的是平台的通道，不是手搓的 argv**：
     # 手搓一遍的话，通道把参数拼错了这个用例照样绿——
     # 缝断在通道里，测不出来。
-    for 平台路径 in ("图文编译通道", "身份导出器"):
+    for 平台路径 in (
+        "图文编译通道",
+        "身份导出器",
+        "aiv流水线",
+        "派生参数",
+        "体检参数",
+        "aiv环境",
+    ):
         rep.check(
             平台路径 in 用例,
             f"代码: 用例走的是平台自己的 {平台路径}",
@@ -8839,6 +8854,55 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
             入口 in 内容,
             f"代码: {相对} 真的调了引擎的 {入口}",
             "平台那条路上没有这个入口——用例跑通了，用户那条路照样断",
+        )
+
+    # —— aiv 的 CLI 形状只有一处 ——
+    # **两处各拼一遍的后果**：改了一处另一处还在，
+    # 缝就断在两处之间——用例跑通了，用户那条路照样断。
+    aiv相对 = "crates/vp-application/src/services/channels/aiv.rs"
+    aiv路径 = root / aiv相对
+    aiv内容 = aiv路径.read_text(encoding="utf-8") if aiv路径.exists() else ""
+    for 函数 in (
+        "pub fn aiv环境",
+        "pub fn aiv流水线",
+        "pub fn 派生参数",
+        "pub fn 体检参数",
+        "pub fn 对齐参数",
+        "pub fn 渲染参数",
+        "pub fn 合成参数",
+    ):
+        rep.check(
+            函数 in aiv内容,
+            f"代码: {aiv相对} 里定义了 {函数}",
+            "aiv 的 CLI 形状要有唯一出处——散着拼迟早拼出两套",
+        )
+    rep.check(
+        "pyv.cli" in aiv内容,
+        f"代码: {aiv相对} 里有 aiv 的真实入口",
+        "参数函数在，但里面不是 pyv.cli——拼出来的形状对不上真引擎",
+    )
+    # **通道自己也得走那些函数**：定义了不用等于没有。
+    通道调用 = {
+        "派生参数": "&派生参数(",
+        "体检参数": "&体检参数(",
+        "对齐参数": "&对齐参数(",
+        "渲染参数": "&渲染参数(",
+        "合成参数": "&合成参数(",
+        "aiv流水线": "aiv流水线(&",
+        "aiv环境": "aiv环境(&",
+    }
+    for 函数, 样子 in 通道调用.items():
+        rep.check(
+            样子 in aiv内容,
+            f"代码: 成片通道调的是 {函数}",
+            "通道里手搓了一份 argv——用例核的是那些函数，核不到通道",
+        )
+    # 规范里也得写明「形状只有一处」，否则守卫盯的是没写下来的事。
+    for 形状 in ("aiv流水线", "派生参数", "体检参数", "aiv环境"):
+        rep.check(
+            形状 in 正文,
+            f"规范: §2.12.6 写了 {形状}",
+            "CLI 形状只有一处这件事是领域口径，得写进领域 SSOT",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON", "VP_ENGINE_CONTRACT"):
         rep.check(

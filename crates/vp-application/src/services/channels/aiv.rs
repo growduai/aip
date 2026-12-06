@@ -64,6 +64,108 @@ pub fn aiv环境(作品目录: &Path) -> Vec<(&'static str, PathBuf)> {
     ]
 }
 
+/// aiv 的流水线目录：`<aiv仓>/video/pipeline`。
+///
+/// **工作目录一律是它**：`python -m pyv.cli` 要那个 cwd
+/// （`pyv` 包在那儿），而且 `pyv/__init__.py` 会自己把契约层挂进 `sys.path`。
+///
+/// **参数形状是缝的一部分**（`kernel.md` §2.12.6）：工作目录写错、
+/// 模块名改了，平台这边什么都不会红——所以收在这里，
+/// 跨仓契约用例也调它。
+pub fn aiv流水线(aiv仓: &Path) -> PathBuf {
+    aiv仓.join("video").join("pipeline")
+}
+
+/// 派生口播稿与视觉契约的子命令参数。
+///
+/// **收在这里是为了只有一处形状**：平台那条路与跨仓契约用例
+/// 调的是同一份参数——aiv 改了参数名，本仓就红。
+pub fn 派生参数(骨架路径: &Path, 档位: &str, 档位目录: &Path) -> Vec<String> {
+    vec![
+        "-m".to_string(),
+        "pyv.cli".to_string(),
+        "derive".to_string(),
+        "--skeleton".to_string(),
+        骨架路径.to_string_lossy().into_owned(),
+        "--tier".to_string(),
+        档位.to_string(),
+        "--out".to_string(),
+        档位目录.to_string_lossy().into_owned(),
+    ]
+}
+
+/// 人格体检的子命令参数。
+///
+/// **ERROR 行在 stdout 上**：查退出码时 stdout 与 stderr 都要带。
+pub fn 体检参数(口播稿路径: &Path) -> Vec<String> {
+    vec![
+        "-m".to_string(),
+        "pyv.cli".to_string(),
+        "persona".to_string(),
+        "check".to_string(),
+        "--script".to_string(),
+        口播稿路径.to_string_lossy().into_owned(),
+    ]
+}
+
+/// 对齐分镜的子命令参数：音频 + 口播稿 → 分镜。
+pub fn 对齐参数(
+    音频路径: &Path,
+    口播稿路径: &Path,
+    分镜路径: &Path,
+    分镜契约路径: &Path,
+) -> Vec<String> {
+    vec![
+        "-m".to_string(),
+        "pyv.cli".to_string(),
+        "align".to_string(),
+        "--audio".to_string(),
+        音频路径.to_string_lossy().into_owned(),
+        "--script".to_string(),
+        口播稿路径.to_string_lossy().into_owned(),
+        "--out".to_string(),
+        分镜路径.to_string_lossy().into_owned(),
+        "--scenes".to_string(),
+        分镜契约路径.to_string_lossy().into_owned(),
+    ]
+}
+
+/// 渲染片段的子命令参数。
+///
+/// **有立绘才传 `--character`**：aiv 遇到不存在的素材会退出码 1，
+/// 整条片子就出不来（`立绘贴片` 说了算）。
+pub fn 渲染参数(分镜路径: &Path, 片段目录: &Path, 贴片: Option<&Path>) -> Vec<String> {
+    let mut 参数 = vec![
+        "-m".to_string(),
+        "pyv.cli".to_string(),
+        "render".to_string(),
+        "--storyboard".to_string(),
+        分镜路径.to_string_lossy().into_owned(),
+        "--out".to_string(),
+        片段目录.to_string_lossy().into_owned(),
+    ];
+    if let Some(贴片) = 贴片 {
+        参数.push("--character".to_string());
+        参数.push(贴片.to_string_lossy().into_owned());
+    }
+    参数
+}
+
+/// 合成的子命令参数：分镜 + 片段 → 片子。
+pub fn 合成参数(分镜路径: &Path, 片段目录: &Path, 片子路径: &Path) -> Vec<String> {
+    vec![
+        "-m".to_string(),
+        "pyv.cli".to_string(),
+        "compose".to_string(),
+        "--storyboard".to_string(),
+        分镜路径.to_string_lossy().into_owned(),
+        "--build".to_string(),
+        片段目录.to_string_lossy().into_owned(),
+        "--out".to_string(),
+        片子路径.to_string_lossy().into_owned(),
+    ]
+}
+
 /// 立绘贴片：素材在就传 `--character`，不在就不传。
 ///
 /// **不能瞎传**：aiv 的 `render --character` 遇到不存在的文件会**退出码 1**，
@@ -250,7 +352,7 @@ impl 执行通道 for 成片通道 {
         })?;
 
         // 七、跑 aiv 的子命令链。
-        let 流水线 = self.引擎.aiv.join("video").join("pipeline");
+        let 流水线 = aiv流水线(&self.引擎.aiv);
         let 环境 = aiv环境(&self.作品目录);
         let 借用: Vec<(&str, &Path)> = 环境.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
 
@@ -258,17 +360,7 @@ impl 执行通道 for 成片通道 {
         let 派生 = 跑aiv(
             &self.引擎.解释器,
             &流水线,
-            &[
-                "-m",
-                "pyv.cli",
-                "derive",
-                "--skeleton",
-                &骨架路径.to_string_lossy(),
-                "--tier",
-                &期.档位,
-                "--out",
-                &档位目录.to_string_lossy(),
-            ],
+            &派生参数(&骨架路径, &期.档位, &档位目录),
             &借用,
         )?;
         查退出码(&派生, "派生口播稿")?;
@@ -281,14 +373,7 @@ impl 执行通道 for 成片通道 {
         let 体检 = 跑aiv(
             &self.引擎.解释器,
             &流水线,
-            &[
-                "-m",
-                "pyv.cli",
-                "persona",
-                "check",
-                "--script",
-                &口播稿路径.to_string_lossy(),
-            ],
+            &体检参数(&口播稿路径),
             &借用,
         )?;
         查退出码(&体检, "人格体检")?;
@@ -308,19 +393,7 @@ impl 执行通道 for 成片通道 {
         let 对齐 = 跑aiv(
             &self.引擎.解释器,
             &流水线,
-            &[
-                "-m",
-                "pyv.cli",
-                "align",
-                "--audio",
-                &配音路径.to_string_lossy(),
-                "--script",
-                &口播稿路径.to_string_lossy(),
-                "--out",
-                &分镜路径.to_string_lossy(),
-                "--scenes",
-                &分镜契约路径.to_string_lossy(),
-            ],
+            &对齐参数(&配音路径, &口播稿路径, &分镜路径, &分镜契约路径),
             &借用,
         )?;
         查退出码(&对齐, "对齐分镜")?;
@@ -329,21 +402,12 @@ impl 执行通道 for 成片通道 {
         //     aiv 遇到不存在的素材会退出码 1，整条片子就出不来。
         let (贴片, 有贴片, 说明) = 立绘贴片(&self.作品目录);
         let 片段目录 = 档位目录.join("build");
-        let mut 渲染参数 = vec![
-            "-m".to_string(),
-            "pyv.cli".to_string(),
-            "render".to_string(),
-            "--storyboard".to_string(),
-            分镜路径.to_string_lossy().into_owned(),
-            "--out".to_string(),
-            片段目录.to_string_lossy().into_owned(),
-        ];
-        if let Some(贴片) = 贴片 {
-            渲染参数.push("--character".to_string());
-            渲染参数.push(贴片.to_string_lossy().into_owned());
-        }
-        let 渲染引用: Vec<&str> = 渲染参数.iter().map(|项| 项.as_str()).collect();
-        let 渲染 = 跑aiv(&self.引擎.解释器, &流水线, &渲染引用, &借用)?;
+        let 渲染 = 跑aiv(
+            &self.引擎.解释器,
+            &流水线,
+            &渲染参数(&分镜路径, &片段目录, 贴片.as_deref()),
+            &借用,
+        )?;
         查退出码(&渲染, "渲染片段")?;
 
         // 5.6 合成。
@@ -351,17 +415,7 @@ impl 执行通道 for 成片通道 {
         let 合成 = 跑aiv(
             &self.引擎.解释器,
             &流水线,
-            &[
-                "-m",
-                "pyv.cli",
-                "compose",
-                "--storyboard",
-                &分镜路径.to_string_lossy(),
-                "--build",
-                &片段目录.to_string_lossy(),
-                "--out",
-                &片子路径.to_string_lossy(),
-            ],
+            &合成参数(&分镜路径, &片段目录, &片子路径),
             &借用,
         )?;
         查退出码(&合成, "合成成片")?;
@@ -396,10 +450,11 @@ fn 读身份契约(作品目录: &Path) -> Result<身份契约, String> {
 fn 跑aiv(
     解释器: &str,
     流水线: &Path,
-    参数: &[&str],
+    参数: &[String],
     环境: &[(&str, &Path)],
 ) -> Result<子进程结果, 通道错误> {
-    跑python(解释器, 流水线, 参数, 环境, 时限)
+    let 引用: Vec<&str> = 参数.iter().map(String::as_str).collect();
+    跑python(解释器, 流水线, &引用, 环境, 时限)
 }
 
 /// aiv 的退出码不对就报错。

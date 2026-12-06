@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use vp_application::services::channels::aid::图文编译通道;
+use vp_application::services::channels::aiv::{aiv环境, aiv流水线, 体检参数, 派生参数};
 use vp_application::services::channels::draft::写母稿通道;
 use vp_application::services::channels::{子进程结果, 引擎路径, 跑python};
 use vp_application::services::creation::identity_export::身份导出器;
@@ -354,11 +355,25 @@ fn aim的体检认平台导出的契约() {
     );
 }
 
-#[test]
-fn aiv能从骨架派生出口播稿() {
-    let Some(引擎) = 真引擎环境() else {
-        return;
-    };
+/// aiv 那几步要用的现场：母稿树、身份契约、骨架、期目录。
+///
+/// **返回 (作品目录, 档位目录)**：口播稿是 aiv 的 derive 派生出来的，
+/// 这里还没有。
+///
+/// **参数与环境变量都走平台自己的函数**（`派生参数` / `aiv环境`）：
+/// 手搓一遍的话，平台把 CLI 形状拼错了这个用例照样绿——
+/// 缝断在通道里，测不出来。
+struct 真aiv现场 {
+    /// **临时目录得留在结构体里**：它一析构就把作品目录删了，
+    /// 后面每一步都会撞上「文件不存在」。
+    _目录: tempfile::TempDir,
+    作品目录: PathBuf,
+    档位目录: PathBuf,
+    骨架路径: PathBuf,
+    档位: String,
+}
+
+fn 摆真aiv现场(引擎: &真引擎) -> 真aiv现场 {
     let 目录 = tempfile::tempdir().expect("临时目录");
     let 作品目录 = 目录.path().to_path_buf();
 
@@ -378,45 +393,49 @@ fn aiv能从骨架派生出口播稿() {
     let 母稿 = std::fs::read_to_string(作品目录.join(&doc)).expect("读母稿");
     let 骨架 = 生成器.生成(&母稿, &doc, &期).expect("生成骨架");
     let 文档目录 = 作品目录.join("episodes").join(期.文档目录());
+    // **骨架路径由写盘那一步给**：它落在哪由平台说了算，
+    // 用例不该自己写死一个文件名。
     let 骨架路径 = 生成器.写盘(&骨架, &文档目录).expect("写骨架");
-    let 档位目录 = 作品目录
-        .join("episodes")
-        .join(期.档位目录());
+    let 档位目录 = 作品目录.join("episodes").join(期.档位目录());
 
-    let 流水线 = 引擎.aiv.join("video").join("pipeline");
+    真aiv现场 {
+        _目录: 目录,
+        作品目录,
+        档位目录,
+        骨架路径,
+        档位: 期.档位.clone(),
+    }
+}
+
+/// 跑一条 aiv 的子命令（平台那条路：工作目录与参数都走平台自己的函数）。
+fn 跑aiv子命令(引擎: &真引擎, 现场: &真aiv现场, 参数: &[String]) -> 子进程结果 {
+    let 流水线 = aiv流水线(&引擎.aiv);
+    // **缝是两个环境变量，一条都不许少**（`aiv环境` 就是这个口径）。
+    let 环境 = aiv环境(&现场.作品目录);
+    let 借用: Vec<(&str, &Path)> = 环境.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
+    let 引用: Vec<&str> = 参数.iter().map(String::as_str).collect();
+    跑python(&引擎.python, &流水线, &引用, &借用, 时限).expect("跑 aiv 的子命令")
+}
+
+#[test]
+fn aiv能从骨架派生出口播稿() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 现场 = 摆真aiv现场(&引擎);
+
+    let 流水线 = aiv流水线(&引擎.aiv);
     assert!(
         流水线.join("pyv").join("cli.py").is_file(),
         "aiv 仓里没有 video/pipeline/pyv/cli.py：{}",
         流水线.display()
     );
 
-    // **缝是两个环境变量，一条都不许少**（`aiv环境` 就是这个口径）。
-    let 环境: Vec<(&str, PathBuf)> = vec![
-        ("AIK_DOCS", 作品目录.join("docs")),
-        ("AIM_MODEL", 作品目录.join("model.json")),
-    ];
-    let 借用: Vec<(&str, &Path)> = 环境.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
-
-    let 骨架文本 = 骨架路径.to_string_lossy().into_owned();
-    let 档位文本 = 档位目录.to_string_lossy().into_owned();
-    let 结果 = 跑python(
-        &引擎.python,
-        &流水线,
-        &[
-            "-m",
-            "pyv.cli",
-            "derive",
-            "--skeleton",
-            骨架文本.as_str(),
-            "--tier",
-            期.档位.as_str(),
-            "--out",
-            档位文本.as_str(),
-        ],
-        &借用,
-        时限,
-    )
-    .expect("跑 aiv 的 derive");
+    let 结果 = 跑aiv子命令(
+        &引擎,
+        &现场,
+        &派生参数(&现场.骨架路径, &现场.档位, &现场.档位目录),
+    );
 
     assert_eq!(
         结果.退出码,
@@ -425,13 +444,40 @@ fn aiv能从骨架派生出口播稿() {
         摊开(&结果)
     );
     assert!(
-        档位目录.join("口播稿.md").is_file(),
+        现场.档位目录.join("口播稿.md").is_file(),
         "aiv 没写出口播稿：{}",
-        档位目录.display()
+        现场.档位目录.display()
     );
     assert!(
-        档位目录.join("contract.json").is_file(),
+        现场.档位目录.join("contract.json").is_file(),
         "aiv 没写出视觉契约：{}",
-        档位目录.display()
+        现场.档位目录.display()
+    );
+}
+
+#[test]
+fn aiv能体检平台派生的口播稿() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 现场 = 摆真aiv现场(&引擎);
+
+    // 先派生：人格体检读的是派生出来的口播稿。
+    let 派生 = 跑aiv子命令(
+        &引擎,
+        &现场,
+        &派生参数(&现场.骨架路径, &现场.档位, &现场.档位目录),
+    );
+    assert_eq!(派生.退出码, 0, "aiv 派生不出口播稿：\n{}", 摊开(&派生));
+
+    // 再体检：这一步是平台成片通道的第 5.2 步。
+    let 口播稿 = 现场.档位目录.join("口播稿.md");
+    assert!(口播稿.is_file(), "口播稿没派生出来：{}", 口播稿.display());
+    let 结果 = 跑aiv子命令(&引擎, &现场, &体检参数(&口播稿));
+    assert_eq!(
+        结果.退出码,
+        0,
+        "aiv 体检不认平台的口播稿：\n{}",
+        摊开(&结果)
     );
 }

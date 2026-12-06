@@ -1550,7 +1550,7 @@ class 目标平台(守卫夹具):
         self.造仓库()
         self.改(
             "v-people-single-machine-architecture-v1.2.md",
-            "- [ ] Windows 桌面安装包（NSIS）\n",
+            "- [x] Windows 桌面安装包（NSIS）\n",
             "",
         )
         报告, 输出 = self.跑这一组()
@@ -1799,6 +1799,111 @@ class 跨仓契约(守卫夹具):
         self.改("docs/ci.md", "engine-contract", "别的任务")
         报告, 输出 = self.跑这一组()
         self.assertTrue(报告.failures, "说明文档没跟上，守卫必须报红")
+
+    # —— aiv 的 CLI 形状只有一处 ——
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_规范里少写那条人格体检用例会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "kernel.md",
+            "| `aiv能体检平台派生的口播稿` |",
+            "| 别的用例 |",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了「aiv能体检平台派生的口播稿」这条用例", 报告)
+
+    def test_代码里少那条人格体检用例会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "fn aiv能体检平台派生的口播稿()",
+            "fn 别的用例()",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例文件里有「aiv能体检平台派生的口播稿」这条用例", 报告)
+
+    def test_用例手搓aiv的参数会红(self) -> None:
+        """手搓 argv 的话，通道把 CLI 形状拼错了用例照样绿。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "派生参数",
+            "手搓参数",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例走的是平台自己的 派生参数", 报告)
+
+    def test_用例自己找流水线会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "aiv流水线",
+            "手搓流水线目录",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例走的是平台自己的 aiv流水线", 报告)
+
+    def test_用例自己拼环境变量会红(self) -> None:
+        """环境变量少一条，aiv 悄悄读错——缝断在通道里测不出来。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "aiv环境",
+            "手搓环境变量",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例走的是平台自己的 aiv环境", 报告)
+
+    def test_平台那几处少一个参数函数会红(self) -> None:
+        """CLI 形状要有唯一出处——散着拼迟早拼出两套。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aiv.rs",
+            "pub fn 派生参数(",
+            "pub fn 没了派生参数(",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/aiv.rs 里定义了 pub fn 派生参数",
+            报告,
+        )
+
+    def test_参数函数里不是真入口会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aiv.rs",
+            "pyv.cli",
+            "pyvXcli",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/aiv.rs 里有 aiv 的真实入口",
+            报告,
+        )
+
+    def test_通道手搓argv会红(self) -> None:
+        """定义了参数函数却不用——等于没有，用例核不到通道。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aiv.rs",
+            "&体检参数(&口播稿路径)",
+            '&["-m", "pyv.cli", "persona", "check"]',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 成片通道调的是 体检参数", 报告)
+
+    def test_规范里不说形状只有一处会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "aiv流水线", "那个流水线")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 aiv流水线", 报告)
 
 
 class 解释器只有一份(守卫夹具):
