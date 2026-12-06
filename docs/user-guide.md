@@ -7,7 +7,7 @@
 | 属性 | 内容 |
 |---|---|
 | 适用版本 | v-people 0.1.0（应用标识 `cn.growduai.vpeople`） |
-| 平台 | macOS、Windows（Linux 后续） |
+| 平台 | Windows、Linux（macOS 不在本轮范围） |
 | 文档地位 | 用户操作说明；功能契约以 `kernel.md` 与 `ui.md` 为准 |
 | 在哪看 | **随应用打包**：顶栏「帮助」打开的就是这份 |
 | 更新日期 | 2026-12-02 |
@@ -18,7 +18,15 @@
 
 ## 1.1 现在怎么装
 
-**目前还没有可下载的安装包**——macOS 安装包要签名与公证，证书得在开发者机器上签，仓库里放不了。所以现在只有一种装法：**从源码跑起来**。
+**有安装包，未签名。** Windows（NSIS `.exe`）与 Linux（`.deb`）的安装包由流水线
+每次构建真的打出来，在流水线运行的 **Artifacts** 里下载：`desktop-bundle-windows`
+与 `desktop-bundle-linux` 两个包。
+
+**它们没有代码签名**——签名要证书，仓库里放不了（Windows 要 Authenticode 证书）。
+没签名的安装包照样能装，只是系统会弹一句「未知发布者」的告警。
+macOS 不在本轮范围：那边的安装包要签名与公证，证书放不进仓库。
+
+也可以**从源码跑起来**：
 
 ```bash
 # 1. 装 Rust（需要 1.90+）与 Node.js（需要 20+）
@@ -50,7 +58,7 @@ npm --prefix apps/desktop run tauri:dev
 | 东西 | 位置 |
 |---|---|
 | 程序 | 源码目录（开发模式）或系统应用目录（打包后） |
-| 数据 | macOS `~/Library/Application Support/cn.growduai.vpeople`；Windows `%APPDATA%\cn.growduai.vpeople` |
+| 数据 | Windows `%APPDATA%\cn.growduai.vpeople`；Linux `~/.local/share/cn.growduai.vpeople` |
 | 密钥 | `~/.config/v-people/credentials.toml`（**不在数据目录里**——见 §4） |
 
 数据目录里长这样：
@@ -102,11 +110,13 @@ base_url = "https://api.minimax.io/v1"
 model = "MiniMax-M3.1-Flash"
 ```
 
-存进钥匙串（macOS）：
+存进钥匙串（macOS 的实现，本轮的两个平台不走这条）：
 
 ```bash
 security add-generic-password -s minimax -a owner -w 'sk-...'
 ```
+
+Windows 与 Linux 用的是上面两条路：环境变量或凭据文件。
 
 ## 2.2 配模型档案
 
@@ -445,7 +455,7 @@ config/
 | 看到什么 | 说明 |
 |---|---|
 | 应用版本 / schema 版本 | 跟 `latest_schema_version` 对不上，说明迁移没跑完 |
-| 业务表数量 | 正常是 35 张；少了说明库不完整 |
+| 业务表数量 | 正常是 36 张；少了说明库不完整 |
 | 资产文件数与字节 | 产物丢了会这里对不上 |
 | 备份数 | 备份不在了会这里少 |
 | 当前供应方 | 没配供应方时这里是本地 mock |
@@ -482,7 +492,8 @@ CARGO_PROFILE_DEV_DEBUG=0 cargo run -p v-people-desktop --example vpeople_live
 
 | 限制 | 说明 |
 |---|---|
-| 没有可下载的安装包 | macOS 签名与公证要证书，仓库里放不了 |
+| 安装包没有签名 | Windows 要 Authenticode 证书，仓库里放不了——装的时候会看到「未知发布者」的告警 |
+| macOS 不在本轮范围 | 流水线里没有 macOS runner，macOS 的安装包没打过；本轮只出 Windows 与 Linux |
 | 手册随包分发，不随文档改动自动更新 | 改了 `docs/user-guide.md` 要重新编译打包才看得到 |
 | 对话不是流式 | 一次生成完才显示 |
 | 知识导入只支持四种格式 | 图片、音频、视频、URL 还不支持 |

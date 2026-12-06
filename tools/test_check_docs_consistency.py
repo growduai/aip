@@ -1486,6 +1486,118 @@ class 语义核验路径(守卫夹具):
         self.assertTrue(报告.failures, "勾选框不跟全局开关走，守卫必须报红")
 
 
+class 目标平台(守卫夹具):
+    """第 92 组判据：目标平台是 Windows 与 Linux。
+
+    **为什么要有这一组**：目标平台改过一次——原先定的是 macOS，
+    改掉的理由是 macOS 的安装包要签名与公证，证书放不进仓库。
+    这种改动一旦只改一处，交付就自相矛盾：清单里写着两个平台，
+    手册里教人从 macOS 装，CI 里只打 Linux 的包。
+
+    这组判据盯的是**口径一致**：规范、清单、手册、CI 说的是同一件事。
+    注入的每个缺陷都是「只改一处」——那正是这类改动最容易漏的地方。
+    """
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文档当底。
+
+        **为什么用真文档**：这组判据横跨七份文档，手写的假文档配
+        假判据，两边对得上也只是自说自话。真文档才能保证注入的
+        那一处之外，其余判据真的是绿的。
+        """
+        for 相对 in (
+            "kernel.md",
+            "ui.md",
+            "v-people-single-machine-architecture-v1.2.md",
+            "README.md",
+            "AGENTS.md",
+            "docs/user-guide.md",
+            "docs/ui-debugging-guide.md",
+            "docs/ci.md",
+        ):
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_platform_target_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟文档脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_清单里留着macOS那条会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "v-people-single-machine-architecture-v1.2.md",
+            "- [x] Linux 桌面安装包（deb）",
+            "- [x] Linux 桌面安装包（deb）\n- [ ] macOS 桌面安装包（首发平台）",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "清单里还留着 macOS，守卫必须报红")
+        self.assertIn("macOS", 输出, "报红时要说清是哪个平台")
+
+    def test_清单少一个平台会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "v-people-single-machine-architecture-v1.2.md",
+            "- [ ] Windows 桌面安装包（NSIS）\n",
+            "",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "清单少了一个平台，守卫必须报红")
+
+    def test_ui_md写回macOS优先会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "ui.md",
+            "| 目标平台 | Windows 与 Linux（macOS 不在本轮范围） |",
+            "| 目标平台 | macOS 优先，兼容 Windows、Linux |",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "ui.md 的目标平台改回去了，守卫必须报红")
+        self.assertIn("目标平台", 输出, "报红时要说清是目标平台那行")
+
+    def test_手册的平台行漏掉Linux会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/user-guide.md",
+            "| 平台 | Windows、Linux（macOS 不在本轮范围） |",
+            "| 平台 | Windows（macOS 不在本轮范围） |",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "手册的平台行漏了 Linux，守卫必须报红")
+
+    def test_手册的数据目录缺Linux路径会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/user-guide.md",
+            "| 数据 | Windows `%APPDATA%\\cn.growduai.vpeople`；Linux `~/.local/share/cn.growduai.vpeople` |",
+            "| 数据 | Windows `%APPDATA%\\cn.growduai.vpeople` |",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "手册的数据目录缺了 Linux 路径，守卫必须报红")
+
+    def test_README验收表少一行会红(self) -> None:
+        self.造仓库()
+        路径 = self.根 / "README.md"
+        内容 = 路径.read_text(encoding="utf-8")
+        路径.write_text(
+            内容.replace("| Windows 桌面安装包（NSIS） |", "| 别的行 |"),
+            encoding="utf-8",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "README 验收表少了一行，守卫必须报红")
+
+
 class 元测试(unittest.TestCase):
     """最后一道：守卫在本仓上必须真的绿。
 

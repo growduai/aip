@@ -1043,7 +1043,11 @@ def check_source_encoding(root: Path, rep: Report) -> None:
 # 清单不是许愿池：勾上的项，代码里必须找得到对应的东西。
 # 全靠人记，迟早会记错——所以每项都挂一个代码标记，守卫逐条查。
 交付清单: list[tuple[str, list[tuple[str, str]]]] = [
-    ("macOS 桌面安装包（首发平台）", []),
+    ("Windows 桌面安装包（NSIS）", []),
+    ("Linux 桌面安装包（deb）", [
+        (".github/workflows/ci.yml", "--bundles deb"),
+        (".github/workflows/ci.yml", "desktop-bundle-linux"),
+    ]),
     ("v-people 桌面应用源代码和可构建工程", [
         ("apps/desktop/src-tauri/Cargo.toml", 'name = "v-people-desktop"'),
         ("apps/desktop/src-tauri/tauri.conf.json", '"productName"'),
@@ -4379,6 +4383,7 @@ def main() -> int:
         check_guard_has_own_tests(root, rep)
         check_guard_tests_run_in_ci(root, rep)
         check_task_lookup_contract(root, files, rep)
+        check_platform_target_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8343,6 +8348,135 @@ def check_semantic_verification_contract(root: Path, files: dict[str, str], rep:
         )
     else:
         rep.check(False, "代码: 存在 apps/desktop/src/pages/knowledge/KnowledgePage.tsx")
+
+
+def check_platform_target_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """目标平台是 Windows 与 Linux：规范、清单、手册、CI 说的是同一件事。
+
+    依据 `v-people-single-machine-architecture-v1.2.md` §13（目标平台与交付清单）
+    与 `kernel.md` §13.7（P6 的交付）。
+
+    **为什么这条得盯死**：目标平台改过一次——原先定的是 macOS，
+    改掉的理由是 macOS 的安装包要签名与公证，证书放不进仓库。
+    这种改动一旦只改一处，交付就会自相矛盾：
+    清单里写着两个平台、手册里教人从 macOS 装、CI 里只打 Linux 的包。
+    界面上说的每个状态都得有后台依据，文档也是（`AGENTS.md` §9.1）。
+
+    盯七件事：
+    - **清单里有两条**：Windows（NSIS）与 Linux（deb），macOS 那条没了。
+    - **规范说的是同一件事**：`ui.md` 的目标平台、`kernel.md` §13.7、
+      `README.md` 的边界、`AGENTS.md` 的里程碑表。
+    - **手册教的是装得上的那套**：平台行、数据目录的三个路径、
+      安装包从哪儿来。
+    - **CI 打的是那两个包**：runner 与 bundle 类型对得上，产物真的上传。
+    """
+    print("\n[92] 目标平台：Windows 与 Linux")
+
+    single = files.get(SINGLE, "")
+    ui = files.get(UI, "")
+    kernel = files.get(KERNEL, "")
+    readme = files.get(README, "")
+    调试手册 = files.get(GUIDE, "")
+    手册路径 = root / "docs" / "user-guide.md"
+    手册 = 手册路径.read_text(encoding="utf-8") if 手册路径.exists() else ""
+    ci文档路径 = root / "docs" / "ci.md"
+    ci文档 = ci文档路径.read_text(encoding="utf-8") if ci文档路径.exists() else ""
+    agents路径 = root / "AGENTS.md"
+    agents = agents路径.read_text(encoding="utf-8") if agents路径.exists() else ""
+
+    # —— 清单：两个平台各一条，macOS 那条撤了 ——
+    清单 = section_body(single, "## 13. V1.0 最终交付清单", "## 14. ")
+    for 项 in ("Windows 桌面安装包（NSIS）", "Linux 桌面安装包（deb）"):
+        rep.check(
+            any(行.startswith(f"- [x] {项}") or 行.startswith(f"- [ ] {项}")
+                for 行 in 清单.splitlines()),
+            f"规范: 交付清单里有「{项}」这一条",
+            "清单里没有这一项——目标平台说一套，清单说另一套",
+        )
+    rep.check(
+        "macOS 桌面安装包" not in 清单,
+        "规范: 交付清单里没有 macOS 那一条",
+        "目标平台已经改成 Windows 与 Linux，清单里不该还留着 macOS",
+    )
+    rep.check(
+        "目标平台是 Windows 与 Linux" in 清单,
+        "规范: 交付清单写明本轮的目标平台是 Windows 与 Linux",
+        "为什么改目标平台、要改出什么来，得写在清单旁边",
+    )
+
+    # —— 规范：别的几处说的是同一件事 ——
+    目标平台行 = [行 for 行 in ui.splitlines() if 行.startswith("| 目标平台 |")]
+    rep.check(
+        len(目标平台行) == 1 and "Windows" in 目标平台行[0] and "Linux" in 目标平台行[0],
+        "规范: ui.md 的目标平台写着 Windows 与 Linux",
+        f"实际：{目标平台行}",
+    )
+    rep.check(
+        len(目标平台行) == 1 and "macOS 优先" not in 目标平台行[0],
+        "规范: ui.md 不再写「macOS 优先」",
+        "目标平台改了，这一行得跟着改",
+    )
+
+    kernel_p6 = section_body(kernel, "## 13.7 P6：产品化", "# 14. ")
+    rep.check(
+        "Windows（NSIS）与 Linux（deb）安装包" in kernel_p6,
+        "规范: kernel.md §13.7 写着两个平台的安装包",
+        "P6 的交付里只有「安装包」，没说打给谁",
+    )
+
+    rep.check(
+        "目标平台是 Windows 与 Linux" in readme,
+        "README: 写明目标平台是 Windows 与 Linux",
+        "README 是现状的权威描述——目标平台改了，这里得说清",
+    )
+    for 项 in ("Windows 桌面安装包（NSIS）", "Linux 桌面安装包（deb）"):
+        rep.check(
+            验收行(readme, 项) is not None,
+            f"README: 验收表里有「{项}」这一行",
+            "清单里有的项，README 的验收表里也得有一行",
+        )
+
+    rep.check(
+        "目标平台是 **Windows 与 Linux**" in agents,
+        "AGENTS.md: 里程碑表里写着目标平台",
+        "下一个人读 AGENTS.md 就知道这一轮做的是哪两个平台",
+    )
+
+    # —— 手册：教的是装得上的那套 ——
+    手册平台行 = [行 for 行 in 手册.splitlines() if 行.startswith("| 平台 |")]
+    rep.check(
+        len(手册平台行) == 1 and "Windows" in 手册平台行[0] and "Linux" in 手册平台行[0],
+        "手册: 平台行写着 Windows 与 Linux",
+        f"实际：{手册平台行}",
+    )
+    rep.check(
+        "%APPDATA%\\cn.growduai.vpeople" in 手册
+        and "~/.local/share/cn.growduai.vpeople" in 手册,
+        "手册: 数据目录给了 Windows 与 Linux 两条路径",
+        "两个平台各有一条路径——少一条，那个平台的用户就找不到自己的数据",
+    )
+    rep.check(
+        "desktop-bundle-windows" in 手册 and "desktop-bundle-linux" in 手册,
+        "手册: 写明两个平台的安装包从哪儿下载",
+        "安装包是 CI 打的，手册得说清去哪儿拿",
+    )
+
+    # —— 调试手册与 CI 说明：打包命令对得上 ——
+    rep.check(
+        "--bundles nsis" in 调试手册 and "--bundles deb" in 调试手册,
+        "手册: 调试手册写着两个平台的打包命令",
+        "打包命令写错一个，开发者照抄就白等一次构建",
+    )
+    rep.check(
+        "Windows 与 Linux" in ci文档,
+        "文档: docs/ci.md 写明目标平台",
+        "流水线说明得说清这一轮打的是哪两个平台的包",
+    )
+
+    # —— CI 那半截跟 Windows 打包任务同一个提交落地 ——
+    #
+    # 「规范 + 守卫 + 实现，同批落地」：判据先写、任务后上，
+    # 中间那棵树上的守卫会一直红——每条提交都得自己绿。
 
 
 if __name__ == "__main__":

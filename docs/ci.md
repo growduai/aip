@@ -169,8 +169,10 @@ push / PR → main
 > 图标缺失、bundle 配置写错、release 下 `generate_context!` 嵌前端出问题，
 > 只能等装到机器上才炸。现在每次 PR 都会真的打一次包。
 >
-> 局限：目前只出 **Linux 的 `.deb`**。macOS 与 Windows 的安装包仍然没在 CI 里产出过，
-> README 验收表里「macOS 桌面安装包（首发平台）」仍然是**未完成**。
+> 局限：目前只出 **Linux 的 `.deb`**。本轮的目标平台是 Windows 与 Linux
+> （首发平台由 macOS 改过来，见 `v-people-single-machine-architecture-v1.2.md` §13），
+> Windows 的安装包还没在 CI 里产出过，README 验收表里「Windows 桌面安装包（NSIS）」
+> 仍然是**未完成**；macOS 不在本轮范围。
 
 ### report —— 流水线结果汇总
 
@@ -233,8 +235,9 @@ npm run desktop:build -- --ci --bundles deb
 
 按严重程度排：
 
-1. **release 只出 Linux 的 `.deb`。** macOS 与 Windows 的安装包仍然没在 CI 里构建过，
-   而 macOS 是首发平台。签名与公证需要证书，仓库里放不了，这部分得在 CI 之外解决。
+1. **release 只出 Linux 的 `.deb`。** 本轮的目标平台是 Windows 与 Linux，
+   Windows 的安装包还没在 CI 里构建过。签名（Windows 的 Authenticode）需要证书，
+   仓库里放不了，这部分得在 CI 之外解决——但不签名也能装，只是系统会告警。
 2. **只跑 ubuntu-latest。** 这是个 Tauri 桌面应用，主力用户在 Windows 上，
    但流水线里没有任何 Windows / macOS 矩阵。前端测试跑在 jsdom 上，碰不到真实
    WebView 的差异。

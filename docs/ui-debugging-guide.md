@@ -263,7 +263,7 @@ npm run desktop:dev
 2. 自动执行 `npm run dev` 起 Vite（端口 5173，`strictPort: true`），
 3. 弹出桌面窗口，标题「v-people」，尺寸 1280×860。
 
-**首次启动会自动初始化实例**：创建数据目录、跑 schema 迁移、建 35 张表、
+**首次启动会自动初始化实例**：创建数据目录、跑 schema 迁移、建 36 张表、
 创建首个数字人。这一步是幂等的，重复启动不会重复建。
 
 ### 3.1 停止与重启
@@ -322,22 +322,30 @@ npm run desktop:build
 
 ### 3.3 打包与签名
 
-打包出安装包：
+本轮的目标平台是 **Windows 与 Linux**（macOS 不在范围）。
+
+Windows（NSIS `.exe`）：
 
 ```powershell
 cd apps/desktop
-npm run tauri build
+npm run desktop:build -- --bundles nsis
 ```
 
-产物在 `apps/desktop/src-tauri/target/release/bundle/` 下。
+产物在 `apps/desktop/src-tauri/target/release/bundle/nsis/` 下。
 
-**签名需要证书，仓库里不放**。macOS 要 Developer ID：
+Linux（`.deb`）：
 
-```powershell
-$env:APPLE_SIGNING_IDENTITY = "Developer ID Application: <你的团队> (<团队ID>)"
+```bash
+cd apps/desktop
+npm run desktop:build -- --bundles deb
 ```
 
-Windows 要代码签名证书，在 `tauri.conf.json` 的
+产物在 `apps/desktop/src-tauri/target/release/bundle/deb/` 下。
+
+> 脚本名是 `desktop:build`（对应 `tauri build`），不是 `tauri build`——
+> 后者在 `apps/desktop` 目录下没有这个脚本，照抄会报「找不到脚本」。
+
+**签名需要证书，仓库里不放**。Windows 要代码签名证书，在 `tauri.conf.json` 的
 `bundle.windows.certificateThumbprint` 与 `certificateSubject` 里填，
 或者用 `signtool` 手工签。Tauri 自己的更新包签名走
 `TAURI_SIGNING_PRIVATE_KEY`（`.key` 文件）与其公钥。
@@ -782,7 +790,7 @@ Rust 侧有测试断言「**契约文件里列的命令 == 已注册的命令**�
 ```text
 <实例根>/
   data/
-    vpeople.sqlite        实例数据库（35 张表）
+    vpeople.sqlite        实例数据库（36 张表）
     instance.lock         实例锁：保证这个目录只被一个进程打开
     works/                作品根：母稿树、身份契约、期节目录
     assets/
@@ -1049,9 +1057,10 @@ P6 的完整交付清单（安装包签名、备份恢复、升级机制、日�
 用户文档）见 `kernel.md` §13.7 与
 `v-people-single-machine-architecture-v1.2.md` §12。
 
-> **macOS 桌面安装包还没产出**：打包配置与签名说明（§3.3）就绪，但没有真正
-> 打过安装包——签名与公证要证书，仓库里放不了。V1.0 其余 16 项已逐项核验，
-> 方式与证据见 §12.8 与 README 的「V1.0 交付清单验收」。
+> **Windows 桌面安装包还没产出**：本轮的目标平台是 Windows 与 Linux
+> （macOS 不在范围，见 `v-people-single-machine-architecture-v1.2.md` §13）。
+> Linux 的 `.deb` 流水线每次都打（§3.3），Windows 的 NSIS 包还没打过。
+> V1.0 其余 16 项已逐项核验，方式与证据见 §12.8 与 README 的「V1.0 交付清单验收」。
 
 ---
 
@@ -1185,7 +1194,7 @@ skills: [('knowledge-qa', '知识问答'), ('tech-article', '技术文章写作'
 新实例会自带三个内置技能（知识问答、技术文章写作、视频脚本），
 让技能链路开箱就能跑。改过的内置技能不会被下次启动覆盖回去。
 
-**35 张表**、schema 版本 1、首个数字人 `v-people-ffe3f942`
+**36 张表**、schema 版本 1、首个数字人 `v-people-ffe3f942`
 ——与 `migrations/001_initial.sql` 和 `kernel.md` §6.1 的表清单一致。
 
 **首次启动会走一遍向导**（三步：这是什么 → 起名 → 完成）。向导走完后，
@@ -1263,9 +1272,10 @@ V1.0 的 17 项交付（`v-people-single-machine-architecture-v1.2.md` §13）
 | 前端 | 227 个用例全过；`tsc --noEmit` 与 `vite build` 通过 |
 | 文档守卫 | 210 项检查全部通过 |
 
-**唯一没完成的一项：macOS 桌面安装包。** 打包配置
-（`apps/desktop/src-tauri/tauri.conf.json` 的 `bundle.targets`）与签名说明
-（§3.3）都就绪，但没有真正打出过安装包——签名与公证要证书，仓库里放不了。
+**没完成的一项：Windows 桌面安装包。** 目标平台由 macOS 改成 Windows 与 Linux
+（macOS 的安装包要签名与公证，证书放不进仓库）。Linux 的 `.deb` 流水线每次都打，
+Windows 的 NSIS 包还没在 CI 里打过——打包配置
+（`apps/desktop/src-tauri/tauri.conf.json` 的 `bundle.targets`）对它照样成立。
 
 **核验时守卫生效的证据。** 写完 [23] 第一次跑，它就抓出了我自己的一个错：
 标记写成了根 `Cargo.toml` 里的 `name = "v-people-desktop"`，而那个字符串在

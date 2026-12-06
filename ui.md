@@ -8,7 +8,7 @@
 | 文档地位 | **界面与交互的唯一事实来源（SSOT）** |
 | 产品形态 | 单机桌面应用 |
 | 设计风格 | Dark / Modern / AI Workspace |
-| 目标平台 | macOS 优先，兼容 Windows、Linux |
+| 目标平台 | Windows 与 Linux（macOS 不在本轮范围） |
 | 前端技术 | React + TypeScript |
 | 桌面框架 | Tauri 2 |
 | 文档状态 | UI 设计基线 |

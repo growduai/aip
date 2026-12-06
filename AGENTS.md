@@ -44,7 +44,7 @@ React/TypeScript 前端 + Rust workspace（14 个 crate）+ 本地 SQLite。
 | P3 Agent + Task + Expression Runtime | 已完成 |
 | P4 Governance Runtime | 已完成 |
 | P5 多模态表达 | 已完成（产出的是真文件，不是真片子） |
-| P6 产品化 | **只差安装包签名**（要证书，仓库里放不了） |
+| P6 产品化 | **只差安装包签名**（要证书，仓库里放不了）；目标平台是 **Windows 与 Linux**（首发平台由 macOS 改过来） |
 
 现状的权威描述在 [`README.md`](README.md)（含 V1.0 交付清单逐项验收表）。
 **下一轮做什么**在

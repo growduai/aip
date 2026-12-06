@@ -236,7 +236,7 @@ tools/                    文档一致性校验脚本
 - **授权有牙齿**：适配器在授权未生效、已过期、该模态未获准或命中禁止范围时
   一律拒绝出活。授权不过就不出活，不是出完再打标签。
 - **身份资产不新增表**：资产是文件（清单在 `data/assets/expression/manifest.json`），
-  数据表仍是 35 张。IR 同理，是文件不是表，落在
+  数据表仍是 36 张。IR 同理，是文件不是表，落在
   `data/assets/artifacts/content-ir/`，产物靠 `content_ir_id` 指回它。
 - **产物能预览、能导出**：文本给正文，图像与音频给 base64，
   导出是拷贝一份到 `data/exports/`，原件不动。
@@ -263,7 +263,7 @@ tools/                    文档一致性校验脚本
 
 - **三张配置表早就在，接线是这一条补的**：`provider_configs`、
   `model_profiles`、`capability_configs` 与 `skills`、`skill_versions`
-  都在 35 张表里，此前**没有任何仓储读它们**。
+  都在 36 张表里，此前**没有任何仓储读它们**。
 - **密钥不落库**：供应方配置只存系统钥匙串的引用，
   明文密钥混进 `config` 会被校验挡下来——否则一次备份就把密钥带走了。
 - **L0 与 L1 恒开不可关**：关掉它们等于撤了「可溯源」与「结构完整」
@@ -319,8 +319,12 @@ tools/                    文档一致性校验脚本
   （`tauri.conf.json` 的 `bundle.resources`），点开就是左侧目录 + 右侧正文，
   不联网也能看。
 - **P6 只差安装包签名**：备份恢复、日志与诊断、升级前自动备份、恢复前的
-  schema 兼容检查、迁移失败时的恢复路径都做完了；安装包签名要证书，
-  仓库里放不了。
+  schema 兼容检查、迁移失败时的恢复路径都做完了；签名的证书放不进仓库
+  （Windows 要 Authenticode 证书）。**安装包本身不签名也能装**，
+  只是系统会弹告警——所以「打包」与「签名」是两笔账，不混在一处。
+- **目标平台是 Windows 与 Linux**：首发平台原先定的是 macOS，现在改掉——
+  macOS 的安装包要签名与公证，证书放不进仓库，把交付压在那条路上
+  等于把交付押在本轮做不了的事上（`v-people-single-machine-architecture-v1.2.md` §13）。
 - **P4 的评测只覆盖文本**：多模态一致、事实准确与来源可溯在本机跑不了，
   评测记录里标成「不适用」并写明原因，没有证据就不放行。
 - **对话页的「修改回答」不改写历史**：改写后的内容作为反馈证据留着，
@@ -354,7 +358,7 @@ V1.0 是否完成，以 `v-people-single-machine-architecture-v1.2.md` §13 的�
 | 清单项 | 状态 | 验收方式与证据 |
 |---|---|---|
 | v-people 桌面应用源代码和可构建工程 | 已完成 | `cargo build --workspace`、`npm run build`（`tsc --noEmit` + `vite build`）通过；`apps/desktop/src-tauri/tauri.conf.json` 的 bundle 配置齐全 |
-| SQLite schema 与 migration | 已完成 | `migrations/` 下的九个迁移共 35 张表（`001_initial.sql` 31 张 + `005_tools.sql` 2 张 + `006_executor_approvals.sql` 1 张 + `009_user_tools.sql` 1 张）；`crates/vp-storage/tests/schema.rs` 断言表名与裁定清单逐名一致、恰好 35 张；迁移的幂等、失败回滚、不留半截表都有测试 |
+| SQLite schema 与 migration | 已完成 | `migrations/` 下的十个迁移共 36 张表（`001_initial.sql` 31 张 + `005_tools.sql` 2 张 + `006_executor_approvals.sql` 1 张 + `009_user_tools.sql` 1 张 + `010_verification_layer_records.sql` 1 张）；`crates/vp-storage/tests/schema.rs` 断言表名与裁定清单逐名一致、恰好 36 张；迁移的幂等、失败回滚、不留半截表都有测试 |
 | 本地文件资产管理模块 | 已完成 | 资产目录 `data/assets/{imports,knowledge,voices,visuals,images,audio,video,artifacts}`；`FileIdentityAssetRepository` 与 `tests/identity_asset.rs`；命令 `list_identity_assets`、`export_artifact`、`import_knowledge_file` |
 | Persona 编辑、版本发布和回滚 | 已完成 | 命令 `save_persona_draft`、`publish_persona`、`rollback_persona`、`list_persona_versions`、`compare_persona_versions`；桌面 9 例 + `persona_service` |
 | Chat 与本地会话历史 | 已完成 | 命令 `create_conversation`、`list_conversations`、`list_messages`、`send_message`；表 `conversations`/`messages`；桌面 11 例 + `chat_service` |
@@ -369,7 +373,8 @@ V1.0 是否完成，以 `v-people-single-machine-architecture-v1.2.md` §13 的�
 | Agent Runtime 与至少两个可用 Skill | 已完成 | 三个内置技能开箱即有（`种下内置技能`）；技能链路 `SkillService::挑技能` 按工作流挑 |
 | 完整备份、恢复和迁移 | 已完成 | `crates/vp-storage/src/backup.rs`（zip 备份包 + sha256 校验和 + 待恢复区 + 引用完整性检查）与 `migrate.rs`；恢复前查 schema 兼容性，迁移失败给出恢复路径 |
 | 自动化测试、安装说明和用户手册 | 已完成 | `docs/ui-debugging-guide.md` 覆盖环境准备、启动、打包与排障；`docs/user-guide.md` 覆盖安装、配置、使用、隐私、备份与故障排查，并**随应用打包**（顶栏「帮助」直接看） |
-| macOS 桌面安装包（首发平台） | **未完成** | 打包配置与手册 §3.3 就绪，CI 已经能在 Linux 上真的打出 `.deb` 安装包（`.github/workflows/ci.yml` 的打包任务）；但 macOS 包仍需签名与公证，证书放不进仓库 |
+| Linux 桌面安装包（deb） | 已完成 | CI 的打包任务真的打出 `.deb`（`.github/workflows/ci.yml` 的 `release` job，`npm run desktop:build -- --ci --bundles deb`），产物作为 artifact `desktop-bundle-linux` 上传，用 `if-no-files-found: error` 卡住「打不出来也算成功」 |
+| Windows 桌面安装包（NSIS） | **未完成** | 打包配置对它成立（`tauri.conf.json` 的 bundle targets 是 `all`，图标里有 `icon.ico`），但流水线里没有 Windows runner，产物一次都没打过 |
 
 ## 环境要求
 
@@ -432,10 +437,12 @@ Rust 相关的任务都跑在 Linux runner 上，必须先装 Tauri 2 的系统�
 
 ## 本机数据目录
 
-一个应用实例对应一个独立的数据目录，首次启动自动创建 35 张表与首个数字人：
+一个应用实例对应一个独立的数据目录，首次启动自动创建 36 张表与首个数字人：
 
 ```
-~/Library/Application Support/cn.growduai.vpeople/
+Windows   %APPDATA%\cn.growduai.vpeople\
+Linux     ~/.local/share/cn.growduai.vpeople/
+macOS     ~/Library/Application Support/cn.growduai.vpeople/   （本轮不在范围）
   data/vpeople.sqlite     实例数据库
   data/instance.lock      实例锁（单实例，见下）
   data/assets/…           导入、知识、语音、图像、音视频与作品
