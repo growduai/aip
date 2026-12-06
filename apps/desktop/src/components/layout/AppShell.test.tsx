@@ -406,6 +406,7 @@ describe('应用外壳', () => {
       approved_by: null,
       created_at: '2026-11-30T00:00:00Z',
       published_at: null,
+      items: [],
     });
     publishMock.mockResolvedValue({
       release_id: 'release-1',
@@ -417,6 +418,7 @@ describe('应用外壳', () => {
       approved_by: 'human:owner',
       created_at: '2026-11-30T00:00:00Z',
       published_at: '2026-11-30T00:00:01Z',
+      items: [],
     });
 
     render(

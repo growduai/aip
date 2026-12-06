@@ -4,9 +4,10 @@
 //! 任务可指定人格版本且执行期间版本不变。
 
 use chrono::Utc;
+use vp_application::commands::persona::人格命令;
 use vp_application::services::persona::{PersonaError, PersonaService};
 use vp_domain::persona::{
-    Identity, PersonaContract, ReleaseStatus, Stance, Taste, Tone,
+    AssetKind, ContractError, Identity, PersonaContract, ReleaseStatus, Stance, Taste, Tone,
 };
 use vp_domain::ports::{PersonRepository, PersonaRepository, TaskRepository};
 use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus};
@@ -459,6 +460,125 @@ fn 发布削弱红线后漂移检查能发现() {
     );
 }
 
+/// 某个发布版本引用的资产版本号。
+fn 版本号(release: &vp_domain::persona::PersonaRelease, kind: AssetKind) -> i64 {
+    release
+        .items
+        .iter()
+        .find(|item| item.asset_kind == kind)
+        .expect("四类资产齐全")
+        .asset_version
+}
+
+#[test]
+fn 改一类资产只升那一类的版本号() {
+    // 四类资产独立版本化：改动语气不牵动身份的版本号
+    // （`ui.md` §4.3.2「每类资产独立保存与独立版本化」）。
+    let (_dir, conn) = 数据库!();
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let service = PersonaService::new(&persona_repo, &task_repo);
+
+    service.save_draft(&契约(), "rel-001").expect("保存第一个草稿");
+    service
+        .publish("rel-001", "human:owner", "eval-001")
+        .expect("发布第一个版本");
+
+    let mut 第二份 = 契约();
+    第二份.tone.style.push("更口语化".into());
+    let draft = service.save_draft(&第二份, "rel-002").expect("保存第二个草稿");
+
+    assert_eq!(版本号(&draft, AssetKind::Tone), 2, "语气改了要升版");
+    assert_eq!(
+        版本号(&draft, AssetKind::Identity),
+        1,
+        "身份没改，版本号不能跟着动"
+    );
+    assert_eq!(版本号(&draft, AssetKind::Stance), 1);
+    assert_eq!(版本号(&draft, AssetKind::Taste), 1);
+}
+
+#[test]
+fn 内容没变就不升版本号() {
+    // 又点了一次保存，内容没变就不该凭空多出一版——
+    // 版本号是给人看的，多出来的版本号是噪声。
+    let (_dir, conn) = 数据库!();
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let service = PersonaService::new(&persona_repo, &task_repo);
+
+    let first = service.save_draft(&契约(), "rel-001").expect("保存草稿");
+    let second = service.save_draft(&契约(), "rel-001").expect("再保存一次");
+
+    for kind in AssetKind::all() {
+        assert_eq!(
+            版本号(&first, kind),
+            版本号(&second, kind),
+            "{kind:?} 的内容没变，版本号就不该变"
+        );
+    }
+}
+
+#[test]
+fn 独立升版后已发布版本仍能解析() {
+    // 发布版本引用的资产不能被后来的改动顶掉：
+    // 语气升到第 2 版之后，第 1 版发布时引用的语气仍然得是原来那份。
+    let (_dir, conn) = 数据库!();
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let service = PersonaService::new(&persona_repo, &task_repo);
+
+    service.save_draft(&契约(), "rel-001").expect("保存第一个草稿");
+    service
+        .publish("rel-001", "human:owner", "eval-001")
+        .expect("发布第一个版本");
+
+    let mut 第二份 = 契约();
+    第二份.tone.style.push("更口语化".into());
+    service.save_draft(&第二份, "rel-002").expect("保存第二个草稿");
+
+    let 旧的 = service.contract_of_release("rel-001").expect("解析已发布版本");
+    assert_eq!(
+        旧的.tone.style,
+        vec!["准确".to_string()],
+        "已发布版本引用的语气不能被后来的改动顶掉"
+    );
+}
+
+#[test]
+fn 契约不合法时不产生任何资产() {
+    // 契约级校验在应用层：不合法就一份资产都不写下去。
+    let (_dir, conn) = 数据库!();
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let service = PersonaService::new(&persona_repo, &task_repo);
+
+    let mut contract = 契约();
+    contract.identity.display_name.clear();
+
+    let error = service
+        .save_draft(&contract, "rel-001")
+        .expect_err("不合法的契约必须被拒绝");
+    assert!(
+        matches!(error, PersonaError::Contract(ContractError::EmptyDisplayName)),
+        "实际错误：{error:?}"
+    );
+
+    for kind in AssetKind::all() {
+        assert_eq!(
+            persona_repo
+                .latest_asset_version("v-people-growdu", kind)
+                .expect("查最高版本"),
+            None,
+            "{kind:?} 不该留下任何资产"
+        );
+    }
+}
+
 #[test]
 fn 编排层不直接依赖具体存储实现() {
     // 架构守卫 crates/vp-application/tests/workspace_layout.rs 会检查：
@@ -475,4 +595,73 @@ fn 编排层不直接依赖具体存储实现() {
 
     service.save_draft(&契约(), "rel-001").expect("保存草稿");
     assert_eq!(service.list_versions("v-people-growdu").unwrap().len(), 1);
+}
+
+#[test]
+fn 详情给界面的字段名跟前端一致() {
+    // 前端 `apps/desktop/src/services/persona.ts` 按这些字段名解析——
+    // 两边各写一套，界面上的版本号就全是空的（`ui.md` §9.1「不说假话」）。
+    let (_dir, conn) = 数据库!();
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let 命令 = 人格命令::new(&persona_repo, &task_repo, "v-people-growdu");
+
+    命令
+        .保存草稿(契约())
+        .expect("保存草稿");
+
+    let 详情 = 命令.读取当前人格().expect("读取人格");
+    let json = serde_json::to_value(&详情).expect("序列化人格详情");
+
+    // 逐类版本号：键是资产类别，值是版本号。
+    let 版本号 = json
+        .get("asset_versions")
+        .expect("详情带着逐类版本号");
+    assert!(版本号.is_object(), "asset_versions 必须是对象：{版本号}");
+    for kind in ["identity", "tone", "stance", "taste"] {
+        assert!(
+            版本号.get(kind).is_some(),
+            "asset_versions 少了 {kind}：{版本号}"
+        );
+    }
+
+    // 生效版本与正在编辑的那一版是两个字段：拿草稿顶替生效版本就是骗人。
+    assert!(
+        json.get("active_release_id").is_some(),
+        "详情带着生效版本字段：{json}"
+    );
+    assert!(
+        json.get("release_id").is_some(),
+        "详情带着正在编辑的那一版字段：{json}"
+    );
+}
+
+#[test]
+fn 发布版本给界面的条目字段名跟前端一致() {
+    // 前端的版本记录要列出「身份 v1、语气 v2……」，
+    // 靠的是 `items` 里每一项的 `asset_kind` 与 `asset_version`。
+    let (_dir, conn) = 数据库!();
+
+    let persona_repo = SqlitePersonaRepository::new(&conn);
+    let task_repo = SqliteTaskRepository::new(&conn);
+    let service = PersonaService::new(&persona_repo, &task_repo);
+
+    let mut 第二份 = 契约();
+    第二份.tone.style.push("更口语化".into());
+    let draft = service.save_draft(&第二份, "rel-001").expect("保存草稿");
+
+    let json = serde_json::to_value(&draft).expect("序列化发布版本");
+    let 条目 = json.get("items").expect("发布版本带着条目");
+    let 条目 = 条目.as_array().expect("条目是数组");
+
+    assert_eq!(条目.len(), 4, "四类资产各一条：{条目:?}");
+    for 项 in 条目 {
+        let kind = 项.get("asset_kind").expect("条目带着类别");
+        assert!(kind.is_string(), "asset_kind 是字符串：{kind}");
+        assert!(
+            项.get("asset_version").and_then(|v| v.as_i64()).is_some(),
+            "条目带着版本号：{项}"
+        );
+    }
 }

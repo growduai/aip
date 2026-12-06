@@ -21,7 +21,9 @@ use crate::knowledge::{
     KnowledgeSource, SearchHit, SearchQuery,
 };
 use crate::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
-use crate::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
+use crate::persona::{
+    AssetKind, AssetVersions, PersonaAsset, PersonaContract, PersonaRelease,
+};
 use crate::settings::{CapabilityConfig, ModelProfile, ProviderConfig};
 use crate::skill::{Skill, SkillVersion};
 use crate::skill::tool::{Tool, ToolVersion};
@@ -66,19 +68,28 @@ pub trait PersonRepository {
 
 /// 人格仓储。
 pub trait PersonaRepository {
-    /// 保存契约的四类资产。同一版本的四类资产整体覆盖写入。
-    fn save_assets(
-        &self,
-        contract: &PersonaContract,
-        version: i64,
-    ) -> Result<(), RepositoryError>;
-
-    /// 按版本还原完整人格契约。
-    fn load_contract(
+    /// 保存某一类资产的指定版本。
+    ///
+    /// 四类资产各自独立版本化：保存一类资产不影响其他类别的版本号。
+    /// 同一个 `(类别, 版本)` 重复写入是覆盖——发布版本引用的就是
+    /// 这一对，资产内容不能被事后改掉。
+    fn save_asset(
         &self,
         person_id: &str,
+        kind: AssetKind,
         version: i64,
-    ) -> Result<Option<PersonaContract>, RepositoryError>;
+        asset: &PersonaAsset,
+    ) -> Result<(), RepositoryError>;
+
+    /// 某一类资产当前的最高版本号。
+    ///
+    /// 仓储只负责如实报出现在最高的是第几版——它不替调用方决定
+    /// 下一版是多少（与 `IdentityAssetRepository::最新版本` 同一套做法）。
+    fn latest_asset_version(
+        &self,
+        person_id: &str,
+        kind: AssetKind,
+    ) -> Result<Option<i64>, RepositoryError>;
 
     /// 按类别与版本读取单类资产。
     ///
@@ -90,6 +101,17 @@ pub trait PersonaRepository {
         kind: AssetKind,
         version: i64,
     ) -> Result<Option<PersonaAsset>, RepositoryError>;
+
+    /// 按逐类版本还原完整人格契约。
+    ///
+    /// 四类资产的版本号各自独立，还原时必须逐类给出版本——
+    /// 给一个全局版本号会拼出一份从来没存在过的契约。
+    /// 缺任何一类都算还原不出来。
+    fn load_contract(
+        &self,
+        person_id: &str,
+        versions: &AssetVersions,
+    ) -> Result<Option<PersonaContract>, RepositoryError>;
 
     /// 保存发布版本及其引用的资产条目。
     fn save_release(&self, release: &PersonaRelease) -> Result<(), RepositoryError>;

@@ -10,6 +10,13 @@ use super::change_level::{AssetKind, ChangeLevel, ContractField};
 /// 当前支持的契约 schema 版本。
 pub const SUPPORTED_SCHEMA_VERSION: &str = "1.0";
 
+/// 四类资产各自的版本号。
+///
+/// 四类资产独立版本化：改动一类资产不牵动其他类别的版本号，
+/// 因此版本号不能是四类共用一个（`ui.md` §4.3.2、
+/// `kernel.md` §2.1.1）。
+pub type AssetVersions = std::collections::BTreeMap<AssetKind, i64>;
+
 /// 契约校验失败的原因。
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ContractError {
@@ -223,6 +230,19 @@ impl PersonaContract {
             return Err(ContractError::EmptyRedlines);
         }
         Ok(())
+    }
+
+    /// 取出某一类资产。
+    ///
+    /// 四类资产各自独立版本化，逐类取用是常态：发布版本按类别
+    /// 引用具体版本（`kernel.md` §2.1.1）。
+    pub fn asset(&self, kind: AssetKind) -> PersonaAsset {
+        match kind {
+            AssetKind::Identity => PersonaAsset::Identity(self.identity.clone()),
+            AssetKind::Tone => PersonaAsset::Tone(self.tone.clone()),
+            AssetKind::Stance => PersonaAsset::Stance(self.stance.clone()),
+            AssetKind::Taste => PersonaAsset::Taste(self.taste.clone()),
+        }
     }
 
     /// 契约中的全部可治理字段。

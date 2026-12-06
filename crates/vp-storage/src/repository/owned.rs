@@ -20,7 +20,9 @@ use vp_domain::knowledge::{
     KnowledgeSource, SearchHit, SearchQuery,
 };
 use vp_domain::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemorySource};
-use vp_domain::persona::{AssetKind, PersonaAsset, PersonaContract, PersonaRelease};
+use vp_domain::persona::{
+    AssetKind, AssetVersions, PersonaAsset, PersonaContract, PersonaRelease,
+};
 use vp_domain::ports::{
     ApprovalRepository, ArtifactRepository, AuditRepository, ConversationRepository,
     EmbeddingRepository,
@@ -87,20 +89,22 @@ impl OwnedPersonaRepository {
 }
 
 impl PersonaRepository for OwnedPersonaRepository {
-    fn save_assets(
-        &self,
-        contract: &PersonaContract,
-        version: i64,
-    ) -> Result<(), RepositoryError> {
-        SqlitePersonaRepository::new(&self.conn).save_assets(contract, version)
-    }
-
-    fn load_contract(
+    fn save_asset(
         &self,
         person_id: &str,
+        kind: AssetKind,
         version: i64,
-    ) -> Result<Option<PersonaContract>, RepositoryError> {
-        SqlitePersonaRepository::new(&self.conn).load_contract(person_id, version)
+        asset: &PersonaAsset,
+    ) -> Result<(), RepositoryError> {
+        SqlitePersonaRepository::new(&self.conn).save_asset(person_id, kind, version, asset)
+    }
+
+    fn latest_asset_version(
+        &self,
+        person_id: &str,
+        kind: AssetKind,
+    ) -> Result<Option<i64>, RepositoryError> {
+        SqlitePersonaRepository::new(&self.conn).latest_asset_version(person_id, kind)
     }
 
     fn load_asset(
@@ -110,6 +114,14 @@ impl PersonaRepository for OwnedPersonaRepository {
         version: i64,
     ) -> Result<Option<PersonaAsset>, RepositoryError> {
         SqlitePersonaRepository::new(&self.conn).load_asset(person_id, kind, version)
+    }
+
+    fn load_contract(
+        &self,
+        person_id: &str,
+        versions: &AssetVersions,
+    ) -> Result<Option<PersonaContract>, RepositoryError> {
+        SqlitePersonaRepository::new(&self.conn).load_contract(person_id, versions)
     }
 
     fn save_release(&self, release: &PersonaRelease) -> Result<(), RepositoryError> {

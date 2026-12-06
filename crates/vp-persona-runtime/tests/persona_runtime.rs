@@ -19,7 +19,7 @@ fn 装配(repo: &假人格仓储) -> PersonaRuntime<'_> {
 fn 解析发布版本得到完整契约() {
     let repo = 假人格仓储::new();
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存资产");
+    repo.保存资产(&contract, 1);
 
     let release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     repo.save_release(&release).expect("保存发布版本");
@@ -32,7 +32,7 @@ fn 解析发布版本得到完整契约() {
 fn 资产缺失时拒绝解析() {
     let repo = 假人格仓储::new();
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存资产");
+    repo.保存资产(&contract, 1);
 
     let release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     repo.删资产(&contract.person_id, AssetKind::Taste, 1);
@@ -52,7 +52,7 @@ fn 资产内容被改动时拒绝解析() {
     // 已经对不上，必须拒绝，而不是悄悄用新内容。
     let repo = 假人格仓储::new();
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存资产");
+    repo.保存资产(&contract, 1);
 
     let release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
 
@@ -78,7 +78,7 @@ fn 资产内容被改动时拒绝解析() {
 fn 可以加载当前生效版本() {
     let repo = 假人格仓储::new();
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存资产");
+    repo.保存资产(&contract, 1);
 
     let release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     repo.save_release(&release).expect("保存发布版本");
@@ -111,11 +111,11 @@ fn 任务可以指定人格版本() {
 
     let mut 旧契约 = 契约();
     旧契约.tone.style = vec!["旧风格".into()];
-    repo.save_assets(&旧契约, 1).expect("保存旧资产");
+    repo.保存资产(&旧契约, 1);
 
     let mut 新契约 = 契约();
     新契约.tone.style = vec!["新风格".into()];
-    repo.save_assets(&新契约, 2).expect("保存新资产");
+    repo.保存资产(&新契约, 2);
 
     let old_release = PersonaRelease::new_draft_with_version("rel-001", &旧契约, 1).expect("创建旧版本");
     repo.save_release(&old_release).expect("保存旧版本");
@@ -148,7 +148,7 @@ fn 恒定约束永远在场() {
     // 红线是独立约束，不随主题加载而省略（kernel.md §2.1.3）。
     let repo = 假人格仓储::new();
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存资产");
+    repo.保存资产(&contract, 1);
     let release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     repo.save_release(&release).expect("保存发布版本");
     repo.设生效版本(&contract.person_id, "rel-001");
@@ -175,7 +175,7 @@ fn 与任务无关的字段被裁掉() {
     // 禁止把所有人格资产无差别拼进上下文（kernel.md §2.1.3）。
     let repo = 假人格仓储::new();
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存资产");
+    repo.保存资产(&contract, 1);
     let release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     repo.save_release(&release).expect("保存发布版本");
     repo.设生效版本(&contract.person_id, "rel-001");
@@ -207,7 +207,7 @@ fn 与任务无关的字段被裁掉() {
 fn 未知任务类型只加载基线() {
     let repo = 假人格仓储::new();
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存资产");
+    repo.保存资产(&contract, 1);
     let release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     repo.save_release(&release).expect("保存发布版本");
     repo.设生效版本(&contract.person_id, "rel-001");
@@ -227,7 +227,7 @@ fn 未知任务类型只加载基线() {
 fn 加载策略可以覆盖() {
     let repo = 假人格仓储::new();
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存资产");
+    repo.保存资产(&contract, 1);
     let release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     repo.save_release(&release).expect("保存发布版本");
     repo.设生效版本(&contract.person_id, "rel-001");
@@ -253,7 +253,7 @@ fn 加载策略可以覆盖() {
 fn 投影后的契约只保留已加载字段() {
     let repo = 假人格仓储::new();
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存资产");
+    repo.保存资产(&contract, 1);
     let release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     repo.save_release(&release).expect("保存发布版本");
     repo.设生效版本(&contract.person_id, "rel-001");
@@ -278,7 +278,7 @@ fn 运行时只依赖仓储接口() {
     // 这里的替身完全不依赖存储实现，运行时就必须能工作。
     let repo = 假人格仓储::new();
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存资产");
+    repo.保存资产(&contract, 1);
     let release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     repo.save_release(&release).expect("保存发布版本");
     repo.设生效版本(&contract.person_id, "rel-001");

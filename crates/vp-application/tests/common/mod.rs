@@ -8,6 +8,23 @@
 use vp_domain::persona::{
     AssetKind, Identity, PersonaContract, PersonaRelease, Stance, Taste, Tone,
 };
+use vp_domain::ports::PersonaRepository;
+use vp_storage::repository::SqlitePersonaRepository;
+
+/// 把契约的四类资产都存到同一个版本上。
+///
+/// 多数用例要的是「四类资产齐了」，不是「四类各是第几版」；
+/// 逐类版本化的用例自己调 `save_asset`。
+pub fn 保存人格资产(
+    repo: &SqlitePersonaRepository<'_>,
+    contract: &PersonaContract,
+    version: i64,
+) {
+    for kind in AssetKind::all() {
+        repo.save_asset(&contract.person_id, kind, version, &contract.asset(kind))
+            .expect("保存人格资产");
+    }
+}
 
 /// 一份完整的人格契约。
 pub fn 契约() -> PersonaContract {

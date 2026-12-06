@@ -40,7 +40,7 @@ macro_rules! 实例 {
 
         let contract = common::契约();
         let persona_repo = SqlitePersonaRepository::new(&conn);
-        persona_repo.save_assets(&contract, 1).expect("保存人格资产");
+        common::保存人格资产(&persona_repo, &contract, 1);
         persona_repo
             .save_release(&common::已发布版本())
             .expect("保存人格发布版本");

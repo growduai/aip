@@ -443,6 +443,14 @@ body {
   background: var(--bg-panel-alt);
 }
 
+/* 页签上的版本号：四类资产各自独立版本化，
+   版本号挨着类别显示才看得出「语气改到第几版」。 */
+.persona-tab-version {
+  opacity: 0.7;
+  font-size: var(--size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
 .persona-fields {
   display: flex;
   flex-direction: column;

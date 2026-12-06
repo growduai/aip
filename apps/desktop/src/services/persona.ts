@@ -55,6 +55,25 @@ export interface Taste {
   modality_preferences: Record<string, string>;
 }
 
+/** 人格资产类别。 */
+export type AssetKind = 'identity' | 'tone' | 'stance' | 'taste';
+
+/**
+ * 四类资产各自的版本号。
+ *
+ * 四类资产独立版本化（`ui.md` §4.3.2）：语气改到第 3 版时，
+ * 身份的版本号还是它自己的那一版，不会跟着动。
+ */
+export type AssetVersions = Record<AssetKind, number>;
+
+/** 发布版本引用的单个资产版本。 */
+export interface PersonaReleaseItem {
+  asset_kind: AssetKind;
+  asset_id: string;
+  asset_version: number;
+  checksum: string;
+}
+
 /** 人格发布版本状态。 */
 export type ReleaseStatus = 'draft' | 'released' | 'archived';
 
@@ -69,6 +88,8 @@ export interface PersonaVersion {
   approved_by: string | null;
   created_at: string;
   published_at: string | null;
+  /** 这一版引用的四类资产各自的版本。 */
+  items: PersonaReleaseItem[];
 }
 
 /** Persona Anchor：身份与核心立场的基准。 */
@@ -84,10 +105,15 @@ export interface PersonaAnchor {
 
 /** 人格详情。 */
 export interface PersonaDetail {
+  /** 正在编辑的那一版：有草稿就是草稿的，没有才是当前生效版本。 */
   release_id: string | null;
+  /** 当前生效的发布版本。还没有发布时为空。 */
+  active_release_id: string | null;
   /** 回滚目标：上一生效版本。没有上一版就是空。 */
   previous_release_id: string | null;
   status: ReleaseStatus | null;
+  /** 四类资产各自的版本号。 */
+  asset_versions: AssetVersions;
   contract: PersonaContract;
   redlines: string[];
   anchor: PersonaAnchor | null;

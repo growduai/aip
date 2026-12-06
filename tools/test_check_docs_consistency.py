@@ -640,6 +640,159 @@ class 反查契约检查(守卫夹具):
         self.assertTrue(报告.failures, "规范少写一个来源，守卫必须报红")
 
 
+class 人格版本契约检查(守卫夹具):
+    """第 88 组判据：四类资产独立版本化。
+
+    这一组横跨规范、领域、仓储、应用层与界面——任一段没落地，
+    「每类资产独立版本化」就只是句空话。所以这里既测「齐了放行」，
+    也测「缺一段就红」。
+    """
+
+    需要文件 = [
+        "kernel.md",
+        "ui.md",
+        "README.md",
+        "migrations/001_initial.sql",
+        "crates/vp-domain/src/persona/contract.rs",
+        "crates/vp-domain/src/persona/release.rs",
+        "crates/vp-domain/src/ports.rs",
+        "crates/vp-storage/src/repository/persona.rs",
+        "crates/vp-application/src/services/persona.rs",
+        "crates/vp-application/src/commands/persona.rs",
+        "apps/desktop/src/services/persona.ts",
+        "apps/desktop/src/pages/persona/PersonaPage.tsx",
+    ]
+
+    def 造真仓库(self) -> None:
+        """拿真仓库当夹具：复制这一组判据要读的那些文件。
+
+        **为什么用真仓库而不是手写**：手写的夹具只保证「对守卫友好」——
+        守卫若在真代码上判错了，红的也是夹具不是真代码，测出来的是
+        「我写的夹具齐不齐」，不是「守卫灵不灵」。
+        """
+        for 相对 in self.需要文件:
+            源 = 仓库根 / 相对
+            目标 = self.根 / 相对
+            目标.parent.mkdir(parents=True, exist_ok=True)
+            目标.write_text(源.read_text(encoding="utf-8"), encoding="utf-8")
+
+    def 改文件(self, 相对: str, 原文: str, 替换: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(原文, 内容, f"夹具没对上：{相对} 里找不到 {原文!r}")
+        路径.write_text(内容.replace(原文, 替换, 1), encoding="utf-8")
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_persona_asset_version_contract")
+
+    def test_真仓库跑这一组必须绿(self) -> None:
+        self.造真仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"这一组判据在本仓上必须全绿：{输出}")
+
+    def test_规范里那句话删了会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "kernel.md",
+            "**四类资产独立版本化：**",
+            "**四类资产统一版本化：**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范不再要求独立版本化，守卫必须报红")
+
+    def test_资产表唯一键不是逐类的会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "migrations/001_initial.sql",
+            "UNIQUE (person_id, asset_kind, version)",
+            "UNIQUE (person_id, version)",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "唯一键退回全局版本号，守卫必须报红")
+
+    def test_仓储端口还是整份契约一个版本号会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-domain/src/ports.rs",
+            "fn save_asset(",
+            "fn save_assets(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "端口退回整份契约一个版本号，守卫必须报红")
+
+    def test_存储层取全局最高版本会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-storage/src/repository/persona.rs",
+            "WHERE person_id = ?1 AND asset_kind = ?2",
+            "WHERE person_id = ?1",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "存储层取全局最高版本，守卫必须报红")
+
+    def test_应用层退回全局单一版本号会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-application/src/services/persona.rs",
+            "fn next_asset_versions(",
+            "fn next_asset_version(\n        &self,\n    ) -> Result<AssetVersions, PersonaError> {\n        unimplemented!()\n    }\n\n    fn next_asset_versions(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "应用层留着全局单一版本号，守卫必须报红")
+
+    def test_页签上看不见版本号会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src/pages/persona/PersonaPage.tsx",
+            "detail?.asset_versions?.[spec.kind] ?? '—'",
+            "'—'",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "页签上不显示各自版本号，守卫必须报红")
+
+    def test_当前人格版本拿草稿顶替会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src/pages/persona/PersonaPage.tsx",
+            "detail?.active_release_id ?? '尚未发布'",
+            "detail?.release_id ?? '尚未发布'",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "拿草稿顶替生效版本，守卫必须报红")
+
+    def test_前端详情少了逐类版本号字段会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src/services/persona.ts",
+            "  asset_versions: AssetVersions;\n",
+            "",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "前端详情没有逐类版本号，守卫必须报红")
+
+    def test_注释里的同名串骗不过去(self) -> None:
+        """把真函数改名、在注释里补一句原名，守卫必须照样报红。
+
+        这是 `AGENTS.md` §5.2 记的坑：注释里写一句
+        「fn latest_asset_version(」就能骗过全文搜索，
+        判据落不到真正的代码上就等于没有判据。
+        """
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-storage/src/repository/persona.rs",
+            "fn latest_asset_version(",
+            "fn 最高版本(",
+        )
+        路径 = self.根 / "crates/vp-storage/src/repository/persona.rs"
+        内容 = 路径.read_text(encoding="utf-8")
+        路径.write_text(
+            "// 这里以前是 fn latest_asset_version(\n" + 内容,
+            encoding="utf-8",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "注释里的同名串骗过了守卫")
+
+
 class 元测试(unittest.TestCase):
     """最后一道：守卫在本仓上必须真的绿。
 

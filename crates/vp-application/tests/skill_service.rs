@@ -244,9 +244,7 @@ macro_rules! 实例 {
             .expect("保存数字人");
 
         let persona_repo = SqlitePersonaRepository::new(&conn);
-        persona_repo
-            .save_assets(&common::契约(), 1)
-            .expect("保存人格资产");
+        common::保存人格资产(&persona_repo, &common::契约(), 1);
         persona_repo
             .save_release(&common::已发布版本())
             .expect("保存人格发布版本");

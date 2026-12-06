@@ -7,7 +7,7 @@
 //! （`kernel.md` §8.1 约束 3）。
 
 use serde::Serialize;
-use vp_domain::persona::{PersonaContract, PersonaRelease, ReleaseStatus};
+use vp_domain::persona::{AssetVersions, PersonaContract, PersonaRelease, ReleaseStatus};
 use vp_domain::ports::{PersonaRepository, TaskRepository};
 use vp_persona_runtime::{FieldChange, PersonaAnchor};
 
@@ -17,8 +17,13 @@ use crate::services::persona::{PersonaError, PersonaService};
 /// 人格详情：契约全量 + 版本信息 + 预览所需内容。
 #[derive(Debug, Clone, Serialize)]
 pub struct PersonaDetail {
-    /// 当前生效的发布版本。还没有发布时为空。
+    /// 正在编辑的那一版：有草稿就是草稿，没有才是当前生效版本。
     pub release_id: Option<String>,
+    /// 当前生效的发布版本。还没有发布时为空。
+    ///
+    /// 草稿还没发布，它不是生效版本——界面上「当前人格版本」那一栏
+    /// 说的必须是这个，不能拿草稿顶替。
+    pub active_release_id: Option<String>,
     /// 回滚目标：上一生效版本。还没有上一版时为空。
     ///
     /// `kernel.md` §7.3 说「回滚目标由 `persona_releases.previous_release_id`
@@ -26,6 +31,11 @@ pub struct PersonaDetail {
     /// 不能拿当前版本顶替。
     pub previous_release_id: Option<String>,
     pub status: Option<ReleaseStatus>,
+    /// 四类资产各自的版本号。
+    ///
+    /// 四类资产独立版本化，界面上要能看见「语气现在第几版」，
+    /// 不能只给一个笼统的人格版本号（`ui.md` §4.3.2）。
+    pub asset_versions: AssetVersions,
     /// 人格契约全量。
     pub contract: PersonaContract,
     /// 红线约束。
@@ -83,15 +93,33 @@ impl<'a> 人格命令<'a> {
     }
 
     /// 读取当前人格。
+    ///
+    /// 页面上要显示的是「正在编辑的那一版」：有草稿就显示草稿，
+    /// 没有草稿才显示当前生效版本。草稿里的改动看不见等于没保存——
+    /// 用户改完保存一次，界面却回到发布版的内容，是骗人的。
     pub fn 读取当前人格(&self) -> Result<PersonaDetail, PersonaError> {
         let service = self.service();
         let person_id = &self.person_id;
 
-        let Some(release) = service.active_release(person_id)? else {
+        let active = service.active_release(person_id)?;
+        let draft = service
+            .list_versions(person_id)?
+            .into_iter()
+            .find(|release| release.status == ReleaseStatus::Draft);
+
+        let 展示 = match (&draft, &active) {
+            (Some(draft), _) => Some(draft),
+            (None, Some(active)) => Some(active),
+            (None, None) => None,
+        };
+
+        let Some(展示) = 展示 else {
             return Ok(PersonaDetail {
                 release_id: None,
+                active_release_id: None,
                 previous_release_id: None,
                 status: None,
+                asset_versions: AssetVersions::new(),
                 contract: PersonaContract {
                     person_id: person_id.clone(),
                     ..Default::default()
@@ -101,16 +129,28 @@ impl<'a> 人格命令<'a> {
             });
         };
 
-        let contract = service.contract_of_release(&release.release_id)?;
-        let anchor = release
-            .anchor_snapshot
-            .as_deref()
+        let contract = service.contract_of_release(&展示.release_id)?;
+        let asset_versions = 展示
+            .items
+            .iter()
+            .map(|item| (item.asset_kind, item.asset_version))
+            .collect();
+
+        // 锚点是身份与核心立场的基准，跟生效版本走——草稿还没确立锚点。
+        let anchor = active
+            .as_ref()
+            .and_then(|active| active.anchor_snapshot.as_deref())
+            .or(展示.anchor_snapshot.as_deref())
             .and_then(|snapshot| PersonaAnchor::from_snapshot(snapshot).ok());
 
         Ok(PersonaDetail {
-            release_id: Some(release.release_id),
-            previous_release_id: release.previous_release_id.clone(),
-            status: Some(release.status),
+            release_id: Some(展示.release_id.clone()),
+            active_release_id: active.as_ref().map(|active| active.release_id.clone()),
+            previous_release_id: active
+                .as_ref()
+                .and_then(|active| active.previous_release_id.clone()),
+            status: Some(展示.status),
+            asset_versions,
             redlines: contract.identity.redlines.clone(),
             contract,
             anchor,

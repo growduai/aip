@@ -266,6 +266,7 @@ beforeEach(() => {
       approved_by: 'human:owner',
       created_at: '2026-01-01T00:00:00Z',
       published_at: '2026-01-01T00:00:00Z',
+      items: [],
     },
   ]);
   knowledgeMock.mockResolvedValue([

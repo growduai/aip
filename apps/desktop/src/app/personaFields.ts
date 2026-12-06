@@ -5,6 +5,10 @@
  * 页面上每个编辑项都要标出它属于哪一级——等级决定了它能不能自动改。
  */
 
+import type { AssetKind } from '../services/persona';
+
+export type { AssetKind };
+
 /** 人格变更等级。 */
 export type ChangeLevel = 'L0' | 'L1' | 'L2' | 'L3' | 'L4';
 
@@ -18,7 +22,6 @@ export const CHANGE_LEVEL_LABELS: Record<ChangeLevel, string> = {
 };
 
 /** 人格资产类别。 */
-export type AssetKind = 'identity' | 'tone' | 'stance' | 'taste';
 
 /** 字段的编辑形态。 */
 export type FieldKind = 'text' | 'text_list' | 'map';
@@ -101,6 +104,16 @@ export const ASSET_SPECS: AssetSpec[] = [
 /** 某一类资产的字段规格。 */
 export function fieldsOf(kind: AssetKind): PersonaFieldSpec[] {
   return ASSET_SPECS.find((spec) => spec.kind === kind)?.fields ?? [];
+}
+
+/**
+ * 某一类资产的中文标签。
+ *
+ * 版本号要挨着资产类别显示（「语气 v3」），标签只能有一处定义，
+ * 否则两处各写一遍必然漂移。
+ */
+export function assetLabel(kind: AssetKind): string {
+  return ASSET_SPECS.find((spec) => spec.kind === kind)?.label ?? kind;
 }
 
 /**

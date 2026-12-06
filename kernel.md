@@ -151,6 +151,8 @@ PersonaContract
 
 **关于版本元数据：** `Version`、`CreatedAt`、`PublishedAt`、`ChangeDescription` **不属于第五类资产**，由 `persona_releases` 承载（见 §6.1 A 组）。
 
+**四类资产独立版本化：** 每类资产有自己的版本号序列，互不牵连——改了语气只升语气那一版，身份的版本号不动。发布版本因此引用的是**逐类的版本号**，不是四类共用一个全局版本号。内容没变的类别沿用它现在的版本号：版本号是给人看的，凭空多出来的版本号是噪声。
+
 **契约示例：**
 
 ```json
@@ -1695,6 +1697,8 @@ evaluation_id / approved_by / created_at / published_at
 release_id / asset_kind(identity|tone|stance|taste)
 asset_id / asset_version / checksum
 ```
+
+**版本粒度：** `persona_assets` 的唯一键是 `(person_id, asset_kind, version)`——同一类资产的版本号自成序列，四类互不共用。`persona_release_items` 的 `asset_version` 是**逐类**的：一个发布版本引用的是四类资产各自的某一版（如 `identity v1 + tone v3 + stance v1 + taste v2`），不是四类共用的第 N 版。
 
 已发布版本不可原地修改。修改必须生成新版本。
 

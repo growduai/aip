@@ -3,7 +3,7 @@
 use vp_application::services::creation::{
     收尾没跑完的创作任务, 创作仓储组, 创作服务, 通道组,
 };
-use vp_domain::persona::{Identity, PersonaContract, PersonaRelease, Stance, Taste, Tone};
+use vp_domain::persona::{AssetKind, Identity, PersonaContract, PersonaRelease, Stance, Taste, Tone};
 use vp_domain::ports::*;
 use vp_domain::task::{StepStatus, Task, TaskStatus};
 use vp_executor_runtime::{执行通道, 通道错误};
@@ -195,7 +195,12 @@ fn 种生效人格(仓储: &仓储组, person_id: &str) {
     };
     // 资产与发布版本都要存：发布版本按类别引用资产版本，
     // 少存一样，`load_active` 解析发布版本时就报「资产缺失」。
-    仓储.人格仓储().save_assets(&契约, 1).expect("存人格资产");
+    for kind in AssetKind::all() {
+        仓储
+            .人格仓储()
+            .save_asset(&契约.person_id, kind, 1, &契约.asset(kind))
+            .expect("存人格资产");
+    }
     let mut 版本 = PersonaRelease::new_draft("rel-001", &契约).expect("造草稿");
     版本.publish("human:owner", "eval-001").expect("发布");
     仓储.人格仓储().save_release(&版本).expect("存发布版本");

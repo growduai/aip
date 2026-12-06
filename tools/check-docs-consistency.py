@@ -108,6 +108,24 @@ def section_body(text: str, start: str, end: str) -> str:
     return tail.split(end, 1)[0] if end in tail else tail
 
 
+def 首个代码位置(text: str, 片段: str) -> int:
+    """找出片段第一次「真的在代码里」出现的位置；找不到返回 -1。
+
+    **为什么不能直接全文搜**：注释里写一句「这里原来是
+    `fn save_asset(`」就能骗过全文搜索——判据落不到真正的代码上，
+    就等于没有判据（`AGENTS.md` §5.2 记的坑）。所以先按行扫，
+    跳过注释行（`//`、`///`、`*`、`/*` 开头的行）。
+    """
+    偏移 = 0
+    for 行 in text.splitlines(keepends=True):
+        条 = 行.strip()
+        是注释 = 条.startswith("//") or 条.startswith("*") or 条.startswith("/*")
+        if not 是注释 and 片段 in 行:
+            return 偏移
+        偏移 += len(行)
+    return -1
+
+
 def 取接口块(text: str, 名字: str) -> str:
     """截取某个 interface 的声明块（含首尾大括号）。
 
@@ -116,7 +134,42 @@ def 取接口块(text: str, 名字: str) -> str:
     删掉后者一个，全文搜照样命中前者——守卫永远绿着，
     实际却已经不管用了。
     """
-    起点 = text.find(f"export interface {名字} {{")
+    起点 = 首个代码位置(text, f"export interface {名字} {{")
+    if 起点 < 0:
+        return ""
+    终点 = text.find("\n}", 起点)
+    return text[起点 : 终点 + 2] if 终点 > 起点 else ""
+
+
+def 取函数块(text: str, 签名片段: str) -> str:
+    """截取某个函数体（含首尾大括号）。
+
+    为什么单独截：**全文搜会骗人**。函数名在注释里出现一次，
+    判据就绿了；同一个词在另一个函数里出现，也一样骗人。
+    这里认的是「这一段代码里的那一句」——注释行不算。
+
+    字符串里的大括号会数错——判据盯的那几段代码里没有。
+    """
+    起点 = 首个代码位置(text, 签名片段)
+    if 起点 < 0:
+        return ""
+    大括号 = text.find("{", 起点)
+    if 大括号 < 0:
+        return ""
+    深度 = 0
+    for 序 in range(大括号, len(text)):
+        if text[序] == "{":
+            深度 += 1
+        elif text[序] == "}":
+            深度 -= 1
+            if 深度 == 0:
+                return text[起点 : 序 + 1]
+    return text[起点:]
+
+
+def 取trait块(text: str, 名字: str) -> str:
+    """截取某个 Rust trait 的声明块（含首尾大括号）。"""
+    起点 = 首个代码位置(text, f"pub trait {名字} {{")
     if 起点 < 0:
         return ""
     终点 = text.find("\n}", 起点)
@@ -2106,9 +2159,18 @@ def check_rollback_target_contract(root: Path, files: dict[str, str], rep: Repor
             "代码: 人格详情带着回滚目标",
         )
         rep.check(
-            "previous_release_id: release.previous_release_id.clone()" in 内容,
+            "previous_release_id.clone()" in 内容,
             "代码: 回滚目标取自发布记录本身",
             "不能拿当前版本顶替——那不是回滚目标",
+        )
+        # 回滚目标必须跟着**生效**版本走：页面上显示的可能是草稿，
+        # 而草稿没有上一版（`previous_release_id` 只在发布时写）——
+        # 拿草稿当来源，界面上就会把明明存在的回滚目标显示成「没有上一版」。
+        块 = 取函数块(内容, "pub fn 读取当前人格(")
+        rep.check(
+            "active_release(person_id)" in 块,
+            "代码: 生效版本与回滚目标取自生效的发布版本",
+            "草稿不是生效版本——拿草稿当回滚目标的来源等于没有回滚目标",
         )
     else:
         rep.check(False, "代码: 存在 crates/vp-application/src/commands/persona.rs")
@@ -4197,6 +4259,7 @@ def main() -> int:
         check_user_tools(root, files, rep)
         check_local_model(root, files, rep)
         check_setup_guide_and_status(root, files, rep)
+        check_persona_asset_version_contract(root, files, rep)
         check_no_conflict_markers(root, rep)
         check_guard_has_own_tests(root, rep)
         check_guard_tests_run_in_ci(root, rep)
@@ -6779,13 +6842,17 @@ def check_setup_guide_and_status(root: Path, files: dict[str, str], rep: Report)
     )
     for 剩下 in (
         "别的发布渠道",
-        "四类资产独立保存与独立版本化",
     ):
         rep.check(
             剩下 in readme,
             f"README: 「未实施」里写明还剩 {剩下}",
             "不说剩下的，用户以为全都能用了",
         )
+    rep.check(
+        "四类资产独立保存与独立版本化" not in readme,
+        "README: 「未实施」里不再列四类资产独立版本化",
+        "已经落地了还列在「未实施」里就是假话",
+    )
     rep.check(
         "按技能或工具查执行过的任务" not in readme,
         "README: 不再说按技能查执行过的任务没做",
@@ -6817,32 +6884,6 @@ def check_setup_guide_and_status(root: Path, files: dict[str, str], rep: Report)
             )
     else:
         rep.check(False, "代码: 存在 docs/superpowers/specs/2026-12-01-ui-backend-consistency-fixes.md")
-
-
-def 取函数块(text: str, 签名片段: str) -> str:
-    """截取某个函数体（含首尾大括号）。
-
-    为什么单独截：**全文搜会骗人**。函数名在注释里出现一次，
-    判据就绿了；同一个词在另一个函数里出现，也一样骗人。
-    这里认的是「这一段代码里的那一句」。
-
-    字符串里的大括号会数错——判据盯的那几段代码里没有。
-    """
-    起点 = text.find(签名片段)
-    if 起点 < 0:
-        return ""
-    大括号 = text.find("{", 起点)
-    if 大括号 < 0:
-        return ""
-    深度 = 0
-    for 序 in range(大括号, len(text)):
-        if text[序] == "{":
-            深度 += 1
-        elif text[序] == "}":
-            深度 -= 1
-            if 深度 == 0:
-                return text[起点 : 序 + 1]
-    return text[起点:]
 
 
 def check_task_lookup_contract(root: Path, files: dict[str, str], rep: Report) -> None:
@@ -7324,6 +7365,207 @@ def check_guard_tests_run_in_ci(root: Path, rep: Report) -> None:
         "文档: docs/ci.md 写着守卫测试这道检查",
         "docs/ci.md 里没有这道检查的说明——下一个人会以为它不存在",
     )
+
+
+def check_persona_asset_version_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """四类资产独立保存与独立版本化：从规范到界面都得落地。
+
+    依据 `ui.md` §4.3.2 与 `kernel.md` §2.1.1 / §6.1 A 组。
+
+    这一项以前只写在规范里没做：版本号是四类共用一个全局的，
+    改一句语气，身份、立场、审美的版本号也跟着顶上去——
+    「每类资产独立版本化」在界面上是句空话。
+
+    判据分四段看：规范说了什么、领域与仓储怎么存、应用层怎么算版本号、
+    界面上看得见看不见。少一段就是没落地。
+    """
+    print("\n[88] 人格四类资产独立版本化")
+    kernel = files.get(KERNEL, "")
+    ui = files.get(UI, "")
+    readme = files.get(README, "")
+
+    # ---- 规范 ----
+    契约节 = section_body(kernel, "### 2.1.1 人格契约", "### 2.1.2")
+    rep.check(
+        "四类资产独立版本化" in 契约节,
+        "规范: kernel.md §2.1.1 写明四类资产独立版本化",
+    )
+
+    表节 = section_body(kernel, "### A. 实例和人格", "### B. 知识")
+    rep.check(
+        "版本粒度" in 表节 and "逐类" in 表节,
+        "规范: kernel.md §6.1 A 组写明版本粒度是逐类的",
+    )
+
+    界面节 = section_body(ui, "## 4.3.2 页面布局", "## 4.3.3")
+    rep.check(
+        "每类资产独立保存与独立版本化" in 界面节,
+        "规范: ui.md §4.3.2 写明每类资产独立保存与独立版本化",
+    )
+
+    rep.check(
+        "四类资产独立保存与独立版本化" not in readme,
+        "README: 「未实施」里不再列四类资产独立版本化",
+        "已经落地了还列在「未实施」里就是假话",
+    )
+
+    # ---- 领域与仓储 ----
+    领域契约 = root / "crates" / "vp-domain" / "src" / "persona" / "contract.rs"
+    if 领域契约.exists():
+        内容 = 领域契约.read_text(encoding="utf-8")
+        # 认行首的声明，不认注释里提到的名字。
+        rep.check(
+            any(
+                行.strip().startswith("pub type AssetVersions =")
+                for 行 in 内容.splitlines()
+            ),
+            "代码: 领域层有逐类版本号的类型",
+            "没有这个类型，逐类版本号就无处安放",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/persona/contract.rs")
+
+    领域发布 = root / "crates" / "vp-domain" / "src" / "persona" / "release.rs"
+    if 领域发布.exists():
+        内容 = 领域发布.read_text(encoding="utf-8")
+        块 = 取函数块(内容, "pub fn new_draft_with_versions(")
+        rep.check(
+            "asset_version: version," in 块,
+            "代码: 发布版本逐类记下各自的版本号",
+            "写成四类共用的一个版本号，独立版本化就只是句空话",
+        )
+        rep.check(
+            "versions" in 块 and "get(&kind)" in 块,
+            "代码: 发布版本的版本号是从逐类版本表里取的",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/persona/release.rs")
+
+    领域端口 = root / "crates" / "vp-domain" / "src" / "ports.rs"
+    if 领域端口.exists():
+        内容 = 领域端口.read_text(encoding="utf-8")
+        块 = 取trait块(内容, "PersonaRepository")
+        rep.check(
+            "fn save_asset(" in 块,
+            "代码: 仓储接口按单类资产存取",
+            "接口还是「整份契约一个版本号」，独立版本化存不进去",
+        )
+        rep.check(
+            "fn latest_asset_version(" in 块,
+            "代码: 仓储接口能报出某一类的最高版本号",
+            "仓储不报最高版本，调用方就无从知道该升到第几版",
+        )
+        rep.check(
+            "fn save_assets(" not in 块,
+            "代码: 仓储接口不再有「四类共用一个版本号」的老接口",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/ports.rs")
+
+    存储人格 = root / "crates" / "vp-storage" / "src" / "repository" / "persona.rs"
+    if 存储人格.exists():
+        内容 = 存储人格.read_text(encoding="utf-8")
+        块 = 取函数块(内容, "fn latest_asset_version(")
+        rep.check(
+            "asset_kind = ?2" in 块,
+            "代码: 存储层按资产类别取最高版本号",
+            "取全局最高版本会让语气改一版把身份的版本号也顶上去",
+        )
+        块 = 取函数块(内容, "fn save_asset(")
+        rep.check(
+            "kind: AssetKind" in 块 and "asset_id(person_id, kind, version)" in 块,
+            "代码: 存储层一次只存一类资产的某一版",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/repository/persona.rs")
+
+    迁移 = root / "migrations" / "001_initial.sql"
+    if 迁移.exists():
+        内容 = 迁移.read_text(encoding="utf-8")
+        rep.check(
+            "UNIQUE (person_id, asset_kind, version)" in 内容,
+            "代码: 资产表的唯一键是逐类版本号",
+            "四类共用一个版本号的话，这行唯一键就锁不住独立版本化",
+        )
+    else:
+        rep.check(False, "代码: 存在 migrations/001_initial.sql")
+
+    # ---- 应用层 ----
+    服务路径 = root / "crates" / "vp-application" / "src" / "services" / "persona.rs"
+    if 服务路径.exists():
+        内容 = 服务路径.read_text(encoding="utf-8")
+        rep.check(
+            "fn next_asset_version(" not in 内容,
+            "代码: 应用层不再有全局单一版本号的那套算法",
+            "留着它就还会把四类写成同一个版本号",
+        )
+        块 = 取函数块(内容, "fn next_asset_versions(")
+        rep.check(
+            "latest_asset_version(" in 块 and "AssetKind::all()" in 块,
+            "代码: 应用层逐类算下一个版本号",
+        )
+        rep.check(
+            "checksum()" in 块,
+            "代码: 内容没变的类别沿用原版本号",
+            "不比内容就会每次保存都凭空升一版",
+        )
+        块 = 取函数块(内容, "pub fn save_draft(")
+        rep.check(
+            "save_asset(" in 块,
+            "代码: 保存草稿时逐类写入资产",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/persona.rs")
+
+    命令路径 = root / "crates" / "vp-application" / "src" / "commands" / "persona.rs"
+    if 命令路径.exists():
+        内容 = 命令路径.read_text(encoding="utf-8")
+        rep.check(
+            "pub asset_versions: AssetVersions" in 内容,
+            "代码: 人格详情带着四类资产各自的版本号",
+            "界面上要能看见「语气现在第几版」，得有这个字段",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/persona.rs")
+
+    # ---- 界面 ----
+    前端人格 = root / "apps" / "desktop" / "src" / "services" / "persona.ts"
+    if 前端人格.exists():
+        内容 = 前端人格.read_text(encoding="utf-8")
+        详情块 = 取接口块(内容, "PersonaDetail")
+        rep.check(
+            "asset_versions: AssetVersions" in 详情块,
+            "代码: 前端的人格详情有逐类版本号字段",
+        )
+        版本块 = 取接口块(内容, "PersonaVersion")
+        rep.check(
+            "items: PersonaReleaseItem[]" in 版本块,
+            "代码: 前端的发布版本带着它引用的各类资产版本",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/services/persona.ts")
+
+    人格页 = root / "apps" / "desktop" / "src" / "pages" / "persona" / "PersonaPage.tsx"
+    if 人格页.exists():
+        内容 = 人格页.read_text(encoding="utf-8")
+        起点 = 内容.find('className="persona-tabs"')
+        终点 = 内容.find("</div>", 起点) if 起点 >= 0 else -1
+        区块 = 内容[起点:终点] if 起点 >= 0 and 终点 > 起点 else ""
+        rep.check(
+            "asset_versions" in 区块,
+            "代码: 页签上显示每一类资产自己的版本号",
+            "界面上看不见版本号，「独立版本化」用户无从验证",
+        )
+        起点 = 内容.find("当前人格版本")
+        终点 = 内容.find("</p>", 起点) if 起点 >= 0 else -1
+        区块 = 内容[起点:终点] if 起点 >= 0 and 终点 > 起点 else ""
+        rep.check(
+            "active_release_id" in 区块,
+            "代码: 「当前人格版本」显示的是生效版本",
+            "拿草稿顶替生效版本就是在骗人",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/persona/PersonaPage.tsx")
 
 
 if __name__ == "__main__":

@@ -6,8 +6,8 @@
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use vp_domain::persona::{
-    AssetKind, Identity, PersonaAsset, PersonaContract, PersonaRelease, ReleaseItem, ReleaseStatus,
-    Stance, Taste, Tone,
+    AssetKind, AssetVersions, PersonaAsset, PersonaContract, PersonaRelease, ReleaseItem,
+    ReleaseStatus,
 };
 use vp_domain::ports::{PersonaRepository, RepositoryError};
 
@@ -25,12 +25,12 @@ impl<'a> SqlitePersonaRepository<'a> {
 }
 
 /// 单类资产的规范化 JSON。
-fn asset_payload(kind: AssetKind, contract: &PersonaContract) -> Result<String, RepositoryError> {
-    match kind {
-        AssetKind::Identity => to_json(&contract.identity),
-        AssetKind::Tone => to_json(&contract.tone),
-        AssetKind::Stance => to_json(&contract.stance),
-        AssetKind::Taste => to_json(&contract.taste),
+fn asset_payload(asset: &PersonaAsset) -> Result<String, RepositoryError> {
+    match asset {
+        PersonaAsset::Identity(value) => to_json(value),
+        PersonaAsset::Tone(value) => to_json(value),
+        PersonaAsset::Stance(value) => to_json(value),
+        PersonaAsset::Taste(value) => to_json(value),
     }
 }
 
@@ -44,92 +44,58 @@ fn asset_id(person_id: &str, kind: AssetKind, version: i64) -> String {
 }
 
 impl PersonaRepository for SqlitePersonaRepository<'_> {
-    fn save_assets(
+    fn save_asset(
         &self,
-        contract: &PersonaContract,
+        person_id: &str,
+        kind: AssetKind,
         version: i64,
+        asset: &PersonaAsset,
     ) -> Result<(), RepositoryError> {
-        contract.validate()?;
+        let payload = asset_payload(asset)?;
+        let checksum = checksum_of(&payload);
+        let now = format_time(chrono::Utc::now());
 
-        for kind in AssetKind::all() {
-            let payload = asset_payload(kind, contract)?;
-            let checksum = checksum_of(&payload);
-            let now = format_time(chrono::Utc::now());
-
-            self.conn
-                .execute(
-                    "INSERT INTO persona_assets
-                        (asset_id, person_id, asset_kind, version, content, checksum,
-                         created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
-                     ON CONFLICT(asset_id) DO UPDATE SET
-                        content    = excluded.content,
-                        checksum   = excluded.checksum,
-                        updated_at = excluded.updated_at",
-                    rusqlite::params![
-                        asset_id(&contract.person_id, kind, version),
-                        contract.person_id,
-                        kind.as_str(),
-                        version,
-                        payload,
-                        checksum,
-                        now,
-                    ],
-                )
-                .map_err(storage_err)?;
-        }
+        self.conn
+            .execute(
+                "INSERT INTO persona_assets
+                    (asset_id, person_id, asset_kind, version, content, checksum,
+                     created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
+                 ON CONFLICT(asset_id) DO UPDATE SET
+                    content    = excluded.content,
+                    checksum   = excluded.checksum,
+                    updated_at = excluded.updated_at",
+                rusqlite::params![
+                    asset_id(person_id, kind, version),
+                    person_id,
+                    kind.as_str(),
+                    version,
+                    payload,
+                    checksum,
+                    now,
+                ],
+            )
+            .map_err(storage_err)?;
         Ok(())
     }
 
-    fn load_contract(
+    fn latest_asset_version(
         &self,
         person_id: &str,
-        version: i64,
-    ) -> Result<Option<PersonaContract>, RepositoryError> {
-        let mut stmt = self
+        kind: AssetKind,
+    ) -> Result<Option<i64>, RepositoryError> {
+        // 逐类取最高版本：四类资产的版本号各自独立，
+        // 取全局最高会让语气改一版把身份的版本号也顶上去。
+        let version: Option<i64> = self
             .conn
-            .prepare(
-                "SELECT asset_kind, content FROM persona_assets
-                 WHERE person_id = ?1 AND version = ?2",
+            .query_row(
+                "SELECT MAX(version) FROM persona_assets
+                 WHERE person_id = ?1 AND asset_kind = ?2",
+                rusqlite::params![person_id, kind.as_str()],
+                |row| row.get(0),
             )
             .map_err(storage_err)?;
-
-        let mut rows = stmt
-            .query(rusqlite::params![person_id, version])
-            .map_err(storage_err)?;
-
-        let mut identity: Option<Identity> = None;
-        let mut tone: Option<Tone> = None;
-        let mut stance: Option<Stance> = None;
-        let mut taste: Option<Taste> = None;
-
-        while let Some(row) = rows.next().map_err(storage_err)? {
-            let kind: String = row.get(0).map_err(storage_err)?;
-            let content: String = row.get(1).map_err(storage_err)?;
-            match kind.as_str() {
-                "identity" => identity = Some(from_json(&content)?),
-                "tone" => tone = Some(from_json(&content)?),
-                "stance" => stance = Some(from_json(&content)?),
-                "taste" => taste = Some(from_json(&content)?),
-                _ => {}
-            }
-        }
-
-        // 四类资产缺一不可，否则不算一份完整人格。
-        let (Some(identity), Some(tone), Some(stance), Some(taste)) =
-            (identity, tone, stance, taste)
-        else {
-            return Ok(None);
-        };
-
-        Ok(Some(PersonaContract {
-            schema_version: "1.0".to_string(),
-            person_id: person_id.to_string(),
-            identity,
-            tone,
-            stance,
-            taste,
-        }))
+        Ok(version)
     }
 
     fn load_asset(
@@ -159,6 +125,49 @@ impl PersonaRepository for SqlitePersonaRepository<'_> {
             AssetKind::Taste => PersonaAsset::Taste(from_json(&content)?),
         };
         Ok(Some(asset))
+    }
+
+    fn load_contract(
+        &self,
+        person_id: &str,
+        versions: &AssetVersions,
+    ) -> Result<Option<PersonaContract>, RepositoryError> {
+        let mut identity = None;
+        let mut tone = None;
+        let mut stance = None;
+        let mut taste = None;
+
+        // 逐类按各自的版本号取——四类资产的版本号不再是一个。
+        for kind in AssetKind::all() {
+            let Some(version) = versions.get(&kind).copied() else {
+                return Ok(None);
+            };
+            let Some(asset) = self.load_asset(person_id, kind, version)? else {
+                return Ok(None);
+            };
+            match kind {
+                AssetKind::Identity => identity = asset.as_identity().cloned(),
+                AssetKind::Tone => tone = asset.as_tone().cloned(),
+                AssetKind::Stance => stance = asset.as_stance().cloned(),
+                AssetKind::Taste => taste = asset.as_taste().cloned(),
+            }
+        }
+
+        // 四类资产缺一不可，否则不算一份完整人格。
+        let (Some(identity), Some(tone), Some(stance), Some(taste)) =
+            (identity, tone, stance, taste)
+        else {
+            return Ok(None);
+        };
+
+        Ok(Some(PersonaContract {
+            schema_version: "1.0".to_string(),
+            person_id: person_id.to_string(),
+            identity,
+            tone,
+            stance,
+            taste,
+        }))
     }
 
     fn save_release(&self, release: &PersonaRelease) -> Result<(), RepositoryError> {

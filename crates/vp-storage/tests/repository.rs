@@ -5,10 +5,10 @@
 
 use chrono::Utc;
 use vp_domain::persona::{
-    AssetKind, ContractError, Identity, PersonaAsset, PersonaContract, PersonaRelease, ReleaseStatus,
+    AssetKind, AssetVersions, Identity, PersonaAsset, PersonaContract, PersonaRelease, ReleaseStatus,
     Stance, Taste, Tone,
 };
-use vp_domain::ports::{PersonRepository, PersonaRepository, RepositoryError, TaskRepository, VPerson};
+use vp_domain::ports::{PersonRepository, PersonaRepository, TaskRepository, VPerson};
 use vp_domain::task::{
     MemorySelection, SkillVersionRef, Task, TaskContextSnapshot, TaskStatus, ToolVersionRef,
 };
@@ -93,6 +93,22 @@ fn 不存在的数字人读回为空() {
     assert_eq!(repo.get_person("nobody").expect("读取数字人"), None);
 }
 
+/// 把契约的四类资产都存到同一个版本上。
+fn 保存资产(repo: &SqlitePersonaRepository<'_>, contract: &PersonaContract, version: i64) {
+    for kind in AssetKind::all() {
+        repo.save_asset(&contract.person_id, kind, version, &contract.asset(kind))
+            .expect("保存人格资产");
+    }
+}
+
+/// 四类资产都指向同一个版本号。
+fn 同一版本(version: i64) -> AssetVersions {
+    AssetKind::all()
+        .into_iter()
+        .map(|kind| (kind, version))
+        .collect()
+}
+
 #[test]
 fn 人格契约可以存取往返() {
     let (_dir, conn) = 数据库();
@@ -102,9 +118,9 @@ fn 人格契约可以存取往返() {
 
     let repo = SqlitePersonaRepository::new(&conn);
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存人格资产");
+    保存资产(&repo, &contract, 1);
 
-    let loaded = repo.load_contract("v-people-growdu", 1).expect("读取人格契约");
+    let loaded = repo.load_contract("v-people-growdu", &同一版本(1)).expect("读取人格契约");
     assert_eq!(loaded, Some(contract), "人格契约必须能原样往返");
 }
 
@@ -116,13 +132,13 @@ fn 缺少任一类资产时契约无法还原() {
         .expect("保存数字人");
 
     let repo = SqlitePersonaRepository::new(&conn);
-    repo.save_assets(&契约(), 1).expect("保存人格资产");
+    保存资产(&repo, &契约(), 1);
 
     // 人为删掉一类资产，契约就不再完整。
     conn.execute("DELETE FROM persona_assets WHERE asset_kind = 'taste'", [])
         .expect("删除一类资产");
 
-    let loaded = repo.load_contract("v-people-growdu", 1).expect("读取人格契约");
+    let loaded = repo.load_contract("v-people-growdu", &同一版本(1)).expect("读取人格契约");
     assert!(
         loaded.is_none(),
         "四类资产缺一不可，缺任何一类都不应返回半个契约"
@@ -138,7 +154,7 @@ fn 发布版本可以存取往返() {
 
     let repo = SqlitePersonaRepository::new(&conn);
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存人格资产");
+    保存资产(&repo, &contract, 1);
 
     let mut release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     release.publish("human:owner", "eval-001").expect("发布");
@@ -158,7 +174,7 @@ fn 当前生效版本可以被查到() {
 
     let repo = SqlitePersonaRepository::new(&conn);
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存人格资产");
+    保存资产(&repo, &contract, 1);
 
     let mut release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     release.publish("human:owner", "eval-001").expect("发布");
@@ -177,7 +193,7 @@ fn 草稿不算当前生效版本() {
 
     let repo = SqlitePersonaRepository::new(&conn);
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存人格资产");
+    保存资产(&repo, &contract, 1);
 
     let release = PersonaRelease::new_draft("rel-draft", &contract).expect("创建草稿");
     repo.save_release(&release).expect("保存草稿");
@@ -340,7 +356,7 @@ fn 未发布的草稿不会被当作生效版本读出() {
 
     let repo = SqlitePersonaRepository::new(&conn);
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存人格资产");
+    保存资产(&repo, &contract, 1);
 
     let mut release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     release.publish("human:owner", "eval-001").expect("发布");
@@ -354,21 +370,35 @@ fn 未发布的草稿不会被当作生效版本读出() {
 }
 
 #[test]
-fn 契约不合法时不产生任何资产() {
+fn 仓储只存单类资产不做契约级校验() {
+    // 契约级校验在应用层：仓储一次只存一类资产，它看不到整份契约，
+    // 也就无从判断契约合不合法。应用层先校验再逐类写入，
+    // 「不合法就不产生任何资产」由应用层保证。
     let (_dir, conn) = 数据库();
     SqlitePersonRepository::new(&conn)
         .upsert_person(&数字人())
         .expect("保存数字人");
 
     let repo = SqlitePersonaRepository::new(&conn);
-    let mut contract = 契约();
-    contract.identity.display_name.clear();
+    let contract = 契约();
+    repo.save_asset(
+        "v-people-growdu",
+        AssetKind::Identity,
+        1,
+        &PersonaAsset::Identity(contract.identity.clone()),
+    )
+    .expect("保存单类资产");
 
-    let result = repo.save_assets(&contract, 1);
-    assert!(matches!(
-        result,
-        Err(RepositoryError::Contract(ContractError::EmptyDisplayName))
-    ));
+    let 版本 = repo
+        .latest_asset_version("v-people-growdu", AssetKind::Identity)
+        .expect("查最高版本");
+    assert_eq!(版本, Some(1));
+
+    // 语气还没存过，最高版本是空的——各类版本号各自独立。
+    let 语气版本 = repo
+        .latest_asset_version("v-people-growdu", AssetKind::Tone)
+        .expect("查最高版本");
+    assert_eq!(语气版本, None);
 }
 
 #[test]
@@ -380,7 +410,7 @@ fn 可以按类别与版本读取单类资产() {
 
     let repo = SqlitePersonaRepository::new(&conn);
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存人格资产");
+    保存资产(&repo, &contract, 1);
 
     let tone = repo
         .load_asset("v-people-growdu", AssetKind::Tone, 1)
@@ -404,7 +434,7 @@ fn 不存在的资产版本读回为空() {
         .expect("保存数字人");
 
     let repo = SqlitePersonaRepository::new(&conn);
-    repo.save_assets(&契约(), 1).expect("保存人格资产");
+    保存资产(&repo, &契约(), 1);
 
     assert_eq!(
         repo.load_asset("v-people-growdu", AssetKind::Taste, 99)
@@ -423,7 +453,7 @@ fn 可以列出全部发布版本() {
 
     let repo = SqlitePersonaRepository::new(&conn);
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存人格资产");
+    保存资产(&repo, &contract, 1);
 
     let mut first = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     first.publish("human:owner", "eval-001").expect("发布");
@@ -451,7 +481,7 @@ fn 发布版本列表按生效时间倒序() {
 
     let repo = SqlitePersonaRepository::new(&conn);
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存人格资产");
+    保存资产(&repo, &contract, 1);
 
     let mut older = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     older.created_at = Utc::now() - chrono::Duration::hours(2);

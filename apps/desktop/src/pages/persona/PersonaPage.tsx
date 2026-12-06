@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import {
   ASSET_SPECS,
   CHANGE_LEVEL_LABELS,
+  assetLabel,
   fieldsOf,
   type AssetKind,
   type FieldKind,
@@ -19,6 +20,7 @@ import {
   type PersonaDetail,
   type PersonaVersion,
   type ReleaseStatus,
+  type AssetVersions,
 } from '../../services/persona';
 
 /** 人格版本状态标签（`ui.md` §3.4）。 */
@@ -78,6 +80,27 @@ function fromEntries(text: string): Record<string, string> {
     entries[trimmed.slice(0, separator).trim()] = trimmed.slice(separator + 1).trim();
   }
   return entries;
+}
+
+/**
+ * 保存草稿之后说清楚哪几类资产升了版本。
+ *
+ * 四类资产独立版本化：改语气只升语气那一版，其余三类版本号不动。
+ * 这里说的每个版本号都取自后端返回的发布版本条目——不是本地算的，
+ * 免得界面上的数字与库里对不上。
+ */
+function 保存后的说法(saved: PersonaVersion, 之前: Partial<AssetVersions>): string {
+  const 升版的 = saved.items.filter(
+    (item) => (之前[item.asset_kind] ?? 0) < item.asset_version,
+  );
+  if (升版的.length === 0) {
+    return '草稿已保存：内容没有变化，四类资产的版本号都没动，当前发布版本未受影响';
+  }
+  const 升版清单 = 升版的
+    .map((item) => `${assetLabel(item.asset_kind)}升到 v${item.asset_version}`)
+    .join('、');
+  const 未动的 = saved.items.length - 升版的.length;
+  return `草稿已保存：${升版清单}；其余${未动的}类资产的版本号没动，当前发布版本未受影响`;
 }
 
 /**
@@ -155,8 +178,9 @@ export function PersonaPage() {
       return;
     }
     try {
-      await savePersonaDraft(draft);
-      setMessage('草稿已保存，当前发布版本未受影响');
+      const 之前 = detail?.asset_versions ?? {};
+      const saved = await savePersonaDraft(draft);
+      setMessage(保存后的说法(saved, 之前));
       await refresh();
     } catch (error: unknown) {
       setMessage(`保存草稿失败：${error instanceof Error ? error.message : String(error)}`);
@@ -200,12 +224,13 @@ export function PersonaPage() {
   };
 
   const compareWithActive = async (releaseId: string) => {
-    if (!detail?.release_id) {
+    // 拿生效版本比，不是拿草稿比——草稿还没发布。
+    if (!detail?.active_release_id) {
       setMessage('还没有生效版本，无法比较');
       return;
     }
     try {
-      setChanges(await comparePersonaVersions(detail.release_id, releaseId));
+      setChanges(await comparePersonaVersions(detail.active_release_id, releaseId));
     } catch (error: unknown) {
       setMessage(`比较失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -235,6 +260,9 @@ export function PersonaPage() {
                 onClick={() => setActiveKind(spec.kind)}
               >
                 {spec.label}
+                {/* 每类资产独立版本化：版本号挨着资产类别显示，
+                    「语气 v3」一眼能看出语气改到第几版。 */}
+                <span className="persona-tab-version"> v{detail?.asset_versions?.[spec.kind] ?? '—'}</span>
               </button>
             ))}
           </div>
@@ -285,7 +313,14 @@ export function PersonaPage() {
           </p>
 
           <h2 className="page-region-title">当前人格版本</h2>
-          <p className="persona-preview-version">{detail?.release_id ?? '尚未发布'}</p>
+          <p className="persona-preview-version">{detail?.active_release_id ?? '尚未发布'}</p>
+
+          {detail?.status === 'draft' && (
+            <>
+              <h2 className="page-region-title">正在编辑的草稿</h2>
+              <p className="persona-preview-version">{detail.release_id}</p>
+            </>
+          )}
 
           <h2 className="page-region-title">回滚目标</h2>
           <p className="persona-preview-version">
@@ -340,6 +375,15 @@ export function PersonaPage() {
               </span>
               <span className="persona-version-meta">
                 评测记录：{version.evaluation_id ?? '未记录'}
+              </span>
+              {/* 这一版引用的四类资产各自的版本号。 */}
+              <span className="persona-version-meta">
+                资产版本：
+                {version.items.length === 0
+                  ? '未记录'
+                  : version.items
+                      .map((item) => `${assetLabel(item.asset_kind)} v${item.asset_version}`)
+                      .join('、')}
               </span>
               <button
                 type="button"

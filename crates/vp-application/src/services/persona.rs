@@ -5,7 +5,8 @@
 //! 它**不直接依赖具体存储实现**（`kernel.md` §8.1 约束 3）。
 
 use vp_domain::persona::{
-    ContractError, PersonaContract, PersonaRelease, ReleaseError, ReleaseStatus,
+    AssetKind, AssetVersions, ContractError, PersonaContract, PersonaRelease, ReleaseError,
+    ReleaseStatus,
 };
 use vp_domain::ports::{PersonaRepository, TaskRepository};
 use vp_domain::task::TaskContextSnapshot;
@@ -60,8 +61,11 @@ impl<'a> PersonaService<'a> {
 
     /// 保存一份人格草稿。
     ///
-    /// 草稿不影响当前发布版本：资产以新版本号写入，发布版本以 `draft`
-    /// 状态入库，不参与生效版本的判定。
+    /// 草稿不影响当前发布版本：资产写入发布版本引用的具体版本，
+    /// 发布版本以 `draft` 状态入库，不参与生效版本的判定。
+    ///
+    /// 四类资产各自独立版本化：只有内容变了的类别才升版本，
+    /// 没变的类别沿用它现在的版本号（`ui.md` §4.3.2）。
     pub fn save_draft(
         &self,
         contract: &PersonaContract,
@@ -69,12 +73,18 @@ impl<'a> PersonaService<'a> {
     ) -> Result<PersonaRelease, PersonaError> {
         contract.validate()?;
 
-        let version = self.next_asset_version(&contract.person_id)?;
-        self.persona
-            .save_assets(contract, version)
-            .map_err(RuntimeError::from)?;
+        let versions = self.next_asset_versions(contract)?;
+        for kind in AssetKind::all() {
+            let version = versions
+                .get(&kind)
+                .copied()
+                .ok_or(PersonaError::Release(ReleaseError::MissingAssetVersion(kind)))?;
+            self.persona
+                .save_asset(&contract.person_id, kind, version, &contract.asset(kind))
+                .map_err(RuntimeError::from)?;
+        }
 
-        let release = PersonaRelease::new_draft_with_version(release_id, contract, version)?;
+        let release = PersonaRelease::new_draft_with_versions(release_id, contract, &versions)?;
         self.persona
             .save_release(&release)
             .map_err(RuntimeError::from)?;
@@ -241,19 +251,42 @@ impl<'a> PersonaService<'a> {
             .ok_or_else(|| PersonaError::ReleaseNotFound(release_id.to_string()))
     }
 
-    /// 下一个资产版本号。
-    fn next_asset_version(&self, person_id: &str) -> Result<i64, PersonaError> {
-        let releases = self
-            .persona
-            .list_releases(person_id)
-            .map_err(RuntimeError::from)?;
+    /// 逐类资产的下一个版本号。
+    ///
+    /// 内容没变的类别沿用它现在的版本号——改动一类资产不该牵动其他三类
+    /// （`ui.md` §4.3.2「每类资产独立保存与独立版本化」）。
+    /// 比对的是内容校验和：内容一样就是同一版，不因为又点了一次保存而升版。
+    fn next_asset_versions(
+        &self,
+        contract: &PersonaContract,
+    ) -> Result<AssetVersions, PersonaError> {
+        let mut versions = AssetVersions::new();
 
-        let highest = releases
-            .iter()
-            .flat_map(|release| release.items.iter().map(|item| item.asset_version))
-            .max()
-            .unwrap_or(0);
-        Ok(highest + 1)
+        for kind in AssetKind::all() {
+            let 现在的 = self
+                .persona
+                .latest_asset_version(&contract.person_id, kind)
+                .map_err(RuntimeError::from)?;
+            let 新内容 = contract.asset(kind);
+
+            let 内容没变 = match 现在的 {
+                Some(version) => self
+                    .persona
+                    .load_asset(&contract.person_id, kind, version)
+                    .map_err(RuntimeError::from)?
+                    .is_some_and(|旧内容| 旧内容.checksum() == 新内容.checksum()),
+                None => false,
+            };
+
+            let version = match (现在的, 内容没变) {
+                (Some(version), true) => version,
+                (Some(version), false) => version + 1,
+                (None, _) => 1,
+            };
+            versions.insert(kind, version);
+        }
+
+        Ok(versions)
     }
 
     /// 锚点快照：沿用当前生效版本的锚点；没有则由本次确立。

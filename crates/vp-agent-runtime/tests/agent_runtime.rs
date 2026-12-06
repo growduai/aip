@@ -70,7 +70,7 @@ impl Tool<'_> for 记录工具 {
 fn 人格仓储() -> 假人格仓储 {
     let repo = 假人格仓储::new();
     let contract = 契约();
-    repo.save_assets(&contract, 1).expect("保存资产");
+    repo.保存资产(&contract, 1);
     let release = PersonaRelease::new_draft("rel-001", &contract).expect("创建草稿");
     repo.save_release(&release).expect("保存发布版本");
     repo.设生效版本("v-people-growdu", "rel-001");

@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 
 use vp_domain::artifact::KnowledgeClaimRef;
 use vp_domain::persona::{
-    AssetKind, Identity, PersonaAsset, PersonaContract, PersonaRelease, Stance, Taste, Tone,
+    AssetKind, AssetVersions, Identity, PersonaAsset, PersonaContract, PersonaRelease, Stance, Taste,
+    Tone,
 };
 use vp_domain::ports::{PersonaRepository, RepositoryError, TaskRepository};
 use vp_domain::task::{StepStatus, Task, TaskContextSnapshot, TaskStatus, TaskStep, 任务命中};
@@ -34,41 +35,56 @@ impl 假人格仓储 {
             .borrow_mut()
             .insert(person_id.to_string(), release_id.to_string());
     }
+
+    /// 把契约的四类资产都存到同一个版本上。
+    pub fn 保存资产(&self, contract: &PersonaContract, version: i64) {
+        for kind in AssetKind::all() {
+            self.save_asset(&contract.person_id, kind, version, &contract.asset(kind))
+                .expect("保存资产");
+        }
+    }
 }
 
 impl PersonaRepository for 假人格仓储 {
-    fn save_assets(
+    fn save_asset(
         &self,
-        contract: &PersonaContract,
+        person_id: &str,
+        kind: AssetKind,
         version: i64,
+        asset: &PersonaAsset,
     ) -> Result<(), RepositoryError> {
-        let mut 资产 = self.资产.borrow_mut();
-        资产.insert(
-            (contract.person_id.clone(), AssetKind::Identity, version),
-            PersonaAsset::Identity(contract.identity.clone()),
-        );
-        资产.insert(
-            (contract.person_id.clone(), AssetKind::Tone, version),
-            PersonaAsset::Tone(contract.tone.clone()),
-        );
-        资产.insert(
-            (contract.person_id.clone(), AssetKind::Stance, version),
-            PersonaAsset::Stance(contract.stance.clone()),
-        );
-        资产.insert(
-            (contract.person_id.clone(), AssetKind::Taste, version),
-            PersonaAsset::Taste(contract.taste.clone()),
-        );
+        self.资产
+            .borrow_mut()
+            .insert((person_id.to_string(), kind, version), asset.clone());
         Ok(())
+    }
+
+    fn latest_asset_version(
+        &self,
+        person_id: &str,
+        kind: AssetKind,
+    ) -> Result<Option<i64>, RepositoryError> {
+        let 资产 = self.资产.borrow();
+        Ok(资产
+            .keys()
+            .filter(|(person, k, _)| person == person_id && *k == kind)
+            .map(|(_, _, version)| *version)
+            .max())
     }
 
     fn load_contract(
         &self,
         person_id: &str,
-        version: i64,
+        versions: &AssetVersions,
     ) -> Result<Option<PersonaContract>, RepositoryError> {
         let 资产 = self.资产.borrow();
-        let get = |kind: AssetKind| 资产.get(&(person_id.to_string(), kind, version)).cloned();
+        let get = |kind: AssetKind| {
+            versions.get(&kind).and_then(|version| {
+                资产
+                    .get(&(person_id.to_string(), kind, *version))
+                    .cloned()
+            })
+        };
         let (Some(identity), Some(tone), Some(stance), Some(taste)) = (
             get(AssetKind::Identity),
             get(AssetKind::Tone),

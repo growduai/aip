@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::change_level::AssetKind;
-use super::contract::{ContractError, PersonaAsset, PersonaContract};
+use super::contract::{AssetVersions, ContractError, PersonaContract};
 
 /// 发布版本状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +35,8 @@ pub enum ReleaseError {
     InvalidContract(#[from] ContractError),
     #[error("发布版本缺少资产：{0:?}")]
     MissingAsset(AssetKind),
+    #[error("发布版本没有给 {0:?} 指版本号")]
+    MissingAssetVersion(AssetKind),
     #[error("发布必须记录审批人")]
     EmptyApprover,
     #[error("发布必须绑定评测记录")]
@@ -70,27 +72,50 @@ impl PersonaRelease {
     pub fn new_draft(
         release_id: impl Into<String>,
         contract: &PersonaContract,
-    ) -> Result<Self, ContractError> {
+    ) -> Result<Self, ReleaseError> {
         Self::new_draft_with_version(release_id, contract, 1)
     }
 
-    /// 由契约创建一份草稿发布版本，指定引用的资产版本。
+    /// 由契约创建一份草稿发布版本，四类资产引用同一个版本号。
+    ///
+    /// 只在「四类资产恰好同版本」时用得上——首装时四类都是第 1 版。
+    /// 版本号各自独立之后，逐类指定的入口是 `new_draft_with_versions`。
     pub fn new_draft_with_version(
         release_id: impl Into<String>,
         contract: &PersonaContract,
         asset_version: i64,
-    ) -> Result<Self, ContractError> {
+    ) -> Result<Self, ReleaseError> {
+        let versions = AssetKind::all()
+            .into_iter()
+            .map(|kind| (kind, asset_version))
+            .collect();
+        Self::new_draft_with_versions(release_id, contract, &versions)
+    }
+
+    /// 由契约创建一份草稿发布版本，逐类指定引用的资产版本。
+    ///
+    /// 四类资产各自独立版本化：一个发布版本引用的是四类资产各自的
+    /// 某一版，不是四类共用的某一版（`ui.md` §4.3.2）。
+    pub fn new_draft_with_versions(
+        release_id: impl Into<String>,
+        contract: &PersonaContract,
+        versions: &AssetVersions,
+    ) -> Result<Self, ReleaseError> {
         contract.validate()?;
 
-        let items = AssetKind::all()
-            .into_iter()
-            .map(|kind| ReleaseItem {
+        let mut items = Vec::with_capacity(AssetKind::all().len());
+        for kind in AssetKind::all() {
+            let version = versions
+                .get(&kind)
+                .copied()
+                .ok_or(ReleaseError::MissingAssetVersion(kind))?;
+            items.push(ReleaseItem {
                 asset_kind: kind,
-                asset_id: format!("{}:{}:{asset_version}", contract.person_id, kind.as_str()),
-                asset_version,
-                checksum: asset_checksum(contract, kind),
-            })
-            .collect();
+                asset_id: format!("{}:{}:{version}", contract.person_id, kind.as_str()),
+                asset_version: version,
+                checksum: contract.asset(kind).checksum(),
+            });
+        }
 
         Ok(Self {
             release_id: release_id.into(),
@@ -157,17 +182,6 @@ impl PersonaRelease {
             items: source.items.clone(),
         }
     }
-}
-
-/// 单类资产的校验和：取该资产规范化 JSON 的 SHA-256。
-fn asset_checksum(contract: &PersonaContract, kind: AssetKind) -> String {
-    let asset = match kind {
-        AssetKind::Identity => PersonaAsset::Identity(contract.identity.clone()),
-        AssetKind::Tone => PersonaAsset::Tone(contract.tone.clone()),
-        AssetKind::Stance => PersonaAsset::Stance(contract.stance.clone()),
-        AssetKind::Taste => PersonaAsset::Taste(contract.taste.clone()),
-    };
-    asset.checksum()
 }
 
 #[cfg(test)]
@@ -260,5 +274,56 @@ mod tests {
             assert_eq!(item.asset_version, 2, "资产版本被写死了");
             assert!(item.asset_id.ends_with(":2"), "资产标识也应带上版本号");
         }
+    }
+
+    #[test]
+    fn 四类资产各自引用自己的版本号() {
+        // 四类资产独立版本化：发布版本引用的是逐类的版本号，
+        // 不是四类共用的一个（`ui.md` §4.3.2）。
+        let c = 契约();
+        let versions = AssetVersions::from([
+            (AssetKind::Identity, 1),
+            (AssetKind::Tone, 3),
+            (AssetKind::Stance, 2),
+            (AssetKind::Taste, 1),
+        ]);
+        let release = PersonaRelease::new_draft_with_versions("r1", &c, &versions).expect("创建草稿");
+
+        let 版本 = |kind: AssetKind| {
+            release
+                .items
+                .iter()
+                .find(|item| item.asset_kind == kind)
+                .expect("四类资产齐全")
+                .asset_version
+        };
+        assert_eq!(版本(AssetKind::Identity), 1);
+        assert_eq!(版本(AssetKind::Tone), 3);
+        assert_eq!(版本(AssetKind::Stance), 2);
+        assert_eq!(版本(AssetKind::Taste), 1);
+
+        // 资产标识也得带上各自的版本号，否则装载时取不到那一版。
+        let 语气 = release
+            .items
+            .iter()
+            .find(|item| item.asset_kind == AssetKind::Tone)
+            .expect("语气资产");
+        assert!(
+            语气.asset_id.ends_with(":3"),
+            "资产标识应带上这一类自己的版本号：{}",
+            语气.asset_id
+        );
+    }
+
+    #[test]
+    fn 少了某类的版本号就造不出发布版本() {
+        // 少给一类版本号不能默默按 1 算——那会让发布版本引用到
+        // 一份从来没存在过的资产组合。
+        let c = 契约();
+        let versions = AssetVersions::from([(AssetKind::Identity, 1)]);
+        assert!(matches!(
+            PersonaRelease::new_draft_with_versions("r1", &c, &versions),
+            Err(ReleaseError::MissingAssetVersion(_))
+        ));
     }
 }

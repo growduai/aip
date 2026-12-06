@@ -10,7 +10,7 @@ use v_people_desktop_lib::persona::{
 mod common;
 
 use v_people_desktop_lib::AppState;
-use vp_domain::persona::{Identity, PersonaContract, Stance, Taste, Tone};
+use vp_domain::persona::{AssetKind, Identity, PersonaContract, Stance, Taste, Tone};
 
 fn 状态(root: &std::path::Path) -> AppState {
     // 测试固定用本地供应方：真去调远程接口，余额不足就红，余额够就飘。
@@ -83,9 +83,23 @@ fn 保存草稿后可列出草稿且不影响生效版本() {
 
     let detail = get_persona_of(&state).expect("读取人格");
     assert!(
-        detail.release_id.is_none(),
+        detail.active_release_id.is_none(),
         "草稿不得成为生效版本"
     );
+    // 正在编辑的那一版是草稿：草稿里的改动看不见等于没保存。
+    assert_eq!(
+        detail.release_id.as_deref(),
+        Some(versions[0].release_id.as_str()),
+        "详情要指出正在编辑的是哪一版"
+    );
+    assert_eq!(detail.status, Some(vp_domain::persona::ReleaseStatus::Draft));
+    // 四类资产各自的版本号要报给界面。
+    assert_eq!(
+        detail.asset_versions.get(&AssetKind::Identity),
+        Some(&1),
+        "四类资产各自的版本号要报给界面"
+    );
+    assert_eq!(detail.asset_versions.get(&AssetKind::Taste), Some(&1));
 }
 
 #[test]

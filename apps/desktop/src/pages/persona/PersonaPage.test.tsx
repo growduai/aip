@@ -79,8 +79,10 @@ function 契约(): PersonaContract {
 function 详情(): PersonaDetail {
   return {
     release_id: 'rel-001',
+    active_release_id: 'rel-001',
     previous_release_id: 'rel-000',
     status: 'released',
+    asset_versions: { identity: 1, tone: 2, stance: 1, taste: 3 },
     contract: 契约(),
     redlines: ['不编造技术事实'],
     anchor: null,
@@ -98,6 +100,12 @@ function 版本(id: string, status: PersonaVersion['status']): PersonaVersion {
     approved_by: status === 'released' ? 'human:owner' : null,
     created_at: '2026-11-27T00:00:00Z',
     published_at: status === 'released' ? '2026-11-27T00:00:00Z' : null,
+    items: [
+      { asset_kind: 'identity', asset_id: `p:identity:1`, asset_version: 1, checksum: 'c1' },
+      { asset_kind: 'tone', asset_id: `p:tone:2`, asset_version: 2, checksum: 'c2' },
+      { asset_kind: 'stance', asset_id: `p:stance:1`, asset_version: 1, checksum: 'c3' },
+      { asset_kind: 'taste', asset_id: `p:taste:3`, asset_version: 3, checksum: 'c4' },
+    ],
   };
 }
 
@@ -115,17 +123,24 @@ describe('人格页面', () => {
     render(<PersonaPage />);
 
     const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['身份', '语气', '立场', '审美']);
+    // 页签上带着这一类资产自己的版本号——四类资产独立版本化
+    // （`ui.md` §4.3.2）。
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      '身份 v1',
+      '语气 v2',
+      '立场 v1',
+      '审美 v3',
+    ]);
   });
 
   it('切换页签显示对应字段', async () => {
     const user = userEvent.setup();
     render(<PersonaPage />);
 
-    await screen.findByRole('tab', { name: '身份' });
+    await screen.findByRole('tab', { name: /^身份/ });
     expect(screen.getByLabelText('角色定位')).toHaveValue('技术型数字人');
 
-    await user.click(screen.getByRole('tab', { name: '语气' }));
+    await user.click(screen.getByRole('tab', { name: /^语气/ }));
     expect(screen.getByLabelText('语言')).toHaveValue('zh-CN');
     expect(screen.queryByLabelText('角色定位')).toBeNull();
   });
@@ -133,11 +148,11 @@ describe('人格页面', () => {
   it('每个编辑项都标出变更等级', async () => {
     render(<PersonaPage />);
 
-    await screen.findByRole('tab', { name: '身份' });
+    await screen.findByRole('tab', { name: /^身份/ });
     // 身份的五项字段同属 L0，因此这里断言「每一项都标了等级」。
     expect(screen.getAllByText('L0 · 禁止自动修改')).toHaveLength(5);
 
-    await userEvent.setup().click(screen.getByRole('tab', { name: '语气' }));
+    await userEvent.setup().click(screen.getByRole('tab', { name: /^语气/ }));
     expect(screen.getAllByText('L3 · 低风险可自动发布')).toHaveLength(6);
   });
 
@@ -181,20 +196,90 @@ describe('人格页面', () => {
     const user = userEvent.setup();
     render(<PersonaPage />);
 
-    await screen.findByRole('tab', { name: '身份' });
+    await screen.findByRole('tab', { name: /^身份/ });
     await user.click(screen.getByRole('button', { name: '保存草稿' }));
 
     await waitFor(() => {
       expect(saveDraftMock).toHaveBeenCalledTimes(1);
     });
-    expect(screen.getByText('草稿已保存，当前发布版本未受影响')).toBeInTheDocument();
+    // 保存之后要说清楚哪几类资产升了版本，而不是只说一句「已保存」。
+    expect(screen.getByText(/草稿已保存/)).toBeInTheDocument();
+    expect(screen.getByText(/当前发布版本未受影响/)).toBeInTheDocument();
+  });
+
+  it('保存后说清楚哪一类资产升了版本', async () => {
+    // 四类资产独立版本化：语气升到第 3 版，其余三类版本号不动。
+    // 界面上要照实说，不能笼统地说一句「已保存」。
+    const user = userEvent.setup();
+    saveDraftMock.mockResolvedValue({
+      ...版本('rel-draft', 'draft'),
+      items: [
+        { asset_kind: 'identity', asset_id: 'p:identity:1', asset_version: 1, checksum: 'c1' },
+        { asset_kind: 'tone', asset_id: 'p:tone:3', asset_version: 3, checksum: 'c2' },
+        { asset_kind: 'stance', asset_id: 'p:stance:1', asset_version: 1, checksum: 'c3' },
+        { asset_kind: 'taste', asset_id: 'p:taste:3', asset_version: 3, checksum: 'c4' },
+      ],
+    });
+    render(<PersonaPage />);
+
+    await screen.findByRole('tab', { name: /^身份/ });
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/语气升到 v3/)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/其余3类资产的版本号没动/)).toBeInTheDocument();
+  });
+
+  it('内容没变时说明版本号没动', async () => {
+    const user = userEvent.setup();
+    saveDraftMock.mockResolvedValue(版本('rel-draft', 'draft'));
+    render(<PersonaPage />);
+
+    await screen.findByRole('tab', { name: /^身份/ });
+    await user.click(screen.getByRole('button', { name: '保存草稿' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/四类资产的版本号都没动/)).toBeInTheDocument();
+    });
+  });
+
+  it('版本记录列出这一版引用的各类资产版本', async () => {
+    render(<PersonaPage />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/资产版本：/).length).toBeGreaterThan(0);
+    });
+    expect(screen.getAllByText(/身份 v1、语气 v2、立场 v1、审美 v3/).length).toBeGreaterThan(0);
+  });
+
+  it('有草稿时当前人格版本仍说生效版本', async () => {
+    // 草稿不是生效版本：「当前人格版本」那一栏说的必须是发布版，
+    // 草稿另起一行说清楚正在编辑的是哪一版。
+    fetchPersonaMock.mockResolvedValue({
+      ...详情(),
+      release_id: 'rel-draft',
+      status: 'draft',
+      asset_versions: { identity: 1, tone: 3, stance: 1, taste: 3 },
+    });
+    render(<PersonaPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Growdu')).toBeInTheDocument();
+    });
+
+    const 当前版本 = screen.getByText('当前人格版本').nextElementSibling;
+    expect(当前版本?.textContent).toBe('rel-001');
+
+    const 草稿 = screen.getByText('正在编辑的草稿').nextElementSibling;
+    expect(草稿?.textContent).toBe('rel-draft');
   });
 
   it('发布必须记录审批人与评测记录', async () => {
     const user = userEvent.setup();
     render(<PersonaPage />);
 
-    await screen.findByRole('tab', { name: '身份' });
+    await screen.findByRole('tab', { name: /^身份/ });
     await user.click(screen.getByRole('button', { name: '发布新版本' }));
 
     expect(publishMock).not.toHaveBeenCalled();
@@ -205,7 +290,7 @@ describe('人格页面', () => {
     const user = userEvent.setup();
     render(<PersonaPage />);
 
-    await screen.findByRole('tab', { name: '身份' });
+    await screen.findByRole('tab', { name: /^身份/ });
     await user.type(screen.getByLabelText('审批人'), 'human:owner');
     await user.type(screen.getByLabelText('评测记录'), 'eval-002');
     await user.click(screen.getByRole('button', { name: '发布新版本' }));
@@ -241,7 +326,7 @@ describe('人格页面', () => {
     const user = userEvent.setup();
     render(<PersonaPage />);
 
-    await screen.findByRole('tab', { name: '身份' });
+    await screen.findByRole('tab', { name: /^身份/ });
     await user.type(screen.getByLabelText('审批人'), 'human:owner');
     await user.type(screen.getByLabelText('评测记录'), 'eval-003');
 
@@ -261,7 +346,7 @@ describe('人格页面', () => {
 
     render(<PersonaPage />);
 
-    await screen.findByRole('tab', { name: '身份' });
+    await screen.findByRole('tab', { name: /^身份/ });
     const compareButtons = await screen.findAllByRole('button', { name: '与当前版本比较' });
     await user.click(compareButtons[0]);
 
