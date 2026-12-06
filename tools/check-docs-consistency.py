@@ -4422,6 +4422,7 @@ def main() -> int:
         check_interpreter_single_source_contract(root, files, rep)
         check_work_layout_contract(root, files, rep)
         check_exit_code_contract(root, files, rep)
+        check_docs_tree_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8807,8 +8808,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     平台这边什么都不会红，等用户装完应用才发现那条流水线跑不通。
 
     盯五件事：
-    - **规范说了要核**：§2.12.6 写着那十一条用例与「流水线里不许跳过」。
-    - **用例真的在**：测试文件在，十一条用例在，跑的是真引擎的入口
+    - **规范说了要核**：§2.12.6 写着那十四条用例与「流水线里不许跳过」。
+    - **用例真的在**：测试文件在，十四条用例在，跑的是真引擎的入口
       （`validate-tree.py` / `build-content-units.py` / `doctor.py` / `pyv.cli`）。
     - **用例走的是平台自己那条路**：图文编译走 `图文编译通道`、
       身份体检走 `身份导出器`、aiv 那两步走 `aiv流水线` / `派生参数` /
@@ -8844,12 +8845,15 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aiv的每条子命令都认平台给的参数",
         "aiv的派生用契约层那套退出码",
         "aiv的人格体检有它自己那套退出码",
+        "平台的母稿树照着aid的形状写",
+        "平台写出来的稿子编得出内容单元",
+        "撞保留名的稿平台自己就拦住",
     )
     for 名 in 用例名:
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "十一条缝各有一条用例——少一条就有一条缝没人核",
+            "十四条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -9405,6 +9409,118 @@ def check_exit_code_contract(root: Path, files: dict[str, str], rep: Report) -> 
         "有一处没带口径——那一处的报错就只剩一个数字："
         + "；".join(单参数[:5]),
     )
+
+
+def check_docs_tree_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """母稿树的形状只有一处：读 aid 的规则文件，平台不自己写死。
+
+    依据 `kernel.md` §2.12.6（跨仓契约）里的「母稿树的形状只有一处」。
+
+    **为什么要有这一组**：分类页叫什么、分类链的键叫什么、
+    哪些名字是保留名——都是 aid 的规则（`rules/docs-tree.json`）。
+    撞上保留名的稿子 aid **一声不吭地跳过**：稿子写出来了，
+    页面上没有。那是最难查的那种问题——人只会去怀疑编译器，
+    想不到是名字撞了保留名。
+
+    盯五件事：
+    - **规范说了**：§2.12.6 写着那件事与那几处出处。
+    - **形状只有一处**：`services/docs_tree.rs` 里那几个函数，
+      `services/mod.rs` 注册了它。
+    - **别处不再自己写死**：生产代码里不许再出现那几个字面量
+      （`_index.md` / `README.md` / `images` / `cascade`）。
+    - **调用点真的在用**：写母稿通道先读形状再查撞名，
+      图文编译通道按同一份形状数稿子。
+    - **读的是 aid 仓里那一份**：路径是 `<aid仓>/rules/docs-tree.json`。
+    """
+    print("\n[97] 母稿树的形状只有一处")
+
+    kernel = files.get(KERNEL, "")
+    正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
+    rep.check(
+        "母稿树的形状只有一处" in 正文,
+        "规范: kernel.md §2.12.6 写了「母稿树的形状只有一处」",
+        "母稿树的形状是跨仓口径，得写进领域 SSOT",
+    )
+    for 出处 in ("rules/docs-tree.json", "docs_tree.rs", "查撞名"):
+        rep.check(
+            出处 in 正文,
+            f"规范: §2.12.6 写了 {出处}",
+            "规范没点名那几处出处，守卫盯的就不是同一件事",
+        )
+
+    # —— 形状只有一处 ——
+    形状相对 = "crates/vp-application/src/services/docs_tree.rs"
+    形状路径 = root / 形状相对
+    rep.check(
+        形状路径.exists(),
+        f"代码: 存在 {形状相对}",
+        "没有这个文件，母稿树的形状就散在各处——正是要防的事",
+    )
+    形状内容 = 形状路径.read_text(encoding="utf-8") if 形状路径.exists() else ""
+    for 函数 in ("形状文件", "读形状", "查撞名", "会被跳过"):
+        rep.check(
+            f"pub fn {函数}" in 形状内容,
+            f"代码: {形状相对} 里定义了 {函数}",
+            "形状要有唯一出处——散着拼迟早拼出两套",
+        )
+    模块相对 = "crates/vp-application/src/services/mod.rs"
+    模块路径 = root / 模块相对
+    模块内容 = 模块路径.read_text(encoding="utf-8") if 模块路径.exists() else ""
+    rep.check(
+        "pub mod docs_tree;" in 模块内容,
+        f"代码: {模块相对} 里注册了 docs_tree 模块",
+        "模块没注册就是死代码——那几个函数没人调得到",
+    )
+
+    # —— 读的是 aid 仓里那一份 ——
+    生产形状 = 生产部分(形状内容)
+    for 片 in ('"rules"', '"docs-tree.json"'):
+        rep.check(
+            片 in 生产形状,
+            f"代码: {形状相对} 里指着 {片}",
+            "规则文件的位置是缝的一部分——引擎挪了位置，平台这边什么都不会红",
+        )
+
+    # —— 别处不再自己写死 ——
+    # **只扫生产代码**：测试模块里写死那些名字是**故意的**
+    # （那是在核对形状本身），不该被这条判据误伤。
+    字面量 = ('"_index.md"', '"README.md"', '"images"', '"cascade"')
+    违规: list[str] = []
+    for 根 in ("crates/vp-application/src", "apps/desktop/src-tauri/src"):
+        源 = root / 根
+        if not 源.exists():
+            continue
+        for 路径 in sorted(源.rglob("*.rs")):
+            生产 = 生产部分(路径.read_text(encoding="utf-8"))
+            for 号, 行 in enumerate(生产.split("\n"), 1):
+                for 片 in 字面量:
+                    if 片 in 行:
+                        违规.append(
+                            f"{路径.relative_to(root).as_posix()}:{号} 行的 {片}"
+                        )
+    rep.check(
+        not 违规,
+        "代码: 生产代码里没有再自己写死母稿树那几个名字",
+        "母稿树的形状只能有一处出处——"
+        + ("；".join(违规[:5]) if 违规 else "别处又写死了一遍"),
+    )
+
+    # —— 调用点真的在用 ——
+    # **定义了不用等于没有**：那一处改成自己写死，缝就断在那儿。
+    调用点 = {
+        "crates/vp-application/src/services/channels/draft.rs": ("读形状(", "查撞名("),
+        "crates/vp-application/src/services/channels/aid.rs": ("读形状(", "会被跳过("),
+    }
+    for 相对, 样子们 in 调用点.items():
+        路径 = root / 相对
+        内容 = 生产部分(路径.read_text(encoding="utf-8")) if 路径.exists() else ""
+        for 样子 in 样子们:
+            rep.check(
+                样子 in 内容,
+                f"代码: {相对} 用的是 {样子}",
+                "形状的出处只有一处，但这一处没走那儿——"
+                "平台与引擎对不上同一棵树",
+            )
 
 
 if __name__ == "__main__":

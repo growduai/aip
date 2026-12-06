@@ -33,6 +33,7 @@ use vp_application::services::channels::{子进程结果, 引擎路径, 跑pytho
 use vp_application::services::creation::identity_export::{
     体检参数 as aim体检参数, 身份导出器,
 };
+use vp_application::services::docs_tree::{形状文件, 读形状};
 use vp_application::services::exit_code::{aiv检查含义, aim体检含义, 契约层含义};
 use vp_application::services::creation::skeleton_writer::骨架生成器;
 use vp_domain::artifact::Modality;
@@ -177,11 +178,12 @@ fn 骨架json() -> String {
 ///
 /// **走的是真的写母稿通道**：平台写出来的形状（front matter、引号、
 /// 分类页的 `cascade`）要能被 aid 的闸门认，这一层不能糊弄。
-fn 造母稿树(作品目录: &Path) -> String {
+fn 造母稿树(作品目录: &Path, aid仓: &Path) -> String {
     let 通道 = 写母稿通道::new(
         Arc::new(假模型(草稿json())),
         "你是老兵".into(),
         作品目录.to_path_buf(),
+        aid仓.to_path_buf(),
     );
     let 输出 = 通道.执行("写一篇讲行锁的").expect("写母稿");
     let 值: serde_json::Value = serde_json::from_str(&输出).expect("单行 JSON");
@@ -233,7 +235,7 @@ fn aid的闸门认平台的母稿树() {
     };
     let 目录 = tempfile::tempdir().expect("临时目录");
     let 作品目录 = 目录.path().to_path_buf();
-    let doc = 造母稿树(&作品目录);
+    let doc = 造母稿树(&作品目录, &引擎.aid);
     let 母稿树 = 作品目录.join("docs");
     assert!(母稿树.is_dir(), "平台要自己写出母稿树");
 
@@ -283,7 +285,7 @@ fn aid能把母稿树编成内容单元() {
         return;
     };
     let 目录 = tempfile::tempdir().expect("临时目录");
-    造母稿树(目录.path());
+    造母稿树(目录.path(), &引擎.aid);
     let 母稿树 = 目录.path().join("docs");
     let 单元目录 = 目录.path().join("units");
 
@@ -532,7 +534,7 @@ fn 摆真aiv现场(引擎: &真引擎) -> 真aiv现场 {
     let 作品目录 = 目录.path().to_path_buf();
 
     // 母稿要真在树上：aiv 的 derive 会顺着 source 找母稿。
-    let doc = 造母稿树(&作品目录);
+    let doc = 造母稿树(&作品目录, &引擎.aid);
     let 期 = 期路径::从母稿(&doc).expect("期路径");
 
     // 身份契约要真在盘上：`AIM_MODEL` 指它，aiv 读不到就起不来。
@@ -648,7 +650,7 @@ fn aid的闸门用契约层那套退出码() {
     };
     let 目录 = tempfile::tempdir().expect("临时目录");
     let 作品目录 = 目录.path().to_path_buf();
-    造母稿树(&作品目录);
+    造母稿树(&作品目录, &引擎.aid);
     let 母稿树 = 作品目录.join("docs");
 
     // 一、好树 → 成功。
@@ -832,4 +834,170 @@ fn aiv的人格体检有它自己那套退出码() {
         "有硬约束违规：内容不合格",
         "平台的说法与引擎的码对不上——aiv 改了码，平台要跟着改"
     );
+}
+
+/// 平台的母稿树照着 **aid 的规则文件**写：形状只有一份。
+///
+/// **为什么核这个**：分类页叫什么、分类链的键叫什么、哪些名字是保留名，
+/// 都是 aid 的规则（`rules/docs-tree.json`）。平台自己写死一份，
+/// aid 改了规则，平台这边还在按旧的写——稿子写出来了，页面上没有。
+#[test]
+fn 平台的母稿树照着aid的形状写() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 作品目录 = 目录.path().to_path_buf();
+
+    // 一、平台读的那份形状，就是 aid 仓里那一份。
+    let 规则路径 = 形状文件(&引擎.aid);
+    assert!(
+        规则路径.is_file(),
+        "aid 仓里没有 rules/docs-tree.json：{}",
+        规则路径.display()
+    );
+    assert!(
+        规则路径.starts_with(&引擎.aid),
+        "平台读的不是 aid 仓里那一份规则：{}",
+        规则路径.display()
+    );
+    let 形状 = 读形状(&引擎.aid).expect("读 aid 的母稿树形状");
+
+    // 二、**跟 aid 自己读到的是同一份**：用 aid 的读取器再读一遍，
+    // 两边对不上就是平台读错了地方（或读错了键）。
+    let 脚本 = "import sys; sys.path.insert(0, 'tools'); import docs_tree; \
+                print(docs_tree.index_file()); print(docs_tree.cascade_key())";
+    let 结果 = 跑python(
+        &引擎.python,
+        &引擎.aid,
+        &["-c", 脚本],
+        &[],
+        时限,
+    )
+    .expect("跑 aid 的形状读取器");
+    assert_eq!(结果.退出码, 0, "aid 的形状读取器跑不起来：\n{}", 摊开(&结果));
+    let 行们: Vec<&str> = 结果.标准输出.lines().filter(|行| !行.trim().is_empty()).collect();
+    assert_eq!(
+        行们.first().copied(),
+        Some(形状.分类页文件名.as_str()),
+        "平台读到的分类页文件名与 aid 自己读到的不一样"
+    );
+    assert_eq!(
+        行们.get(1).copied(),
+        Some(形状.分类链键.as_str()),
+        "平台读到的分类链键与 aid 自己读到的不一样"
+    );
+
+    // 三、平台写出来的树照着这份形状。
+    let doc = 造母稿树(&作品目录, &引擎.aid);
+    let 分类页 = 作品目录.join("docs").join("技术").join(&形状.分类页文件名);
+    assert!(
+        分类页.is_file(),
+        "分类页没照规则文件写出来：{}",
+        分类页.display()
+    );
+    let 文本 = std::fs::read_to_string(&分类页).expect("读分类页");
+    assert!(
+        文本.contains(&format!("{}:", 形状.分类链键)),
+        "分类链的键要照规则文件写：{文本}"
+    );
+    assert!(作品目录.join(&doc).is_file(), "母稿要真的落盘");
+}
+
+/// 平台写出来的稿子，**编得出内容单元**——稿子、描述、分类名都在。
+///
+/// **为什么核这个**：编译器认的字段名（`title` / `description`）与
+/// 分类名从哪儿来，都是引擎说了算。平台写错了字段名，
+/// 内容单元里的描述就是空的——**页面上少一句话，没人说得清是怎么少的**。
+#[test]
+fn 平台写出来的稿子编得出内容单元() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 作品目录 = 目录.path().to_path_buf();
+    造母稿树(&作品目录, &引擎.aid);
+    let 母稿树 = 作品目录.join("docs");
+    let 单元目录 = 作品目录.join("units");
+
+    // **参数走平台自己那份**：手搓一遍 argv 的话，
+    // 平台把参数拼错了这个用例照样绿——缝断在通道里，测不出来。
+    let 参数 = 编译参数(&引擎.aid, &母稿树, &单元目录);
+    let 引用: Vec<&str> = 参数.iter().map(String::as_str).collect();
+    let 结果 = 跑python(&引擎.python, &引擎.aid, &引用, &[], 时限).expect("跑 aid 的编译器");
+    assert_eq!(结果.退出码, 0, "aid 编不出内容单元：\n{}", 摊开(&结果));
+
+    let 单元 = 单元目录.join("技术").join("行锁是怎么回事.md");
+    assert!(
+        单元.is_file(),
+        "内容单元没编出来：{}",
+        单元.display()
+    );
+    let 文本 = std::fs::read_to_string(&单元).expect("读内容单元");
+    assert!(文本.contains("title: 行锁是怎么回事"), "{文本}");
+    // **描述要进到内容单元里**：字段名是引擎定的，
+    // 平台写错字段名，描述就静悄悄没了。
+    assert!(文本.contains("讲清楚行锁到底锁的是什么"), "{文本}");
+    // **分类名要进到内容单元里**：分类页报不出分类名，
+    // 那一级的分类就静悄悄消失（稿子还在，页面少了）。
+    assert!(文本.contains("categories:"), "{文本}");
+    assert!(文本.contains("- 技术"), "{文本}");
+}
+
+/// 撞上保留名的稿子，**平台自己就拦住**——不写出去。
+///
+/// **为什么核这个**：保留名是 aid 的规则。平台往保留名上写稿，
+/// 引擎会**一声不吭地跳过**：稿子写出来了，页面上没有。
+/// 那是「最难查的那种问题」——人只会去怀疑编译器。
+#[test]
+fn 撞保留名的稿平台自己就拦住() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 形状 = 读形状(&引擎.aid).expect("读 aid 的母稿树形状");
+    // **保留名从规则文件里取**：写死一个「images」，
+    // aid 改了规则，这条用例核的就不是同一件事了。
+    let 保留目录 = 形状
+        .保留目录名
+        .first()
+        .cloned()
+        .expect("aid 的规则里没有保留目录了——这条用例没东西可核");
+    let 保留前缀 = 形状
+        .保留目录前缀
+        .first()
+        .cloned()
+        .expect("aid 的规则里没有保留前缀了——这条用例没东西可核");
+
+    for 分类 in [保留目录.clone(), format!("{保留前缀}工作区")] {
+        let 目录 = tempfile::tempdir().expect("临时目录");
+        let 作品目录 = 目录.path().to_path_buf();
+        let 模型 = Arc::new(假模型(
+            serde_json::json!({
+                "分类": 分类,
+                "标题": "一篇文章",
+                "描述": "讲清楚一件事。",
+                "正文": "正文。",
+            })
+            .to_string(),
+        ));
+        let 通道 = 写母稿通道::new(
+            模型,
+            "你是老兵".into(),
+            作品目录.clone(),
+            引擎.aid.clone(),
+        );
+        let 错 = 通道
+            .执行("写一篇")
+            .expect_err("撞保留名的稿子不该写出去");
+        let 文案 = 错.to_string();
+        assert!(
+            文案.contains("保留"),
+            "要说清是撞了保留名：{文案}"
+        );
+        // **不许落盘**：写出去了就是一篇编不出内容单元的稿子。
+        assert!(
+            !作品目录.join("docs").join(&分类).exists(),
+            "撞保留名的稿子不该落盘：{分类}"
+        );
+    }
 }

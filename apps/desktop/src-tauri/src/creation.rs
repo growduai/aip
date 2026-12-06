@@ -197,6 +197,9 @@ pub fn start_creation_task_with(
                     Arc::clone(&模型),
                     人格提示.clone(),
                     作品.clone(),
+                    // **母稿树的形状在 aid 仓的规则文件里**：
+                    // 分类页叫什么、哪些名字是保留名，都不在这儿写死。
+                    引擎.aid.clone(),
                 )),
                 图文: Box::new(图文编译通道::new(引擎.clone(), 作品.clone())),
                 成片: Box::new(成片通道::new(
@@ -281,6 +284,9 @@ pub fn rerun_creation_step_with(
                     Arc::clone(&模型),
                     人格提示.clone(),
                     作品.clone(),
+                    // **母稿树的形状在 aid 仓的规则文件里**：
+                    // 分类页叫什么、哪些名字是保留名，都不在这儿写死。
+                    引擎.aid.clone(),
                 )),
                 图文: Box::new(图文编译通道::new(引擎.clone(), 作品.clone())),
                 成片: Box::new(成片通道::new(

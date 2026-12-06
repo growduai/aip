@@ -13,6 +13,7 @@ use std::time::Duration;
 use vp_executor_runtime::{执行通道, 通道错误};
 
 use super::{失败说明, 单行json, 引擎路径, 解析历史, 跑python};
+use crate::services::docs_tree::{母稿树形状, 读形状};
 use crate::services::exit_code::契约层含义;
 use crate::services::layout::{内容单元路径, 母稿树路径};
 
@@ -124,6 +125,14 @@ impl 执行通道 for 图文编译通道 {
             });
         }
 
+        // **树的形状读 aid 的规则文件**：数几篇稿子、哪些名字算稿子，
+        // 都得按同一份形状算——写死一份，aid 改了规则，
+        // 平台报出去的篇数就与真正编出来的对不上。
+        let 形状 = 读形状(&self.引擎.aid).map_err(|错| 通道错误::Failed {
+            name: "图文编译".into(),
+            reason: 错,
+        })?;
+
         // 一、校验母稿树。
         let 校验参数 = 校验参数(&self.引擎.aid, &母稿树);
         let 校验引用: Vec<&str> = 校验参数.iter().map(|项| 项.as_str()).collect();
@@ -157,7 +166,7 @@ impl 执行通道 for 图文编译通道 {
             // 猜「第 1 步输出的是哪一个」。
             "doc": doc,
             "units": 单元目录.to_string_lossy(),
-            "文档数": 数母稿(&母稿树),
+            "文档数": 数母稿(&母稿树, &形状),
             "校验": "通过",
         }))
     }
@@ -166,8 +175,14 @@ impl 执行通道 for 图文编译通道 {
 /// 数一数母稿树里有几篇稿子。
 ///
 /// **不算分类页与模块说明**：那些是树的骨架，不是稿子。
-/// 用户问「写了多少篇」的时候，答案不该把 `_index.md` 算进去。
-fn 数母稿(母稿树: &Path) -> usize {
+/// 用户问「写了多少篇」的时候，答案不该把分类页算进去。
+///
+/// **也不算引擎会跳过的**：那些稿子编不出内容单元——
+/// 算进去的话，报出去的篇数与真正编出来的对不上。
+///
+/// **哪些算、哪些不算，按 aid 的规则文件算**：写死一份，
+/// aid 改了规则，平台报出去的数就与引擎编出来的对不上。
+fn 数母稿(母稿树: &Path, 形状: &母稿树形状) -> usize {
     let mut 数 = 0;
     let mut 待看 = vec![母稿树.to_path_buf()];
     while let Some(目录) = 待看.pop() {
@@ -186,7 +201,13 @@ fn 数母稿(母稿树: &Path) -> usize {
             if !名字.ends_with(".md") {
                 continue;
             }
-            if 名字 == "_index.md" || 名字 == "README.md" {
+            if 名字 == 形状.分类页文件名 {
+                continue;
+            }
+            let Ok(相对) = 路径.strip_prefix(母稿树) else {
+                continue;
+            };
+            if 形状.会被跳过(相对).is_some() {
                 continue;
             }
             数 += 1;
@@ -255,6 +276,9 @@ mod tests {
     #[test]
     fn 数母稿不算分类页与模块说明() {
         let 目录 = tempfile::tempdir().unwrap();
+        let 引擎目录 = tempfile::tempdir().unwrap();
+        let 形状 = 读形状(&crate::services::docs_tree::测试件::造aid仓(引擎目录.path()))
+            .expect("读形状");
         let 分类 = 目录.path().join("技术");
         std::fs::create_dir_all(&分类).unwrap();
         std::fs::write(分类.join("_index.md"), "x").unwrap();
@@ -262,7 +286,12 @@ mod tests {
         std::fs::write(分类.join("另一篇.md"), "x").unwrap();
         std::fs::write(分类.join("README.md"), "x").unwrap();
         std::fs::write(分类.join("图.png"), "x").unwrap();
-        assert_eq!(数母稿(目录.path()), 2, "只数稿子：分类页与 README 都不算");
+        // **保留目录里的稿子也不算**：引擎会跳过它，算进去的话
+        // 报出去的篇数与真正编出来的对不上。
+        let 保留 = 目录.path().join("images");
+        std::fs::create_dir_all(&保留).unwrap();
+        std::fs::write(保留.join("图说.md"), "x").unwrap();
+        assert_eq!(数母稿(目录.path(), &形状), 2, "只数稿子：分类页与 README 都不算");
     }
 
     #[test]

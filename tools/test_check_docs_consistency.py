@@ -2386,6 +2386,153 @@ class 退出码口径(守卫夹具):
         )
 
 
+class 母稿树形状(守卫夹具):
+    """第 97 组判据：母稿树的形状只有一处。
+
+    **为什么要有这一组**：分类页叫什么、分类链的键叫什么、
+    哪些名字是保留名——都是 aid 的规则（`rules/docs-tree.json`）。
+    撞上保留名的稿子 aid **一声不吭地跳过**：稿子写出来了，
+    页面上没有。那是最难查的一种问题——人只会去怀疑编译器。
+
+    注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "crates/vp-application/src/services/docs_tree.rs",
+        "crates/vp-application/src/services/mod.rs",
+        "crates/vp-application/src/services/channels/draft.rs",
+        "crates/vp-application/src/services/channels/aid.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范与代码，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_docs_tree_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 追加(self, 相对: str, 尾巴: str) -> None:
+        路径 = self.根 / 相对
+        路径.write_text(路径.read_text(encoding="utf-8") + 尾巴, encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说形状只有一处会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "母稿树的形状只有一处", "母稿树要统一")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: kernel.md §2.12.6 写了「母稿树的形状只有一处」", 报告)
+
+    def test_规范里少写一处出处会红(self) -> None:
+        """规范没点名那几处出处，守卫盯的就不是同一件事。"""
+        self.造仓库()
+        self.改("kernel.md", "查撞名", "撞名检查")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 查撞名", 报告)
+
+    def test_形状文件缺一个函数会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/docs_tree.rs",
+            "pub fn 会被跳过",
+            "pub fn 会跳过",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/docs_tree.rs 里定义了 会被跳过",
+            报告,
+        )
+
+    def test_模块没注册会红(self) -> None:
+        """模块没注册就是死代码——那几个函数没人调得到。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/mod.rs",
+            "pub mod docs_tree;",
+            "pub mod 形状;",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/mod.rs 里注册了 docs_tree 模块",
+            报告,
+        )
+
+    def test_生产代码里又自己写死会红(self) -> None:
+        """这正是要防的那一种：第二处出处。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/draft.rs",
+            'const 模型标识: &str = "draft-writer";',
+            'const 模型标识: &str = "draft-writer";\n    let _写死 = "_index.md";',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 生产代码里没有再自己写死母稿树那几个名字", 报告)
+
+    def test_测试模块里写死不报红(self) -> None:
+        """测试里写死那些名字是**故意的**——那是在核对形状本身。"""
+        self.造仓库()
+        self.追加(
+            "crates/vp-application/src/services/channels/draft.rs",
+            '\n#[cfg(test)]\nmod 补的测试 {\n    fn 核对() {\n        let _ = "_index.md";\n    }\n}\n',
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"测试模块里的写法不该报红：{输出}")
+
+    def test_规则文件路径写错会红(self) -> None:
+        """规则文件的位置是缝的一部分——引擎挪了位置，平台这边什么都不会红。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/docs_tree.rs",
+            '"docs-tree.json"',
+            '"别的.json"',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            '代码: crates/vp-application/src/services/docs_tree.rs 里指着 "docs-tree.json"',
+            报告,
+        )
+
+    def test_调用点不用形状函数会红(self) -> None:
+        """定义了不用等于没有：那一处改成自己写死，缝就断在那儿。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/draft.rs",
+            "查撞名(",
+            "自己查(",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/draft.rs 用的是 查撞名(",
+            报告,
+        )
+
+
 class 守卫自己有测试(守卫夹具):
     """第 85 组判据：守卫脚本自己有测试。
 
@@ -2422,6 +2569,27 @@ class 守卫自己有测试(守卫夹具):
         self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
         路径.write_text(内容.replace(旧, 新), encoding="utf-8")
 
+    def 改文档里那个数(self, 相对: str, 模式: str) -> None:
+        """把文档里那个数改成别的（±1）。
+
+        **为什么要现算而不是写死**：写死的话，守卫每多一组判据、
+        每多一条用例，这个测试文件自己就得跟着改——**它自己也要改，
+        于是它也把自己数进那个数里**，改到最后是数自己数自己。
+        现算：先从文档里把当前那个数读出来，再把它改掉。
+        """
+        import re
+
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        匹配 = re.search(模式, 内容)
+        self.assertIsNotNone(匹配, f"{相对} 里找不到 {模式}——测试跟仓库脱节了")
+        旧数 = int(匹配.group(1))
+        新数 = 旧数 + 1 if 旧数 % 2 == 0 else 旧数 - 1
+        路径.write_text(
+            内容[: 匹配.start(1)] + str(新数) + 内容[匹配.end(1) :],
+            encoding="utf-8",
+        )
+
     def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
         self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
 
@@ -2432,13 +2600,13 @@ class 守卫自己有测试(守卫夹具):
 
     def test_文档里的组数对不上会红(self) -> None:
         self.造仓库()
-        self.改("docs/ci.md", "守卫有 98 组判据", "守卫有 97 组判据")
+        self.改文档里那个数("docs/ci.md", r"守卫有\s*(\d+)\s*组判据")
         报告, _ = self.跑这一组()
         self.断言红("文档: docs/ci.md 说的守卫组数与守卫自己的一样", 报告)
 
     def test_文档里的用例条数对不上会红(self) -> None:
         self.造仓库()
-        self.改("docs/ci.md", "守卫自己的用例有 188 条", "守卫自己的用例有 187 条")
+        self.改文档里那个数("docs/ci.md", r"守卫自己的用例有\s*(\d+)\s*条")
         报告, _ = self.跑这一组()
         self.断言红("文档: docs/ci.md 说的守卫用例条数与守卫自己的一样", 报告)
 

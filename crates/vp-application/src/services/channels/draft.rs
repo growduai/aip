@@ -8,6 +8,11 @@
 //! 去 git 里找——平台的作品目录不在 git 里，于是编译报「找不到日期」。
 //! 分类页的 `cascade.categories` 必须是**嵌套块**（不是 `categories: [...]`），
 //! 且 `title` 必须**等于** `categories[0]`（aid 的 G4 就查这一条）。
+//!
+//! **树的形状读 aid 的规则文件**（`services/docs_tree.rs`）：
+//! 分类页叫什么、哪些名字是保留名，都不在这儿写死。
+//! 撞上保留名的东西 aid **一声不吭地跳过**——稿子写出来了，
+//! 页面上没有，用户只会去怀疑编译器。
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,6 +24,7 @@ use vp_provider::adapter::{GenerationRequest, ModelAdapter};
 
 use super::单行json;
 use crate::services::creation::skeleton_writer::剥围栏;
+use crate::services::docs_tree::{母稿树形状, 读形状};
 use crate::services::layout::母稿树路径;
 
 /// 写母稿用的模型标识。
@@ -47,15 +53,28 @@ pub struct 写母稿通道 {
     人格提示: String,
     /// 作品目录：母稿树 `<作品目录>/docs/` 在它下面。
     作品目录: PathBuf,
+    /// aid 仓：母稿树的形状规则在它那儿。
+    ///
+    /// **为什么写母稿也要看 aid**：平台写的树是给 aid 编译的，
+    /// 树的形状（分类页叫什么、哪些名字是保留名）是 aid 的规则。
+    /// 平台自己写死一份，aid 改了规则，平台这边还在往保留名上写稿——
+    /// 稿子写出来了，页面上没有。
+    aid仓: PathBuf,
 }
 
 impl 写母稿通道 {
     /// 造一个写母稿通道。
-    pub fn new(模型: Arc<dyn ModelAdapter>, 人格提示: String, 作品目录: PathBuf) -> Self {
+    pub fn new(
+        模型: Arc<dyn ModelAdapter>,
+        人格提示: String,
+        作品目录: PathBuf,
+        aid仓: PathBuf,
+    ) -> Self {
         Self {
             模型,
             人格提示,
             作品目录,
+            aid仓,
         }
     }
 
@@ -83,10 +102,17 @@ impl 执行通道 for 写母稿通道 {
     }
 
     fn 执行(&self, 输入: &str) -> Result<String, 通道错误> {
+        // **先读形状**：形状不知道，写出去的稿子可能是编不出内容单元的。
+        // 这时候连模型都不必叫——叫了也是白叫。
+        let 形状 = 读形状(&self.aid仓).map_err(|错| 通道错误::Failed {
+            name: "写母稿".into(),
+            reason: 错,
+        })?;
+
         let 请求 = GenerationRequest {
             provider_id: self.模型.provider_id().to_string(),
             model_id: 模型标识.to_string(),
-            system_prompt: format!("{}\n\n{}", self.人格提示, 母稿格式提示),
+            system_prompt: format!("{}\n\n{}", self.人格提示, 母稿格式提示(&形状)),
             // **用户的原话进 user_prompt，一字不改**：
             // 改写用户的话是人格层的事，不是通道的事。
             user_prompt: 输入.to_string(),
@@ -127,6 +153,16 @@ impl 执行通道 for 写母稿通道 {
             });
         }
 
+        // **撞保留名就不写**：撞上的稿子 aid 编不出内容单元——
+        // 稿子还在，页面上没有。用户只会去怀疑编译器。
+        let 稿件相对 = PathBuf::from(&分类).join(format!("{标题}.md"));
+        if let Some(撞) = 形状.查撞名(&稿件相对) {
+            return Err(通道错误::Failed {
+                name: "写母稿".into(),
+                reason: 撞,
+            });
+        }
+
         let 日期 = chrono::Utc::now().format("%Y-%m-%d").to_string();
         let 母稿树 = self.母稿树();
         let 分类目录 = 母稿树.join(&分类);
@@ -141,11 +177,18 @@ impl 执行通道 for 写母稿通道 {
                 reason: format!("{} 写不出去：{错}", 稿件路径.display()),
             }
         })?;
-        补索引链(&母稿树, &分类, &日期)?;
+        补索引链(&母稿树, &分类, &日期, &形状)?;
 
-        let 相对 = format!("docs/{分类}/{标题}.md");
+        // **相对路径从真路径算出来**：作品目录下的哪一层叫什么，
+        // 布局那一处说了算（`services/layout.rs`）。
+        let 相对 = 稿件路径.strip_prefix(&self.作品目录).map_err(|错| {
+            通道错误::Failed {
+                name: "写母稿".into(),
+                reason: format!("稿件路径不在作品目录底下：{错}"),
+            }
+        })?;
         单行json(&serde_json::json!({
-            "doc": 相对,
+            "doc": 相对.to_string_lossy(),
             "分类": 分类,
             "标题": 标题,
             "路径": 稿件路径.to_string_lossy(),
@@ -171,14 +214,26 @@ fn 母稿正文(标题: &str, 日期: &str, 描述: &str, 正文: &str) -> Strin
 
 /// 分类页的正文模板。
 ///
+/// **分类链的键名读规则文件**（`cascade_key`）：aid 改了键名，
+/// 平台这边要跟着改——写死的键名，引擎读不到，
+/// 那一级的分类就**静悄悄消失**（稿子还在，页面少了）。
+///
 /// **`cascade.categories` 必须是嵌套块**（不是 `categories: [...]`），
 /// 且 `title` 必须**等于** `categories[0]`（aid 的 G4 就查这一条）。
-fn 索引正文(分类: &str, 日期: &str) -> String {
-    format!(
-        "---\ntitle: {}\ndate: {}\ndescription: {}\ncascade:\n  categories:\n    - {}\n---\n\n# {}\n",
+fn 索引正文(分类: &str, 日期: &str, 形状: &母稿树形状) -> String {
+    let 头 = format!(
+        "---\ntitle: {}\ndate: {}\ndescription: {}\n",
         yaml引号(分类),
         yaml引号(日期),
         yaml引号(&format!("{分类}的母稿")),
+    );
+    // **规则说不报就不报**：写了没人读，多余的字段也是漂移源。
+    if !形状.分类页要报分类名 {
+        return format!("{头}---\n\n# {分类}\n");
+    }
+    format!(
+        "{头}{}:\n  categories:\n    - {}\n---\n\n# {}\n",
+        形状.分类链键,
         yaml引号(分类),
         分类
     )
@@ -192,22 +247,30 @@ fn yaml引号(值: &str) -> String {
     format!("'{}'", 值.replace('\'', "''"))
 }
 
-/// 补齐缺失的 `_index.md` 链。
+/// 补齐缺失的分类页链。
 ///
 /// **从分类目录往上补到母稿树为止，母稿树自己那一层不补**：
-/// 母稿树根部的 `_index.md` 不在编译器的目录链里
+/// 母稿树根部的分类页不在编译器的目录链里
 /// （`read_index_chain` 只看文章的上级目录），
 /// 而它自己会被编译成一个内容单元——**那一级报不出分类名，编译会直接失败**。
-fn 补索引链(母稿树: &Path, 分类: &str, 日期: &str) -> Result<(), 通道错误> {
+///
+/// **分类页的文件名读规则文件**（`index_file`）：写死一份，
+/// aid 改了名字，平台这边补的分类页就补错了地方。
+fn 补索引链(
+    母稿树: &Path,
+    分类: &str,
+    日期: &str,
+    形状: &母稿树形状,
+) -> Result<(), 通道错误> {
     let mut 当前 = 母稿树.join(分类);
     while 当前 != 母稿树 {
-        let 索引 = 当前.join("_index.md");
+        let 索引 = 当前.join(&形状.分类页文件名);
         if !索引.is_file() {
             let 名字 = 当前
                 .file_name()
                 .map(|名| 名.to_string_lossy().into_owned())
                 .unwrap_or_else(|| 分类.to_string());
-            std::fs::write(&索引, 索引正文(&名字, 日期)).map_err(|错| 通道错误::Failed {
+            std::fs::write(&索引, 索引正文(&名字, 日期, 形状)).map_err(|错| 通道错误::Failed {
                 name: "写母稿".into(),
                 reason: format!("{} 写不出去：{错}", 索引.display()),
             })?;
@@ -286,7 +349,36 @@ fn 校验名字(名字: &str, 字段: &str) -> Result<(), 通道错误> {
 /// 母稿的输出格式提示。
 ///
 /// **形状一次说全**：模型少给一个字段，下游就少一块。
-const 母稿格式提示: &str = "\
+///
+/// **禁用的名字按规则文件现算**：保留名是 aid 的规则，
+/// 写死一份，aid 改了规则，平台这边还在叫模型用那些名字。
+fn 母稿格式提示(形状: &母稿树形状) -> String {
+    format!(
+        "{母稿格式底稿}\n\n不许用的名字（撞上了那一篇编不出内容单元）：{}",
+        禁用的名字(形状)
+    )
+}
+
+/// 列出让模型避开的名字。
+///
+/// **从形状里算出来**：保留文件名、保留目录名、保留前缀、分类页文件名。
+fn 禁用的名字(形状: &母稿树形状) -> String {
+    let mut 项: Vec<String> = Vec::new();
+    for 名 in &形状.保留文件名 {
+        项.push(format!("文件名 {名}"));
+    }
+    for 名 in &形状.保留目录名 {
+        项.push(format!("目录名 {名}"));
+    }
+    for 前缀 in &形状.保留目录前缀 {
+        项.push(format!("以 {前缀} 开头的目录"));
+    }
+    项.push(format!("文件名 {}", 形状.分类页文件名));
+    项.join("、")
+}
+
+/// 母稿格式提示的底稿（不含禁用的名字——那部分按规则文件现算）。
+const 母稿格式底稿: &str = "\
 你是这个数字创作人的作者。写一篇母稿。
 
 只输出一份 JSON，不要 markdown 代码围栏，不要任何解释。形状：
@@ -304,12 +396,23 @@ const 母稿格式提示: &str = "\
 mod tests {
     use super::*;
     use crate::services::creation::test_support::{假模型, 草稿json};
+    use crate::services::docs_tree::测试件::{写规则, 造aid仓};
+
+    /// 一套现场：作品目录与「aid 仓」（母稿树的形状规则在它那儿）。
+    ///
+    /// **两个目录分开**：作品目录是平台写的树，aid 仓是读规则的地方。
+    fn 现场() -> (tempfile::TempDir, tempfile::TempDir, PathBuf) {
+        let 作品 = tempfile::tempdir().unwrap();
+        let 引擎 = tempfile::tempdir().unwrap();
+        let aid = 造aid仓(引擎.path());
+        (作品, 引擎, aid)
+    }
 
     #[test]
     fn 写母稿会补齐索引链() {
-        let 目录 = tempfile::tempdir().unwrap();
+        let (目录, _引擎, aid) = 现场();
         let 模型 = Arc::new(假模型(草稿json()));
-        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf());
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
         let 输出 = 通道.执行("写一篇讲行锁的").expect("执行");
         let 值: serde_json::Value = serde_json::from_str(&输出).expect("单行 JSON");
 
@@ -329,9 +432,9 @@ mod tests {
     fn 分类页的分类名与标题对得上() {
         // aid 的 G4 查这一条：`title` 必须**等于** `cascade.categories[0]`。
         // 分类名与标题各写各的，aid 那边才会报「对不上」。
-        let 目录 = tempfile::tempdir().unwrap();
+        let (目录, _引擎, aid) = 现场();
         let 模型 = Arc::new(假模型(草稿json()));
-        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf());
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
         通道.执行("写一篇讲行锁的").expect("执行");
         let 分类页 = 目录.path().join("docs").join("技术").join("_index.md");
         let 文本 = std::fs::read_to_string(&分类页).unwrap();
@@ -341,12 +444,12 @@ mod tests {
 
     #[test]
     fn 母稿树根部不补索引页() {
-        // 母稿树根部的 `_index.md` **不在编译器的目录链里**，
+        // 母稿树根部的分类页 **不在编译器的目录链里**，
         // 而它自己会被编译成一个内容单元——那一级报不出分类名，
         // 编译会直接失败。所以只补到母稿树为止。
-        let 目录 = tempfile::tempdir().unwrap();
+        let (目录, _引擎, aid) = 现场();
         let 模型 = Arc::new(假模型(草稿json()));
-        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf());
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
         通道.执行("写一篇讲行锁的").expect("执行");
         assert!(
             !目录.path().join("docs").join("_index.md").exists(),
@@ -357,9 +460,9 @@ mod tests {
     #[test]
     fn 输出是单行的() {
         // 步骤之间靠 `{history}` 按行切开传字段——多行会被下一步切碎。
-        let 目录 = tempfile::tempdir().unwrap();
+        let (目录, _引擎, aid) = 现场();
         let 模型 = Arc::new(假模型(草稿json()));
-        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf());
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
         let 输出 = 通道.执行("写一篇讲行锁的").expect("执行");
         assert!(!输出.contains('\n'), "输出里不许有换行：{输出}");
         assert_eq!(输出.lines().count(), 1, "输出必须是一行：{输出}");
@@ -368,22 +471,22 @@ mod tests {
     #[test]
     fn 分类里有斜杠要被拦住() {
         // 分类直接变成目录名：模型给一个 `../..` 出来就是往树外写文件。
-        let 目录 = tempfile::tempdir().unwrap();
+        let (目录, _引擎, aid) = 现场();
         let 模型 = Arc::new(假模型(
             r#"{"分类":"技术/子目录","标题":"一篇文章","描述":"d","正文":"p"}"#.into(),
         ));
-        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf());
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
         let 错 = 通道.执行("写一篇").expect_err("分类里有斜杠不行");
         assert!(错.to_string().contains("路径分隔符"), "{err}", err = 错);
     }
 
     #[test]
     fn 分类里有上一级目录要被拦住() {
-        let 目录 = tempfile::tempdir().unwrap();
+        let (目录, _引擎, aid) = 现场();
         let 模型 = Arc::new(假模型(
             r#"{"分类":"..","标题":"一篇文章","描述":"d","正文":"p"}"#.into(),
         ));
-        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf());
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
         let 错 = 通道.执行("写一篇").expect_err("分类里有上一级目录不行");
         assert!(错.to_string().contains("上一级目录"), "{err}", err = 错);
     }
@@ -392,11 +495,11 @@ mod tests {
     fn 标题太长要被拦住() {
         // 80 字是 aid 的内容契约上限——超了 aid 的校验会报不合格。
         let 长标题 = "标".repeat(81);
-        let 目录 = tempfile::tempdir().unwrap();
+        let (目录, _引擎, aid) = 现场();
         let 模型 = Arc::new(假模型(
             serde_json::json!({"分类":"技术","标题":长标题,"描述":"d","正文":"p"}).to_string(),
         ));
-        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf());
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
         let 错 = 通道.执行("写一篇").expect_err("太长的标题不行");
         assert!(错.to_string().contains("80"), "{err}", err = 错);
     }
@@ -405,9 +508,9 @@ mod tests {
     fn 模型没给标题要报错并点名() {
         // serde 的英文原文（「missing field」）不许出现在报错里——
         // 用户看不懂那句话说的是哪个字段。
-        let 目录 = tempfile::tempdir().unwrap();
+        let (目录, _引擎, aid) = 现场();
         let 模型 = Arc::new(假模型(r#"{"分类":"技术","正文":"p"}"#.into()));
-        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf());
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
         let 错 = 通道.执行("写一篇").expect_err("缺标题不行");
         let 文案 = 错.to_string();
         assert!(文案.contains("标题"), "要点名缺的是哪个字段：{文案}");
@@ -416,9 +519,9 @@ mod tests {
 
     #[test]
     fn 模型给的不是json要报错() {
-        let 目录 = tempfile::tempdir().unwrap();
+        let (目录, _引擎, aid) = 现场();
         let 模型 = Arc::new(假模型("今天天气不错。".into()));
-        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf());
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
         let 错 = 通道.执行("写一篇").expect_err("不是 JSON 不行");
         assert!(错.to_string().contains("JSON"), "{err}", err = 错);
     }
@@ -426,11 +529,12 @@ mod tests {
     #[test]
     fn 输入是空的在调模型之前就红() {
         // 空输入调一次模型是白花钱——请求先红。
-        let 目录 = tempfile::tempdir().unwrap();
+        let (目录, _引擎, aid) = 现场();
         let 通道 = 写母稿通道::new(
             Arc::new(假模型(String::new())),
             "你是老兵".into(),
             目录.path().to_path_buf(),
+            aid,
         );
         let 错 = 通道.执行("   ").expect_err("空输入不行");
         assert!(错.to_string().contains("请求不合法"), "{err}", err = 错);
@@ -439,15 +543,83 @@ mod tests {
     #[test]
     fn 通道的声明要跟契约对上() {
         // `kernel.md` §2.9.1 的通道清单：权限 `write`、不需人工确认、5 分钟。
-        let 目录 = tempfile::tempdir().unwrap();
+        let (目录, _引擎, aid) = 现场();
         let 通道 = 写母稿通道::new(
             Arc::new(假模型(String::new())),
             "你是老兵".into(),
             目录.path().to_path_buf(),
+            aid,
         );
         assert_eq!(通道.名称(), "draft.write");
         assert_eq!(通道.权限(), &["write"]);
         assert!(!通道.需人工确认());
         assert_eq!(通道.时限().as_secs(), 300);
+    }
+
+    #[test]
+    fn 分类撞保留名要被拦住() {
+        // **`images` 是保留目录**：稿子写出来了，页面上没有——
+        // 那是「最难查的那种问题」，人只会去怀疑编译器。
+        let (目录, _引擎, aid) = 现场();
+        let 模型 = Arc::new(假模型(
+            r#"{"分类":"images","标题":"一篇文章","描述":"d","正文":"p"}"#.into(),
+        ));
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
+        let 错 = 通道.执行("写一篇").expect_err("保留目录不行");
+        assert!(错.to_string().contains("保留目录"), "{err}", err = 错);
+        // **不许写出去**：写出去了就是一篇编不出内容单元的稿子。
+        assert!(
+            !目录.path().join("docs").join("images").exists(),
+            "撞保留名的稿子不该落盘"
+        );
+    }
+
+    #[test]
+    fn 标题撞保留文件名要被拦住() {
+        let (目录, _引擎, aid) = 现场();
+        let 模型 = Arc::new(假模型(
+            r#"{"分类":"技术","标题":"README","描述":"d","正文":"p"}"#.into(),
+        ));
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
+        let 错 = 通道.执行("写一篇").expect_err("保留文件名不行");
+        assert!(错.to_string().contains("保留文件名"), "{err}", err = 错);
+    }
+
+    #[test]
+    fn 分类页的名字与分类链的键照规则文件来() {
+        // **写死一份形状就是又造一个漂移源**：aid 改了规则文件，
+        // 平台这边还在补旧的分类页——那一级的分类名就报不出来。
+        let (目录, 引擎, _aid) = 现场();
+        let 规则 = crate::services::docs_tree::测试件::规则
+            .replace("_index.md", "_cat.md")
+            .replace("\"cascade\"", "\"分类链\"");
+        // **规则文件写在 aid 仓里**：通道读的是那儿那一份。
+        let aid = 引擎.path().join("aid");
+        写规则(&aid, &规则);
+        let 模型 = Arc::new(假模型(草稿json()));
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
+        通道.执行("写一篇讲行锁的").expect("执行");
+        let 分类页 = 目录.path().join("docs").join("技术").join("_cat.md");
+        assert!(分类页.is_file(), "分类页要照规则文件的名字写");
+        let 文本 = std::fs::read_to_string(&分类页).unwrap();
+        assert!(文本.contains("分类链:"), "分类链的键要照规则文件写：{文本}");
+    }
+
+    #[test]
+    fn 规则文件不在要报错() {
+        // **形状不知道就别写**：按自己那份编出来的东西，aid 那边认不出来。
+        let 目录 = tempfile::tempdir().unwrap();
+        let 引擎 = tempfile::tempdir().unwrap();
+        let 模型 = Arc::new(假模型(草稿json()));
+        let 通道 = 写母稿通道::new(
+            模型,
+            "你是老兵".into(),
+            目录.path().to_path_buf(),
+            引擎.path().join("不在的仓"),
+        );
+        let 错 = 通道.执行("写一篇").expect_err("规则文件不在");
+        let 文案 = 错.to_string();
+        assert!(文案.contains("读不到"), "{文案}");
+        assert!(文案.contains("docs-tree.json"), "要说清是哪个文件：{文案}");
     }
 }

@@ -4,6 +4,7 @@ pub mod asset;
 pub mod channels;
 pub mod chat;
 pub mod creation;
+pub mod docs_tree;
 pub mod engine;
 pub mod env;
 pub mod exit_code;
