@@ -16,7 +16,7 @@ fn 诊断报告说清实例现状() {
 
     assert_eq!(报告.app_version, env!("CARGO_PKG_VERSION"));
     assert_eq!(报告.provider_id, "local");
-    assert_eq!(报告.table_count, 35, "业务表 35 张");
+    assert_eq!(报告.table_count, 36, "业务表 36 张");
     assert_eq!(
         报告.schema_version, 报告.latest_schema_version,
         "迁移都应用过了"

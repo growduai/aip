@@ -454,6 +454,37 @@ def check_sql_schema(root: Path, files: dict[str, str], rep: Report) -> None:
         f"实际 {versions}",
     )
 
+    # ---- 代码里写死的表数断言 ----
+    #
+    # **为什么守卫要管用例里的字面量**：加了表，用例里的 `assert_eq!(…,
+    # 35, "业务表 35 张")` 就过期了。可这类断言大多在桌面壳的用例里，
+    # 而本机编不过桌面壳（缺 glib-2.0 与 webkit2gtk-4.1）——
+    # 本机跑 `cargo test` 看不见它们，只有 CI 上炸。
+    # 守卫能在本机把这种事揪出来，就别等 CI。
+    过期断言: list[str] = []
+    for 源文件 in sorted(root.glob("crates/**/*.rs")) + sorted(
+        root.glob("apps/desktop/src-tauri/**/*.rs")
+    ):
+        try:
+            文本 = 源文件.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        相对 = 源文件.relative_to(root).as_posix()
+        for 一条 in re.findall(r"assert_eq!\([^;]*?\);", 文本, re.S):
+            if not any(词 in 一条 for 词 in ("张表", "table_count", "user_tables")):
+                continue
+            数字 = re.findall(r"[,(\s](\d+)[,\s]", 一条)
+            for 数 in 数字:
+                if int(数) != EXPECTED_TABLE_COUNT:
+                    条目 = f"{相对}: {数}（应为 {EXPECTED_TABLE_COUNT}）"
+                    if 条目 not in 过期断言:
+                        过期断言.append(条目)
+    rep.check(
+        not 过期断言,
+        f"代码里写死的表数断言 = {EXPECTED_TABLE_COUNT}",
+        "；".join(过期断言[:8]),
+    )
+
 
 def check_multimodal_contract(files: dict[str, str], rep: Report) -> None:
     """P5 多模态契约：内容中间层的结构与身份资产的授权必须在文档里写清。
@@ -7279,7 +7310,7 @@ def check_no_conflict_markers(root: Path, rep: Report) -> None:
 def check_guard_has_own_tests(root: Path, rep: Report) -> None:
     """守卫脚本自己有测试。
 
-    **为什么这条判据非得有**：守卫是 7300 行 Python，是仓库里最复杂的
+    **为什么这条判据非得有**：守卫是 8000 行 Python，是仓库里最复杂的
     单个文件，它自己一度零测试。它一旦有 bug，就变成「永远通过」的假守卫。
 
     更要命的是**「测试文件被删掉」这件事本身也查不出来**：

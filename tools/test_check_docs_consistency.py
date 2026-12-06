@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """守卫脚本自己的测试。
 
-**为什么要有这个文件**：守卫是 7300 行 Python，是仓库里最复杂的单个文件，
+**为什么要有这个文件**：守卫是 8000 行 Python，是仓库里最复杂的单个文件，
 它自己却零测试。它一旦有 bug，就变成「永远通过」的假守卫——
 本仓库刚吃过一次亏：2026-12-05 合并流水线加固分支时，README 里留下了一行
 冲突标记，1120 项守卫全绿，一点都没报。
@@ -1004,6 +1004,82 @@ class 稿子看得见(守卫夹具):
         )
         报告, 输出 = self.跑这一组()
         self.assertTrue(报告.failures, "注释里的同名串骗过了守卫")
+
+
+class 表数断言(守卫夹具):
+    """第 11 组里那条「代码里写死的表数断言」。
+
+    **为什么单独立一组**：加了表，用例里写死的表数就过期了。
+    可这类断言大多在桌面壳的用例里，而本机编不过桌面壳
+    （缺 glib-2.0 与 webkit2gtk-4.1）——本机 `cargo test` 看不见，
+    只有 CI 上炸。2026-12-06 真炸过一次：
+    桌面壳的诊断用例还写着 35 张，CI 的 Rust 测试红了。
+    """
+
+    def 造仓库(self, 表数: int) -> None:
+        """拿真仓库的迁移与规范当底，只把用例文件换成造的。
+
+        **为什么不全手写**：第 11 组还判「SQL 建表数量」与
+        「SQL 表清单与 kernel.md §6.1 逐名一致」——手写的假迁移配手写的
+        假 kernel.md，两边对得上也只是自说自话。真仓库的迁移与规范
+        才能保证这条判据的其余部分真的是绿的，红的只剩注入的那一处。
+        """
+        for 相对 in ("kernel.md",):
+            (self.根 / 相对).write_text(
+                (仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8"
+            )
+        迁移目录 = self.根 / "migrations"
+        迁移目录.mkdir(parents=True, exist_ok=True)
+        for 源 in sorted((仓库根 / "migrations").glob("*.sql")):
+            (迁移目录 / 源.name).write_text(
+                源.read_text(encoding="utf-8"), encoding="utf-8"
+            )
+        self.造仓库文件(
+            {
+                "crates/vp-storage/tests/x.rs": (
+                    f'assert_eq!(user_tables(&conn).len(), {表数}, "迁移后应当恰好 {表数} 张用户表");\n'
+                ),
+                "apps/desktop/src-tauri/tests/y.rs": (
+                    f'assert_eq!(报告.table_count, {表数}, "业务表 {表数} 张");\n'
+                ),
+            }
+        )
+
+    def 造仓库文件(self, 文件: dict[str, str]) -> Path:
+        for 相对, 内容 in 文件.items():
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text(内容, encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_sql_schema")
+
+    def test_表数对得上时必须绿(self) -> None:
+        self.造仓库(36)
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"表数一致时不该报红：{输出}")
+
+    def test_桌面壳的表数断言过期会红(self) -> None:
+        # 真事故：桌面壳用例里写死的表数没跟着加表改。
+        self.造仓库(36)
+        路径 = self.根 / "apps/desktop/src-tauri/tests/y.rs"
+        路径.write_text(
+            'assert_eq!(报告.table_count, 35, "业务表 35 张");\n', encoding="utf-8"
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "桌面壳的表数断言过期，守卫必须报红")
+        self.assertIn("src-tauri", 输出, "报红时要说清是哪个文件")
+
+    def test_存储层的表数断言过期会红(self) -> None:
+        self.造仓库(36)
+        路径 = self.根 / "crates/vp-storage/tests/x.rs"
+        路径.write_text(
+            'assert_eq!(user_tables(&conn).len(), 35, "恰好 35 张用户表");\n',
+            encoding="utf-8",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "存储层的表数断言过期，守卫必须报红")
 
 
 class 核验明细落库(守卫夹具):
