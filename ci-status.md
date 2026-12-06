@@ -1,16 +1,16 @@
 # CI 流水线结果
 
-- 提交：`8c1667f0b7c2d7939dee644362baf99fc8a6dbe0`
+- 提交：`2a274810017be800067bd71021321abb681c9e95`
 - 分支：`main`
-- 运行：47549413284（第 1 次尝试）
-- 时间：2026-12-05T17:45:54Z
+- 运行：47634803067（第 1 次尝试）
+- 时间：2026-12-06T09:48:14Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
 | Rust 测试 | success | cargo test = success |
 | 前端类型检查与测试 | success | typecheck = success / vitest = success / build = success |
 | 文档一致性守卫 | success | guard = success / guard tests = success |
-| 静态检查 | success | clippy = success / rustfmt = failure（差异 1085 处，只报告不拦截） |
+| 静态检查 | success | clippy = success / rustfmt = failure（差异 1090 处，只报告不拦截） |
 | 依赖审计 | success | cargo audit = success / npm audit = success |
 | 桌面安装包打包 | success | tauri build = success |
 
@@ -97,66 +97,66 @@
 [1m[92m    Checking[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
 [1m[92m    Checking[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
 [1m[92m    Checking[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
-[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 25.59s
+[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 25.05s
 ```
 
 ## docs-guard.log
 ```
-  PASS  用例: openai.rs 有用例钉住「模型列表是真的发请求读出来的」
-  PASS  用例: openai.rs 有用例钉住「对话能走通」
-  PASS  用例: openai.rs 有用例钉住「本地供应方不要密钥」
-  PASS  用例: openai.rs 有用例钉住「端点不通时如实报错不退回mock」
-  PASS  用例: openai.rs 有用例钉住「本地供应方标识不与mock撞」
-  PASS  用例: local_model.rs 有用例钉住「地址填进去存得下来读得回来」
-  PASS  用例: local_model.rs 有用例钉住「模型列表是真的发请求读出来的」
-  PASS  用例: local_model.rs 有用例钉住「端点不通时如实报错不静默」
-  PASS  用例: local_model.rs 有用例钉住「状态检查说清楚连上了没有」
-  PASS  用例: local_model.rs 有用例钉住「连不上时状态检查说不通」
-  PASS  用例: local_model.rs 有用例钉住「没配地址就说没配」
-  PASS  用例: local_model.rs 有用例钉住「选了模型就存成本地供应方的模型档案」
-  PASS  用例: local_model.rs 有用例钉住「没选模型就存不下档案」
-  PASS  用例: local_model.rs 有用例钉住「没配地址就选不了模型」
-  PASS  用例: provider_selection.rs 有用例钉住「本地供应方启用时优先用本地」
-  PASS  用例: provider_selection.rs 有用例钉住「本地供应方不借密钥」
-  PASS  用例: provider_selection.rs 有用例钉住「本地供应方没选模型就不启用」
-  PASS  用例: provider_selection.rs 有用例钉住「本地供应方停用时不用它」
-  PASS  用例: provider_selection.rs 有用例钉住「后选的模型压过先选的」
-  PASS  用例: SettingsPage.test.tsx 有用例钉住「本地模型地址能存下去」
-  PASS  用例: SettingsPage.test.tsx 有用例钉住「本地供应方不填密钥」
-  PASS  用例: SettingsPage.test.tsx 有用例钉住「模型列表是后端读出来的」
-  PASS  用例: SettingsPage.test.tsx 有用例钉住「读不到模型清单时如实报错」
-  PASS  用例: SettingsPage.test.tsx 有用例钉住「状态检查说清楚连上了没有」
-  PASS  用例: SettingsPage.test.tsx 有用例钉住「选了模型就请后端存成本地供应方的模型档案」
-  PASS  用例: SettingsPage.test.tsx 有用例钉住「存不下来的档案就说存不下来」
-
-[83] 用户手册与现状收口
-  PASS  用户手册: 有「配本机推理服务」这一节
-  PASS  用户手册: 「配本机推理服务」写明 /v1
-  PASS  用户手册: 「配本机推理服务」写明 读模型列表
-  PASS  用户手册: 「配本机推理服务」写明 状态检查
-  PASS  用户手册: 「配本机推理服务」写明 没有密钥这一项
-  PASS  用户手册: 有「配声音」这一节
-  PASS  用户手册: 「配声音」写明 音色标识
-  PASS  用户手册: 「配声音」写明 音调
-  PASS  用户手册: 「配声音」写明 语速
-  PASS  用户手册: 「配声音」写明 情绪
-  PASS  用户手册: 「配声音」写明 创作工坊
-  PASS  用户手册: 有「设工具配额」这一节
-  PASS  用户手册: 「设工具配额」写明 窗口内最多调
-  PASS  用户手册: 「设工具配额」写明 窗口（秒）
-  PASS  用户手册: 「设工具配额」写明 审计表
-  PASS  用户手册: 引擎那一节写明了怎么体检
-  PASS  用户手册: 引擎那一节写明了解释器要 3.7 以上
-  PASS  README: 不再说配额与超时没做
-  PASS  README: 不再说发布执行器整块没做
   PASS  README: 「未实施」里写明还剩 别的发布渠道
-  PASS  README: 「未实施」里写明还剩 四类资产独立保存与独立版本化
+  PASS  README: 「未实施」里不再列四类资产独立版本化
   PASS  README: 不再说按技能查执行过的任务没做
   PASS  落地文档: 「发布执行器」的状态按现状改了
   PASS  落地文档: 「工具配额与超时」的状态按现状改了
   PASS  落地文档: 「用户自定义工具」的状态按现状改了
   PASS  落地文档: 「音色 / 语速 / 音调」的状态按现状改了
   PASS  落地文档: 「本地模型链路」的状态按现状改了
+
+[88] 人格四类资产独立版本化
+  PASS  规范: kernel.md §2.1.1 写明四类资产独立版本化
+  PASS  规范: kernel.md §6.1 A 组写明版本粒度是逐类的
+  PASS  规范: ui.md §4.3.2 写明每类资产独立保存与独立版本化
+  PASS  README: 「未实施」里不再列四类资产独立版本化
+  PASS  代码: 领域层有逐类版本号的类型
+  PASS  代码: 发布版本逐类记下各自的版本号
+  PASS  代码: 发布版本的版本号是从逐类版本表里取的
+  PASS  代码: 仓储接口按单类资产存取
+  PASS  代码: 仓储接口能报出某一类的最高版本号
+  PASS  代码: 仓储接口不再有「四类共用一个版本号」的老接口
+  PASS  代码: 存储层按资产类别取最高版本号
+  PASS  代码: 存储层一次只存一类资产的某一版
+  PASS  代码: 资产表的唯一键是逐类版本号
+  PASS  代码: 应用层不再有全局单一版本号的那套算法
+  PASS  代码: 应用层逐类算下一个版本号
+  PASS  代码: 内容没变的类别沿用原版本号
+  PASS  代码: 保存草稿时逐类写入资产
+  PASS  代码: 人格详情带着四类资产各自的版本号
+  PASS  代码: 前端的人格详情有逐类版本号字段
+  PASS  代码: 前端的发布版本带着它引用的各类资产版本
+  PASS  代码: 页签上显示每一类资产自己的版本号
+  PASS  代码: 「当前人格版本」显示的是生效版本
+
+[89] 稿子按 Markdown 看得见
+  PASS  规范: ui.md §4.2.3 写明 Markdown 渲染只对数字人的回复生效
+  PASS  规范: ui.md §4.2.3 写明正文里的 HTML 只是文字
+  PASS  规范: ui.md §4.6.5 写明创作产出按 Markdown 显示
+  PASS  规范: ui.md §5.6 写明文章类产物在抽屉里直接摊开正文
+  PASS  规范: ui.md §5.6 写明只有 Markdown 那一类按 Markdown 摊
+  PASS  规范: 手册讲明数字人的回复按 Markdown 排
+  PASS  规范: 手册讲明创作产出按 Markdown 排
+  PASS  README: 讲明稿子看得见——产物按扩展名记类型，回复与正文按 Markdown 摊开
+  PASS  代码: 渲染器导出「渲染一段正文」
+  PASS  代码: 渲染器不把正文当 HTML 插进去
+  PASS  代码: 数字人的回复按 Markdown 渲染
+  PASS  代码: 只有数字人的回复走 Markdown 渲染
+  PASS  代码: 用户的消息原样摊着
+  PASS  代码: 对话页不把回复当 HTML 插进去
+  PASS  代码: 作品抽屉把正文按 Markdown 渲染
+  PASS  代码: 抽屉只对 Markdown 那一类走 Markdown 渲染
+  PASS  代码: 抽屉不把正文当 HTML 插进去
+  PASS  代码: 创作工坊的产出按 Markdown 渲染
+  PASS  代码: 工坊不把产出当 HTML 插进去
+  PASS  代码: 产物类型按扩展名把母稿说成 Markdown
+  PASS  代码: 登记产物时把类型记上
 
 [84] 仓库不许有残留的合并冲突标记
   PASS  仓库: 没有残留的合并冲突标记
@@ -221,7 +221,7 @@
   PASS  用例: 桌面壳的契约用例认得这两个命令
   PASS  用例: 前端服务有按技能/按工具反查的用例
 
-OK: 1175 项检查全部通过
+OK: 1219 项检查全部通过
 ```
 
 ## guard-tests.log
@@ -237,6 +237,17 @@ test_文档只在警告里提到命令不算 (test_check_docs_consistency.CI接�
 警告里那串命令不能顶替真正的说明。 ... ok
 test_文档没写这道检查会红 (test_check_docs_consistency.CI接线检查.test_文档没写这道检查会红)
 文档不写，下一个人会以为它不存在。 ... ok
+test_仓储端口还是整份契约一个版本号会红 (test_check_docs_consistency.人格版本契约检查.test_仓储端口还是整份契约一个版本号会红) ... ok
+test_前端详情少了逐类版本号字段会红 (test_check_docs_consistency.人格版本契约检查.test_前端详情少了逐类版本号字段会红) ... ok
+test_存储层取全局最高版本会红 (test_check_docs_consistency.人格版本契约检查.test_存储层取全局最高版本会红) ... ok
+test_应用层退回全局单一版本号会红 (test_check_docs_consistency.人格版本契约检查.test_应用层退回全局单一版本号会红) ... ok
+test_当前人格版本拿草稿顶替会红 (test_check_docs_consistency.人格版本契约检查.test_当前人格版本拿草稿顶替会红) ... ok
+test_注释里的同名串骗不过去 (test_check_docs_consistency.人格版本契约检查.test_注释里的同名串骗不过去)
+把真函数改名、在注释里补一句原名，守卫必须照样报红。 ... ok
+test_真仓库跑这一组必须绿 (test_check_docs_consistency.人格版本契约检查.test_真仓库跑这一组必须绿) ... ok
+test_规范里那句话删了会红 (test_check_docs_consistency.人格版本契约检查.test_规范里那句话删了会红) ... ok
+test_资产表唯一键不是逐类的会红 (test_check_docs_consistency.人格版本契约检查.test_资产表唯一键不是逐类的会红) ... ok
+test_页签上看不见版本号会红 (test_check_docs_consistency.人格版本契约检查.test_页签上看不见版本号会红) ... ok
 test_守卫文件自己不含坏字符 (test_check_docs_consistency.元测试.test_守卫文件自己不含坏字符) ... ok
 test_本仓跑守卫必须全绿 (test_check_docs_consistency.元测试.test_本仓跑守卫必须全绿) ... ok
 test_这个测试文件自己不含冲突标记 (test_check_docs_consistency.元测试.test_这个测试文件自己不含冲突标记)
@@ -283,9 +294,26 @@ test_摘要返回码 (test_check_docs_consistency.报告计数.test_摘要返回
 test_通过与失败分别计数 (test_check_docs_consistency.报告计数.test_通过与失败分别计数) ... ok
 test_干净源码放行 (test_check_docs_consistency.替换字符检查.test_干净源码放行) ... ok
 test_有替换字符会红 (test_check_docs_consistency.替换字符检查.test_有替换字符会红) ... ok
+test_README_不讲稿子看得见会红 (test_check_docs_consistency.稿子看得见.test_README_不讲稿子看得见会红) ... ok
+test_回复不按_Markdown_渲染会红 (test_check_docs_consistency.稿子看得见.test_回复不按_Markdown_渲染会红) ... ok
+test_工坊的产出不按_Markdown_渲染会红 (test_check_docs_consistency.稿子看得见.test_工坊的产出不按_Markdown_渲染会红) ... ok
+test_手册不讲产出按_Markdown_排会红 (test_check_docs_consistency.稿子看得见.test_手册不讲产出按_Markdown_排会红) ... ok
+test_手册不讲按_Markdown_排会红 (test_check_docs_consistency.稿子看得见.test_手册不讲按_Markdown_排会红) ... ok
+test_抽屉不再说正文要看得见会红 (test_check_docs_consistency.稿子看得见.test_抽屉不再说正文要看得见会红) ... ok
+test_抽屉不按_Markdown_渲染正文会红 (test_check_docs_consistency.稿子看得见.test_抽屉不按_Markdown_渲染正文会红) ... ok
+test_抽屉对_JSON_也按_Markdown_排会红 (test_check_docs_consistency.稿子看得见.test_抽屉对_JSON_也按_Markdown_排会红) ... ok
+test_注释里的同名串骗不过去 (test_check_docs_consistency.稿子看得见.test_注释里的同名串骗不过去)
+把真调用改成别的、在注释里补一句原名，守卫必须照样报红。 ... ok
+test_用户的话也按_Markdown_渲染会红 (test_check_docs_consistency.稿子看得见.test_用户的话也按_Markdown_渲染会红) ... ok
+test_登记产物时不记类型会红 (test_check_docs_consistency.稿子看得见.test_登记产物时不记类型会红) ... ok
+test_真仓库跑这一组必须绿 (test_check_docs_consistency.稿子看得见.test_真仓库跑这一组必须绿) ... ok
+test_规范不再说_HTML_只是文字会红 (test_check_docs_consistency.稿子看得见.test_规范不再说_HTML_只是文字会红) ... ok
+test_规范不再说产出按_Markdown_显示会红 (test_check_docs_consistency.稿子看得见.test_规范不再说产出按_Markdown_显示会红) ... ok
+test_规范不再说只对_Markdown_摊会红 (test_check_docs_consistency.稿子看得见.test_规范不再说只对_Markdown_摊会红) ... ok
+test_规范里那句话删了会红 (test_check_docs_consistency.稿子看得见.test_规范里那句话删了会红) ... ok
 
 ----------------------------------------------------------------------
-Ran 39 tests in 0.194s
+Ran 65 tests in 0.526s
 
 OK
 ```
@@ -332,7 +360,7 @@ test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 0 tests
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 [1m[92m   Doc-tests[0m vp_agent_runtime
 
@@ -556,37 +584,37 @@ transforming...
 [33m[esbuild css minify]
 ▲ [WARNING] Unexpected "}" [css-syntax-error]
 
-    <stdin>:728:0:
-      728 │ }
+    <stdin>:742:0:
+      742 │ }
           ╵ ^
 
 [39m
 rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
-[2mdist/[22m[2massets/[22m[35mindex-DU5iZRdR.css  [39m[1m[2m 33.13 kB[22m[1m[22m[2m │ gzip:   5.36 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-DJCK3WeY.js   [39m[1m[2m403.74 kB[22m[1m[22m[2m │ gzip: 121.72 kB[22m
-[32m✓ built in 1.77s[39m
+[2mdist/[22m[2massets/[22m[35mindex-Yn4ZX4uT.css  [39m[1m[2m 33.29 kB[22m[1m[22m[2m │ gzip:   5.40 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-D0hY57Nr.js   [39m[1m[2m404.94 kB[22m[1m[22m[2m │ gzip: 122.08 kB[22m
+[32m✓ built in 2.12s[39m
 [1m[92m   Compiling[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
 [1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
 [1m[92m   Compiling[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
 [1m[92m   Compiling[0m vp-persona-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-persona-runtime)
 [1m[92m   Compiling[0m vp-provider v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-provider)
 [1m[92m   Compiling[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
-[1m[92m   Compiling[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
 [1m[92m   Compiling[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
+[1m[92m   Compiling[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
+[1m[92m   Compiling[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
 [1m[92m   Compiling[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
 [1m[92m   Compiling[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
 [1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
-[1m[92m   Compiling[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
-[1m[92m   Compiling[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
 [1m[92m   Compiling[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
-[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 30s
+[1m[92m   Compiling[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 02s
        Built application at: /home/runner/work/v-people/v-people/target/release/v-people-desktop
         Info Patching /home/runner/work/v-people/v-people/target/release/v-people-desktop with bundle type information: deb
     Bundling v-people_0.1.0_amd64.deb (/home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb)
     Finished 1 bundle at:
-        /home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb (8.07 MiB)
+        /home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb (8.09 MiB)
 
 ```
 
@@ -610,17 +638,17 @@ transforming...
 [33m[esbuild css minify]
 ▲ [WARNING] Unexpected "}" [css-syntax-error]
 
-    <stdin>:728:0:
-      728 │ }
+    <stdin>:742:0:
+      742 │ }
           ╵ ^
 
 [39m
 rendering chunks...
 computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
-[2mdist/[22m[2massets/[22m[35mindex-DU5iZRdR.css  [39m[1m[2m 33.13 kB[22m[1m[22m[2m │ gzip:   5.36 kB[22m
-[2mdist/[22m[2massets/[22m[36mindex-DJCK3WeY.js   [39m[1m[2m403.74 kB[22m[1m[22m[2m │ gzip: 121.72 kB[22m
-[32m✓ built in 1.79s[39m
+[2mdist/[22m[2massets/[22m[35mindex-Yn4ZX4uT.css  [39m[1m[2m 33.29 kB[22m[1m[22m[2m │ gzip:   5.40 kB[22m
+[2mdist/[22m[2massets/[22m[36mindex-D0hY57Nr.js   [39m[1m[2m404.94 kB[22m[1m[22m[2m │ gzip: 122.08 kB[22m
+[32m✓ built in 2.01s[39m
 ```
 
 ## vitest.log
@@ -732,18 +760,18 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 258[2mms[22m[39m
- [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 280[2mms[22m[39m
+ [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m37 passed[39m[22m[90m (37)[39m
-[2m      Tests [22m [1m[32m389 passed[39m[22m[90m (389)[39m
-[2m   Start at [22m 17:42:57
-[2m   Duration [22m 41.82s[2m (transform 1.58s, setup 2.49s, import 4.60s, tests 17.76s, environment 12.61s)[22m
+[2m      Tests [22m [1m[32m398 passed[39m[22m[90m (398)[39m
+[2m   Start at [22m 09:45:47
+[2m   Duration [22m 45.68s[2m (transform 1.94s, setup 2.73s, import 5.40s, tests 20.45s, environment 12.57s)[22m
 
 ```
 
