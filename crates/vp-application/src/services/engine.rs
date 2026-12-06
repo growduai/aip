@@ -18,7 +18,7 @@ use std::time::Duration;
 use vp_domain::ports::{RepositoryError, SettingsRepository};
 use vp_domain::settings::{CapabilityConfig, SettingsError};
 
-use super::channels::{子进程结果, 缺省解释器};
+use super::channels::{子进程结果, 引擎路径, 缺档解释器};
 
 /// 引擎配置存在哪项能力配置里。
 ///
@@ -247,7 +247,8 @@ impl<'a> 引擎服务<'a> {
     ///
     /// **界面配置优先，环境变量兜底**（方案 §5.1）。
     /// 解释器多一档缺省路径——三个引擎仓的脚本要 3.7+，
-    /// 而缺省路径是本机那一个（`channels::缺省解释器`）。
+    /// 而缺省路径**按平台给**：Linux 上是本机那一个，
+    /// Windows 上从 PATH 里探一个（`channels::缺档解释器`）。
     pub fn 状态(&self, 配置: &引擎配置, 环境: &dyn 环境读取) -> 引擎状态 {
         引擎状态 {
             aim: 路径来源::算(&配置.aim, 环境, "VP_AIM_DIR", false),
@@ -256,6 +257,7 @@ impl<'a> 引擎服务<'a> {
             python: 路径来源::算(&配置.python, 环境, "VP_PYTHON", true),
         }
     }
+
 
     /// 体检：解释器、依赖、三个仓、版本。
     pub fn 体检(&self, 配置: &引擎配置, 环境: &dyn 环境读取) -> 体检报告 {
@@ -441,7 +443,15 @@ impl 路径来源 {
         } else if !环境值.trim().is_empty() {
             (环境值.clone(), "环境变量")
         } else if 有缺省 {
-            (缺省解释器.to_string(), "缺省路径")
+            // **第三档按平台给**：Linux 上是那个固定路径，
+            // Windows 上那个路径不存在——改成从 PATH 里探一个 3.7+ 的。
+            // **探不到就是「没配」**：空串是「没配」，不是「配了个空的」。
+            let 缺省值 = 缺档解释器();
+            if 缺省值.is_empty() {
+                (String::new(), "未配")
+            } else {
+                (缺省值, "缺省路径")
+            }
         } else {
             (String::new(), "未配")
         };
@@ -454,11 +464,14 @@ impl 路径来源 {
     }
 }
 
-/// 解析三个仓的路径。
+/// 解析四个路径：三个仓与解释器。
 ///
 /// **缺一个就报错，报错要指路**：只甩一个环境变量名，
 /// 刚装上应用的人不知道该干什么（方案 §5.4）。
-pub fn 解析仓路径(状态: &引擎状态) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+///
+/// **解释器也在里头**：它跟三个仓一样是「从哪来」的问题——
+/// 少了它，创作流根本起不来，报错要跟缺仓一个待遇。
+pub fn 解析引擎(状态: &引擎状态) -> Result<引擎路径, String> {
     let 取 = |键: &str, 仓名: &str, 变量: &str| -> Result<PathBuf, String> {
         let 来源 = 状态.按键(键);
         if 来源.生效.trim().is_empty() {
@@ -468,11 +481,19 @@ pub fn 解析仓路径(状态: &引擎状态) -> Result<(PathBuf, PathBuf, PathB
         }
         Ok(PathBuf::from(&来源.生效))
     };
-    Ok((
-        取("aim", "aim", "VP_AIM_DIR")?,
-        取("aid", "aid", "VP_AID_DIR")?,
-        取("aiv", "aiv", "VP_AIV_DIR")?,
-    ))
+    let aim = 取("aim", "aim", "VP_AIM_DIR")?;
+    let aid = 取("aid", "aid", "VP_AID_DIR")?;
+    let aiv = 取("aiv", "aiv", "VP_AIV_DIR")?;
+    let 解释器 = {
+        let 来源 = 状态.按键("python");
+        if 来源.生效.trim().is_empty() {
+            return Err(
+                "没配解释器（去设置页的「引擎」那一节填；老用户也可以设 VP_PYTHON）".to_string(),
+            );
+        }
+        来源.生效.clone()
+    };
+    Ok(引擎路径::new(aim, aid, aiv, 解释器))
 }
 
 /// 跑一个解释器探针。
@@ -556,6 +577,7 @@ fn 提交号相同(本地: &str, 期望: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::channels::缺省解释器;
 
     /// 假环境：按给的键值对回答。
     struct 假环境 {
@@ -600,8 +622,24 @@ mod tests {
 
         let 空环境 = 假环境 { 值: vec![] };
         let 没环境 = 路径来源::算("", &空环境, "VP_PYTHON", true);
-        assert_eq!(没环境.生效, 缺省解释器);
-        assert_eq!(没环境.来自, "缺省路径");
+        // **第三档按平台给**：Linux 上是那个固定路径，
+        // Windows 上是从 PATH 里探一个 3.7+ 的。
+        // 探不到就是「没配」——空串是「没配」，不是「配了个空的」。
+        if cfg!(target_os = "windows") {
+            assert!(
+                没环境.生效 != "/home/dys/.local/bin/python3.11",
+                "Windows 上那个 Linux 路径跑不起来：{}",
+                没环境.生效
+            );
+            assert!(
+                没环境.来自 == "缺省路径" || 没环境.来自 == "未配",
+                "第三档只有两种来由：{}",
+                没环境.来自
+            );
+        } else {
+            assert_eq!(没环境.生效, 缺省解释器);
+            assert_eq!(没环境.来自, "缺省路径");
+        }
     }
 
     #[test]
@@ -632,9 +670,42 @@ mod tests {
                 来自: "缺省路径".to_string(),
             },
         };
-        let 错 = 解析仓路径(&状态).expect_err("缺仓要报错");
+        let 错 = 解析引擎(&状态).expect_err("缺仓要报错");
         assert!(错.contains("设置页"), "{错}");
         assert!(错.contains("VP_AID_DIR"), "{错}");
+    }
+
+    #[test]
+    fn 没配解释器也要报错并指路() {
+        let 状态 = 引擎状态 {
+            aim: 路径来源 {
+                界面: "/有".to_string(),
+                环境: String::new(),
+                生效: "/有".to_string(),
+                来自: "界面配置".to_string(),
+            },
+            aid: 路径来源 {
+                界面: "/有".to_string(),
+                环境: String::new(),
+                生效: "/有".to_string(),
+                来自: "界面配置".to_string(),
+            },
+            aiv: 路径来源 {
+                界面: "/有".to_string(),
+                环境: String::new(),
+                生效: "/有".to_string(),
+                来自: "界面配置".to_string(),
+            },
+            python: 路径来源 {
+                界面: String::new(),
+                环境: String::new(),
+                生效: String::new(),
+                来自: "未配".to_string(),
+            },
+        };
+        let 错 = 解析引擎(&状态).expect_err("没解释器也要报错");
+        assert!(错.contains("设置页"), "{错}");
+        assert!(错.contains("VP_PYTHON"), "{错}");
     }
 
     #[test]

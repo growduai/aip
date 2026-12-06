@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use vp_application::services::engine::{
-    引擎服务, 引擎配置, 引擎状态, 路径来源, 环境读取, 解析仓路径, 系统环境, 体检报告,
+    引擎服务, 引擎配置, 引擎状态, 路径来源, 环境读取, 解析引擎, 系统环境, 体检报告,
 };
 use vp_storage::repository::OwnedSettingsRepository;
 use vp_storage::sqlite::{apply_migrations, open_database};
@@ -132,7 +132,7 @@ fn 缺一个仓就报带指路的错() {
             来自: "未配".to_string(),
         },
     };
-    let 错 = 解析仓路径(&状态).expect_err("缺仓要报错");
+    let 错 = 解析引擎(&状态).expect_err("缺仓要报错");
     assert!(错.contains("设置页"), "{错}");
     assert!(错.contains("VP_AID_DIR"), "{错}");
 }

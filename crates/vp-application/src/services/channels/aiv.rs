@@ -20,7 +20,7 @@ use vp_executor_runtime::{执行通道, 通道错误};
 use vp_provider::adapter::ModelAdapter;
 use vp_provider::tts::{TtsAdapter, 配音请求};
 
-use super::{子进程结果, 单行json, 引擎路径, 解释器, 解析历史, 跑python};
+use super::{子进程结果, 单行json, 引擎路径, 解析历史, 跑python};
 use crate::services::creation::identity_export::{
     导出结果, 导出错误, 导出错误文案, 身份来源, 身份导出器,
 };
@@ -142,7 +142,8 @@ impl 成片通道 {
     /// （`schema` 与 `person` 是平台自己填的），所以文案把人指到
     /// 创作工坊页的「声音」那一栏。
     fn 导身份契约(&self) -> Result<导出结果, 通道错误> {
-        let 导出器 = 身份导出器::new(self.作品目录.clone(), self.引擎.aim.clone());
+        let 导出器 = 身份导出器::new(self.作品目录.clone(), self.引擎.aim.clone())
+            .带解释器(self.引擎.解释器.clone());
         导出器
             .导出身份(&self.身份.人格, &self.身份.资产)
             .map(|(_, 结果)| 结果)
@@ -255,6 +256,7 @@ impl 执行通道 for 成片通道 {
 
         // 5.1 派生：骨架 → 口播稿 + 视觉契约。
         let 派生 = 跑aiv(
+            &self.引擎.解释器,
             &流水线,
             &[
                 "-m",
@@ -277,6 +279,7 @@ impl 执行通道 for 成片通道 {
         // 5.2 人格体检。**ERROR 行要带出来**——aiv 把明细打在 stdout 上，
         //     只带 stderr 会把真正的原因漏掉。
         let 体检 = 跑aiv(
+            &self.引擎.解释器,
             &流水线,
             &[
                 "-m",
@@ -303,6 +306,7 @@ impl 执行通道 for 成片通道 {
         // 5.4 分镜：按旁白对齐。
         let 分镜路径 = 档位目录.join(分镜名);
         let 对齐 = 跑aiv(
+            &self.引擎.解释器,
             &流水线,
             &[
                 "-m",
@@ -339,12 +343,13 @@ impl 执行通道 for 成片通道 {
             渲染参数.push(贴片.to_string_lossy().into_owned());
         }
         let 渲染引用: Vec<&str> = 渲染参数.iter().map(|项| 项.as_str()).collect();
-        let 渲染 = 跑aiv(&流水线, &渲染引用, &借用)?;
+        let 渲染 = 跑aiv(&self.引擎.解释器, &流水线, &渲染引用, &借用)?;
         查退出码(&渲染, "渲染片段")?;
 
         // 5.6 合成。
         let 片子路径 = 档位目录.join(format!("{}.mp4", 期.文档));
         let 合成 = 跑aiv(
+            &self.引擎.解释器,
             &流水线,
             &[
                 "-m",
@@ -389,11 +394,12 @@ fn 读身份契约(作品目录: &Path) -> Result<身份契约, String> {
 /// **工作目录一律是 `<aiv仓>/video/pipeline`**：`python -m pyv.cli` 要那个 cwd
 /// （`pyv` 包在那儿），而且 `pyv/__init__.py` 会自己把契约层挂进 `sys.path`。
 fn 跑aiv(
+    解释器: &str,
     流水线: &Path,
     参数: &[&str],
     环境: &[(&str, &Path)],
 ) -> Result<子进程结果, 通道错误> {
-    跑python(&解释器(), 流水线, 参数, 环境, 时限)
+    跑python(解释器, 流水线, 参数, 环境, 时限)
 }
 
 /// aiv 的退出码不对就报错。
@@ -580,6 +586,7 @@ mod tests {
                 aim: PathBuf::from("/tmp"),
                 aid: PathBuf::from("/tmp"),
                 aiv: PathBuf::from("/tmp"),
+                解释器: "python3".to_string(),
             },
             目录.to_path_buf(),
             音色,

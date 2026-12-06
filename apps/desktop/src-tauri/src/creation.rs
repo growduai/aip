@@ -311,8 +311,8 @@ pub fn creation_identity_doctor(state: State<'_, AppState>) -> Result<身份体�
 
 /// 身份体检：契约齐不齐。
 pub fn creation_identity_doctor_of(state: &AppState) -> Result<身份体检Dto, String> {
-    let aim仓 = 解析引擎路径(state)?.aim;
-    creation_identity_doctor_with(state, aim仓)
+    let 引擎 = 解析引擎路径(state)?;
+    creation_identity_doctor_with(state, 引擎.aim, 引擎.解释器)
 }
 
 /// 身份体检：aim 仓的路径由调用方给。
@@ -322,11 +322,14 @@ pub fn creation_identity_doctor_of(state: &AppState) -> Result<身份体检Dto, 
 pub fn creation_identity_doctor_with(
     state: &AppState,
     aim仓: PathBuf,
+    解释器: String,
 ) -> Result<身份体检Dto, String> {
     let 作品 = 作品目录(state);
     let 人格 = 装人格上下文(state, &state.instance.person_id)?;
     let 身份 = 装身份来源(state, &人格)?;
-    let 导出器 = 身份导出器::new(作品, aim仓);
+    // **同一个解释器**：体检用的与创作流用的是同一个
+    // （解析只有一处，`kernel.md` §2.12.1）。
+    let 导出器 = 身份导出器::new(作品, aim仓).带解释器(解释器);
     // **体检前先导出**：体检的是**当前身份该有的样子**，
     // 不是上一次跑创作时留下的旧文件——那份文件可能早就过期了。
     导出器
@@ -403,8 +406,10 @@ fn 解析引擎路径(state: &AppState) -> Result<引擎路径, String> {
         &vp_application::services::engine::系统环境,
     );
     let 状态 = 命令.状态()?;
-    let (aim, aid, aiv) = vp_application::services::engine::解析仓路径(&状态)?;
-    Ok(引擎路径::new(aim, aid, aiv))
+    // **四个路径一起解析**：三个仓与解释器。
+    // 解释器少了就起不来——它跟仓一样是「从哪来」的问题
+    // （`kernel.md` §2.12.1）。
+    vp_application::services::engine::解析引擎(&状态)
 }
 
 /// 读音色密钥。

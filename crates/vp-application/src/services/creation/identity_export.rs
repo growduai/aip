@@ -16,13 +16,6 @@ use vp_domain::expression_asset::{
 };
 use vp_domain::persona::contract::PersonaContract;
 
-/// 体检用的解释器。
-///
-/// **写死路径是有理由的**：引擎仓的脚本要 3.7+（用了
-/// `from __future__ import annotations`），而本机 PATH 上的 `python3`
-/// 不是固定版本。要换解释器用环境变量 `VP_PYTHON` 覆盖。
-const 体检解释器: &str = "/home/dys/.local/bin/python3.11";
-
 /// 身份导出器：把契约导成 aim 的 `model.json`。
 #[derive(Debug, Clone)]
 pub struct 身份导出器 {
@@ -30,6 +23,13 @@ pub struct 身份导出器 {
     作品目录: PathBuf,
     /// aim 仓：`scripts/doctor.py` 在这儿。
     aim仓: PathBuf,
+    /// 跑 aim 脚本的解释器。
+    ///
+    /// **它是解析出来的结果**（`kernel.md` §2.12.1）：
+    /// 界面配置 → 环境变量 → 缺省，解析出来之后传下来。
+    /// **这里不许自己再读一遍 `VP_PYTHON`**——那会造出
+    /// 「体检说通过、创作跑不起来」。
+    解释器: String,
 }
 
 /// 导出结果。
@@ -111,8 +111,24 @@ pub enum 导出错误 {
 
 impl 身份导出器 {
     /// 造一个导出器。
+    ///
+    /// **解释器是后补的**（[`身份导出器::带解释器`]）：
+    /// 只导出契约的话用不着它，体检才要。
     pub fn new(作品目录: PathBuf, aim仓: PathBuf) -> Self {
-        Self { 作品目录, aim仓 }
+        Self {
+            作品目录,
+            aim仓,
+            解释器: String::new(),
+        }
+    }
+
+    /// 带解释器：体检要跑 aim 的 `doctor.py`，得知道用哪个解释器。
+    ///
+    /// **传进来，不自己找**：解释器的解析只有一处
+    /// （`services::engine`，`kernel.md` §2.12.1）。
+    pub fn 带解释器(mut self, 解释器: impl Into<String>) -> Self {
+        self.解释器 = 解释器.into();
+        self
     }
 
     /// 人格 → 契约的固定映射。
@@ -309,8 +325,15 @@ impl 身份导出器 {
     pub fn 体检(&self) -> Result<体检报告, 导出错误> {
         let 脚本 = self.aim仓.join("scripts").join("doctor.py");
         let 契约路径 = self.作品目录.join("model.json");
-        let 解释器 = std::env::var("VP_PYTHON").unwrap_or_else(|_| 体检解释器.to_string());
-        let 输出 = Command::new(&解释器)
+        // **解释器没配就说没配**：不许自己找一个顶上——
+        // 自己找的那个与体检用的可能不是同一个。
+        let 解释器 = self.解释器.trim();
+        if 解释器.is_empty() {
+            return Err(导出错误::跑不了(
+                "没配解释器（去设置页的「引擎」那一节填；老用户也可以设 VP_PYTHON）".to_string(),
+            ));
+        }
+        let 输出 = Command::new(解释器)
             .arg(&脚本)
             .arg(&契约路径)
             // **工作目录设成 aim 仓只是为了报错里的相对路径好认**，
@@ -750,7 +773,17 @@ mod tests {
             return;
         };
         let 目录 = 临时作品目录();
-        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from(&aim仓));
+        // **解释器也得有**：体检要跑 aim 的 doctor。
+        // 没配就跳过——跟没配 aim 仓一个待遇，不许拿一个跑不起来的顶上。
+        let 解释器 = match std::env::var("VP_PYTHON") {
+            Ok(值) if !值.trim().is_empty() => 值,
+            _ => {
+                eprintln!("跳过：没配 VP_PYTHON");
+                return;
+            }
+        };
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from(&aim仓))
+            .带解释器(解释器);
         let mut 契约 = 身份契约::空("growdu");
         契约.voice.voice_id = "Chinese (Mandarin)_Radio_Host".into();
         契约.identity.name = "Growdu".into();

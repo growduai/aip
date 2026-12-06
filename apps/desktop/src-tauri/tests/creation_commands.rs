@@ -28,6 +28,9 @@ fn 假引擎路径() -> 引擎路径 {
         aim: PathBuf::from("/tmp/不存在的-aim"),
         aid: PathBuf::from("/tmp/不存在的-aid"),
         aiv: PathBuf::from("/tmp/不存在的-aiv"),
+        // **解释器也给一个**：它跟仓一样是解析出来的结果，
+        // 用例只验命令与报错，不真去跑引擎。
+        解释器: "python3".to_string(),
     }
 }
 
@@ -102,7 +105,11 @@ fn 体检前先把身份契约导出来() {
     .expect("存声音资产");
 
     // aim 仓不在，doctor 跑不起来——但**契约已经导出去了**。
-    let 错 = creation_identity_doctor_with(&state, PathBuf::from("/tmp/不存在的-aim"))
+    let 错 = creation_identity_doctor_with(
+        &state,
+        PathBuf::from("/tmp/不存在的-aim"),
+        "python3".to_string(),
+    )
         .expect_err("aim 仓不在就该报错");
     assert!(!错.is_empty(), "错误得说清是什么错");
     assert!(
@@ -118,7 +125,11 @@ fn 没配音色时体检要说出缺哪一项() {
     let 目录 = tempfile::tempdir().expect("临时目录");
     let state = 状态(目录.path());
 
-    let 错 = creation_identity_doctor_with(&state, PathBuf::from("/tmp/不存在的-aim"))
+    let 错 = creation_identity_doctor_with(
+        &state,
+        PathBuf::from("/tmp/不存在的-aim"),
+        "python3".to_string(),
+    )
         .expect_err("没配音色就该报错");
     assert!(错.contains("voice.voice_id"), "{err}", err = 错);
     assert!(错.contains("声音"), "要指到能改的地方：{err}", err = 错);

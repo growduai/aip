@@ -5,9 +5,9 @@
 //!
 //! 三条创作通道共用这里的四样东西：
 //!
-//! - [`引擎路径`]：三个仓在哪儿——**从环境变量读，不猜**；
+//! - [`引擎路径`]：三个仓在哪儿、拿哪个解释器跑——**解析出来的结果，不猜**；
 //! - [`单行json`] / [`解析历史`]：步骤之间传字段的格式；
-//! - [`解释器`] / [`造命令`] / [`跑python`]：怎么把引擎的 CLI 跑起来。
+//! - [`缺档候选`] / [`缺档解释器`] / [`造命令`] / [`跑python`]：怎么把引擎的 CLI 跑起来。
 //!
 //! **每一步的输出必须是一行**（设计的 M17）：步骤之间靠 `{history}`
 //! 按行切开传字段，多行 JSON 会被下一步切碎。
@@ -24,7 +24,7 @@ pub mod aid;
 pub mod aiv;
 pub mod draft;
 
-/// 缺省的解释器。
+/// 缺省的解释器（Linux 本机那个固定路径）。
 ///
 /// **写死路径是有理由的**：三个引擎仓的脚本要 3.7+
 /// （用了 `from __future__ import annotations`），而本机 PATH 上的
@@ -35,10 +35,11 @@ pub mod draft;
 /// 交给运气。换机器就设 `VP_PYTHON` 指到一个 ≥ 3.7 的解释器。
 pub const 缺省解释器: &str = "/home/dys/.local/bin/python3.11";
 
-/// 三个引擎仓的路径。
+/// 三个引擎仓的路径与跑它们脚本的解释器。
 ///
-/// **从环境变量读，不猜默认值**——猜一个目录然后在别人的仓库里乱写，
-/// 比停下来问一句糟得多。
+/// **路径从哪来由调用方定**：界面配置 → 环境变量 → 缺省三档的解析在
+/// `services::engine`（`kernel.md` §2.12.1）。这一层只管拿着路径干活——
+/// 猜一个目录然后在别人的仓库里乱写，比停下来问一句糟得多。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct 引擎路径 {
     /// aim 仓：身份契约与形象素材。
@@ -47,16 +48,26 @@ pub struct 引擎路径 {
     pub aid: PathBuf,
     /// aiv 仓：出片流水线。
     pub aiv: PathBuf,
+    /// 跑引擎脚本的解释器。
+    ///
+    /// **它是解析出来的结果**：界面配置 → 环境变量 → 缺省
+    /// （`services::engine`）。通道只管拿着它跑——
+    /// 自己再去读一遍 `VP_PYTHON`，就会出现「体检说通过、创作跑不起来」。
+    pub 解释器: String,
 }
 
 impl 引擎路径 {
-    /// 用给定的三个路径造一个。
+    /// 用给定的路径与解释器造一个。
     ///
-    /// **路径从哪来由调用方定**：界面配置与环境变量两档的解析在
-    /// `services::engine`（`kernel.md` §2.12）。这一层只管拿着路径干活——
-    /// 猜一个目录然后在别人的仓库里乱写，比停下来问一句糟得多。
-    pub fn new(aim: PathBuf, aid: PathBuf, aiv: PathBuf) -> Self {
-        Self { aim, aid, aiv }
+    /// **解释器是必填的**：没有解释器就起不来，
+    /// 与其跑到一半报「跑不起来」，不如一开始就说没配。
+    pub fn new(aim: PathBuf, aid: PathBuf, aiv: PathBuf, 解释器: impl Into<String>) -> Self {
+        Self {
+            aim,
+            aid,
+            aiv,
+            解释器: 解释器.into(),
+        }
     }
 
     /// 判定一个路径配没配。空路径算没配。
@@ -110,17 +121,71 @@ pub fn 解析历史(文本: &str) -> Result<Vec<serde_json::Value>, 通道错误
     Ok(出)
 }
 
-/// 引擎 CLI 用的解释器。
+/// 缺档（第三档）的候选解释器：按平台的顺序排。
 ///
-/// **不用 `python3`**：本机 `python3` 不是固定版本，三个引擎仓的脚本要 3.7+。
+/// **Windows 上那个固定路径不存在**——所以候选表分平台给：
+/// Linux 先试那个固定路径，再试 PATH 上的；Windows 只有 PATH 上的
+/// （`python.exe` 是官方安装器放进 PATH 的那个）。
 ///
-/// 换机器就设 `VP_PYTHON` 指到一个 ≥ 3.7 的解释器；
-/// **解释器不存在时通道报「跑不了」并把路径带出来**，不许默默退回 `python3`。
-pub fn 解释器() -> String {
-    std::env::var("VP_PYTHON")
-        .ok()
-        .filter(|值| !值.trim().is_empty())
-        .unwrap_or_else(|| 缺省解释器.to_string())
+/// **候选不等于能用**：每个候选都要过 [`缺档解释器`] 的版本探针。
+/// 探针就是**版本这一件事的依据**——不许拿「路径上有个 python」当版本。
+pub fn 缺档候选() -> Vec<String> {
+    if cfg!(target_os = "windows") {
+        vec![
+            "python.exe".to_string(),
+            "python3.exe".to_string(),
+            "python".to_string(),
+        ]
+    } else {
+        vec![
+            缺省解释器.to_string(),
+            "python3.13".to_string(),
+            "python3.12".to_string(),
+            "python3.11".to_string(),
+            "python3".to_string(),
+            "python".to_string(),
+        ]
+    }
+}
+
+/// 缺档的解释器：候选里第一个跑得起来、且版本 ≥ 3.7 的。
+///
+/// **探不到就是空串**：空串是「没配」——
+/// 体检报「没配解释器（去设置页的「引擎」那一节填）」，
+/// 创作流报同义的错。**不许拿一个没验过版本的解释器凑数**。
+///
+/// **探针要真的跑**：`-c "import sys; print(...)"`，
+/// 退出码 0 且版本 ≥ 3.7 才算数。
+pub fn 缺档解释器() -> String {
+    for 候选 in 缺档候选() {
+        if 解释器够用(&候选) {
+            return 候选;
+        }
+    }
+    String::new()
+}
+
+/// 一个解释器跑不跑得起来、版本够不够。
+///
+/// **版本从解释器自己嘴里问出来**：PATH 上那个 `python3` 是哪个版本，
+/// 猜不出来——pyenv 随时可能切一个 3.6 下来。
+fn 解释器够用(解释器: &str) -> bool {
+    let 探针 = ["-c", "import sys; print('%d.%d' % sys.version_info[:2])"];
+    let 目录 = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let Ok(结果) = 跑python(解释器, &目录, &探针, &[], Duration::from_secs(10)) else {
+        return false;
+    };
+    if 结果.退出码 != 0 {
+        return false;
+    }
+    let 版本 = 结果.标准输出.trim();
+    版本.starts_with("3.")
+        && 版本
+            .split('.')
+            .nth(1)
+            .and_then(|小版本| 小版本.parse::<u32>().ok())
+            .map(|小版本| 小版本 >= 7)
+            .unwrap_or(false)
 }
 
 /// 一个子进程跑完之后的账。
@@ -354,13 +419,34 @@ mod tests {
     }
 
     #[test]
-    fn 解释器没配时是那个固定路径() {
-        // **不许退回 `python3`**：本机 `python3` 不是固定版本，
-        // 引擎仓的脚本要 3.7+，退回去就是拿运气当版本。
-        if std::env::var("VP_PYTHON").is_ok() {
+    fn 缺档候选按平台给() {
+        // **Windows 上那个 Linux 路径不存在**：候选表分平台给，
+        // 不然体检会报「解释器 /home/dys/... 跑不起来」——那话在 Windows 上没意义。
+        let 候选 = 缺档候选();
+        let 固定 = 缺省解释器;
+        if cfg!(target_os = "windows") {
+            assert!(
+                !候选.contains(&固定.to_string()),
+                "Windows 上不该拿那个 Linux 路径当候选：{候选:?}"
+            );
+            assert!(
+                候选.iter().any(|项| 项.contains("python")),
+                "Windows 的候选得有 PATH 上的解释器：{候选:?}"
+            );
+        } else {
+            assert_eq!(候选.first().map(String::as_str), Some(固定));
+        }
+    }
+
+    #[test]
+    fn 缺档解释器要么探到一个够用的要么就是空串() {
+        // **空串是「没配」，不是错**：这台机器一个 3.7+ 的都没有时，
+        // 报「没配解释器」比塞一个跑不起来的解释器强。
+        let 解释器 = 缺档解释器();
+        if 解释器.is_empty() {
             return;
         }
-        assert_eq!(解释器(), 缺省解释器);
+        assert!(解释器够用(&解释器), "探出来的解释器要真的能用：{解释器}");
     }
 
     #[test]

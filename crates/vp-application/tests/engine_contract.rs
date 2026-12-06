@@ -20,8 +20,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use vp_application::services::channels::aid::图文编译通道;
 use vp_application::services::channels::draft::写母稿通道;
-use vp_application::services::channels::{子进程结果, 跑python};
+use vp_application::services::channels::{子进程结果, 引擎路径, 跑python};
 use vp_application::services::creation::identity_export::身份导出器;
 use vp_application::services::creation::skeleton_writer::骨架生成器;
 use vp_domain::artifact::Modality;
@@ -221,34 +222,49 @@ fn aid的闸门认平台的母稿树() {
         return;
     };
     let 目录 = tempfile::tempdir().expect("临时目录");
-    造母稿树(目录.path());
-    let 母稿树 = 目录.path().join("docs");
+    let 作品目录 = 目录.path().to_path_buf();
+    let doc = 造母稿树(&作品目录);
+    let 母稿树 = 作品目录.join("docs");
     assert!(母稿树.is_dir(), "平台要自己写出母稿树");
 
-    let 脚本 = 引擎.aid.join("tools").join("validate-tree.py");
+    // **闸门的入口得在**：通道跑的就是它。
+    // 引擎挪了入口，通道会报错——但先说清楚是哪个文件没了。
+    let 闸门 = 引擎.aid.join("tools").join("validate-tree.py");
     assert!(
-        脚本.is_file(),
+        闸门.is_file(),
         "aid 仓里没有 tools/validate-tree.py：{}",
-        脚本.display()
+        闸门.display()
     );
 
-    let 脚本文本 = 脚本.to_string_lossy().into_owned();
-    let 母稿树文本 = 母稿树.to_string_lossy().into_owned();
-    let 结果 = 跑python(
-        &引擎.python,
-        &引擎.aid,
-        &[脚本文本.as_str(), 母稿树文本.as_str()],
-        &[],
-        时限,
-    )
-    .expect("跑 aid 的闸门");
-
-    assert_eq!(
-        结果.退出码,
-        0,
-        "aid 的闸门没认平台的母稿树：\n{}",
-        摊开(&结果)
+    // **跑的是平台自己的通道**：这一条用例核的缝是
+    // 「用户点开始创作」走的那条路。
+    // **手搓一遍 argv 的话，通道把参数拼错了这个用例照样绿**——
+    // 缝断在通道里，测不出来。
+    let 通道 = 图文编译通道::new(
+        引擎路径::new(
+            引擎.aim.clone(),
+            引擎.aid.clone(),
+            引擎.aiv.clone(),
+            引擎.python.clone(),
+        ),
+        作品目录.clone(),
     );
+    let 输入 = serde_json::json!({ "doc": doc }).to_string();
+    let 输出 = 通道
+        .执行(&输入)
+        .expect("图文编译通道跑不过 aid 的闸门");
+    assert!(
+        输出.contains(r#""校验":"通过""#),
+        "通道没报校验通过：{输出}"
+    );
+
+    // 内容单元要真的编出来了——**跑过了却什么都没编出来**也是坏。
+    let 单元目录 = 作品目录.join("units");
+    assert!(单元目录.is_dir(), "内容单元目录没建出来：{}", 单元目录.display());
+    let 条目数 = std::fs::read_dir(&单元目录)
+        .expect("读内容单元目录")
+        .count();
+    assert!(条目数 > 0, "内容单元目录是空的——编译跑过了却什么都没编出来");
 }
 
 #[test]
@@ -305,7 +321,10 @@ fn aim的体检认平台导出的契约() {
         return;
     };
     let 目录 = tempfile::tempdir().expect("临时目录");
-    let 导出器 = 身份导出器::new(目录.path().to_path_buf(), 引擎.aim.clone());
+    // **走平台自己的导出器**：导出与体检是平台的两步，
+    // 中间那个解释器也是平台解析出来传下去的。
+    let 导出器 = 身份导出器::new(目录.path().to_path_buf(), 引擎.aim.clone())
+        .带解释器(引擎.python.clone());
     let (_, 导出) = 导出器
         .导出身份(&假人格(), &[声音资产()])
         .expect("导出身份");
@@ -322,28 +341,16 @@ fn aim的体检认平台导出的契约() {
         脚本.display()
     );
 
-    let 脚本文本 = 脚本.to_string_lossy().into_owned();
-    let 契约文本 = 导出.契约路径.to_string_lossy().into_owned();
-    let 结果 = 跑python(
-        &引擎.python,
-        &引擎.aim,
-        &[脚本文本.as_str(), 契约文本.as_str()],
-        &[],
-        时限,
-    )
-    .expect("跑 aim 的体检");
-
-    // **退出码 2 = 契约读不了**：那是缝断了（平台写的形状 aim 认不出来）。
+    // **退出码 2 = 契约读不了**：那是缝断了（平台写的形状 aim 认不出来），
+    // 平台那边会把它变成一个错误——`expect` 失败就是缝断了。
     // 退出码 1 = 缺素材——按 aim 的口径那是降级，不是缝断。
-    assert_ne!(
-        结果.退出码, 2,
-        "aim 读不了平台写的 model.json：\n{}",
-        摊开(&结果)
-    );
+    let 报告 = 导出器
+        .体检()
+        .expect("aim 读不了平台写的 model.json");
     assert!(
-        结果.退出码 == 0 || 结果.退出码 == 1,
-        "aim 的体检退出码只有 0/1/2 有说法，别的都是坏了：\n{}",
-        摊开(&结果)
+        报告.退出码 == 0 || 报告.退出码 == 1,
+        "aim 的体检退出码只有 0/1/2 有说法，别的都是坏了：{:?}",
+        报告
     );
 }
 
@@ -360,7 +367,8 @@ fn aiv能从骨架派生出口播稿() {
     let 期 = 期路径::从母稿(&doc).expect("期路径");
 
     // 身份契约要真在盘上：`AIM_MODEL` 指它，aiv 读不到就起不来。
-    let 导出器 = 身份导出器::new(作品目录.clone(), 引擎.aim.clone());
+    let 导出器 = 身份导出器::new(作品目录.clone(), 引擎.aim.clone())
+        .带解释器(引擎.python.clone());
     导出器
         .导出身份(&假人格(), &[声音资产()])
         .expect("导出身份");

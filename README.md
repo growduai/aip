@@ -379,7 +379,7 @@ V1.0 是否完成，以 `v-people-single-machine-architecture-v1.2.md` §13 的�
 | 完整备份、恢复和迁移 | 已完成 | `crates/vp-storage/src/backup.rs`（zip 备份包 + sha256 校验和 + 待恢复区 + 引用完整性检查）与 `migrate.rs`；恢复前查 schema 兼容性，迁移失败给出恢复路径 |
 | 自动化测试、安装说明和用户手册 | 已完成 | `docs/ui-debugging-guide.md` 覆盖环境准备、启动、打包与排障；`docs/user-guide.md` 覆盖安装、配置、使用、隐私、备份与故障排查，并**随应用打包**（顶栏「帮助」直接看） |
 | Linux 桌面安装包（deb） | 已完成 | CI 的打包任务真的打出 `.deb`（`.github/workflows/ci.yml` 的 `release` job，`npm run desktop:build -- --ci --bundles deb`），产物作为 artifact `desktop-bundle-linux` 上传，用 `if-no-files-found: error` 卡住「打不出来也算成功」 |
-| Windows 桌面安装包（NSIS） | **未完成** | 流水线里已经接上了（`ci.yml` 的 `release-windows` job，`npm run desktop:build -- --ci --bundles nsis`，产物作为 artifact `desktop-bundle-windows` 上传，用 `if-no-files-found: error` 卡住「打不出来也算成功」）；但**还没跑出来过一个真的 `.exe`**，所以先不勾——「任务写好了」不算证据 |
+| Windows 桌面安装包（NSIS） | **已完成** | 流水线里已经接上了（`ci.yml` 的 `release-windows` job，`npm run desktop:build -- --ci --bundles nsis`，产物作为 artifact `desktop-bundle-windows` 上传，用 `if-no-files-found: error` 卡住「打不出来也算成功」）；**跑出来过真的 `.exe`**：流水线运行 `47648772192`（提交 `e7451f9`）在 `windows-latest` 上打出了 `v-people_0.1.0_x64-setup.exe`，那个 job 还在 Windows 上把桌面壳的用例跑了一遍（success）——「任务写好了」不算证据，**产物与那一轮绿**才算 |
 
 ## 环境要求
 

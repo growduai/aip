@@ -4388,6 +4388,7 @@ def main() -> int:
         check_task_lookup_contract(root, files, rep)
         check_platform_target_contract(root, files, rep)
         check_engine_contract_contract(root, files, rep)
+        check_interpreter_single_source_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8576,6 +8577,167 @@ def 取_钉住的提交(源码: str) -> dict[str, str]:
     return 结果
 
 
+def check_interpreter_single_source_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """解释器：只有一份解析结果，体检与创作跑的是同一个。
+
+    依据 `kernel.md` §2.12.1（路径从哪来）与 §2.9.1（执行器）。
+
+    **为什么要有这一组**：解释器以前有两处读法——体检按
+    「界面配置 → 环境变量 → 缺省」解析出来，
+    创作流却**自己再读一遍 `VP_PYTHON`**。用户在设置页里配的解释器，
+    创作流根本不看：体检说「通过」，创作流去跑的是另一个解释器，
+    起不来。那正是「界面不许说没后台依据的话」的反面——
+    界面说能用，其实不能用。
+
+    盯五件事：
+    - **规范说了**：§2.12.1 写明解析结果只有一份、第三档按平台、
+      没配解释器要指路；§2.9.1 写明解释器只有一份解析结果。
+    - **只有一处读环境变量**：通道与导出器的生产代码里
+      不许再读 `VP_PYTHON`。
+    - **解释器是传下去的**：`引擎路径` 带着它，通道与导出器都用它。
+    - **第三档按平台**：候选表分平台给，探针验版本，探不到就是「没配」。
+    - **壳把解析结果传下去**：设置页里配的那个真的到了创作流。
+    """
+    print("\n[94] 解释器：只有一份解析结果")
+
+    kernel = files.get(KERNEL, "")
+    正文 = section_body(kernel, "### 2.12.1 路径从哪来", "### 2.12.2")
+    rep.check(
+        "解析结果只有一份" in 正文,
+        "规范: §2.12.1 写明解析结果只有一份",
+        "体检与创作各读各的，就会出现「体检说通过、创作跑不起来」",
+    )
+    rep.check(
+        "Windows" in 正文 and "PATH" in 正文,
+        "规范: §2.12.1 写明第三档按平台（Windows 上从 PATH 里探）",
+        "Windows 上那个 Linux 固定路径不存在——第三档不分平台就等于没配",
+    )
+    rep.check(
+        "没配解释器就报错并指路" in 正文,
+        "规范: §2.12.1 写明没配解释器要报错并指路",
+        "报错要指路到设置页，跟缺仓一个待遇",
+    )
+    执行器 = section_body(kernel, "### 2.9.1 执行器", "## 2.10")
+    rep.check(
+        "解释器只有一份解析结果" in 执行器,
+        "规范: §2.9.1 写明解释器只有一份解析结果",
+        "这一节是通道的地盘——不许在这里自己再读一遍环境变量",
+    )
+
+    # —— 生产代码里只有一处读环境变量 ——
+    生产段 = {}
+    for 相对 in (
+        "crates/vp-application/src/services/channels/mod.rs",
+        "crates/vp-application/src/services/channels/aid.rs",
+        "crates/vp-application/src/services/channels/aiv.rs",
+        "crates/vp-application/src/services/creation/identity_export.rs",
+    ):
+        路径 = root / 相对
+        内容 = 路径.read_text(encoding="utf-8") if 路径.exists() else ""
+        # **测试段不算**：用例里找解释器是自己找的，不许当成生产读法。
+        生产段[相对] = 内容.split("#[cfg(test)]", 1)[0]
+    for 相对, 内容 in 生产段.items():
+        rep.check(
+            'env::var("VP_PYTHON")' not in 内容,
+            f"代码: {相对} 的生产代码里没有再读 VP_PYTHON",
+            "自己再读一遍就会跟体检用的不是同一个解释器——"
+            "解析只有一处（services::engine）",
+        )
+
+    通道 = root / "crates/vp-application/src/services/channels/mod.rs"
+    if not 通道.exists():
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/channels/mod.rs")
+        return
+    通道内容 = 通道.read_text(encoding="utf-8")
+    rep.check(
+        "pub 解释器: String" in 通道内容,
+        "代码: 引擎路径带着解析出来的解释器",
+        "解释器不带着传下去，通道就只能自己去找——那正是两处读法",
+    )
+    rep.check(
+        "pub fn 缺档候选" in 通道内容 and "pub fn 缺档解释器" in 通道内容,
+        "代码: 缺档（第三档）的候选与探针在通道这一层",
+        "候选表与探针要有一处，探针要真的验版本",
+    )
+    rep.check(
+        'target_os = "windows"' in 通道内容,
+        "代码: 缺档候选按平台给",
+        "Windows 上那个 Linux 固定路径不存在——候选表不分平台就等于没配",
+    )
+
+    图文 = root / "crates/vp-application/src/services/channels/aid.rs"
+    if 图文.exists():
+        rep.check(
+            "&self.引擎.解释器" in 图文.read_text(encoding="utf-8"),
+            "代码: 图文编译通道用的是引擎路径里那个解释器",
+            "通道自己找一个解释器，就会跟体检用的不是同一个",
+        )
+    成片 = root / "crates/vp-application/src/services/channels/aiv.rs"
+    if 成片.exists():
+        rep.check(
+            "&self.引擎.解释器" in 成片.read_text(encoding="utf-8"),
+            "代码: 成片通道用的是引擎路径里那个解释器",
+            "通道自己找一个解释器，就会跟体检用的不是同一个",
+        )
+
+    导出 = root / "crates/vp-application/src/services/creation/identity_export.rs"
+    if 导出.exists():
+        导出内容 = 导出.read_text(encoding="utf-8")
+        rep.check(
+            "体检解释器" not in 导出内容,
+            "代码: 导出器里没有第二个缺省解释器常量",
+            "两个缺省路径就是两处读法——体检与创作会跑不同的解释器",
+        )
+        rep.check(
+            "self.解释器.trim()" in 导出内容,
+            "代码: 导出器体检用的是传进来的那个解释器",
+            "自己再找一个，就会跟体检用的不是同一个",
+        )
+
+    服务 = root / "crates/vp-application/src/services/engine.rs"
+    if 服务.exists():
+        服务内容 = 服务.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 解析引擎" in 服务内容,
+            "代码: 解析入口把三个仓与解释器一起解析出来",
+            "解释器跟仓一样是「从哪来」的问题，要一起解析、一起传下去",
+        )
+        rep.check(
+            "缺档解释器()" in 服务内容 and "没配解释器" in 服务内容,
+            "代码: 解析走第三档（按平台）且没配解释器要报错",
+            "第三档按平台给；探不到就是「没配」，要报错并指路",
+        )
+
+    壳 = root / "apps/desktop/src-tauri/src/creation.rs"
+    if 壳.exists():
+        壳内容 = 壳.read_text(encoding="utf-8")
+        rep.check(
+            "解析引擎" in 壳内容,
+            "代码: 桌面壳用的是解析出来的引擎位置",
+            "设置页里配的解释器要真的到得了创作流",
+        )
+        rep.check(
+            "带解释器" in 壳内容,
+            "代码: 桌面壳把解释器传给身份导出器",
+            "身份体检与创作流要同一个解释器",
+        )
+
+    # —— 文档 ——
+    手册 = root / "docs" / "user-guide.md"
+    if 手册.exists():
+        rep.check(
+            "同一个解释器" in 手册.read_text(encoding="utf-8"),
+            "手册: 用户手册写明体检与创作跑的是同一个解释器",
+            "这是用户照着配的那一条——手册要跟实现说同样的话",
+        )
+    界面 = files.get(UI, "")
+    rep.check(
+        "同一个解释器" in 界面,
+        "界面: ui.md 写明这里配的解释器就是创作流用的那一个",
+        "界面不许说没后台依据的话——这句背后有解析只有一处的实现",
+    )
+
+
 def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """跨仓契约：平台与三个引擎仓的缝要对上**真的引擎**。
 
@@ -8651,6 +8813,32 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
             f"代码: 用例真的调了引擎的 {入口}",
             "用例里没有这个入口，说明它跑的不是真引擎——"
             "拿替身冒充真引擎，缝断了也不会红",
+        )
+    # **用例跑的是平台的通道，不是手搓的 argv**：
+    # 手搓一遍的话，通道把参数拼错了这个用例照样绿——
+    # 缝断在通道里，测不出来。
+    for 平台路径 in ("图文编译通道", "身份导出器"):
+        rep.check(
+            平台路径 in 用例,
+            f"代码: 用例走的是平台自己的 {平台路径}",
+            "用例手搓 argv 的话，平台那条路断了它照样绿——"
+            "缝要对着平台真正走的那条路核",
+        )
+    # **平台那几处真的调的是引擎的入口**：
+    # 通道与导出器才是用户跑的那条路。
+    平台入口 = {
+        "validate-tree.py": "crates/vp-application/src/services/channels/aid.rs",
+        "build-content-units.py": "crates/vp-application/src/services/channels/aid.rs",
+        "doctor.py": "crates/vp-application/src/services/creation/identity_export.rs",
+        "pyv.cli": "crates/vp-application/src/services/channels/aiv.rs",
+    }
+    for 入口, 相对 in 平台入口.items():
+        平台路径 = root / 相对
+        内容 = 平台路径.read_text(encoding="utf-8") if 平台路径.exists() else ""
+        rep.check(
+            入口 in 内容,
+            f"代码: {相对} 真的调了引擎的 {入口}",
+            "平台那条路上没有这个入口——用例跑通了，用户那条路照样断",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON", "VP_ENGINE_CONTRACT"):
         rep.check(

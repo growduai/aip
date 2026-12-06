@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use vp_executor_runtime::{执行通道, 通道错误};
 
-use super::{失败说明, 单行json, 引擎路径, 解释器, 解析历史, 跑python};
+use super::{失败说明, 单行json, 引擎路径, 解析历史, 跑python};
 
 /// 图文编译通道的时限。
 const 时限: Duration = Duration::from_secs(5 * 60);
@@ -94,7 +94,7 @@ impl 执行通道 for 图文编译通道 {
             母稿树文本.clone(),
         ];
         let 校验引用: Vec<&str> = 校验参数.iter().map(|项| 项.as_str()).collect();
-        let 校验 = 跑python(&解释器(), &self.引擎.aid, &校验引用, &[], 时限)?;
+        let 校验 = 跑python(&self.引擎.解释器, &self.引擎.aid, &校验引用, &[], 时限)?;
         if 校验.退出码 != 0 {
             // **退出码 2 = 前置条件不满足**（aid 的契约层口径）。
             // stderr 原样带出来：aid 的报错很有用
@@ -116,7 +116,7 @@ impl 执行通道 for 图文编译通道 {
             单元目录.to_string_lossy().into_owned(),
         ];
         let 编译引用: Vec<&str> = 编译参数.iter().map(|项| 项.as_str()).collect();
-        let 编译 = 跑python(&解释器(), &self.引擎.aid, &编译引用, &[], 时限)?;
+        let 编译 = 跑python(&self.引擎.解释器, &self.引擎.aid, &编译引用, &[], 时限)?;
         if 编译.退出码 != 0 {
             return Err(通道错误::Failed {
                 name: "图文编译".into(),
@@ -180,6 +180,7 @@ mod tests {
                 aim: PathBuf::from("/tmp"),
                 aid: PathBuf::from("/tmp"),
                 aiv: PathBuf::from("/tmp"),
+                解释器: "python3".to_string(),
             },
             目录.path().to_path_buf(),
         );
@@ -200,6 +201,7 @@ mod tests {
                 aim: PathBuf::from("/tmp"),
                 aid: PathBuf::from("/tmp"),
                 aiv: PathBuf::from("/tmp"),
+                解释器: "python3".to_string(),
             },
             目录.path().to_path_buf(),
         );
@@ -215,6 +217,7 @@ mod tests {
                 aim: PathBuf::from("/tmp"),
                 aid: PathBuf::from("/tmp"),
                 aiv: PathBuf::from("/tmp"),
+                解释器: "python3".to_string(),
             },
             目录.path().to_path_buf(),
         );
@@ -244,6 +247,7 @@ mod tests {
                 aim: PathBuf::from("/tmp"),
                 aid: PathBuf::from("/tmp"),
                 aiv: PathBuf::from("/tmp"),
+                解释器: "python3".to_string(),
             },
             目录.path().to_path_buf(),
         );

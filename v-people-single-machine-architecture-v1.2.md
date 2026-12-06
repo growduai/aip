@@ -580,7 +580,7 @@ vpeople-backup.zip
 
 V1.0 是否完成，以以下实际软件产物为准：
 
-- [ ] Windows 桌面安装包（NSIS）
+- [x] Windows 桌面安装包（NSIS）
 - [x] Linux 桌面安装包（deb）
 - [x] v-people 桌面应用源代码和可构建工程
 - [x] 首次启动向导和单实例初始化
@@ -611,8 +611,11 @@ V1.0 是否完成，以以下实际软件产物为准：
 > 打包与签名的说明在 `docs/ui-debugging-guide.md` §3.3。
 >
 > **清单项按证据勾**：Linux 的 `.deb` 每次流水线都真打出来，勾上了；
-> Windows 的 NSIS 包在流水线里接上了（`release-windows` job），
-> 但要等它真的产出过一个 `.exe` 才勾——「任务写好了」不算证据。
+> Windows 的 NSIS 包**也打出来过了**：流水线运行 `47648772192`
+> （提交 `e7451f9`）在 `windows-latest` 上真的打出了
+> `target/release/bundle/nsis/v-people_0.1.0_x64-setup.exe`，
+> 那个 job 还在 Windows 上把桌面壳的用例跑了一遍（success）——
+> 「任务写好了」不算证据，**产物与那一轮绿**才算。
 >
 > **签名仍然是欠着的**：Windows 的 Authenticode 签名同样要证书，
 > 仓库里放不了——所以清单里认的是「打出安装包」，不是「打出已签名的安装包」。

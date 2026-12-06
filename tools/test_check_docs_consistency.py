@@ -1665,6 +1665,11 @@ class 跨仓契约(守卫夹具):
         ".github/workflows/ci.yml",
         "crates/vp-application/src/services/engine.rs",
         "crates/vp-application/tests/engine_contract.rs",
+        # **平台真正调引擎入口的那几处**：用例跑的是平台的通道，
+        # 平台那几处不调对入口，用例照样绿——用户那条路却断了。
+        "crates/vp-application/src/services/channels/aid.rs",
+        "crates/vp-application/src/services/channels/aiv.rs",
+        "crates/vp-application/src/services/creation/identity_export.rs",
     )
 
     def 造仓库(self) -> Path:
@@ -1794,6 +1799,225 @@ class 跨仓契约(守卫夹具):
         self.改("docs/ci.md", "engine-contract", "别的任务")
         报告, 输出 = self.跑这一组()
         self.assertTrue(报告.failures, "说明文档没跟上，守卫必须报红")
+
+
+class 解释器只有一份(守卫夹具):
+    """第 94 组判据：解释器只有一份解析结果。
+
+    **为什么要有这一组**：解释器以前有两处读法——体检按
+    「界面配置 → 环境变量 → 缺省」解析，创作流自己再读一遍
+    `VP_PYTHON`。用户在设置页里配的解释器**创作流根本不看**：
+    体检说「通过」，创作流去跑另一个解释器，起不来。
+
+    注入的每个缺陷都是「只改一处」：把某一处改回自己找解释器，
+    守卫就该报红——不然这组判据守的是一个已经修好的东西。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "ui.md",
+        "docs/user-guide.md",
+        "crates/vp-application/src/services/channels/mod.rs",
+        "crates/vp-application/src/services/channels/aid.rs",
+        "crates/vp-application/src/services/channels/aiv.rs",
+        "crates/vp-application/src/services/creation/identity_export.rs",
+        "crates/vp-application/src/services/engine.rs",
+        "apps/desktop/src-tauri/src/creation.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范、代码、壳与手册，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_interpreter_single_source_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说只有一份会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "解析结果只有一份", "解析结果怎么说都行")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.1 写明解析结果只有一份", 报告)
+
+    def test_规范里不说第三档按平台会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "Windows 上那个固定路径不存在", "固定路径哪台机器都有")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.1 写明第三档按平台（Windows 上从 PATH 里探）", 报告)
+
+    def test_规范里不说没配要指路会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "没配解释器就报错并指路", "没配解释器就算了")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.1 写明没配解释器要报错并指路", 报告)
+
+    def test_执行器那节不说只有一份会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "解释器只有一份解析结果", "解释器随便怎么读")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.9.1 写明解释器只有一份解析结果", 报告)
+
+    def test_通道自己再读一次环境变量会红(self) -> None:
+        """**这正是原来的毛病**：创作流自己再读一遍 `VP_PYTHON`。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/mod.rs",
+            "pub fn 缺档候选() -> Vec<String> {",
+            'pub fn 缺档候选() -> Vec<String> {\n        let _ = std::env::var("VP_PYTHON");',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/mod.rs 的生产代码里没有再读 VP_PYTHON",
+            报告,
+        )
+
+    def test_导出器自己再读一次环境变量会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "    pub fn 带解释器(mut self, 解释器: impl Into<String>) -> Self {",
+            '    pub fn 带解释器(mut self, 解释器: impl Into<String>) -> Self {\n        let _ = std::env::var("VP_PYTHON");',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/creation/identity_export.rs 的生产代码里没有再读 VP_PYTHON",
+            报告,
+        )
+
+    def test_引擎路径不带解释器会红(self) -> None:
+        self.造仓库()
+        self.改("crates/vp-application/src/services/channels/mod.rs", "pub 解释器: String,", "pub 别的: String,")
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 引擎路径带着解析出来的解释器", 报告)
+
+    def test_缺档探针没了会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/mod.rs",
+            "pub fn 缺档解释器() -> String {",
+            "pub fn 缺档_没了() -> String {",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 缺档（第三档）的候选与探针在通道这一层", 报告)
+
+    def test_候选表不分平台会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/mod.rs",
+            'cfg!(target_os = "windows")',
+            "true",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 缺档候选按平台给", 报告)
+
+    def test_图文通道自己找解释器会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aid.rs",
+            "&self.引擎.解释器",
+            '&"python3".to_string()',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 图文编译通道用的是引擎路径里那个解释器", 报告)
+
+    def test_成片通道自己找解释器会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aiv.rs",
+            "&self.引擎.解释器",
+            '&"python3".to_string()',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 成片通道用的是引擎路径里那个解释器", 报告)
+
+    def test_导出器里多一份缺省会红(self) -> None:
+        """**两个缺省就是两处读法**：体检与创作会跑不同的解释器。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "    /// 跑 aim 脚本的解释器。",
+            "    /// 体检解释器：跑 aim 脚本的解释器。",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 导出器里没有第二个缺省解释器常量", 报告)
+
+    def test_导出器体检不用传进来的解释器会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "let 解释器 = self.解释器.trim();",
+            'let 解释器 = "python3".to_string();',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 导出器体检用的是传进来的那个解释器", 报告)
+
+    def test_解析入口只解析三个仓会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine.rs",
+            "pub fn 解析引擎(状态: &引擎状态) -> Result<引擎路径, String> {",
+            "pub fn 解析_没了(状态: &引擎状态) -> Result<引擎路径, String> {",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 解析入口把三个仓与解释器一起解析出来", 报告)
+
+    def test_解析不走第三档会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine.rs",
+            "let 缺省值 = 缺档解释器();",
+            'let 缺省值 = "python3".to_string();',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 解析走第三档（按平台）且没配解释器要报错", 报告)
+
+    def test_壳不传解释器会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "apps/desktop/src-tauri/src/creation.rs",
+            "身份导出器::new(作品, aim仓).带解释器(解释器)",
+            "身份导出器::new(作品, aim仓)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 桌面壳把解释器传给身份导出器", 报告)
+
+    def test_手册不说同一个解释器会红(self) -> None:
+        self.造仓库()
+        self.改("docs/user-guide.md", "同一个解释器", "两个解释器")
+        报告, _ = self.跑这一组()
+        self.断言红("手册: 用户手册写明体检与创作跑的是同一个解释器", 报告)
+
+    def test_界面不说同一个解释器会红(self) -> None:
+        self.造仓库()
+        self.改("ui.md", "同一个解释器", "各用各的")
+        报告, _ = self.跑这一组()
+        self.断言红("界面: ui.md 写明这里配的解释器就是创作流用的那一个", 报告)
 
 
 class 元测试(unittest.TestCase):
