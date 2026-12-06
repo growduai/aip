@@ -1,9 +1,9 @@
 # CI 流水线结果
 
-- 提交：`2e24f0121f9f4d402d393e1b4fe37e782c3a40f4`
+- 提交：`c09415b50ae9a6073ebc593308b5f9192b467b50`
 - 分支：`main`
-- 运行：47641402286（第 1 次尝试）
-- 时间：2026-12-06T11:03:05Z
+- 运行：47646760575（第 1 次尝试）
+- 时间：2026-12-06T12:23:28Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -12,11 +12,13 @@
 | 文档一致性守卫 | success | guard = success / guard tests = success |
 | 静态检查 | success | clippy = success / rustfmt = failure（差异 1114 处，只报告不拦截） |
 | 依赖审计 | success | cargo audit = success / npm audit = success |
-| 桌面安装包打包 | success | tauri build = success |
+| 桌面安装包打包（Linux） | success | tauri build = success |
+| 桌面安装包打包（Windows） | cancelled | tauri build = success / 桌面壳用例 = cancelled |
 
 ## 安装包
 
 - `target/release/bundle/deb/v-people_0.1.0_amd64.deb`
+- `target/release/bundle/nsis/v-people_0.1.0_x64-setup.exe`
 
 ## cargo-audit.log
 ```
@@ -97,35 +99,11 @@
 [1m[92m    Checking[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
 [1m[92m    Checking[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
 [1m[92m    Checking[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
-[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 25.64s
+[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 22.56s
 ```
 
 ## docs-guard.log
 ```
-  PASS  代码: 迁移执行器登记了第 10 号迁移
-  PASS  代码: 单层核验记录带核验人
-  PASS  代码: 单层核验记录带核验时间
-  PASS  代码: 知识条目带逐层明细
-  PASS  代码: 核验结果连同明细一起存
-  PASS  代码: 人工裁决把摘要一起改掉
-  PASS  代码: 仓储把逐层明细写进库
-  PASS  代码: 重写明细前先删旧的
-  PASS  代码: 知识页读逐层明细
-  PASS  代码: 知识页显示每一层的说明
-  PASS  代码: 知识页显示每一层的核验时间
-  PASS  代码: 知识页把核验人显示成人话
-  PASS  契约: 前端条目类型带逐层明细
-
-[91] L2 语义核验跑得起来
-  PASS  规范: kernel.md §2.7.4 写明 L2 怎么跑起来
-  PASS  规范: kernel.md §2.7.4 写明 L2 只发当前条目与它的来源正文
-  PASS  规范: kernel.md §2.7.4 写明判别的粒度是一次导入一次
-  PASS  规范: kernel.md §2.7.4 写明模型没跑成不算通过
-  PASS  规范: kernel.md §2.7.4 区分「跳过」与「未启用」
-  PASS  规范: ui.md 写明 L2 启用了却没跑显示「已跳过」
-  PASS  规范: ui.md 写明导入批次有单独的语义核验勾选项
-  PASS  规范: ui.md 写明勾选项旁要说明不会发送整个知识库
-  PASS  代码: 领域层有语义判别器端口
   PASS  代码: 判别器要能说出自己是本地、远程还是占位
   PASS  代码: 判别请求带条目正文与来源正文
   PASS  代码: 判别请求只有条目正文与来源正文两个字段
@@ -221,22 +199,35 @@
   PASS  用例: 桌面壳的契约用例认得这两个命令
   PASS  用例: 前端服务有按技能/按工具反查的用例
 
-OK: 1286 项检查全部通过
+[92] 目标平台：Windows 与 Linux
+  PASS  规范: 交付清单里有「Windows 桌面安装包（NSIS）」这一条
+  PASS  规范: 交付清单里有「Linux 桌面安装包（deb）」这一条
+  PASS  规范: 交付清单里没有 macOS 那一条
+  PASS  规范: 交付清单写明本轮的目标平台是 Windows 与 Linux
+  PASS  规范: ui.md 的目标平台写着 Windows 与 Linux
+  PASS  规范: ui.md 不再写「macOS 优先」
+  PASS  规范: kernel.md §13.7 写着两个平台的安装包
+  PASS  README: 写明目标平台是 Windows 与 Linux
+  PASS  README: 验收表里有「Windows 桌面安装包（NSIS）」这一行
+  PASS  README: 验收表里有「Linux 桌面安装包（deb）」这一行
+  PASS  AGENTS.md: 里程碑表里写着目标平台
+  PASS  手册: 平台行写着 Windows 与 Linux
+  PASS  手册: 数据目录给了 Windows 与 Linux 两条路径
+  PASS  手册: 写明两个平台的安装包从哪儿下载
+  PASS  手册: 调试手册写着两个平台的打包命令
+  PASS  文档: docs/ci.md 写明目标平台
+  PASS  文档: docs/ci.md 写明了 Windows 那个打包任务
+  PASS  CI: 流水线里有 Windows runner
+  PASS  CI: Windows 的打包命令真的写了 nsis
+  PASS  CI: Windows 的安装包作为 artifact 上传
+  PASS  CI: Windows 没打出来就算失败
+  PASS  CI: Linux 的打包命令真的写了 deb
+
+OK: 1311 项检查全部通过
 ```
 
 ## guard-tests.log
 ```
-命令删了，注释还留着——全文搜会被注释骗过。 ... ok
-test_完整接线放行 (test_check_docs_consistency.CI接线检查.test_完整接线放行) ... ok
-test_文档只在警告里提到命令不算 (test_check_docs_consistency.CI接线检查.test_文档只在警告里提到命令不算)
-警告里那串命令不能顶替真正的说明。 ... ok
-test_文档没写这道检查会红 (test_check_docs_consistency.CI接线检查.test_文档没写这道检查会红)
-文档不写，下一个人会以为它不存在。 ... ok
-test_仓储端口还是整份契约一个版本号会红 (test_check_docs_consistency.人格版本契约检查.test_仓储端口还是整份契约一个版本号会红) ... ok
-test_前端详情少了逐类版本号字段会红 (test_check_docs_consistency.人格版本契约检查.test_前端详情少了逐类版本号字段会红) ... ok
-test_存储层取全局最高版本会红 (test_check_docs_consistency.人格版本契约检查.test_存储层取全局最高版本会红) ... ok
-test_应用层退回全局单一版本号会红 (test_check_docs_consistency.人格版本契约检查.test_应用层退回全局单一版本号会红) ... ok
-test_当前人格版本拿草稿顶替会红 (test_check_docs_consistency.人格版本契约检查.test_当前人格版本拿草稿顶替会红) ... ok
 test_注释里的同名串骗不过去 (test_check_docs_consistency.人格版本契约检查.test_注释里的同名串骗不过去)
 把真函数改名、在注释里补一句原名，守卫必须照样报红。 ... ok
 test_真仓库跑这一组必须绿 (test_check_docs_consistency.人格版本契约检查.test_真仓库跑这一组必须绿) ... ok
@@ -302,6 +293,17 @@ test_记录里没有核验人会红 (test_check_docs_consistency.核验明细落
 test_迁移文件不在了会红 (test_check_docs_consistency.核验明细落库.test_迁移文件不在了会红) ... ok
 test_迁移没登记会红 (test_check_docs_consistency.核验明细落库.test_迁移没登记会红) ... ok
 test_领域不存明细会红 (test_check_docs_consistency.核验明细落库.test_领域不存明细会红) ... ok
+test_README验收表少一行会红 (test_check_docs_consistency.目标平台.test_README验收表少一行会红) ... ok
+test_ui_md写回macOS优先会红 (test_check_docs_consistency.目标平台.test_ui_md写回macOS优先会红) ... ok
+test_产物没上传会红 (test_check_docs_consistency.目标平台.test_产物没上传会红) ... ok
+test_口径一致时必须绿 (test_check_docs_consistency.目标平台.test_口径一致时必须绿) ... ok
+test_手册的平台行漏掉Linux会红 (test_check_docs_consistency.目标平台.test_手册的平台行漏掉Linux会红) ... ok
+test_手册的数据目录缺Linux路径会红 (test_check_docs_consistency.目标平台.test_手册的数据目录缺Linux路径会红) ... ok
+test_打包命令只有deb会红 (test_check_docs_consistency.目标平台.test_打包命令只有deb会红) ... ok
+test_没打出来也算成功会红 (test_check_docs_consistency.目标平台.test_没打出来也算成功会红) ... ok
+test_流水线没有Windows_runner会红 (test_check_docs_consistency.目标平台.test_流水线没有Windows_runner会红) ... ok
+test_清单少一个平台会红 (test_check_docs_consistency.目标平台.test_清单少一个平台会红) ... ok
+test_清单里留着macOS那条会红 (test_check_docs_consistency.目标平台.test_清单里留着macOS那条会红) ... ok
 test_README_不讲稿子看得见会红 (test_check_docs_consistency.稿子看得见.test_README_不讲稿子看得见会红) ... ok
 test_回复不按_Markdown_渲染会红 (test_check_docs_consistency.稿子看得见.test_回复不按_Markdown_渲染会红) ... ok
 test_工坊的产出不按_Markdown_渲染会红 (test_check_docs_consistency.稿子看得见.test_工坊的产出不按_Markdown_渲染会红) ... ok
@@ -343,7 +345,7 @@ test_运行时只在注释里写调判别器会红 (test_check_docs_consistency.
 test_领域没有判别器端口会红 (test_check_docs_consistency.语义核验路径.test_领域没有判别器端口会红) ... ok
 
 ----------------------------------------------------------------------
-Ran 99 tests in 1.582s
+Ran 110 tests in 1.273s
 
 OK
 ```
@@ -361,8 +363,8 @@ test 保存步骤要求步骤属于该任务 ... ok
 test 创建任务会落库 ... ok
 test 取消任务会记下取消状态 ... ok
 test 推进状态会落库 ... ok
-test 运行时错误能透出仓储失败 ... ok
 test 暂停任务会记下暂停状态 ... ok
+test 运行时错误能透出仓储失败 ... ok
 test 重试任务会计上重试次数 ... ok
 test 非法转移不改变状态也不落库 ... ok
 
@@ -379,8 +381,8 @@ test 执行中且有幂等键的步骤要重试 ... ok
 test 执行中且没有幂等键的步骤要人工处理 ... ok
 test 扫描只找可恢复的任务 ... ok
 test 扫描只看当前数字人的任务 ... ok
-test 找不到当前步骤时退回最后一步 ... ok
 test 扫描给出每个任务的恢复决策 ... ok
+test 找不到当前步骤时退回最后一步 ... ok
 test 没有步骤时从当前步骤继续 ... ok
 test 跳过的步骤之后从下一步继续 ... ok
 
@@ -390,7 +392,7 @@ test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 0 tests
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 [1m[92m   Doc-tests[0m vp_agent_runtime
 
@@ -624,7 +626,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-TQAmhMk0.css  [39m[1m[2m 33.37 kB[22m[1m[22m[2m │ gzip:   5.42 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-BeYYaUIb.js   [39m[1m[2m407.18 kB[22m[1m[22m[2m │ gzip: 122.93 kB[22m
-[32m✓ built in 2.22s[39m
+[32m✓ built in 2.32s[39m
 [1m[92m   Compiling[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
 [1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
 [1m[92m   Compiling[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
@@ -639,7 +641,7 @@ computing gzip size...
 [1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
 [1m[92m   Compiling[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
 [1m[92m   Compiling[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
-[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 34s
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 40s
        Built application at: /home/runner/work/v-people/v-people/target/release/v-people-desktop
         Info Patching /home/runner/work/v-people/v-people/target/release/v-people-desktop with bundle type information: deb
     Bundling v-people_0.1.0_amd64.deb (/home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb)
@@ -678,7 +680,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-TQAmhMk0.css  [39m[1m[2m 33.37 kB[22m[1m[22m[2m │ gzip:   5.42 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-BeYYaUIb.js   [39m[1m[2m407.18 kB[22m[1m[22m[2m │ gzip: 122.93 kB[22m
-[32m✓ built in 2.22s[39m
+[32m✓ built in 1.75s[39m
 ```
 
 ## vitest.log
@@ -790,18 +792,142 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 323[2mms[22m[39m
- [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 7[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 250[2mms[22m[39m
+ [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
  [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m37 passed[39m[22m[90m (37)[39m
 [2m      Tests [22m [1m[32m408 passed[39m[22m[90m (408)[39m
-[2m   Start at [22m 11:00:24
-[2m   Duration [22m 49.70s[2m (transform 2.01s, setup 2.95s, import 5.74s, tests 22.67s, environment 13.41s)[22m
+[2m   Start at [22m 12:00:14
+[2m   Duration [22m 42.61s[2m (transform 1.42s, setup 2.43s, import 4.41s, tests 19.41s, environment 12.21s)[22m
 
+```
+
+## windows-test.log
+```
+[1m[92m   Compiling[0m windows v0.62.2
+[1m[92m   Compiling[0m cipher v0.4.4
+[1m[92m   Compiling[0m webview2-com-sys v0.39.1
+[1m[92m   Compiling[0m raw-window-handle v0.6.2
+[1m[92m   Compiling[0m crossbeam-utils v0.8.23
+[1m[92m   Compiling[0m rustls v0.23.46
+[1m[92m   Compiling[0m heck v0.5.0
+[1m[92m   Compiling[0m rustls-webpki v0.103.17
+[1m[92m   Compiling[0m constant_time_eq v0.6.2
+[1m[92m   Compiling[0m encoding_rs v0.8.44
+[1m[92m   Compiling[0m dpi v0.1.2
+[1m[92m   Compiling[0m cookie v0.18.3
+[1m[92m   Compiling[0m subtle v2.6.1
+[1m[92m   Compiling[0m tinyvec v1.13.3
+[1m[92m   Compiling[0m unicode-normalization v0.1.26
+[1m[92m   Compiling[0m ureq-proto v0.7.1
+[1m[92m   Compiling[0m vswhom v0.1.0
+[1m[92m   Compiling[0m block-buffer v0.12.1
+[1m[92m   Compiling[0m crypto-common v0.2.2
+[1m[92m   Compiling[0m webpki-roots v1.0.12
+[1m[92m   Compiling[0m fdeflate v0.3.7
+[1m[92m   Compiling[0m miniz_oxide v0.8.9
+[1m[92m   Compiling[0m chacha20 v0.10.2
+[1m[92m   Compiling[0m rustc_version v0.4.1
+[1m[92m   Compiling[0m winreg v0.56.0
+[1m[92m   Compiling[0m webview2-com-macros v0.8.1
+[1m[92m   Compiling[0m windows-version v0.1.7
+[1m[92m   Compiling[0m pin-project-lite v0.2.18
+[1m[92m   Compiling[0m utf8-zero v0.8.1
+[1m[92m   Compiling[0m const-oid v0.10.3
+[1m[92m   Compiling[0m core_detect v1.0.0
+[1m[92m   Compiling[0m vcpkg v0.2.15
+[1m[92m   Compiling[0m bumpalo v3.20.4
+[1m[92m   Compiling[0m pkg-config v0.3.34
+[1m[92m   Compiling[0m pom v1.1.0
+[1m[92m   Compiling[0m simdutf8 v0.1.5
+[1m[92m   Compiling[0m multiversion_no_op v1.0.0
+[1m[92m   Compiling[0m unicode-bidi v0.3.18
+[1m[92m   Compiling[0m unicode-properties v0.1.5
+[1m[92m   Compiling[0m stringprep v0.1.5
+[1m[92m   Compiling[0m webview2-com v0.39.1
+[1m[92m   Compiling[0m libsqlite3-sys v0.35.0
+[1m[92m   Compiling[0m zopfli v0.8.4
+[1m[92m   Compiling[0m digest v0.11.3
+[1m[92m   Compiling[0m ureq v3.5.2
+[1m[92m   Compiling[0m embed-resource v3.0.12
+[1m[92m   Compiling[0m rand v0.10.4
+[1m[92m   Compiling[0m png v0.18.1
+[1m[92m   Compiling[0m crossbeam-channel v0.5.17
+[1m[92m   Compiling[0m aes v0.8.4
+[1m[92m   Compiling[0m cbc v0.1.2
+[1m[92m   Compiling[0m ecb v0.1.2
+[1m[92m   Compiling[0m dirs-sys v0.5.0
+[1m[92m   Compiling[0m md-5 v0.10.6
+[1m[92m   Compiling[0m nom v8.0.0
+[1m[92m   Compiling[0m tracing-core v0.1.36
+[1m[92m   Compiling[0m weezl v0.1.12
+[1m[92m   Compiling[0m rangemap v1.9.0
+[1m[92m   Compiling[0m tauri-runtime v2.12.4
+[1m[92m   Compiling[0m ttf-parser v0.25.1
+[1m[92m   Compiling[0m typed-path v0.13.0
+[1m[92m   Compiling[0m byteorder v1.5.0
+[1m[92m   Compiling[0m foldhash v0.1.5
+[1m[92m   Compiling[0m wry v0.57.4
+[1m[92m   Compiling[0m hashbrown v0.15.5
+[1m[92m   Compiling[0m lopdf v0.42.0
+[1m[92m   Compiling[0m ico v0.6.0
+[1m[92m   Compiling[0m zip v9.8.2
+[1m[92m   Compiling[0m tracing v0.1.44
+[1m[92m   Compiling[0m dirs v7.0.0
+[1m[92m   Compiling[0m tauri-winres v0.3.7
+[1m[92m   Compiling[0m sha2 v0.11.2
+[1m[92m   Compiling[0m type1-encoding-parser v0.1.1
+[1m[92m   Compiling[0m adobe-cmap-parser v0.4.1
+[1m[92m   Compiling[0m tauri v2.12.7
+[1m[92m   Compiling[0m vp-persona-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-persona-runtime)
+[1m[92m   Compiling[0m cargo_toml v1.0.1
+[1m[92m   Compiling[0m euclid v0.20.14
+[1m[92m   Compiling[0m getrandom v0.3.4
+[1m[92m   Compiling[0m cff-parser v0.2.0
+[1m[92m   Compiling[0m postscript v0.14.1
+[1m[92m   Compiling[0m static_vcruntime v3.0.0
+[1m[92m   Compiling[0m unicode-segmentation v1.13.3
+[1m[92m   Compiling[0m muda v0.20.0
+[1m[92m   Compiling[0m tauri-runtime-wry v2.12.5
+[1m[92m   Compiling[0m tao v0.37.3
+[1m[92m   Compiling[0m tauri-build v2.7.6
+[1m[92m   Compiling[0m pdf-extract v0.12.1
+[1m[92m   Compiling[0m tauri-codegen v2.7.6
+[1m[92m   Compiling[0m softbuffer v0.4.8
+[1m[92m   Compiling[0m hashlink v0.10.0
+[1m[92m   Compiling[0m vp-provider v0.1.0 (D:\a\v-people\v-people\crates\vp-provider)
+[1m[92m   Compiling[0m keyboard-types v0.8.3
+[1m[92m   Compiling[0m roxmltree v0.21.2
+[1m[92m   Compiling[0m serialize-to-javascript-impl v0.1.2
+[1m[92m   Compiling[0m fallible-streaming-iterator v0.1.9
+[1m[92m   Compiling[0m fallible-iterator v0.3.0
+[1m[92m   Compiling[0m serialize-to-javascript v0.1.2
+[1m[92m   Compiling[0m rusqlite v0.37.0
+[1m[92m   Compiling[0m vp-knowledge-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-knowledge-runtime)
+[1m[92m   Compiling[0m vp-expression-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-expression-runtime)
+[1m[92m   Compiling[0m tauri-macros v2.7.6
+[1m[92m   Compiling[0m v-people-desktop v0.1.0 (D:\a\v-people\v-people\apps\desktop\src-tauri)
+[1m[92m   Compiling[0m vp-governance-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-governance-runtime)
+[1m[92m   Compiling[0m vp-agent-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-agent-runtime)
+[1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-executor-runtime)
+[1m[92m   Compiling[0m tokio v1.54.1
+[1m[92m   Compiling[0m window-vibrancy v0.8.1
+[1m[92m   Compiling[0m vp-memory-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-memory-runtime)
+[1m[92m   Compiling[0m vp-task-runtime v0.1.0 (D:\a\v-people\v-people\crates\vp-task-runtime)
+[1m[92m   Compiling[0m serde_repr v0.1.21
+[1m[92m   Compiling[0m toml_datetime v0.7.5+spec-1.1.0
+[1m[92m   Compiling[0m base64 v0.22.1
+[1m[92m   Compiling[0m mime v0.3.18
+[1m[92m   Compiling[0m winnow v0.7.15
+[1m[92m   Compiling[0m http-range v0.1.6
+[1m[92m   Compiling[0m toml v0.9.12+spec-1.1.0
+[1m[92m   Compiling[0m vp-application v0.1.0 (D:\a\v-people\v-people\crates\vp-application)
+[1m[92m   Compiling[0m vp-storage v0.1.0 (D:\a\v-people\v-people\crates\vp-storage)
+[1m[92m   Compiling[0m tempfile v3.27.0
 ```
 
