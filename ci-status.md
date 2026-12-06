@@ -1,19 +1,19 @@
 # CI 流水线结果
 
-- 提交：`b3f67c31258803e9fd987967eb5e4d0f63f7fb67`
+- 提交：`0d8f8834cdd488f864884ee046947ad2dd2f1a15`
 - 分支：`main`
-- 运行：47652126074（第 1 次尝试）
-- 时间：2026-12-06T13:04:15Z
+- 运行：47652783702（第 1 次尝试）
+- 时间：2026-12-06T13:13:41Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
 | Rust 测试 | success | cargo test = success |
 | 前端类型检查与测试 | success | typecheck = success / vitest = success / build = success |
 | 文档一致性守卫 | success | guard = success / guard tests = success |
-| 静态检查 | success | clippy = success / rustfmt = failure（差异 1133 处，只报告不拦截） |
+| 静态检查 | success | clippy = success / rustfmt = failure（差异 1134 处，只报告不拦截） |
 | 依赖审计 | success | cargo audit = success / npm audit = success |
 | 桌面安装包打包（Linux） | success | tauri build = success |
-| 桌面安装包打包（Windows） | cancelled | tauri build = success / 桌面壳用例 = success |
+| 桌面安装包打包（Windows） | cancelled | tauri build = success / 桌面壳用例 = cancelled |
 | 真引擎的跨仓契约 | failure | 拉引擎 = failure / 契约用例 = skipped |
 
 ## 安装包
@@ -92,44 +92,19 @@
 [1m[92m    Checking[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
 [1m[92m    Checking[0m vp-provider v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-provider)
 [1m[92m    Checking[0m vp-persona-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-persona-runtime)
-[1m[92m    Checking[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
 [1m[92m    Checking[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
+[1m[92m    Checking[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
 [1m[92m    Checking[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
 [1m[92m    Checking[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
 [1m[92m    Checking[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
 [1m[92m    Checking[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
 [1m[92m    Checking[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
 [1m[92m    Checking[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
-[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 22.38s
+[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 23.41s
 ```
 
 ## docs-guard.log
 ```
-  PASS  规范: §2.12.6 写了流水线里不许跳过
-  PASS  规范: §2.12.6 写了用例住在哪个文件
-  PASS  代码: 用例文件里有「aid的闸门认平台的母稿树」这条用例
-  PASS  代码: 用例文件里有「aid能把母稿树编成内容单元」这条用例
-  PASS  代码: 用例文件里有「aid的脚本都认平台给的参数」这条用例
-  PASS  代码: 用例文件里有「aim的体检认平台导出的契约」这条用例
-  PASS  代码: 用例文件里有「aiv能从骨架派生出口播稿」这条用例
-  PASS  代码: 用例文件里有「aiv能体检平台派生的口播稿」这条用例
-  PASS  代码: 用例文件里有「aiv的每条子命令都认平台给的参数」这条用例
-  PASS  代码: 用例真的调了引擎的 validate-tree.py
-  PASS  代码: 用例真的调了引擎的 doctor.py
-  PASS  代码: 用例走的是平台自己的 图文编译通道
-  PASS  代码: 用例走的是平台自己的 身份导出器
-  PASS  代码: 用例走的是平台自己的 编译器脚本
-  PASS  代码: 用例走的是平台自己的 编译参数
-  PASS  代码: 用例走的是平台自己的 闸门脚本
-  PASS  代码: 用例走的是平台自己的 校验参数
-  PASS  代码: 用例走的是平台自己的 aiv流水线
-  PASS  代码: 用例走的是平台自己的 派生参数
-  PASS  代码: 用例走的是平台自己的 体检参数
-  PASS  代码: 用例走的是平台自己的 对齐参数
-  PASS  代码: 用例走的是平台自己的 渲染参数
-  PASS  代码: 用例走的是平台自己的 合成参数
-  PASS  代码: 用例走的是平台自己的 aiv环境
-  PASS  代码: crates/vp-application/src/services/channels/aid.rs 真的调了引擎的 validate-tree.py
   PASS  代码: crates/vp-application/src/services/channels/aid.rs 真的调了引擎的 build-content-units.py
   PASS  代码: crates/vp-application/src/services/creation/identity_export.rs 真的调了引擎的 doctor.py
   PASS  代码: crates/vp-application/src/services/channels/aiv.rs 真的调了引擎的 pyv.cli
@@ -224,7 +199,32 @@
   PASS  手册: 用户手册写明体检与创作跑的是同一个解释器
   PASS  界面: ui.md 写明这里配的解释器就是创作流用的那一个
 
-OK: 1443 项检查全部通过
+[95] 作品目录的布局只有一处
+  PASS  规范: kernel.md §2.12.6 写了「作品目录的布局只有一处」
+  PASS  规范: §2.12.6 写了 母稿树路径
+  PASS  规范: §2.12.6 写了 内容单元路径
+  PASS  规范: §2.12.6 写了 身份契约路径
+  PASS  规范: §2.12.6 写了 期目录路径
+  PASS  规范: §2.12.6 写了 素材路径
+  PASS  代码: 存在 crates/vp-application/src/services/layout.rs
+  PASS  代码: crates/vp-application/src/services/layout.rs 里定义了 母稿树路径
+  PASS  代码: crates/vp-application/src/services/layout.rs 里定义了 内容单元路径
+  PASS  代码: crates/vp-application/src/services/layout.rs 里定义了 身份契约路径
+  PASS  代码: crates/vp-application/src/services/layout.rs 里定义了 期目录路径
+  PASS  代码: crates/vp-application/src/services/layout.rs 里定义了 素材路径
+  PASS  代码: crates/vp-application/src/services/mod.rs 里注册了 layout 模块
+  PASS  代码: 生产代码里没有再自己拼作品目录那几个名字
+  PASS  代码: crates/vp-application/src/services/creation.rs 用的是 身份契约路径
+  PASS  代码: crates/vp-application/src/services/creation/identity_export.rs 用的是 身份契约路径
+  PASS  代码: crates/vp-application/src/services/creation/identity_export.rs 用的是 素材路径
+  PASS  代码: crates/vp-application/src/services/channels/aiv.rs 用的是 母稿树路径
+  PASS  代码: crates/vp-application/src/services/channels/aiv.rs 用的是 身份契约路径
+  PASS  代码: crates/vp-application/src/services/channels/aiv.rs 用的是 期目录路径
+  PASS  代码: crates/vp-application/src/services/channels/aid.rs 用的是 母稿树路径
+  PASS  代码: crates/vp-application/src/services/channels/aid.rs 用的是 内容单元路径
+  PASS  代码: crates/vp-application/src/services/channels/draft.rs 用的是 母稿树路径
+
+OK: 1466 项检查全部通过
 ```
 
 ## engine-deps.log
@@ -235,9 +235,9 @@ Collecting pyyaml>=6.0
 Collecting numpy>=1.26
   Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (6.6 kB)
 Downloading pyyaml-6.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (828 kB)
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 828.0/828.0 kB 22.4 MB/s  0:00:00
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 828.0/828.0 kB 26.4 MB/s  0:00:00
 Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (16.9 MB)
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 16.9/16.9 MB 68.6 MB/s  0:00:00
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 16.9/16.9 MB 78.2 MB/s  0:00:00
 Installing collected packages: pyyaml, numpy
 
 Successfully installed numpy-2.4.6 pyyaml-6.0.4
@@ -362,7 +362,7 @@ test_通道手搓argv会红 (test_check_docs_consistency.跨仓契约.test_通�
 定义了参数函数却不用——等于没有，用例核不到通道。 ... ok
 
 ----------------------------------------------------------------------
-Ran 168 tests in 2.127s
+Ran 177 tests in 2.331s
 
 OK
 ```
@@ -409,7 +409,7 @@ test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 0 tests
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
 [1m[92m   Doc-tests[0m vp_agent_runtime
 
@@ -643,7 +643,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-TQAmhMk0.css  [39m[1m[2m 33.37 kB[22m[1m[22m[2m │ gzip:   5.42 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-BeYYaUIb.js   [39m[1m[2m407.18 kB[22m[1m[22m[2m │ gzip: 122.93 kB[22m
-[32m✓ built in 1.69s[39m
+[32m✓ built in 2.53s[39m
 [1m[92m   Compiling[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
 [1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
 [1m[92m   Compiling[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
@@ -652,13 +652,13 @@ computing gzip size...
 [1m[92m   Compiling[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
 [1m[92m   Compiling[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
 [1m[92m   Compiling[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
-[1m[92m   Compiling[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
-[1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
 [1m[92m   Compiling[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
 [1m[92m   Compiling[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
+[1m[92m   Compiling[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
+[1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
 [1m[92m   Compiling[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
 [1m[92m   Compiling[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
-[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 11s
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 40s
        Built application at: /home/runner/work/v-people/v-people/target/release/v-people-desktop
         Info Patching /home/runner/work/v-people/v-people/target/release/v-people-desktop with bundle type information: deb
     Bundling v-people_0.1.0_amd64.deb (/home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb)
@@ -697,7 +697,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-TQAmhMk0.css  [39m[1m[2m 33.37 kB[22m[1m[22m[2m │ gzip:   5.42 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-BeYYaUIb.js   [39m[1m[2m407.18 kB[22m[1m[22m[2m │ gzip: 122.93 kB[22m
-[32m✓ built in 1.59s[39m
+[32m✓ built in 1.67s[39m
 ```
 
 ## vitest.log
@@ -809,29 +809,64 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 210[2mms[22m[39m
- [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 225[2mms[22m[39m
+ [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m37 passed[39m[22m[90m (37)[39m
 [2m      Tests [22m [1m[32m408 passed[39m[22m[90m (408)[39m
-[2m   Start at [22m 12:58:00
-[2m   Duration [22m 37.57s[2m (transform 1.26s, setup 2.16s, import 3.98s, tests 17.09s, environment 10.35s)[22m
+[2m   Start at [22m 13:04:43
+[2m   Duration [22m 37.72s[2m (transform 1.30s, setup 2.10s, import 4.21s, tests 17.43s, environment 10.04s)[22m
 
 ```
 
 ## windows-test.log
 ```
+test agent网关端点走anthropic形状 ... ok
+test agent网关不派生嵌入端点 ... ok
+test 停用的供应方不启用 ... ok
+test 公开平台的嵌入端点能自动派生 ... ok
+test 公开平台端点走openai形状 ... ok
+test 凭据文件能提供密钥 ... ok
+test 只有密钥没有端点时退回本地 ... ok
+test openai形状的回答也会进对话 ... ok
+test 嵌入的密钥也要能从凭据文件取 ... ok
+test 后选的模型压过先选的 ... ok
+test 开了开关且有凭据就有重排器 ... ok
+test 形状可以用环境变量显式指定 ... ok
+test 显式给的嵌入端点说了算 ... ok
+test 开了开关但没凭据就没有重排器 ... ok
+test 本地供应方不借密钥 ... ok
+test 本地供应方停用时不用它 ... ok
+test 本地供应方启用时优先用本地 ... ok
+test 本地供应方没选模型就不启用 ... ok
+test 没开开关就没有重排器 ... ok
+test 没有凭据时用本地mock ... ok
+test 环境变量压过凭据文件 ... ok
+test 环境变量里有凭据就用真供应方 ... ok
+test 认不出的密钥引用退回本地 ... ok
+test 认不出的引用一律不认 ... ok
+test 设了重排模型就用那个模型 ... ok
+test 设置里的密钥引用按环境变量取值 ... ok
+test 真实供应方的回答会进对话与产物 ... ok
+test 选中的供应方标识会进诊断 ... ok
+test 钥匙串形式的引用在系统没有那条记录时认不出来 ... ok
+test 重排器的诊断输出里不能有密钥 ... ok
+
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.55s
+
+[1m[92m     Running[0m tests\settings_commands.rs (target\debug\build\v-people-desktop/b41b700e94966d68\out\settings_commands-b41b700e94966d68.exe)
+
 running 13 tests
 test 供应方配置能存能列 ... ok
 test 供应方详情只给非密信息 ... ok
 test 契约文件里的命令与注册的命令一一对应 ... ok
-test 实例目录清单齐活 ... ok
 test 供应方里混进密钥明文时保存被拒 ... ok
+test 实例目录清单齐活 ... ok
 test 必开核验层关不掉 ... ok
 test 模型档案能存能列并按供应方筛 ... ok
 test 能力配置能挂在数字人上 ... ok
@@ -841,18 +876,18 @@ test 语义核验能显式打开 ... ok
 test 读不存在的供应方详情会报错 ... ok
 test 选用本地模型存成本地供应方的档案 ... ok
 
-test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.31s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.29s
 
 [1m[92m     Running[0m tests\setup_commands.rs (target\debug\build\v-people-desktop/7be649eab7555fbe\out\setup_commands-7be649eab7555fbe.exe)
 
 running 5 tests
-test 改名后实例信息里也是新名字 ... ok
 test 改名后状态里是新名字 ... ok
+test 改名后实例信息里也是新名字 ... ok
 test 新实例要走向导 ... ok
 test 标完之后不再走向导 ... ok
 test 空名字改名会报错 ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.10s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.24s
 
 [1m[92m     Running[0m tests\skill_commands.rs (target\debug\build\v-people-desktop/53bbf503c9f351f4\out\skill_commands-53bbf503c9f351f4.exe)
 
@@ -865,7 +900,7 @@ test 技能能列出来 ... ok
 test 技能能启停 ... ok
 test 用户改过的内置技能不会被下次启动覆盖 ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.26s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.27s
 
 [1m[92m     Running[0m tests\studio_commands.rs (target\debug\build\v-people-desktop/69de9b91ec0bc3f5\out\studio_commands-69de9b91ec0bc3f5.exe)
 
@@ -875,8 +910,8 @@ test 一次多模态表达产出多个模态并共享同一份内容中间层 ..
 test 保存声音资产存的是新一版 ... ok
 test 产物详情带着本体溯源与内容摘要 ... ok
 test 契约文件里的命令与注册的命令一一对应 ... ok
-test 对不存在的任务运行会报错 ... ok
 test 创建创作任务后任务立刻落库并出现在列表里 ... ok
+test 对不存在的任务运行会报错 ... ok
 test 导出不存在的产物会报错 ... ok
 test 导出产物会复制一份出来且不动原件 ... ok
 test 我的作品列出全部产物 ... ok
@@ -887,12 +922,12 @@ test 读不存在的产物溯源不会报错但也没有内容 ... ok
 test 读不存在的产物详情会报错 ... ok
 test 读图像产物给的是base64 ... ok
 test 读文本产物能拿到正文 ... ok
-test 读视频产物给的是分镜清单正文 ... ok
 test 跑创作任务会走完多步骤并把产物落盘 ... ok
+test 读视频产物给的是分镜清单正文 ... ok
 test 身份资产能被列出来 ... ok
 test 音调超范围保存会报错 ... ok
 
-test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.71s
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.57s
 
 [1m[92m     Running[0m tests\task_commands.rs (target\debug\build\v-people-desktop/e07d14c84be3247c\out\task_commands-e07d14c84be3247c.exe)
 
@@ -911,40 +946,5 @@ test 未知的状态字符串会被拒绝 ... ok
 test 暂停任务后状态变成已暂停 ... ok
 test 没有未完成任务时恢复扫描返回空列表 ... ok
 test 继续任务后回到排队状态 ... ok
-test 读不存在的任务详情会报错 ... ok
-test 重试任务后回到排队状态且重试次数加一 ... ok
-
-test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.71s
-
-[1m[92m     Running[0m tests\tool_commands.rs (target\debug\build\v-people-desktop/c958a1dabaabdc98\out\tool_commands-c958a1dabaabdc98.exe)
-
-running 18 tests
-test 停用工具会记住 ... ok
-test 写方法标出来要人点头 ... ok
-test 启停不存在的工具会报错 ... ok
-test 密钥只存引用不存密钥本身 ... ok
-test 工具带着它的版本号 ... ok
-test 密钥填了密钥本身会报错 ... ok
-test 没有的工具没有版本 ... ok
-test 没配配额的工具余量是空的 ... ok
-test 用户工具也进工具注册表 ... ok
-test 注册用户工具能存下来 ... ok
-test 用户工具能列出来 ... ok
-test 用户工具能删掉 ... ok
-test 能列出某个工具的全部版本 ... ok
-test 跟内置工具撞名会报错 ... ok
-test 配额只填一半会报错 ... ok
-test 配额余量是真的数出来的 ... ok
-test 首次启动就有内置工具 ... ok
-test 配额设了会记住 ... ok
-
-test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.04s
-
-[1m[92m   Doc-tests[0m v_people_desktop_lib
-
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
 ```
 
