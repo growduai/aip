@@ -240,7 +240,7 @@ fn git仓的提交号读得出来() {
     let 环境 = 假环境 { 值: vec![] };
     let 根 = tempfile::tempdir().expect("建临时目录");
 
-    let 仓 = 造git仓(根.path(), "aiv", "ba5e63f0000000000000000000000000000000ab");
+    let 仓 = 造git仓(根.path(), "aiv", "ba5e63f3b11f81e6c306f4e9daa5ebc83aadcb77");
     fs::create_dir_all(仓.join("video/pipeline/pyv")).expect("建入口目录");
     fs::write(仓.join("video/pipeline/pyv/cli.py"), "# 假的\n").expect("写入口");
 

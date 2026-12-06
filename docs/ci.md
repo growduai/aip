@@ -21,7 +21,12 @@
 
 **环境变量**：全流程 `CARGO_TERM_COLOR=always`、`RUST_BACKTRACE=1`。
 
-## 八个 job
+**仓库秘密**：`ENGINE_REPOS_TOKEN`——`engine-contract` job 要拉 aid 与 aiv
+两个私有引擎仓，没有它这个 job 就红（读权限即可的 personal access token）。
+在仓库的 `Settings → Secrets and variables → Actions` 里加。
+**没配会红，不是跳过**：跨仓契约没跑与跑过了，不能都长成绿的。
+
+## 九个 job
 
 ```
 push / PR → main
@@ -32,10 +37,11 @@ push / PR → main
    ├─ audit            依赖漏洞审计                    ~1 min
    ├─ release          桌面安装包打包（Linux）          ~10 min
    ├─ release-windows  桌面安装包打包（Windows）        ~20 min
-   └─ report           流水线结果汇总（等前七个跑完，无论成败）
+   ├─ engine-contract  真引擎的跨仓契约                ~3 min
+   └─ report           流水线结果汇总（等前八个跑完，无论成败）
 ```
 
-七个检查互相独立，可以并行；`report` 等它们全跑完再汇总。
+八个检查互相独立，可以并行；`report` 等它们全跑完再汇总。
 
 ### rust —— Rust 测试
 
@@ -205,10 +211,36 @@ push / PR → main
 > **NSIS 从哪儿来**：Tauri 打包时自己下载（`tauri` 的 bundler 会拉
 > NSIS 工具链），runner 上不用预装。
 
+### engine-contract —— 真引擎的跨仓契约
+
+- runner：`ubuntu-latest`，超时 30 分钟。
+- **它核什么**：平台与 aim / aid / aiv 的缝——平台写出的母稿树、
+  身份契约与骨架，要能被**真的引擎**认。四条用例：
+  aid 的闸门认母稿树、aid 编得出内容单元、aim 的体检读得懂 `model.json`、
+  aiv 派生得出口播稿（`kernel.md` §2.12.6）。
+- **为什么不能只有假通道**：仓里的假通道与假引擎仓证明不了
+  「平台与引擎的缝还对得上」——引擎挪了入口、改了退出码，
+  假的一律照旧绿。引擎变了本仓要红，红在这里。
+- **按钉住的提交号拉引擎**：拉的是产品核对过的那一版
+  （`kernel.md` §2.12.3），不是各仓的 `main`——`main` 变了该由产品
+  重新核对，不是本仓悄悄跟着变。三个号在代码的常量、`kernel.md` 的表、
+  流水线里 `git checkout` 的号三处必须一致（守卫第 93 组盯这个）。
+- **令牌**：aim 是公开仓，匿名能拉；aid 与 aiv 是私有仓，靠仓库秘密
+  **`ENGINE_REPOS_TOKEN`**（读权限即可）。令牌走 `GIT_ASKPASS`，
+  不进 URL、不进命令行、不进日志。
+  **秘密没配这个 job 就红，不是跳过**——「没跑」与「跑过」不能都长成绿的。
+  秘密在仓库的 `Settings → Secrets and variables → Actions` 里配。
+- **依赖**：只装契约用到的那两个（`pyyaml>=6.0`、`numpy>=1.26`）——
+  引擎的 `requirements/` 里还有 pycairo、pillow，那些是画画面用的，
+  契约这一步不画。装少了会红，红了正好说明引擎的依赖变了。
+- **不许跳过**：`VP_ENGINE_CONTRACT=必须`，少配一个变量用例就红。
+  本地跑的时候不设这个变量，用例会跳过并**打印一句「没跑」**——
+  跳过与跑过在报告里要分得出来。
+
 ### report —— 流水线结果汇总
 
-- `needs: [rust, frontend, docs, lint, audit, release, release-windows]`，
-  `if: always()`：前七个无论成败都跑。
+- `needs: [rust, frontend, docs, lint, audit, release, release-windows, engine-contract]`，
+  `if: always()`：前八个无论成败都跑。
 - `continue-on-error: true`：汇总本身出问题不拖累流水线结论。
 - 流程：下载各 job 的日志 → 切到 `ci/status` 分支 → 生成 `ci-status.md` → 提交推送。
 - `ci-status.md` 里有一张结论表（任务 / 结论 / 关键步骤），
@@ -264,6 +296,15 @@ npm run desktop:build -- --ci --bundles deb
 # 桌面安装包（CI 的 release-windows job，Windows）
 cd apps/desktop
 npm run desktop:build -- --ci --bundles nsis
+
+# 真引擎的跨仓契约（CI 的 engine-contract job）
+# 四个变量都配了才跑；缺了就跳过并打印一句「没跑」。
+# 想要「缺了就红」，再加 VP_ENGINE_CONTRACT=必须。
+VP_AIM_DIR=/path/to/aim \
+VP_AID_DIR=/path/to/aid \
+VP_AIV_DIR=/path/to/aiv \
+VP_PYTHON=/path/to/python3.11 \
+cargo test -p vp-application --test engine_contract
 ```
 
 ## 已知缺口
@@ -293,8 +334,10 @@ npm run desktop:build -- --ci --bundles nsis
    也就无法确认这些 job 是否真的挡住了合并。
 9. **安装包里没有引擎。** aim / aid / aiv 三个仓在平台外面（`kernel.md` §2.12），
    `.deb` 里只有二进制、图标与用户手册。装完应用的人要另外装这三个仓与
-   一个 3.7 以上的解释器。CI 恒不设 `VP_*`，所以跨仓契约用例在 CI 里
-   一直是跳过的——引擎版本变动拦不住本仓的流水线。
+   一个 3.7 以上的解释器。跨仓契约已经在 `engine-contract` job 里跑了
+   （按钉住的提交号拉引擎），但**装到用户机器上的那一版引擎**对不对得上，
+   本仓管不了——那要靠应用里的「体检」那一节（`kernel.md` §2.12.2）。
+   另外这个 job 依赖仓库秘密 `ENGINE_REPOS_TOKEN`：秘密没配，job 就红。
 
 ## 改流水线时的注意事项
 

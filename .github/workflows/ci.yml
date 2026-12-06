@@ -477,11 +477,120 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  # 真引擎的跨仓契约：平台与 aim / aid / aiv 的缝要对上**真的引擎**。
+  #
+  # **为什么不能只有假通道**：仓里的假通道、假引擎仓证明不了
+  # 「平台与引擎的缝还对得上」——引擎挪了入口、改了退出码、换了参数名，
+  # 假的一律照旧绿。引擎变了本仓要红，红在这里（`kernel.md` §2.12.6）。
+  #
+  # **为什么按提交号拉**：拉的是「产品核对过的那一版」（`kernel.md` §2.12.3），
+  # 不是各仓的 main——main 变了该由产品重新核对，不是本仓悄悄跟着变。
+  #
+  # **为什么要令牌**：三个引擎仓里有两个是私有的（aid、aiv）。
+  # 公开的那个（aim）匿名能拉；私有的靠仓库秘密 `ENGINE_REPOS_TOKEN`。
+  # 秘密没配就红，**不是跳过**——「没跑」与「跑过」不能都长成绿的。
+  engine-contract:
+    name: 真引擎的跨仓契约
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      clone: ${{ steps.clone.outcome }}
+      contract: ${{ steps.contract.outcome }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Rust 工具链
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: 缓存 Rust 构建产物
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # **只装契约用到的那两个依赖**：aid 的编译器读 front matter 要 pyyaml，
+      # aiv 的 CLI 要 numpy（`requirements/` 里还列了 pycairo、pillow——
+      # 那些是画画面用的，契约这一步不画，不装）。
+      # 装多了慢，装少了会红——红了正好说明引擎的依赖变了。
+      - name: 装 PyYAML 与 numpy
+        run: |
+          set -o pipefail
+          python -m pip install --upgrade pip 2>&1 | tee engine-deps.log
+          python -m pip install "pyyaml>=6.0" "numpy>=1.26" 2>&1 | tee -a engine-deps.log
+
+      - name: 按钉住的提交号拉三个引擎仓
+        id: clone
+        env:
+          ENGINE_REPOS_TOKEN: ${{ secrets.ENGINE_REPOS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ENGINE_REPOS_TOKEN:-}" ]; then
+            echo "::error::缺仓库秘密 ENGINE_REPOS_TOKEN：aid 与 aiv 是私有仓，没有令牌拉不到，真引擎契约就没跑"
+            exit 1
+          fi
+          # 令牌走 askpass，不进 URL、不进命令行、不进日志。
+          cat > "$RUNNER_TEMP/askpass.sh" <<'ASKPASS'
+          #!/bin/sh
+          case "$1" in
+            *Username*) echo "x-access-token" ;;
+            *) echo "$ENGINE_REPOS_TOKEN" ;;
+          esac
+          ASKPASS
+          chmod +x "$RUNNER_TEMP/askpass.sh"
+          export GIT_ASKPASS="$RUNNER_TEMP/askpass.sh"
+          export GIT_TERMINAL_PROMPT=0
+          mkdir -p "$RUNNER_TEMP/engines"
+          cd "$RUNNER_TEMP/engines"
+          git clone --quiet https://github.com/growdu/aim.git aim
+          git clone --quiet https://github.com/growduai/aid.git aid
+          git clone --quiet https://github.com/growduai/aiv.git aiv
+          # 拉的是「产品核对过的那一版」，不是各仓的 main。
+          git -C aim checkout --quiet f2726d4e8d3d80953f16105160844b68777ce9c0
+          git -C aid checkout --quiet 28465ec96294fcc38034d12d06af8c3859a98f15
+          git -C aiv checkout --quiet ba5e63f3b11f81e6c306f4e9daa5ebc83aadcb77
+          git -C aim rev-parse HEAD
+          git -C aid rev-parse HEAD
+          git -C aiv rev-parse HEAD
+
+      # **VP_ENGINE_CONTRACT=必须**：流水线里不许跳过。
+      # 少配一个变量，契约用例就红——「没跑」不算「跑过」。
+      - name: 跑真引擎的跨仓契约
+        id: contract
+        env:
+          VP_AIM_DIR: ${{ runner.temp }}/engines/aim
+          VP_AID_DIR: ${{ runner.temp }}/engines/aid
+          VP_AIV_DIR: ${{ runner.temp }}/engines/aiv
+          # 流水线里不许跳过：「没跑」不算「跑过」。
+          VP_ENGINE_CONTRACT: 必须
+        run: |
+          set -o pipefail
+          # 解释器就是刚才装好依赖的那一个——用绝对路径，别让 PATH 决定。
+          export VP_PYTHON="$(python -c 'import sys; print(sys.executable)')"
+          cargo test -p vp-application --test engine_contract --locked 2>&1 | tee engine-contract.log
+
+      - name: 上传契约日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-contract-log
+          path: |
+            engine-contract.log
+            engine-deps.log
+          if-no-files-found: warn
+          retention-days: 7
+
   # 把本次运行各项检查的结论与日志尾部写回仓库的 ci/status 分支。
   # 这样不看 GitHub 网页也能读到流水线结果，也方便事后复盘。
   report:
     name: 流水线结果汇总
-    needs: [rust, frontend, docs, lint, audit, release, release-windows]
+    needs: [rust, frontend, docs, lint, audit, release, release-windows, engine-contract]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -543,6 +652,9 @@ jobs:
           RELEASE_WINDOWS_RESULT: ${{ needs.release-windows.result }}
           RELEASE_WINDOWS_BUNDLE: ${{ needs.release-windows.outputs.bundle }}
           RELEASE_WINDOWS_TEST: ${{ needs.release-windows.outputs.test }}
+          ENGINE_CONTRACT_RESULT: ${{ needs.engine-contract.result }}
+          ENGINE_CONTRACT_CLONE: ${{ needs.engine-contract.outputs.clone }}
+          ENGINE_CONTRACT_TEST: ${{ needs.engine-contract.outputs.contract }}
         run: |
           # grep -c 没有匹配时会打印 0 并且退出码非零，所以要吃掉退出码，
           # 不然 "|| echo 0" 会多打一行，把表格撑坏。
@@ -564,6 +676,7 @@ jobs:
             echo "| 依赖审计 | ${AUDIT_RESULT} | cargo audit = ${AUDIT_CARGO:-n/a} / npm audit = ${AUDIT_NPM:-n/a} |"
             echo "| 桌面安装包打包（Linux） | ${RELEASE_RESULT} | tauri build = ${RELEASE_BUNDLE:-n/a} |"
             echo "| 桌面安装包打包（Windows） | ${RELEASE_WINDOWS_RESULT} | tauri build = ${RELEASE_WINDOWS_BUNDLE:-n/a} / 桌面壳用例 = ${RELEASE_WINDOWS_TEST:-n/a} |"
+            echo "| 真引擎的跨仓契约 | ${ENGINE_CONTRACT_RESULT} | 拉引擎 = ${ENGINE_CONTRACT_CLONE:-n/a} / 契约用例 = ${ENGINE_CONTRACT_TEST:-n/a} |"
             echo
           } > ci-status.md
           if [ -d bundles ]; then

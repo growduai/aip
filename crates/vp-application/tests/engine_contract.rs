@@ -1,0 +1,429 @@
+//! 真引擎的跨仓契约用例。
+//!
+//! **这里跑的是真的 aim / aid / aiv**，不是替身。
+//!
+//! 仓里那些假通道、假引擎仓只能证明「平台这边的编排没写错」，
+//! 证不了「平台与引擎的缝还对得上」——入口挪了、退出码变了、参数改名了，
+//! 替身一律照旧绿。**引擎变了，本仓要红**，红在这里。
+//!
+//! ## 跑不跑由环境变量决定
+//!
+//! `VP_AIM_DIR` / `VP_AID_DIR` / `VP_AIV_DIR` / `VP_PYTHON` 四个都齐才跑。
+//! 缺了就跳过，并且**打印一句说明**——「跳过」与「跑过」在报告里要分得出来，
+//! 两者都长成绿的就等于没跑。
+//!
+//! `VP_ENGINE_CONTRACT=必须` 时不跳过：缺了就直接失败。
+//! 那是给流水线用的——流水线里这条用例必须真的跑，
+//! 「引擎没配好」该让流水线红，不该让它悄悄绿。
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use vp_application::services::channels::draft::写母稿通道;
+use vp_application::services::channels::{子进程结果, 跑python};
+use vp_application::services::creation::identity_export::身份导出器;
+use vp_application::services::creation::skeleton_writer::骨架生成器;
+use vp_domain::artifact::Modality;
+use vp_domain::creation::episode::期路径;
+use vp_domain::expression_asset::{
+    AssetLicense, AssetParams, IdentityAsset, IdentityAssetKind, VoiceParams,
+};
+use vp_domain::persona::contract::PersonaContract;
+use vp_executor_runtime::执行通道;
+use vp_provider::adapter::{
+    GenerationRequest, GenerationResponse, ModelAdapter, ModelDescriptor, ProviderError,
+};
+
+/// 跑引擎命令的时限。
+///
+/// **给足**：引擎脚本要读整棵母稿树，第一次跑还要装模块。
+/// 用例里的时限比通道的短——通道是给人用的，跑几分钟正常；
+/// 这里只是核一条缝，不该跑到天荒地老。
+const 时限: Duration = Duration::from_secs(5 * 60);
+
+/// 真引擎的四个路径。
+struct 真引擎 {
+    aim: PathBuf,
+    aid: PathBuf,
+    aiv: PathBuf,
+    python: String,
+}
+
+/// 取真引擎的环境。
+///
+/// **取不到就跳过，但不许当没这回事**：打印一句「没跑」。
+/// `VP_ENGINE_CONTRACT=必须` 时直接失败——流水线里必须真的跑。
+fn 真引擎环境() -> Option<真引擎> {
+    let 取 = |键: &str| {
+        std::env::var(键)
+            .ok()
+            .filter(|值| !值.trim().is_empty())
+    };
+    let aim = 取("VP_AIM_DIR");
+    let aid = 取("VP_AID_DIR");
+    let aiv = 取("VP_AIV_DIR");
+    let python = 取("VP_PYTHON");
+    if let (Some(aim), Some(aid), Some(aiv), Some(python)) = (aim, aid, aiv, python) {
+        return Some(真引擎 {
+            aim: PathBuf::from(aim),
+            aid: PathBuf::from(aid),
+            aiv: PathBuf::from(aiv),
+            python,
+        });
+    }
+    let 必须 = std::env::var("VP_ENGINE_CONTRACT")
+        .map(|值| 值.trim() == "必须")
+        .unwrap_or(false);
+    if 必须 {
+        panic!(
+            "VP_ENGINE_CONTRACT=必须：VP_AIM_DIR / VP_AID_DIR / VP_AIV_DIR / VP_PYTHON 必须都配，\
+             少一个真引擎契约就没跑"
+        );
+    }
+    eprintln!(
+        "跳过：没配 VP_AIM_DIR / VP_AID_DIR / VP_AIV_DIR / VP_PYTHON，\
+         真引擎契约**没跑**（不是跑过）"
+    );
+    None
+}
+
+/// 把一次引擎调用的结果摊开成人能看的样子。
+fn 摊开(结果: &子进程结果) -> String {
+    format!(
+        "退出码 {}\n--- 标准输出 ---\n{}\n--- 标准错误 ---\n{}",
+        结果.退出码, 结果.标准输出, 结果.标准错误
+    )
+}
+
+/// 假模型：吐一段固定的 JSON。
+///
+/// **平台这边的模型不是契约的一部分**：这条用例核的是平台与引擎的缝，
+/// 模型给什么由用例自己定，引擎那头不许被假模型带偏。
+#[derive(Debug)]
+struct 假模型(String);
+
+impl ModelAdapter for 假模型 {
+    fn provider_id(&self) -> &str {
+        "fake"
+    }
+
+    fn models(&self) -> Vec<ModelDescriptor> {
+        Vec::new()
+    }
+
+    fn supports(&self, _modality: Modality) -> bool {
+        true
+    }
+
+    fn generate(&self, _请求: &GenerationRequest) -> Result<GenerationResponse, ProviderError> {
+        Ok(GenerationResponse {
+            content: self.0.clone(),
+            model_version: None,
+            usage: None,
+        })
+    }
+}
+
+/// 母稿的 JSON（模型给写母稿通道的那一份）。
+fn 草稿json() -> String {
+    serde_json::json!({
+        "分类": "技术",
+        "标题": "行锁是怎么回事",
+        "描述": "讲清楚行锁到底锁的是什么。",
+        "正文": "行锁锁的是索引记录。",
+    })
+    .to_string()
+}
+
+/// 骨架的 JSON（模型给骨架生成器的那一份）。
+///
+/// **形状照 aiv 的 `tests/test_derive_cli.py` 的那一份**：
+/// `visual.kind` 用 `card`——`scene` 要带渲染器参数，那是另一层契约。
+fn 骨架json() -> String {
+    serde_json::json!({
+        "segments": [
+            {
+                "id": "s01",
+                "role": "hook",
+                "narration": ["行锁锁的是索引记录。"],
+                "subtitles": ["行锁锁的是索引记录"],
+                "visual": {"kind": "card", "params": {}},
+            },
+            {
+                "id": "s02",
+                "role": "conclusion",
+                "narration": ["所以别在事务里开事务。"],
+                "subtitles": ["别在事务里开事务"],
+                "visual": {"kind": "card", "params": {}},
+            },
+        ],
+    })
+    .to_string()
+}
+
+/// 让平台自己写一棵母稿树出来。
+///
+/// **走的是真的写母稿通道**：平台写出来的形状（front matter、引号、
+/// 分类页的 `cascade`）要能被 aid 的闸门认，这一层不能糊弄。
+fn 造母稿树(作品目录: &Path) -> String {
+    let 通道 = 写母稿通道::new(
+        Arc::new(假模型(草稿json())),
+        "你是老兵".into(),
+        作品目录.to_path_buf(),
+    );
+    let 输出 = 通道.执行("写一篇讲行锁的").expect("写母稿");
+    let 值: serde_json::Value = serde_json::from_str(&输出).expect("单行 JSON");
+    值["doc"]
+        .as_str()
+        .expect("doc")
+        .to_string()
+}
+
+/// 一份够用的声音资产。
+fn 声音资产() -> IdentityAsset {
+    IdentityAsset {
+        asset_id: "voice-1".into(),
+        kind: IdentityAssetKind::Voice,
+        version: 1,
+        checksum: "abc".into(),
+        params: AssetParams::Voice(VoiceParams {
+            voice_id: "Chinese (Mandarin)_Radio_Host".into(),
+            ..Default::default()
+        }),
+        license: AssetLicense {
+            owner: "growdu".into(),
+            proof_ref: "契约用例".into(),
+            valid_from: None,
+            valid_until: None,
+            allowed_modalities: Vec::new(),
+            forbidden_scopes: Vec::new(),
+        },
+        created_at: chrono::Utc::now(),
+    }
+}
+
+/// 一份够用的人格契约。
+fn 假人格() -> PersonaContract {
+    PersonaContract {
+        person_id: "growdu".into(),
+        identity: vp_domain::persona::contract::Identity {
+            display_name: "Growdu".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+#[test]
+fn aid的闸门认平台的母稿树() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    造母稿树(目录.path());
+    let 母稿树 = 目录.path().join("docs");
+    assert!(母稿树.is_dir(), "平台要自己写出母稿树");
+
+    let 脚本 = 引擎.aid.join("tools").join("validate-tree.py");
+    assert!(
+        脚本.is_file(),
+        "aid 仓里没有 tools/validate-tree.py：{}",
+        脚本.display()
+    );
+
+    let 脚本文本 = 脚本.to_string_lossy().into_owned();
+    let 母稿树文本 = 母稿树.to_string_lossy().into_owned();
+    let 结果 = 跑python(
+        &引擎.python,
+        &引擎.aid,
+        &[脚本文本.as_str(), 母稿树文本.as_str()],
+        &[],
+        时限,
+    )
+    .expect("跑 aid 的闸门");
+
+    assert_eq!(
+        结果.退出码,
+        0,
+        "aid 的闸门没认平台的母稿树：\n{}",
+        摊开(&结果)
+    );
+}
+
+#[test]
+fn aid能把母稿树编成内容单元() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    造母稿树(目录.path());
+    let 母稿树 = 目录.path().join("docs");
+    let 单元目录 = 目录.path().join("units");
+
+    let 脚本 = 引擎.aid.join("tools").join("build-content-units.py");
+    assert!(
+        脚本.is_file(),
+        "aid 仓里没有 tools/build-content-units.py：{}",
+        脚本.display()
+    );
+
+    let 脚本文本 = 脚本.to_string_lossy().into_owned();
+    let 母稿树文本 = 母稿树.to_string_lossy().into_owned();
+    let 单元文本 = 单元目录.to_string_lossy().into_owned();
+    let 结果 = 跑python(
+        &引擎.python,
+        &引擎.aid,
+        &[
+            脚本文本.as_str(),
+            "--docs",
+            母稿树文本.as_str(),
+            "--units",
+            单元文本.as_str(),
+        ],
+        &[],
+        时限,
+    )
+    .expect("跑 aid 的编译器");
+
+    assert_eq!(
+        结果.退出码,
+        0,
+        "aid 编不出内容单元：\n{}",
+        摊开(&结果)
+    );
+    assert!(单元目录.is_dir(), "内容单元目录没建出来：{}", 单元目录.display());
+    let 条目数 = std::fs::read_dir(&单元目录)
+        .expect("读内容单元目录")
+        .count();
+    assert!(条目数 > 0, "内容单元目录是空的——编译跑过了却什么都没编出来");
+}
+
+#[test]
+fn aim的体检认平台导出的契约() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 导出器 = 身份导出器::new(目录.path().to_path_buf(), 引擎.aim.clone());
+    let (_, 导出) = 导出器
+        .导出身份(&假人格(), &[声音资产()])
+        .expect("导出身份");
+    assert!(
+        导出.硬缺项.is_empty(),
+        "平台自己写的契约就有硬缺项：{:?}",
+        导出.硬缺项
+    );
+
+    let 脚本 = 引擎.aim.join("scripts").join("doctor.py");
+    assert!(
+        脚本.is_file(),
+        "aim 仓里没有 scripts/doctor.py：{}",
+        脚本.display()
+    );
+
+    let 脚本文本 = 脚本.to_string_lossy().into_owned();
+    let 契约文本 = 导出.契约路径.to_string_lossy().into_owned();
+    let 结果 = 跑python(
+        &引擎.python,
+        &引擎.aim,
+        &[脚本文本.as_str(), 契约文本.as_str()],
+        &[],
+        时限,
+    )
+    .expect("跑 aim 的体检");
+
+    // **退出码 2 = 契约读不了**：那是缝断了（平台写的形状 aim 认不出来）。
+    // 退出码 1 = 缺素材——按 aim 的口径那是降级，不是缝断。
+    assert_ne!(
+        结果.退出码, 2,
+        "aim 读不了平台写的 model.json：\n{}",
+        摊开(&结果)
+    );
+    assert!(
+        结果.退出码 == 0 || 结果.退出码 == 1,
+        "aim 的体检退出码只有 0/1/2 有说法，别的都是坏了：\n{}",
+        摊开(&结果)
+    );
+}
+
+#[test]
+fn aiv能从骨架派生出口播稿() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 作品目录 = 目录.path().to_path_buf();
+
+    // 母稿要真在树上：aiv 的 derive 会顺着 source 找母稿。
+    let doc = 造母稿树(&作品目录);
+    let 期 = 期路径::从母稿(&doc).expect("期路径");
+
+    // 身份契约要真在盘上：`AIM_MODEL` 指它，aiv 读不到就起不来。
+    let 导出器 = 身份导出器::new(作品目录.clone(), 引擎.aim.clone());
+    导出器
+        .导出身份(&假人格(), &[声音资产()])
+        .expect("导出身份");
+
+    // 骨架：平台生成 → 落盘 → 交给 aiv。
+    let 生成器 = 骨架生成器::new(Arc::new(假模型(骨架json())));
+    let 母稿 = std::fs::read_to_string(作品目录.join(&doc)).expect("读母稿");
+    let 骨架 = 生成器.生成(&母稿, &doc, &期).expect("生成骨架");
+    let 文档目录 = 作品目录.join("episodes").join(期.文档目录());
+    let 骨架路径 = 生成器.写盘(&骨架, &文档目录).expect("写骨架");
+    let 档位目录 = 作品目录
+        .join("episodes")
+        .join(期.档位目录());
+
+    let 流水线 = 引擎.aiv.join("video").join("pipeline");
+    assert!(
+        流水线.join("pyv").join("cli.py").is_file(),
+        "aiv 仓里没有 video/pipeline/pyv/cli.py：{}",
+        流水线.display()
+    );
+
+    // **缝是两个环境变量，一条都不许少**（`aiv环境` 就是这个口径）。
+    let 环境: Vec<(&str, PathBuf)> = vec![
+        ("AIK_DOCS", 作品目录.join("docs")),
+        ("AIM_MODEL", 作品目录.join("model.json")),
+    ];
+    let 借用: Vec<(&str, &Path)> = 环境.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
+
+    let 骨架文本 = 骨架路径.to_string_lossy().into_owned();
+    let 档位文本 = 档位目录.to_string_lossy().into_owned();
+    let 结果 = 跑python(
+        &引擎.python,
+        &流水线,
+        &[
+            "-m",
+            "pyv.cli",
+            "derive",
+            "--skeleton",
+            骨架文本.as_str(),
+            "--tier",
+            期.档位.as_str(),
+            "--out",
+            档位文本.as_str(),
+        ],
+        &借用,
+        时限,
+    )
+    .expect("跑 aiv 的 derive");
+
+    assert_eq!(
+        结果.退出码,
+        0,
+        "aiv 派生不出口播稿：\n{}",
+        摊开(&结果)
+    );
+    assert!(
+        档位目录.join("口播稿.md").is_file(),
+        "aiv 没写出口播稿：{}",
+        档位目录.display()
+    );
+    assert!(
+        档位目录.join("contract.json").is_file(),
+        "aiv 没写出视觉契约：{}",
+        档位目录.display()
+    );
+}

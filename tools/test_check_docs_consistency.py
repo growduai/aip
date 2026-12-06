@@ -1645,6 +1645,157 @@ class 目标平台(守卫夹具):
         报告, 输出 = self.跑这一组()
         self.assertTrue(报告.failures, "「没打出来也算成功」，守卫必须报红")
 
+class 跨仓契约(守卫夹具):
+    """第 93 组判据：平台与三个引擎仓的缝要对上**真的引擎**。
+
+    **为什么要有这一组**：跨仓的缝是文件与 CLI。引擎挪了入口、
+    改了退出码，仓里的假通道与假引擎仓一律照旧绿——平台这边毫无反应，
+    等用户装完应用才发现那条流水线跑不通。
+
+    这组判据盯的是**三处说的是同一个号**：代码里的常量、
+    `kernel.md` 的表、流水线里 `git checkout` 的那个号。
+    三处不一致，就有一处拿着没核对过的号当标准。
+
+    注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "docs/ci.md",
+        ".github/workflows/ci.yml",
+        "crates/vp-application/src/services/engine.rs",
+        "crates/vp-application/tests/engine_contract.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范、代码与流水线，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        真文件才能保证注入的那一处之外，其余判据真的是绿的。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_engine_contract_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里没有跨仓契约这一节会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "### 2.12.6 跨仓契约：缝要对着真的引擎核", "### 2.12.6 别的标题")
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范里没有这一节，守卫必须报红")
+
+    def test_规范里少写一条用例会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "kernel.md",
+            "| `aiv能从骨架派生出口播稿` |",
+            "| 别的用例 |",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "少一条用例就有一条缝没人核，守卫必须报红")
+
+    def test_规范里没写不许跳过会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "`VP_ENGINE_CONTRACT=必须`", "随便什么")
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "没写「流水线里不许跳过」，守卫必须报红")
+
+    def test_用例文件里少一条用例会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "fn aiv能从骨架派生出口播稿()",
+            "fn 别的用例()",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "代码里没有那条用例，守卫必须报红")
+
+    def test_用例不调真引擎会红(self) -> None:
+        """拿替身冒充真引擎——缝断了也不会红。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "doctor.py",
+            "假的体检脚本.py",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "用例不调真引擎，守卫必须报红")
+
+    def test_少钉一个仓会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine.rs",
+            '    ("aid", "28465ec96294fcc38034d12d06af8c3859a98f15"),\n',
+            "",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "少钉一个仓，守卫必须报红")
+
+    def test_规范里的号与代码不一致会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "kernel.md",
+            "| aid | `28465ec96294fcc38034d12d06af8c3859a98f15` |",
+            "| aid | `0000000000000000000000000000000000000000` |",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范与代码说的不是同一个号，守卫必须报红")
+
+    def test_流水线拉的号与代码不一致会红(self) -> None:
+        self.造仓库()
+        self.改(
+            ".github/workflows/ci.yml",
+            "git -C aid checkout --quiet 28465ec96294fcc38034d12d06af8c3859a98f15",
+            "git -C aid checkout --quiet 1111111111111111111111111111111111111111",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "流水线拉的不是核对过的那一版，守卫必须报红")
+
+    def test_流水线里允许跳过会红(self) -> None:
+        self.造仓库()
+        self.改(".github/workflows/ci.yml", "VP_ENGINE_CONTRACT: 必须", "VP_ENGINE_CONTRACT: 随便")
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "流水线里允许跳过，守卫必须报红")
+
+    def test_流水线里少设一个变量会红(self) -> None:
+        self.造仓库()
+        self.改(
+            ".github/workflows/ci.yml",
+            "          VP_AIM_DIR: ${{ runner.temp }}/engines/aim\n",
+            "",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "不设变量，用例在流水线里就是跳过，守卫必须报红")
+
+    def test_流水线里没有这个任务会红(self) -> None:
+        self.造仓库()
+        self.改(".github/workflows/ci.yml", "  engine-contract:", "  别的任务:")
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "没有这个任务，守卫必须报红")
+
+    def test_说明文档不写这个任务会红(self) -> None:
+        self.造仓库()
+        self.改("docs/ci.md", "engine-contract", "别的任务")
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "说明文档没跟上，守卫必须报红")
+
+
 class 元测试(unittest.TestCase):
     """最后一道：守卫在本仓上必须真的绿。
 
