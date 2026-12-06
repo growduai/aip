@@ -12,6 +12,7 @@ import {
   searchKnowledge,
   type KnowledgeItem,
 } from '../../services/knowledge';
+import { getCapabilityConfig } from '../../services/settings';
 import { KnowledgePage } from './KnowledgePage';
 
 vi.mock('../../services/knowledge', async (importOriginal) => {
@@ -28,6 +29,14 @@ vi.mock('../../services/knowledge', async (importOriginal) => {
   };
 });
 
+vi.mock('../../services/settings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/settings')>();
+  return {
+    ...actual,
+    getCapabilityConfig: vi.fn(),
+  };
+});
+
 const fetchItemsMock = vi.mocked(fetchKnowledgeItems);
 const importMock = vi.mocked(importKnowledge);
 const importFileMock = vi.mocked(importKnowledgeFile);
@@ -35,6 +44,7 @@ const searchMock = vi.mocked(searchKnowledge);
 const deleteMock = vi.mocked(deleteKnowledge);
 const reviewMock = vi.mocked(reviewKnowledge);
 const reindexMock = vi.mocked(reindexKnowledge);
+const capabilityMock = vi.mocked(getCapabilityConfig);
 
 function 条目(overrides: Partial<KnowledgeItem> = {}): KnowledgeItem {
   return {
@@ -68,6 +78,15 @@ function 条目(overrides: Partial<KnowledgeItem> = {}): KnowledgeItem {
 beforeEach(() => {
   vi.clearAllMocks();
   fetchItemsMock.mockResolvedValue([]);
+  // 默认：设置里的语义核验开关是关的。
+  capabilityMock.mockResolvedValue({
+    capability_config_id: 'c-1',
+    person_id: 'v-people-growdu',
+    capability: 'knowledge_verification',
+    config: { l2_semantic: 'false' },
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  });
   importMock.mockResolvedValue({
     item: 条目(),
     chunk_count: 2,
@@ -316,8 +335,205 @@ describe('知识页面', () => {
         type: '技术笔记',
         content: '正文内容',
         source_uri: 'file:///a.md',
+        // 没动勾选框就是「跟着全局开关走」，不是「这一批不要」。
+        enable_semantic_verification: null,
       });
     });
+  });
+
+  it('没动勾选框时这一批跟着全局开关走', async () => {
+    capabilityMock.mockResolvedValue({
+      capability_config_id: 'c-1',
+      person_id: 'v-people-growdu',
+      capability: 'knowledge_verification',
+      config: { l2_semantic: 'true' },
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    });
+
+    render(<KnowledgePage />);
+
+    const 勾选框 = await screen.findByLabelText('本次导入启用语义核验');
+    await waitFor(() => {
+      expect(勾选框).toBeChecked();
+    });
+
+    await userEvent.type(screen.getByLabelText('标题'), '新知识');
+    await userEvent.type(screen.getByLabelText('来源'), 'file:///a.md');
+    await userEvent.type(screen.getByLabelText('内容'), '正文内容');
+    await userEvent.click(screen.getByRole('button', { name: '导入' }));
+
+    await waitFor(() => {
+      expect(importMock).toHaveBeenCalled();
+    });
+    // `null` 是「跟随全局默认」——后端按设置里的开关决定。
+    expect(importMock.mock.calls[0][0].enable_semantic_verification).toBeNull();
+  });
+
+  it('勾上勾选框后这一批显式启用语义核验', async () => {
+    render(<KnowledgePage />);
+
+    const 勾选框 = await screen.findByLabelText('本次导入启用语义核验');
+    await userEvent.click(勾选框);
+
+    await userEvent.type(screen.getByLabelText('标题'), '新知识');
+    await userEvent.type(screen.getByLabelText('来源'), 'file:///a.md');
+    await userEvent.type(screen.getByLabelText('内容'), '正文内容');
+    await userEvent.click(screen.getByRole('button', { name: '导入' }));
+
+    await waitFor(() => {
+      expect(importMock).toHaveBeenCalled();
+    });
+    expect(importMock.mock.calls[0][0].enable_semantic_verification).toBe(true);
+  });
+
+  it('取消勾选后这一批显式不做语义核验', async () => {
+    capabilityMock.mockResolvedValue({
+      capability_config_id: 'c-1',
+      person_id: 'v-people-growdu',
+      capability: 'knowledge_verification',
+      config: { l2_semantic: 'true' },
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    });
+
+    render(<KnowledgePage />);
+
+    const 勾选框 = await screen.findByLabelText('本次导入启用语义核验');
+    await waitFor(() => {
+      expect(勾选框).toBeChecked();
+    });
+    await userEvent.click(勾选框);
+
+    await userEvent.type(screen.getByLabelText('标题'), '新知识');
+    await userEvent.type(screen.getByLabelText('来源'), 'file:///a.md');
+    await userEvent.type(screen.getByLabelText('内容'), '正文内容');
+    await userEvent.click(screen.getByRole('button', { name: '导入' }));
+
+    await waitFor(() => {
+      expect(importMock).toHaveBeenCalled();
+    });
+    // 显式关掉这一批，跟全局开关开着不冲突。
+    expect(importMock.mock.calls[0][0].enable_semantic_verification).toBe(false);
+  });
+
+  it('文件导入也带上这一批的语义核验选择', async () => {
+    render(<KnowledgePage />);
+
+    const 勾选框 = await screen.findByLabelText('本次导入启用语义核验');
+    await userEvent.click(勾选框);
+
+    const 文件 = new File(['这是正文内容'], '笔记.md', { type: 'text/markdown' });
+    await userEvent.upload(await screen.findByLabelText('选择文件'), 文件);
+    await userEvent.click(screen.getByRole('button', { name: '导入文件' }));
+
+    await waitFor(() => {
+      expect(importFileMock).toHaveBeenCalledTimes(1);
+    });
+    expect(importFileMock.mock.calls[0][0].enable_semantic_verification).toBe(true);
+  });
+
+  it('两个勾选框说的是同一件事', async () => {
+    render(<KnowledgePage />);
+
+    const 资料勾选框 = await screen.findByLabelText('本次导入启用语义核验');
+    const 文件勾选框 = screen.getByLabelText('本次文件导入启用语义核验');
+
+    await userEvent.click(资料勾选框);
+
+    // 两条路都是「这一批要不要做语义核验」——动一处另一处跟着动。
+    expect(资料勾选框).toBeChecked();
+    expect(文件勾选框).toBeChecked();
+  });
+
+  it('语义核验启用了却没跑成时把原因说清楚', async () => {
+    importMock.mockResolvedValue({
+      item: 条目(),
+      chunk_count: 2,
+      verification: {
+        decision: 'review',
+        layers: [
+          {
+            layer: 'L2',
+            outcome: 'pending',
+            note: '语义核验没跑成：模型没有响应',
+            verifier: 'model',
+            verified_at: '2026-01-02T00:00:00Z',
+          },
+        ],
+        confidence: null,
+      },
+      vector_warning: null,
+    });
+
+    render(<KnowledgePage />);
+
+    await userEvent.type(await screen.findByLabelText('标题'), '新知识');
+    await userEvent.type(screen.getByLabelText('来源'), 'file:///a.md');
+    await userEvent.type(screen.getByLabelText('内容'), '正文内容');
+    await userEvent.click(screen.getByRole('button', { name: '导入' }));
+
+    // 没跑成不是「没开」——原因得跟着导入提示出来。
+    expect(await screen.findByText(/语义核验没跑成：模型没有响应/)).toBeInTheDocument();
+  });
+
+  it('语义核验没启用时导入提示不啰嗦', async () => {
+    importMock.mockResolvedValue({
+      item: 条目(),
+      chunk_count: 2,
+      verification: {
+        decision: 'activate',
+        layers: [
+          {
+            layer: 'L2',
+            outcome: 'skip',
+            note: '语义核验未启用',
+            verifier: null,
+            verified_at: null,
+          },
+        ],
+        confidence: null,
+      },
+      vector_warning: null,
+    });
+
+    render(<KnowledgePage />);
+
+    await userEvent.type(await screen.findByLabelText('标题'), '新知识');
+    await userEvent.type(screen.getByLabelText('来源'), 'file:///a.md');
+    await userEvent.type(screen.getByLabelText('内容'), '正文内容');
+    await userEvent.click(screen.getByRole('button', { name: '导入' }));
+
+    // 没启用只是复述默认状态，不是要解释的事——每次导入都跟一遍是噪音。
+    expect(await screen.findByText('导入完成，条目已生效')).toBeInTheDocument();
+    expect(screen.queryByText(/语义核验未启用/)).toBeNull();
+  });
+
+  it('语义核验跳过了时说已跳过而不是未启用', async () => {
+    fetchItemsMock.mockResolvedValue([
+      条目({
+        verification_details: [
+          {
+            layer: 'L2',
+            outcome: 'skip',
+            note: '语义核验已跳过：用户禁止把知识内容发往远程',
+            verifier: null,
+            verified_at: null,
+          },
+        ],
+      }),
+    ]);
+
+    render(<KnowledgePage />);
+    await userEvent.click(await screen.findByRole('button', { name: '核验记录' }));
+
+    // 启用了却没跑，说「已跳过」——说成「未启用」就看不出发生过什么。
+    expect(
+      await screen.findByText(
+        'L2 语义核验：已跳过——语义核验已跳过：用户禁止把知识内容发往远程',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('L2 语义核验：未启用')).toBeNull();
   });
 
   it('缺少内容时不调用导入服务', async () => {

@@ -2,15 +2,23 @@
 //!
 //! 应用层通过仓储接口协调知识的导入、检索与治理，
 //! 并**不直接依赖具体存储实现**（`kernel.md` §8.1 约束 3）。
-
+//!
+//! **语义核验（L2）的开关在这一层读**（`kernel.md` §2.7.4）：
+//! 开关写在设置里，判别器由组合根注入，
+//! 「这次要不要跑、能不能跑」由这里裁决。
 
 use chrono::{DateTime, Utc};
 use vp_domain::knowledge::{
-    EmbeddingRecord, KnowledgeFilter, KnowledgeItem, KnowledgeItemError, SearchHit, SearchQuery,
-    Sensitivity,
+    判别器情况, 语义判别器, 语义核验安排, EmbeddingRecord, KnowledgeFilter, KnowledgeItem,
+    KnowledgeItemError, SearchHit, SearchQuery, Sensitivity,
 };
 use vp_domain::ports::{
     EmbeddingRepository, KnowledgeRepository, KnowledgeSearchRepository, RepositoryError,
+    SettingsRepository,
+};
+use vp_domain::settings::{
+    CAPABILITY_KNOWLEDGE_VERIFICATION, CAPABILITY_PRIVACY, SWITCH_ALLOW_KNOWLEDGE_CHUNKS,
+    SWITCH_ALLOW_REMOTE_CALLS, SWITCH_L2_SEMANTIC,
 };
 use vp_provider::embedding::{EmbeddingAdapter, 嵌入用途};
 use vp_provider::rerank::RerankAdapter;
@@ -18,6 +26,8 @@ use vp_knowledge_runtime::parser::{parse_bytes, DocumentFormat, ParseError};
 use vp_knowledge_runtime::{
     ImportOutcome, ImportRequest, KnowledgeError as RuntimeError, KnowledgeRuntime,
 };
+
+use crate::services::settings::{SettingsService, SettingsServiceError};
 
 /// 知识编排错误。
 #[derive(Debug, thiserror::Error)]
@@ -42,6 +52,9 @@ pub enum KnowledgeError {
 
     #[error("嵌入模型调用失败：{0}")]
     Embedding(#[from] vp_provider::adapter::ProviderError),
+
+    #[error("能力配置读取失败：{0}")]
+    Settings(#[from] SettingsServiceError),
 }
 
 /// 文档导入请求。
@@ -67,6 +80,12 @@ pub struct DocumentImportRequest {
     pub valid_until: Option<DateTime<Utc>>,
     /// 显式要求人工裁决。
     pub needs_human: Option<bool>,
+    /// 本次导入要不要做语义核验（L2）。
+    ///
+    /// **`None` 是「跟随全局默认」**：全局开关关着就这次也不做。
+    /// 界面上的勾选框默认跟着全局走，用户改了才是这一批的显式选择
+    /// （`ui.md` §4.8）。
+    pub 启用语义核验: Option<bool>,
 }
 
 /// 文档导入结果。
@@ -90,6 +109,12 @@ pub struct KnowledgeService<'a> {
     embedding: Option<&'a dyn EmbeddingAdapter>,
     /// 重排器。没挂上就没有精排，顺序还是融合后的名次。
     rerank: Option<&'a dyn RerankAdapter>,
+    /// 语义判别器。没挂上就没有 L2——L2 默认关闭（`kernel.md` §2.7.4）。
+    judge: Option<&'a dyn 语义判别器>,
+    /// 能力配置仓储：读 L2 开关与隐私开关。
+    ///
+    /// **没挂上就当开关都关着**：读不到配置不等于用户同意了。
+    settings: Option<&'a dyn SettingsRepository>,
 }
 
 impl<'a> KnowledgeService<'a> {
@@ -103,7 +128,25 @@ impl<'a> KnowledgeService<'a> {
             embeddings: None,
             embedding: None,
             rerank: None,
+            judge: None,
+            settings: None,
         }
+    }
+
+    /// 挂上语义判别器：L2 由此才有得跑。
+    ///
+    /// **挂上不等于启用**：还要看开关（`with_settings` 挂上的那份配置）
+    /// 与用户这次的勾选。没挂上判别器时 L2 记「跳过」并写明原因，
+    /// 不假装跑过。
+    pub fn with_semantic_judge(mut self, judge: &'a dyn 语义判别器) -> Self {
+        self.judge = Some(judge);
+        self
+    }
+
+    /// 挂上能力配置仓储：读 L2 开关与隐私开关。
+    pub fn with_settings(mut self, settings: &'a dyn SettingsRepository) -> Self {
+        self.settings = Some(settings);
+        self
     }
 
     /// 挂上重排器。
@@ -135,8 +178,15 @@ impl<'a> KnowledgeService<'a> {
     }
 
     /// 导入一份资料：清洗、切块、核验、入库并建索引。
-    pub fn import(&self, request: ImportRequest) -> Result<ImportOutcome, KnowledgeError> {
-        Ok(self.runtime().import(request)?)
+    ///
+    /// `启用语义核验` 是这一批要不要做 L2：`None` 跟随全局默认。
+    pub fn import(
+        &self,
+        request: ImportRequest,
+        启用语义核验: Option<bool>,
+    ) -> Result<ImportOutcome, KnowledgeError> {
+        let 安排 = self.语义安排(启用语义核验)?;
+        Ok(self.runtime().import_with_semantic(request, 安排)?)
     }
 
     /// 导入一份**文件**：先解析出正文，再走导入流水线。
@@ -157,25 +207,89 @@ impl<'a> KnowledgeService<'a> {
             .or_else(|| 解析.title.clone())
             .unwrap_or_else(|| 文件名标题(&request.file_name));
 
-        let outcome = self.runtime().import(ImportRequest {
-            person_id: request.person_id,
-            knowledge_id: None,
-            title: 标题,
-            knowledge_type: request.knowledge_type,
-            content: 解析.text,
-            source_uri: request.source_uri,
-            source_locator: None,
-            sensitivity: request.sensitivity,
-            valid_from: request.valid_from,
-            valid_until: request.valid_until,
-            needs_human: request.needs_human,
-        })?;
+        let 安排 = self.语义安排(request.启用语义核验)?;
+        let outcome = self.runtime().import_with_semantic(
+            ImportRequest {
+                person_id: request.person_id,
+                knowledge_id: None,
+                title: 标题,
+                knowledge_type: request.knowledge_type,
+                content: 解析.text,
+                source_uri: request.source_uri,
+                source_locator: None,
+                sensitivity: request.sensitivity,
+                valid_from: request.valid_from,
+                valid_until: request.valid_until,
+                needs_human: request.needs_human,
+            },
+            安排,
+        )?;
 
         Ok(DocumentImportOutcome {
             outcome,
             format,
             detected_title: 解析.title,
         })
+    }
+
+    /// 这次导入的语义核验安排。
+    ///
+    /// **顺序有讲究**：先看这次要不要，再看能不能。
+    /// 用户没勾、或者全局开关关着，就不去读隐私开关——
+    /// 少读一点是一点。
+    ///
+    /// **不能跑的时候也要说清为什么**：跳过与「未启用」不是一回事，
+    /// 界面上要让人知道是「不许发」还是「没开」（`AGENTS.md` §9.1）。
+    fn 语义安排(&self, 本次: Option<bool>) -> Result<语义核验安排<'a>, KnowledgeError> {
+        let 启用 = match 本次 {
+            Some(值) => 值,
+            None => self.开关(CAPABILITY_KNOWLEDGE_VERIFICATION, SWITCH_L2_SEMANTIC)?,
+        };
+        if !启用 {
+            return Ok(语义核验安排::未启用);
+        }
+
+        let Some(判别器) = self.judge else {
+            return Ok(语义核验安排::跳过(
+                "本实例没有挂上语义判别器，语义核验没有跑".to_string(),
+            ));
+        };
+
+        match 判别器.情况() {
+            判别器情况::占位 => Ok(语义核验安排::跳过(
+                "本机没有配置真实模型（当前是占位模型），语义核验没有跑".to_string(),
+            )),
+            判别器情况::远程 => {
+                if self.允许发往远程()? {
+                    Ok(语义核验安排::判定(判别器))
+                } else {
+                    Ok(语义核验安排::跳过(
+                        "用户禁止把知识内容发往远程，语义核验已跳过".to_string(),
+                    ))
+                }
+            }
+            判别器情况::本地 => Ok(语义核验安排::判定(判别器)),
+        }
+    }
+
+    /// 允不允许把知识内容发往远程。
+    ///
+    /// **两个开关都要开**：一个是「允许远程调用」，一个是「允许发送知识片段」。
+    /// 少开一个都不发——L2 发的就是知识正文（`kernel.md` §11.2）。
+    fn 允许发往远程(&self) -> Result<bool, KnowledgeError> {
+        Ok(self.开关(CAPABILITY_PRIVACY, SWITCH_ALLOW_REMOTE_CALLS)?
+            && self.开关(CAPABILITY_PRIVACY, SWITCH_ALLOW_KNOWLEDGE_CHUNKS)?)
+    }
+
+    /// 读一个能力开关。
+    ///
+    /// **读不到就当关着**：读不到配置不等于用户同意了。
+    fn 开关(&self, 能力: &str, 键: &str) -> Result<bool, KnowledgeError> {
+        let Some(仓储) = self.settings else {
+            return Ok(false);
+        };
+        let 配置 = SettingsService::new(仓储).能力配置(能力, None)?;
+        Ok(配置.开关(键))
     }
 
     /// 列出知识条目。

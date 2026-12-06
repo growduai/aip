@@ -7,6 +7,7 @@ use vp_domain::knowledge::{
     verify, DeterministicChecks, KnowledgeChunk, KnowledgeItem, KnowledgeLifecycle,
     KnowledgeSource, LayerOutcome, SemanticOutcome, SemanticVerdict, Sensitivity,
     StructuralChecks, VerificationDecision, VerificationLayer, VerificationStatus, Verifier,
+    语义核验结论,
 };
 
 fn 全部通过() -> (DeterministicChecks, StructuralChecks) {
@@ -77,7 +78,7 @@ fn 核验通过的条目写入核验摘要并生效() {
     item.transition_to(KnowledgeLifecycle::Validating).unwrap();
 
     let (deterministic, structural) = 全部通过();
-    let outcome = verify(&deterministic, &structural, None, false);
+    let outcome = verify(&deterministic, &structural, 语义核验结论::未启用, false);
     item.apply_verification(&outcome).unwrap();
 
     assert_eq!(item.lifecycle, KnowledgeLifecycle::Active);
@@ -100,9 +101,10 @@ fn 语义核验跑过之后核验人是模型() {
     let outcome = verify(
         &deterministic,
         &structural,
-        Some(SemanticOutcome {
+        语义核验结论::判定(SemanticOutcome {
             verdict: SemanticVerdict::Consistent,
             confidence: Some(0.91),
+            reason: None,
         }),
         false,
     );
@@ -119,7 +121,7 @@ fn 不可溯源的条目被驳回并停在终态() {
 
     let (mut deterministic, structural) = 全部通过();
     deterministic.chunk_traceable = false;
-    let outcome = verify(&deterministic, &structural, None, false);
+    let outcome = verify(&deterministic, &structural, 语义核验结论::未启用, false);
     item.apply_verification(&outcome).unwrap();
 
     assert_eq!(item.lifecycle, KnowledgeLifecycle::Rejected);
@@ -134,7 +136,7 @@ fn 元数据不全的条目退回候选继续补全() {
 
     let (deterministic, mut structural) = 全部通过();
     structural.metadata_complete = false;
-    let outcome = verify(&deterministic, &structural, None, false);
+    let outcome = verify(&deterministic, &structural, 语义核验结论::未启用, false);
     item.apply_verification(&outcome).unwrap();
 
     assert_eq!(item.lifecycle, KnowledgeLifecycle::Candidate);
@@ -147,7 +149,7 @@ fn 待人工复核的条目停在核验中等待裁决() {
     item.transition_to(KnowledgeLifecycle::Validating).unwrap();
 
     let (deterministic, structural) = 全部通过();
-    let outcome = verify(&deterministic, &structural, None, true);
+    let outcome = verify(&deterministic, &structural, 语义核验结论::未启用, true);
     assert_eq!(outcome.decision, VerificationDecision::FlagForReview);
     item.apply_verification(&outcome).unwrap();
 
@@ -180,7 +182,7 @@ fn 核验后逐层明细跟着条目走() {
     item.transition_to(KnowledgeLifecycle::Validating).unwrap();
 
     let (deterministic, structural) = 全部通过();
-    let outcome = verify(&deterministic, &structural, None, false);
+    let outcome = verify(&deterministic, &structural, 语义核验结论::未启用, false);
     item.apply_verification(&outcome).unwrap();
 
     assert_eq!(item.verification_details.len(), 4, "四层各留一条明细");
@@ -205,7 +207,7 @@ fn 没跑过的层没有核验人() {
     item.transition_to(KnowledgeLifecycle::Validating).unwrap();
 
     let (deterministic, structural) = 全部通过();
-    let outcome = verify(&deterministic, &structural, None, false);
+    let outcome = verify(&deterministic, &structural, 语义核验结论::未启用, false);
     item.apply_verification(&outcome).unwrap();
 
     let l2 = item
@@ -225,7 +227,7 @@ fn 人工裁决把明细与摘要一起改掉() {
     item.transition_to(KnowledgeLifecycle::Validating).unwrap();
 
     let (deterministic, structural) = 全部通过();
-    let outcome = verify(&deterministic, &structural, None, true);
+    let outcome = verify(&deterministic, &structural, 语义核验结论::未启用, true);
     item.apply_verification(&outcome).unwrap();
     assert_eq!(
         item.verification_layers.as_deref(),
@@ -260,7 +262,7 @@ fn 人工驳回也把摘要改成不通过() {
     item.transition_to(KnowledgeLifecycle::Validating).unwrap();
 
     let (deterministic, structural) = 全部通过();
-    let outcome = verify(&deterministic, &structural, None, true);
+    let outcome = verify(&deterministic, &structural, 语义核验结论::未启用, true);
     item.apply_verification(&outcome).unwrap();
 
     item.record_human_review(false, None).unwrap();
@@ -282,7 +284,7 @@ fn 核验不通过时判据逐条结果写进明细() {
     let (deterministic, mut structural) = 全部通过();
     structural.metadata_complete = false;
     structural.validity_fields_present = false;
-    let outcome = verify(&deterministic, &structural, None, false);
+    let outcome = verify(&deterministic, &structural, 语义核验结论::未启用, false);
     item.apply_verification(&outcome).unwrap();
 
     let l1 = item
@@ -307,7 +309,7 @@ fn 高敏感条目默认要求人工裁决() {
     item.transition_to(KnowledgeLifecycle::Validating).unwrap();
 
     let (deterministic, structural) = 全部通过();
-    let outcome = verify(&deterministic, &structural, None, item.requires_human_review());
+    let outcome = verify(&deterministic, &structural, 语义核验结论::未启用, item.requires_human_review());
     assert_eq!(outcome.decision, VerificationDecision::FlagForReview);
 }
 
@@ -332,7 +334,7 @@ fn 条目可以原样序列化并还原() {
     let mut item = 条目();
     item.transition_to(KnowledgeLifecycle::Validating).unwrap();
     let (deterministic, structural) = 全部通过();
-    let outcome = verify(&deterministic, &structural, None, false);
+    let outcome = verify(&deterministic, &structural, 语义核验结论::未启用, false);
     item.apply_verification(&outcome).unwrap();
 
     let restored: KnowledgeItem = serde_json::from_str(&serde_json::to_string(&item).unwrap()).unwrap();

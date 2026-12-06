@@ -5,7 +5,7 @@
 
 use vp_domain::knowledge::{
     DeterministicChecks, KnowledgeLifecycle, LayerOutcome, SemanticOutcome, StructuralChecks,
-    VerificationDecision, VerificationLayer, VerificationStatus,
+    VerificationDecision, VerificationLayer, VerificationStatus, 语义核验结论,
 };
 
 fn 全部通过() -> (DeterministicChecks, StructuralChecks) {
@@ -76,7 +76,7 @@ fn 核验状态四种取值() {
 #[test]
 fn 核验通过时自动生效() {
     let (deterministic, structural) = 全部通过();
-    let outcome = vp_domain::knowledge::verify(&deterministic, &structural, None, false);
+    let outcome = vp_domain::knowledge::verify(&deterministic, &structural, 语义核验结论::未启用, false);
 
     assert_eq!(outcome.decision, VerificationDecision::Activate);
     assert_eq!(outcome.layers[0].layer, VerificationLayer::L0);
@@ -89,7 +89,7 @@ fn 确定性核验不通过直接驳回() {
     let (mut deterministic, structural) = 全部通过();
     deterministic.sha256_matches = false;
 
-    let outcome = vp_domain::knowledge::verify(&deterministic, &structural, None, false);
+    let outcome = vp_domain::knowledge::verify(&deterministic, &structural, 语义核验结论::未启用, false);
 
     assert_eq!(outcome.decision, VerificationDecision::Reject);
     assert_eq!(outcome.layers[0].outcome, LayerOutcome::Fail);
@@ -100,7 +100,7 @@ fn 结构核验不通过退回候选补元数据() {
     let (deterministic, mut structural) = 全部通过();
     structural.metadata_complete = false;
 
-    let outcome = vp_domain::knowledge::verify(&deterministic, &structural, None, false);
+    let outcome = vp_domain::knowledge::verify(&deterministic, &structural, 语义核验结论::未启用, false);
 
     assert_eq!(
         outcome.decision,
@@ -112,7 +112,7 @@ fn 结构核验不通过退回候选补元数据() {
 #[test]
 fn 语义核验默认关闭此时置信度为空() {
     let (deterministic, structural) = 全部通过();
-    let outcome = vp_domain::knowledge::verify(&deterministic, &structural, None, false);
+    let outcome = vp_domain::knowledge::verify(&deterministic, &structural, 语义核验结论::未启用, false);
 
     assert_eq!(outcome.layers[2].layer, VerificationLayer::L2);
     assert_eq!(outcome.layers[2].outcome, LayerOutcome::Skipped);
@@ -128,9 +128,10 @@ fn 语义核验通过才给出置信度() {
     let outcome = vp_domain::knowledge::verify(
         &deterministic,
         &structural,
-        Some(SemanticOutcome {
+        语义核验结论::判定(SemanticOutcome {
             verdict: vp_domain::knowledge::SemanticVerdict::Consistent,
             confidence: Some(0.93),
+            reason: None,
         }),
         false,
     );
@@ -146,9 +147,10 @@ fn 语义核验判为不一致转人工复核() {
     let outcome = vp_domain::knowledge::verify(
         &deterministic,
         &structural,
-        Some(SemanticOutcome {
+        语义核验结论::判定(SemanticOutcome {
             verdict: vp_domain::knowledge::SemanticVerdict::Inconsistent,
             confidence: None,
+            reason: None,
         }),
         false,
     );
@@ -166,9 +168,10 @@ fn 语义核验无升级权() {
     let outcome = vp_domain::knowledge::verify(
         &deterministic,
         &structural,
-        Some(SemanticOutcome {
+        语义核验结论::判定(SemanticOutcome {
             verdict: vp_domain::knowledge::SemanticVerdict::Consistent,
             confidence: Some(0.99),
+            reason: None,
         }),
         false,
     );
@@ -186,9 +189,10 @@ fn 语义核验只在前后两层通过后运行() {
     let outcome = vp_domain::knowledge::verify(
         &deterministic,
         &structural,
-        Some(SemanticOutcome {
+        语义核验结论::判定(SemanticOutcome {
             verdict: vp_domain::knowledge::SemanticVerdict::Consistent,
             confidence: Some(0.99),
+            reason: None,
         }),
         false,
     );
@@ -211,9 +215,10 @@ fn 高敏感条目必须人工裁决() {
     let outcome = vp_domain::knowledge::verify(
         &deterministic,
         &structural,
-        Some(SemanticOutcome {
+        语义核验结论::判定(SemanticOutcome {
             verdict: vp_domain::knowledge::SemanticVerdict::Consistent,
             confidence: Some(0.99),
+            reason: None,
         }),
         true,
     );

@@ -496,7 +496,7 @@ mod tests {
     use super::*;
     use crate::knowledge::verification::{
         verify, DeterministicChecks, SemanticOutcome, SemanticVerdict, StructuralChecks,
-        VerificationDecision,
+        VerificationDecision, 语义核验结论,
     };
 
     fn 条目() -> KnowledgeItem {
@@ -568,7 +568,7 @@ mod tests {
         let outcome = verify(
             &DeterministicChecks::all_passed(),
             &StructuralChecks::all_passed(),
-            None,
+            语义核验结论::未启用,
             false,
         );
         item.apply_verification(&outcome).unwrap();
@@ -587,7 +587,7 @@ mod tests {
 
         let mut deterministic = DeterministicChecks::all_passed();
         deterministic.sha256_matches = false;
-        let outcome = verify(&deterministic, &StructuralChecks::all_passed(), None, false);
+        let outcome = verify(&deterministic, &StructuralChecks::all_passed(), 语义核验结论::未启用, false);
         item.apply_verification(&outcome).unwrap();
 
         assert_eq!(item.lifecycle, KnowledgeLifecycle::Rejected);
@@ -602,7 +602,7 @@ mod tests {
 
         let mut structural = StructuralChecks::all_passed();
         structural.metadata_complete = false;
-        let outcome = verify(&DeterministicChecks::all_passed(), &structural, None, false);
+        let outcome = verify(&DeterministicChecks::all_passed(), &structural, 语义核验结论::未启用, false);
         item.apply_verification(&outcome).unwrap();
 
         assert_eq!(item.lifecycle, KnowledgeLifecycle::Candidate);
@@ -617,9 +617,10 @@ mod tests {
         let outcome = verify(
             &DeterministicChecks::all_passed(),
             &StructuralChecks::all_passed(),
-            Some(SemanticOutcome {
+            语义核验结论::判定(SemanticOutcome {
                 verdict: SemanticVerdict::Inconsistent,
                 confidence: None,
+            reason: None,
             }),
             false,
         );
@@ -651,7 +652,7 @@ mod tests {
         let outcome = verify(
             &DeterministicChecks::all_passed(),
             &StructuralChecks::all_passed(),
-            None,
+            语义核验结论::未启用,
             false,
         );
         assert!(matches!(

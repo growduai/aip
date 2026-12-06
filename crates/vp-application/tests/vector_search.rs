@@ -118,7 +118,7 @@ fn 向量那路能捞到关键词捞不到的片段() {
             valid_from: None,
             valid_until: None,
             needs_human: None,
-        });
+        }, None);
         // 没过核验也要能入库：这里只关心切片与向量。
         let _ = 结果;
     }
@@ -188,7 +188,7 @@ fn 建向量时切片存的是内容不是标题() {
         valid_from: None,
         valid_until: None,
         needs_human: None,
-    });
+    }, None);
 
     let 数量 = 服务.索引向量("v-people-growdu", "k-1").expect("建向量");
     assert_eq!(数量, 1, "一条切片一个向量");

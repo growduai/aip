@@ -6,13 +6,80 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+
 use common::{假知识仓储, 假检索仓储};
 use vp_domain::knowledge::{
-    KnowledgeLifecycle, Sensitivity, SemanticOutcome, SemanticVerdict, VerificationDecision,
-    VerificationStatus,
+    判别器情况, 语义判别请求, 语义判别器, 语义判别错误, 语义核验安排, KnowledgeLifecycle,
+    Sensitivity, SemanticOutcome, SemanticVerdict, VerificationDecision, VerificationStatus,
 };
 use vp_domain::ports::KnowledgeRepository;
 use vp_knowledge_runtime::{ImportRequest, KnowledgeError, KnowledgeRuntime};
+
+/// 假判别器：记下被问了几次、发了什么，回一个固定结论。
+///
+/// **要能看见「发了什么」**：L2 的隐私规则说只发当前条目与它的来源正文，
+/// 这条规则得有个能看见的地方（`kernel.md` §2.7.4 硬约束 3）。
+struct 假判别器 {
+    次数: AtomicUsize,
+    收到的: Mutex<Vec<语义判别请求>>,
+    结论: Result<SemanticOutcome, 语义判别错误>,
+}
+
+impl 假判别器 {
+    fn 一致(置信度: f64) -> Self {
+        Self {
+            次数: AtomicUsize::new(0),
+            收到的: Mutex::new(Vec::new()),
+            结论: Ok(SemanticOutcome {
+                verdict: SemanticVerdict::Consistent,
+                confidence: Some(置信度),
+                reason: Some("抽取结果与原文一致".to_string()),
+            }),
+        }
+    }
+
+    fn 不一致() -> Self {
+        Self {
+            次数: AtomicUsize::new(0),
+            收到的: Mutex::new(Vec::new()),
+            结论: Ok(SemanticOutcome {
+                verdict: SemanticVerdict::Inconsistent,
+                confidence: None,
+                reason: Some("抽取结果里多了一句原文没有的话".to_string()),
+            }),
+        }
+    }
+
+    fn 调不通() -> Self {
+        Self {
+            次数: AtomicUsize::new(0),
+            收到的: Mutex::new(Vec::new()),
+            结论: Err(语义判别错误::模型没成("连不上".to_string())),
+        }
+    }
+
+    fn 次数(&self) -> usize {
+        self.次数.load(Ordering::SeqCst)
+    }
+
+    fn 收到(&self) -> Vec<语义判别请求> {
+        self.收到的.lock().expect("锁").clone()
+    }
+}
+
+impl 语义判别器 for 假判别器 {
+    fn 情况(&self) -> 判别器情况 {
+        判别器情况::本地
+    }
+
+    fn 判别(&self, 请求: &语义判别请求) -> Result<SemanticOutcome, 语义判别错误> {
+        self.次数.fetch_add(1, Ordering::SeqCst);
+        self.收到的.lock().expect("锁").push(请求.clone());
+        self.结论.clone()
+    }
+}
 
 fn 请求() -> ImportRequest {
     ImportRequest {
@@ -158,18 +225,13 @@ fn 语义核验默认关闭不产生置信度() {
 }
 
 #[test]
-fn 传入语义结果后按结论处置() {
+fn 语义判为不一致按结论处置() {
     let (仓储, 检索) = 装配();
     let 运行时 = KnowledgeRuntime::new(&仓储, &检索);
+    let 判别器 = 假判别器::不一致();
 
     let outcome = 运行时
-        .import_with_semantic(
-            请求(),
-            Some(SemanticOutcome {
-                verdict: SemanticVerdict::Inconsistent,
-                confidence: None,
-            }),
-        )
+        .import_with_semantic(请求(), 语义核验安排::判定(&判别器))
         .expect("导入不应当报错");
 
     assert_eq!(
@@ -178,26 +240,131 @@ fn 传入语义结果后按结论处置() {
         "语义判为不一致应当转人工"
     );
     assert_eq!(outcome.verification.confidence, None);
+    assert_eq!(判别器.次数(), 1, "L0、L1 都过了，应当问模型一次");
 }
 
 #[test]
 fn 语义判为一致也只记置信度不越权生效() {
     let (仓储, 检索) = 装配();
     let 运行时 = KnowledgeRuntime::new(&仓储, &检索);
+    let 判别器 = 假判别器::一致(0.9);
 
     let outcome = 运行时
-        .import_with_semantic(
-            请求(),
-            Some(SemanticOutcome {
-                verdict: SemanticVerdict::Consistent,
-                confidence: Some(0.9),
-            }),
-        )
+        .import_with_semantic(请求(), 语义核验安排::判定(&判别器))
         .expect("导入不应当报错");
 
     assert_eq!(outcome.verification.decision, VerificationDecision::Activate);
     assert_eq!(outcome.verification.confidence, Some(0.9));
     assert_eq!(outcome.item.verifier, Some(vp_domain::knowledge::Verifier::Model));
+}
+
+#[test]
+fn 语义判为一致也把模型给的理由记下来() {
+    let (仓储, 检索) = 装配();
+    let 运行时 = KnowledgeRuntime::new(&仓储, &检索);
+    let 判别器 = 假判别器::一致(0.9);
+
+    let outcome = 运行时
+        .import_with_semantic(请求(), 语义核验安排::判定(&判别器))
+        .expect("导入不应当报错");
+
+    let l2 = &outcome.verification.layers[2];
+    let 说明 = l2.note.as_deref().expect("L2 应当有说明");
+    assert!(
+        说明.contains("抽取结果与原文一致"),
+        "模型给的理由要跟着结论一起记：{说明}"
+    );
+}
+
+#[test]
+fn 只把当前条目与它的来源正文发给判别器() {
+    let (仓储, 检索) = 装配();
+    let 运行时 = KnowledgeRuntime::new(&仓储, &检索);
+    let 判别器 = 假判别器::一致(0.9);
+    let mut request = 请求();
+    request.content = "第一行\n\n\n第二行".into();
+
+    运行时
+        .import_with_semantic(request, 语义核验安排::判定(&判别器))
+        .expect("导入不应当报错");
+
+    let 收到 = 判别器.收到();
+    assert_eq!(收到.len(), 1, "一次导入问一次");
+    let 请求 = &收到[0];
+    assert_eq!(请求.来源正文, "第一行\n\n\n第二行", "来源正文是原文");
+    assert_eq!(请求.条目正文, "第一行\n\n第二行", "条目正文是清洗之后的样子");
+    assert!(
+        !请求.条目正文.contains("第二行\n\n第二行"),
+        "只发这一条，不发整个知识库"
+    );
+}
+
+#[test]
+fn l1没过不调模型() {
+    let (仓储, 检索) = 装配();
+    let 运行时 = KnowledgeRuntime::new(&仓储, &检索);
+    运行时.import(请求()).expect("第一次导入应当成功");
+
+    // 同一份资料再导一次：L1 判重复，不通过。
+    let 判别器 = 假判别器::一致(0.9);
+    let mut 重复 = 请求();
+    重复.knowledge_id = Some("k-2".into());
+    let outcome = 运行时
+        .import_with_semantic(重复, 语义核验安排::判定(&判别器))
+        .expect("第二次导入不应当报错");
+
+    assert_eq!(
+        outcome.verification.decision,
+        VerificationDecision::ReturnToCandidate
+    );
+    assert_eq!(
+        判别器.次数(),
+        0,
+        "L1 没通过就不该花那次模型调用（`kernel.md` §2.7.4 硬约束 2）"
+    );
+}
+
+#[test]
+fn 模型这一趟没成不算通过转人工() {
+    let (仓储, 检索) = 装配();
+    let 运行时 = KnowledgeRuntime::new(&仓储, &检索);
+    let 判别器 = 假判别器::调不通();
+
+    let outcome = 运行时
+        .import_with_semantic(请求(), 语义核验安排::判定(&判别器))
+        .expect("导入不应当报错");
+
+    assert_eq!(
+        outcome.verification.decision,
+        VerificationDecision::FlagForReview,
+        "用户要求了语义核验却没跑成，不能悄悄放行"
+    );
+    let l2 = &outcome.verification.layers[2];
+    assert_eq!(l2.outcome, vp_domain::knowledge::LayerOutcome::Pending);
+    let 说明 = l2.note.as_deref().expect("L2 应当有说明");
+    assert!(说明.contains("没跑成"), "要说清是这一趟没跑成：{说明}");
+}
+
+#[test]
+fn 跳过时把原因记下来不假装跑过() {
+    let (仓储, 检索) = 装配();
+    let 运行时 = KnowledgeRuntime::new(&仓储, &检索);
+
+    let outcome = 运行时
+        .import_with_semantic(
+            请求(),
+            语义核验安排::跳过("用户禁止把知识内容发往远程".to_string()),
+        )
+        .expect("导入不应当报错");
+
+    let l2 = &outcome.verification.layers[2];
+    assert_eq!(l2.outcome, vp_domain::knowledge::LayerOutcome::Skipped);
+    let 说明 = l2.note.as_deref().expect("L2 应当有说明");
+    assert!(
+        说明.contains("用户禁止把知识内容发往远程"),
+        "为什么没跑要说给用户看：{说明}"
+    );
+    assert_eq!(outcome.verification.confidence, None);
 }
 
 #[test]

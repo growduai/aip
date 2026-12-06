@@ -1259,6 +1259,233 @@ class 核验明细落库(守卫夹具):
         self.assertTrue(报告.failures, "手册不讲「没核过」，守卫必须报红")
 
 
+class 语义核验路径(守卫夹具):
+    """第 91 组判据：L2 语义核验这条路要真的跑得起来。
+
+    这一组横跨规范、领域、运行时、应用层、壳与界面——
+    任一段没落地，L2 就只是一句「可选」。
+
+    **判据能反向验红才算数**：下面每一条都往真仓库里注入一个缺陷，
+    看守卫报不报红。改回去那一条（真仓库原样）又必须绿。
+    """
+
+    需要文件 = [
+        "kernel.md",
+        "ui.md",
+        "crates/vp-domain/src/knowledge/semantic.rs",
+        "crates/vp-knowledge-runtime/src/runtime.rs",
+        "crates/vp-provider/src/nature.rs",
+        "crates/vp-application/src/services/knowledge_judge.rs",
+        "crates/vp-application/src/services/knowledge.rs",
+        "crates/vp-application/src/commands/knowledge.rs",
+        "apps/desktop/src-tauri/src/lib.rs",
+        "apps/desktop/src-tauri/src/knowledge.rs",
+        "apps/desktop/src/services/knowledge.ts",
+        "apps/desktop/src/pages/knowledge/KnowledgePage.tsx",
+    ]
+
+    def 造真仓库(self) -> None:
+        """拿真仓库当夹具：复制这一组判据要读的那些文件。"""
+        for 相对 in self.需要文件:
+            源 = 仓库根 / 相对
+            目标 = self.根 / 相对
+            目标.parent.mkdir(parents=True, exist_ok=True)
+            目标.write_text(源.read_text(encoding="utf-8"), encoding="utf-8")
+
+    def 改文件(self, 相对: str, 原文: str, 替换: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(原文, 内容, f"夹具没对上：{相对} 里找不到 {原文!r}")
+        路径.write_text(内容.replace(原文, 替换, 1), encoding="utf-8")
+
+    def 改全部(self, 相对: str, 原文: str, 替换: str) -> None:
+        """把所有出现都换掉。
+
+        **为什么不能只换第一次**：同一个字段在两个 DTO 里各有一份，
+        只换首次出现时，后面的还在，判据照样绿。注入缺陷要真注入。
+        """
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(原文, 内容, f"夹具没对上：{相对} 里找不到 {原文!r}")
+        路径.write_text(内容.replace(原文, 替换), encoding="utf-8")
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_semantic_verification_contract")
+
+    def test_真仓库跑这一组必须绿(self) -> None:
+        self.造真仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"这一组判据在本仓上必须全绿：{输出}")
+
+    def test_规范不再说L2怎么跑会红(self) -> None:
+        self.造真仓库()
+        self.改文件("kernel.md", "**L2 怎么跑起来：**", "**L2 的事以后再说：**")
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范不写 L2 怎么跑，守卫必须报红")
+
+    def test_规范不再说跳过与未启用是两回事会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "kernel.md",
+            "**「跳过」与「未启用」不是一回事。**",
+            "**「跳过」就是「未启用」。**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范把跳过说成未启用，守卫必须报红")
+
+    def test_规范不再说模型没跑成不算通过会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "kernel.md",
+            "**模型这一趟没成，不等于通过。**",
+            "**模型这一趟没成，也算通过。**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范说没跑成也算通过，守卫必须报红")
+
+    def test_领域没有判别器端口会红(self) -> None:
+        self.造真仓库()
+        (self.根 / "crates/vp-domain/src/knowledge/semantic.rs").unlink()
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "领域层没有端口，守卫必须报红")
+
+    def test_判别请求多带了别的东西会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-domain/src/knowledge/semantic.rs",
+            "    pub 来源正文: String,",
+            "    pub 来源正文: String,\n    pub 整个知识库: String,",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "判别请求多带了一样东西，守卫必须报红")
+
+    def test_运行时不调判别器会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-knowledge-runtime/src/runtime.rs",
+            "判别器.判别(&请求)",
+            "/* 不调了 */",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "运行时不调判别器，守卫必须报红")
+
+    def test_运行时只在注释里写调判别器会红(self) -> None:
+        """注释里写一句「以前在这儿调过」骗不过判据。"""
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-knowledge-runtime/src/runtime.rs",
+            "                    Ok(结论) => 语义核验结论::判定(结论),",
+            "                    Ok(结论) => 语义核验结论::判定(结论), // 判别器.判别(&请求)",
+        )
+        self.改文件(
+            "crates/vp-knowledge-runtime/src/runtime.rs",
+            "                match 判别器.判别(&请求) {",
+            "                match 假装调一下() {",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "判别器只在注释里出现，守卫必须报红")
+
+    def test_去掉L0L1那道闸会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-knowledge-runtime/src/runtime.rs",
+            "if !deterministic.全部通过() || !structural.全部通过() {",
+            "if false {",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "L2 不再等 L0、L1，守卫必须报红")
+
+    def test_不读L2开关会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-application/src/services/knowledge.rs",
+            "None => self.开关(CAPABILITY_KNOWLEDGE_VERIFICATION, SWITCH_L2_SEMANTIC)?,",
+            "None => false,",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "没人读 L2 开关，守卫必须报红")
+
+    def test_少读一个隐私开关会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-application/src/services/knowledge.rs",
+            "&& self.开关(CAPABILITY_PRIVACY, SWITCH_ALLOW_KNOWLEDGE_CHUNKS)?)",
+            "&& self.开关(CAPABILITY_PRIVACY, SWITCH_ALLOW_REMOTE_CALLS)?)",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "少读一个隐私开关，守卫必须报红")
+
+    def test_占位模型不当核验依据会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-application/src/services/knowledge.rs",
+            "判别器情况::占位 => Ok(语义核验安排::跳过(",
+            "判别器情况::占位 => Ok(语义核验安排::判定(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "占位模型被当成核验依据，守卫必须报红")
+
+    def test_壳不挂判别器会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src-tauri/src/knowledge.rs",
+            "    .with_semantic_judge(&*state.judge)\n",
+            "",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "壳不挂判别器，守卫必须报红")
+
+    def test_壳不挂配置仓储会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src-tauri/src/knowledge.rs",
+            "    .with_settings(&*仓储.settings)\n",
+            "",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "壳不挂配置仓储，开关没人读，守卫必须报红")
+
+    def test_命令DTO少字段会红(self) -> None:
+        self.造真仓库()
+        self.改全部(
+            "crates/vp-application/src/commands/knowledge.rs",
+            "    pub enable_semantic_verification: Option<bool>,",
+            "    pub enable_semantic_verification: Option<String>,",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "DTO 字段类型不对，守卫必须报红")
+
+    def test_界面没有勾选项会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src/pages/knowledge/KnowledgePage.tsx",
+            "本次导入启用语义核验",
+            "本次导入",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "界面没有勾选项，守卫必须报红")
+
+    def test_界面不把选择传给后端会红(self) -> None:
+        self.造真仓库()
+        self.改全部(
+            "apps/desktop/src/pages/knowledge/KnowledgePage.tsx",
+            "enable_semantic_verification: 语义核验 ?? null",
+            "enable_semantic_verification: null",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "界面不把这一批的选择传给后端，守卫必须报红")
+
+    def test_勾选框不跟全局开关会红(self) -> None:
+        self.造真仓库()
+        self.改全部(
+            "apps/desktop/src/pages/knowledge/KnowledgePage.tsx",
+            "getCapabilityConfig",
+            "listCapabilityConfigs",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "勾选框不跟全局开关走，守卫必须报红")
+
+
 class 元测试(unittest.TestCase):
     """最后一道：守卫在本仓上必须真的绿。
 

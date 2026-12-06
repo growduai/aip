@@ -121,7 +121,7 @@ fn 导入三条(服务: &KnowledgeService<'_>) {
             valid_from: None,
             valid_until: None,
             needs_human: None,
-        });
+        }, None);
     }
 }
 

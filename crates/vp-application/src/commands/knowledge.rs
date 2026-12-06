@@ -13,8 +13,10 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use vp_domain::knowledge::{KnowledgeItem, SearchHit, Sensitivity, VerificationOutcome};
-use vp_domain::ports::{EmbeddingRepository, KnowledgeRepository, KnowledgeSearchRepository};
+use vp_domain::knowledge::{KnowledgeItem, SearchHit, Sensitivity, VerificationOutcome, 语义判别器};
+use vp_domain::ports::{
+    EmbeddingRepository, KnowledgeRepository, KnowledgeSearchRepository, SettingsRepository,
+};
 use vp_knowledge_runtime::parser::DocumentFormat;
 use vp_knowledge_runtime::ImportRequest;
 use vp_provider::embedding::EmbeddingAdapter;
@@ -72,6 +74,12 @@ pub struct ImportKnowledgeRequest {
     /// 显式要求人工复核。
     #[serde(default)]
     pub needs_human: Option<bool>,
+    /// 本次导入要不要做语义核验（L2）。
+    ///
+    /// **`None` 是「跟随全局默认」**：全局开关关着就这次也不做
+    /// （`ui.md` §4.8 的单独勾选项与全局开关解耦）。
+    #[serde(default)]
+    pub enable_semantic_verification: Option<bool>,
 }
 
 /// 导入结果：条目、切片与核验结论。
@@ -118,6 +126,9 @@ pub struct ImportKnowledgeFileRequest {
     /// 显式要求人工复核。
     #[serde(default)]
     pub needs_human: Option<bool>,
+    /// 本次导入要不要做语义核验（L2）。`None` 是「跟随全局默认」。
+    #[serde(default)]
+    pub enable_semantic_verification: Option<bool>,
 }
 
 /// 文件导入结果。
@@ -156,6 +167,10 @@ pub struct 知识命令<'a> {
     资产目录: PathBuf,
     /// 事件发布口：导入与重建索引都是长活，界面上得看得见它走到哪儿了。
     events: Option<&'a dyn 事件发布器>,
+    /// 语义判别器。没挂上就没有 L2（`kernel.md` §2.7.4）。
+    judge: Option<&'a dyn 语义判别器>,
+    /// 能力配置仓储：读 L2 开关与隐私开关。
+    settings: Option<&'a dyn SettingsRepository>,
 }
 
 impl<'a> 知识命令<'a> {
@@ -175,7 +190,23 @@ impl<'a> 知识命令<'a> {
             person_id: person_id.to_string(),
             资产目录,
             events: None,
+            judge: None,
+            settings: None,
         }
+    }
+
+    /// 挂上语义判别器：L2 由此才有得跑。
+    ///
+    /// **挂上不等于启用**：还要看开关与用户这次的勾选。
+    pub fn with_semantic_judge(mut self, judge: &'a dyn 语义判别器) -> Self {
+        self.judge = Some(judge);
+        self
+    }
+
+    /// 挂上能力配置仓储：读 L2 开关与隐私开关。
+    pub fn with_settings(mut self, settings: &'a dyn SettingsRepository) -> Self {
+        self.settings = Some(settings);
+        self
     }
 
     /// 挂上事件发布口。
@@ -220,6 +251,12 @@ impl<'a> 知识命令<'a> {
         if let Some(重排) = self.rerank {
             服务 = 服务.with_rerank(重排);
         }
+        if let Some(判别器) = self.judge {
+            服务 = 服务.with_semantic_judge(判别器);
+        }
+        if let Some(配置) = self.settings {
+            服务 = 服务.with_settings(配置);
+        }
         服务
     }
 
@@ -250,7 +287,7 @@ impl<'a> 知识命令<'a> {
             valid_from: request.valid_from,
             valid_until: request.valid_until,
             needs_human: request.needs_human,
-        })?;
+        }, request.enable_semantic_verification)?;
 
         // 顺带把向量建上：建不上不算导入失败，但要把原因说清楚。
         let vector_warning = service
@@ -306,6 +343,7 @@ impl<'a> 知识命令<'a> {
             valid_from: request.valid_from,
             valid_until: request.valid_until,
             needs_human: request.needs_human,
+            启用语义核验: request.enable_semantic_verification,
         })?;
 
         // 顺带把向量建上：建不上不算导入失败，但要把原因说清楚。

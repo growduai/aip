@@ -123,6 +123,14 @@ export interface ImportKnowledgeRequest {
   valid_from?: string | null;
   valid_until?: string | null;
   needs_human?: boolean | null;
+  /**
+   * 本次导入要不要做语义核验（L2）。
+   *
+   * **`null` 是「跟随全局默认」**：设置里的开关关着就这次也不做。
+   * 勾选框默认跟着全局走，用户改了才是这一批的显式选择
+   * （`ui.md` §4.8）。
+   */
+  enable_semantic_verification?: boolean | null;
 }
 
 /** 文件导入请求。 */
@@ -138,6 +146,8 @@ export interface ImportKnowledgeFileRequest {
   valid_from?: string | null;
   valid_until?: string | null;
   needs_human?: boolean | null;
+  /** 本次导入要不要做语义核验（L2）。`null` 是「跟随全局默认」。 */
+  enable_semantic_verification?: boolean | null;
 }
 
 /** 文件导入结果。 */

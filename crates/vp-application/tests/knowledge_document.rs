@@ -49,6 +49,7 @@ fn 文档请求(文件名: &str, 内容: &[u8]) -> DocumentImportRequest {
         valid_from: None,
         valid_until: None,
         needs_human: None,
+        启用语义核验: None,
     }
 }
 

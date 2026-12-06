@@ -6,12 +6,15 @@
 //! 运行时只依赖 `vp_domain::ports` 里的仓储接口，不接触具体存储实现
 //! （`kernel.md` §8.1 约束 3）。语义核验（L2）默认关闭：核验属于后台批量处理，
 //! 默认开启会在用户不知情时把本地资料发往远程（`kernel.md` §2.7.4）。
+//!
+//! **运行时自己不认模型供应方**：L2 由调用方注入的「语义判别器」执行，
+//! 运行时只在 L0、L1 都通过之后才调它（`kernel.md` §2.7.4 硬约束 2）。
 
 use chrono::{DateTime, Utc};
 use vp_domain::knowledge::{
-    verify, KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeItemError, KnowledgeLifecycle,
-    KnowledgeSource, KnowledgeTransitionError, SearchHit, SearchQuery, SemanticOutcome,
-    Sensitivity, VerificationOutcome,
+    verify, DeterministicChecks, KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeItemError,
+    KnowledgeLifecycle, KnowledgeSource, KnowledgeTransitionError, SearchHit, SearchQuery,
+    Sensitivity, StructuralChecks, VerificationOutcome, 语义判别请求, 语义核验安排, 语义核验结论,
 };
 use vp_domain::ports::{KnowledgeRepository, KnowledgeSearchRepository, RepositoryError};
 
@@ -110,18 +113,19 @@ impl<'a> KnowledgeRuntime<'a> {
     ///
     /// 语义核验（L2）默认不启用。
     pub fn import(&self, request: ImportRequest) -> Result<ImportOutcome, KnowledgeError> {
-        self.import_inner(request, None)
+        self.import_inner(request, 语义核验安排::未启用)
     }
 
-    /// 导入一份资料，并带上外部给出的语义核验结论。
+    /// 导入一份资料，语义核验按 `安排` 走。
     ///
-    /// 结论由调用方提供：运行时自己不发模型请求，本地资料不外传。
-    pub fn import_with_semantic(
+    /// **判别器由调用方给**：运行时自己不认模型供应方，
+    /// 只在 L0、L1 都通过之后调它一次（`kernel.md` §2.7.4 硬约束 2）。
+    pub fn import_with_semantic<'b>(
         &self,
         request: ImportRequest,
-        semantic: Option<SemanticOutcome>,
+        安排: 语义核验安排<'b>,
     ) -> Result<ImportOutcome, KnowledgeError> {
-        self.import_inner(request, semantic)
+        self.import_inner(request, 安排)
     }
 
     /// 检索知识。
@@ -144,10 +148,10 @@ impl<'a> KnowledgeRuntime<'a> {
     }
 
     /// 导入的主流程。
-    fn import_inner(
+    fn import_inner<'b>(
         &self,
         request: ImportRequest,
-        semantic: Option<SemanticOutcome>,
+        安排: 语义核验安排<'b>,
     ) -> Result<ImportOutcome, KnowledgeError> {
         // 1. 清洗。
         let cleaned = clean_text(&request.content);
@@ -206,7 +210,12 @@ impl<'a> KnowledgeRuntime<'a> {
         let structural = structural_checks(&item, &existing);
         let needs_human = request.needs_human.unwrap_or(false) || item.requires_human_review();
 
-        let verification = verify(&deterministic, &structural, semantic, needs_human);
+        let verification = verify(
+            &deterministic,
+            &structural,
+            self.判语义(&deterministic, &structural, &cleaned, &request.content, 安排),
+            needs_human,
+        );
         item.apply_verification(&verification)?;
         self.repo.save_item(&item)?;
 
@@ -218,6 +227,41 @@ impl<'a> KnowledgeRuntime<'a> {
             chunks,
             verification,
         })
+    }
+
+    /// 语义核验（L2）：判一次「抽取出来的正文忠实于来源正文吗」。
+    ///
+    /// **L0 或 L1 没通过就不调模型**（`kernel.md` §2.7.4 硬约束 2）：
+    /// 不可溯源的内容不值得花那次模型调用。
+    fn 判语义<'b>(
+        &self,
+        deterministic: &DeterministicChecks,
+        structural: &StructuralChecks,
+        条目正文: &str,
+        来源正文: &str,
+        安排: 语义核验安排<'b>,
+    ) -> 语义核验结论 {
+        match 安排 {
+            语义核验安排::未启用 => 语义核验结论::未启用,
+            语义核验安排::跳过(原因) => 语义核验结论::跳过(原因),
+            语义核验安排::判定(判别器) => {
+                if !deterministic.全部通过() || !structural.全部通过() {
+                    // 这一层写什么由 verify() 提前返回时决定（"L0 未通过，不运行语义核验"）。
+                    // 这里只是不去调模型。
+                    return 语义核验结论::跳过("L0 或 L1 未通过，不运行语义核验".to_string());
+                }
+
+                let 请求 = 语义判别请求 {
+                    条目正文: 条目正文.to_string(),
+                    来源正文: 来源正文.to_string(),
+                };
+                match 判别器.判别(&请求) {
+                    Ok(结论) => 语义核验结论::判定(结论),
+                    // 这一趟没成不算通过：条目转人工复核（`kernel.md` §2.7.4 硬约束 1）。
+                    Err(错) => 语义核验结论::没跑成(错.to_string()),
+                }
+            }
+        }
     }
 }
 

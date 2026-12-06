@@ -8,6 +8,7 @@ pub mod filter;
 pub mod item;
 pub mod lifecycle;
 pub mod search;
+pub mod semantic;
 pub mod snapshot;
 pub mod verification;
 
@@ -19,10 +20,13 @@ pub use item::{
 };
 pub use lifecycle::{KnowledgeLifecycle, KnowledgeLifecycleParseError};
 pub use search::{SearchHit, SearchQuery, DEFAULT_SEARCH_LIMIT};
+pub use semantic::{
+    判别器情况, 语义判别请求, 语义判别器, 语义判别错误, 语义核验安排,
+};
 pub use snapshot::{KnowledgeSnapshot, KnowledgeSnapshotError};
 pub use verification::{
     summary_of, verify, DeterministicChecks, LayerOutcome, SemanticOutcome, SemanticVerdict,
     StructuralChecks, VerificationDecision, VerificationLayer, VerificationOutcome,
     VerificationRecord, VerificationStatus, VerificationStatusParseError, Verifier,
-    VerifierParseError,
+    VerifierParseError, 语义核验结论,
 };

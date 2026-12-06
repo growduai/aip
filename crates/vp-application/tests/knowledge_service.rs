@@ -62,7 +62,7 @@ fn 导入后条目生效并能检索到() {
     let search = SqliteKnowledgeSearchRepository::new(&conn);
     let service = KnowledgeService::new(&knowledge, &search);
 
-    let outcome = service.import(请求()).expect("导入应当成功");
+    let outcome = service.import(请求(), None).expect("导入应当成功");
     assert_eq!(outcome.item.lifecycle, KnowledgeLifecycle::Active);
     assert_eq!(outcome.item.verification_status, VerificationStatus::Passed);
 
@@ -81,7 +81,7 @@ fn 可以按核验状态列出条目() {
     let search = SqliteKnowledgeSearchRepository::new(&conn);
     let service = KnowledgeService::new(&knowledge, &search);
 
-    service.import(请求()).expect("导入应当成功");
+    service.import(请求(), None).expect("导入应当成功");
 
     let filter = KnowledgeFilter::new().with_verification_status(VerificationStatus::Passed);
     let items = service
@@ -104,7 +104,7 @@ fn 删除条目后检索不到() {
     let search = SqliteKnowledgeSearchRepository::new(&conn);
     let service = KnowledgeService::new(&knowledge, &search);
 
-    service.import(请求()).expect("导入应当成功");
+    service.import(请求(), None).expect("导入应当成功");
     service.remove("k-1").expect("删除应当成功");
 
     let hits = service
@@ -120,7 +120,7 @@ fn 重建索引之后仍然检索得到() {
     let search = SqliteKnowledgeSearchRepository::new(&conn);
     let service = KnowledgeService::new(&knowledge, &search);
 
-    service.import(请求()).expect("导入应当成功");
+    service.import(请求(), None).expect("导入应当成功");
     service.reindex("v-people-growdu").expect("重建索引应当成功");
 
     let hits = service
@@ -151,7 +151,7 @@ fn 人工裁决让待复核条目生效() {
 
     let mut request = 请求();
     request.needs_human = Some(true);
-    let outcome = service.import(request).expect("导入应当成功");
+    let outcome = service.import(request, None).expect("导入应当成功");
     assert_eq!(outcome.item.lifecycle, KnowledgeLifecycle::Validating);
     assert_eq!(outcome.item.verification_status, VerificationStatus::Flagged);
 
@@ -173,7 +173,7 @@ fn 人工裁决不通过则条目驳回() {
 
     let mut request = 请求();
     request.needs_human = Some(true);
-    let outcome = service.import(request).expect("导入应当成功");
+    let outcome = service.import(request, None).expect("导入应当成功");
 
     let reviewed = service
         .human_review(&outcome.item.knowledge_id, false, "editor-1")
@@ -194,7 +194,7 @@ fn 裁决要落库并且摘要跟着改() {
 
     let mut request = 请求();
     request.needs_human = Some(true);
-    let outcome = service.import(request).expect("导入应当成功");
+    let outcome = service.import(request, None).expect("导入应当成功");
 
     service
         .human_review(&outcome.item.knowledge_id, true, "editor-1")

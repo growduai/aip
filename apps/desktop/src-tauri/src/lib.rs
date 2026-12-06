@@ -129,6 +129,13 @@ pub struct AppState {
     /// **是 `Arc` 不是 `Box`**：创作的后台线程要自己一份
     /// （`ModelAdapter: Send + Sync`，`Arc` 也就 `Send + Sync`）。
     pub text_provider: Arc<dyn ModelAdapter>,
+    /// 语义判别器：L2 语义核验由此才有得跑。
+    ///
+    /// **跟文本供应方同一个模型**：判别是模型活儿，
+    /// 换模型时两处一起换（`kernel.md` §2.7.4）。
+    ///
+    /// **挂上不等于启用**：还要看设置里的开关与用户这次的勾选。
+    pub judge: Box<dyn vp_domain::knowledge::语义判别器>,
     /// 重排器：把召回的候选重新排一遍。
     ///
     /// **默认没有**：重排要调模型，每次检索多一次调用。
@@ -222,6 +229,12 @@ impl AppState {
         // 它不进内置工具目录——技能的工作流引用它会被早失败拦下。
         executor::种下发布通道(&tools).map_err(StorageError::InvalidData)?;
 
+        // 文本供应方与语义判别器用同一个模型：判别是模型活儿。
+        let text_provider = Arc::from(provider::选文本供应方从(&settings, &环境, &凭据));
+        let judge = Box::new(
+            vp_application::services::knowledge_judge::模型语义判别器::new(Arc::clone(&text_provider)),
+        );
+
         Ok(Self {
             instance,
             instance_lock,
@@ -244,7 +257,8 @@ impl AppState {
             approvals: Mutex::new(OwnedApprovalRepository::open(&db_path)?),
             releases: Mutex::new(OwnedReleaseRepository::open(&db_path)?),
             provider: MockProvider::new(),
-            text_provider: Arc::from(provider::选文本供应方从(&settings, &环境, &凭据)),
+            text_provider,
+            judge,
             embedding: provider::选嵌入模型(&环境, &凭据),
             rerank: provider::选重排器(&settings, &环境, &凭据),
             assets_dir: 产物目录(root),

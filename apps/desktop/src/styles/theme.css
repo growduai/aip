@@ -754,6 +754,14 @@ body {
   font-size: var(--size-body);
 }
 
+/* 本次导入启用语义核验的勾选项（`ui.md` §4.8）。 */
+.knowledge-import-semantic {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 /* 重新处理：全量重建索引与向量。 */
 .knowledge-reindex {
   margin-top: 16px;

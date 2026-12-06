@@ -193,6 +193,70 @@ def 取trait块(text: str, 名字: str) -> str:
     return text[起点 : 终点 + 2] if 终点 > 起点 else ""
 
 
+def 去掉注释(行: str) -> str:
+    """剥掉一行里的注释：行尾 `//` 与行内 `/* */`。
+
+    **为什么要认真剥**：判据最怕被注释骗过。
+    「match 假装调一下() { // 判别器.判别(&请求)」这种行尾注释，
+    只跳过整行注释是拦不住的。
+
+    **字符串里的 `//` 不算注释**：`file:///notes` 这种路径到处都有，
+    把它当注释剥掉，后面的代码就凭空消失了。
+    所以先扫一遍引号状态。
+    """
+    输出: list[str] = []
+    在字符串 = False
+    转义 = False
+    序 = 0
+    while 序 < len(行):
+        字 = 行[序]
+        if 转义:
+            输出.append(字)
+            转义 = False
+            序 += 1
+            continue
+        if 字 == "\\":
+            输出.append(字)
+            转义 = True
+            序 += 1
+            continue
+        if 字 == '"':
+            在字符串 = not 在字符串
+            输出.append(字)
+            序 += 1
+            continue
+        if not 在字符串:
+            if 行[序 : 序 + 2] == "//":
+                break
+            if 行[序 : 序 + 2] == "/*":
+                止 = 行.find("*/", 序 + 2)
+                if 止 < 0:
+                    break
+                输出.append(" ")
+                序 = 止 + 2
+                continue
+        输出.append(字)
+        序 += 1
+    return "".join(输出)
+
+
+def 块里有代码(块: str, 片段: str) -> bool:
+    """截出来的块里有没有「真的在代码里」的片段。
+
+    **注释不算**：整行注释与行尾注释都不算。
+    取函数块把整段函数体都截了回来，函数体里的一句注释
+    照样会被 `片段 in 块` 命中——判据被注释骗过就等于没有判据
+    （`AGENTS.md` §5.2 记的坑）。
+    """
+    for 行 in 块.splitlines():
+        条 = 去掉注释(行).strip()
+        if not 条 or 条.startswith("*"):
+            continue
+        if 片段 in 条:
+            return True
+    return False
+
+
 # ---------------------------------------------------------------- 自洽性
 
 def check_self_consistency(files: dict[str, str], rep: Report) -> None:
@@ -4310,6 +4374,7 @@ def main() -> int:
         check_persona_asset_version_contract(root, files, rep)
         check_markdown_body_contract(root, files, rep)
         check_verification_detail_contract(root, files, rep)
+        check_semantic_verification_contract(root, files, rep)
         check_no_conflict_markers(root, rep)
         check_guard_has_own_tests(root, rep)
         check_guard_tests_run_in_ci(root, rep)
@@ -7968,6 +8033,316 @@ def check_verification_detail_contract(root: Path, files: dict[str, str], rep: R
         )
     else:
         rep.check(False, "代码: 存在 apps/desktop/src/services/knowledge.ts")
+
+
+def check_semantic_verification_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """L2 语义核验要真跑得起来，不是文档里的一句设想。
+
+    依据 `kernel.md` §2.7.4、`ui.md` §4.4.3 与 §4.8。
+
+    这一项以前是「规范写了，实现没做」：`kernel.md` 早写着
+    「L2 只在 L0、L1 均通过后运行」「只发送当前条目与其原文」，
+    可整条链路上没有一处构造过 `SemanticOutcome`——
+    端口没有、调用点没有、开关没读、界面也没给勾选项。
+    规范里的一句「可选」，在代码里等于「没有」。
+
+    判据分六段看：规范说了什么、领域层有没有端口、运行时有没有调用点、
+    应用层有没有实现与开关、壳有没有装配、界面有没有勾选项。
+    **少一段就是没落地**——只写文档、或只写一半，都得报红。
+
+    判据盯的是**具体那一段代码**（用取函数块、取trait块截出来），
+    不是全文搜：同一个词在别处出现一次，这组判据就绿了，
+    而真正该跑的地方已经空了（`AGENTS.md` §5.2 记的坑）。
+    """
+    print("\n[91] L2 语义核验跑得起来")
+    kernel = files.get(KERNEL, "")
+    ui = files.get(UI, "")
+
+    # ---- 规范 ----
+    核验节 = section_body(kernel, "### 2.7.4 知识核验分层", "### 2.7.5")
+    rep.check(
+        "L2 怎么跑起来" in 核验节,
+        "规范: kernel.md §2.7.4 写明 L2 怎么跑起来",
+        "只写「L2 可选」不写怎么跑，实现就会一直缺一块",
+    )
+    rep.check(
+        "只发送当前条目正文与它的来源正文" in 核验节,
+        "规范: kernel.md §2.7.4 写明 L2 只发当前条目与它的来源正文",
+        "隐私边界写不清，实现就可能把整个知识库发出去",
+    )
+    rep.check(
+        "一次导入判别一次" in 核验节,
+        "规范: kernel.md §2.7.4 写明判别的粒度是一次导入一次",
+        "逐切片判既慢又贵，还会让同一段原文被反复发出去",
+    )
+    rep.check(
+        "模型这一趟没成，不等于通过" in 核验节,
+        "规范: kernel.md §2.7.4 写明模型没跑成不算通过",
+        "拿一次没跑成的核验充数，条目就被悄悄放行了",
+    )
+    rep.check(
+        "「跳过」与「未启用」不是一回事" in 核验节,
+        "规范: kernel.md §2.7.4 区分「跳过」与「未启用」",
+        "两种都叫 skip，界面上就看不出发生了什么",
+    )
+
+    展示节 = section_body(ui, "### 知识核验展示", "### 知识详情")
+    rep.check(
+        "已跳过" in 展示节,
+        "规范: ui.md 写明 L2 启用了却没跑显示「已跳过」",
+        "说成「未启用」就是把一次没跑成的核验说成一次没做",
+    )
+    设置节 = section_body(ui, "### 知识核验设置", "### 隐私设置")
+    rep.check(
+        "本次导入启用语义核验" in 设置节,
+        "规范: ui.md 写明导入批次有单独的语义核验勾选项",
+    )
+    rep.check(
+        "不会发送整个知识库" in 设置节,
+        "规范: ui.md 写明勾选项旁要说明不会发送整个知识库",
+        "用户点了头也不知道发了什么",
+    )
+
+    # ---- 领域层：端口 ----
+    端口路径 = root / "crates" / "vp-domain" / "src" / "knowledge" / "semantic.rs"
+    if 端口路径.exists():
+        内容 = 端口路径.read_text(encoding="utf-8")
+        # 用取函数块而不是取trait块：这个 trait 带 `Send + Sync` 约束，
+        # 声明不是「pub trait X {」，按 trait 块截会截不到。
+        端口块 = 取函数块(内容, "pub trait 语义判别器")
+        rep.check(
+            块里有代码(端口块, "fn 判别("),
+            "代码: 领域层有语义判别器端口",
+            "端口没有，运行时就没有地方调模型",
+        )
+        rep.check(
+            块里有代码(端口块, "fn 情况("),
+            "代码: 判别器要能说出自己是本地、远程还是占位",
+            "调用方不知道背后是什么模型，就没法决定能不能发出去",
+        )
+        请求块 = 取函数块(内容, "pub struct 语义判别请求")
+        rep.check(
+            块里有代码(请求块, "pub 条目正文: String") and 块里有代码(请求块, "pub 来源正文: String"),
+            "代码: 判别请求带条目正文与来源正文",
+            "少一样就判不了保真",
+        )
+        # **只数个数**：多带一个字段同样是越界——
+        # 判据只盯「该有的有没有」的话，多出来的就漏了。
+        请求字段 = [
+            行.strip()
+            for 行 in 请求块.splitlines()
+            if 行.strip().startswith("pub ") and "struct " not in 行
+        ]
+        rep.check(
+            len(请求字段) == 2,
+            "代码: 判别请求只有条目正文与来源正文两个字段",
+            f"实际有 {len(请求字段)} 个：{请求字段}——多带一样就是把没打算发的东西发出去了",
+        )
+        安排块 = 取函数块(内容, "pub enum 语义核验安排")
+        rep.check(
+            块里有代码(安排块, "未启用") and 块里有代码(安排块, "跳过") and 块里有代码(安排块, "判定"),
+            "代码: 语义核验安排分未启用、跳过与判定三种",
+            "少一种就得拿别的顶——把没跑成说成没开",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/knowledge/semantic.rs")
+
+    # ---- 运行时：调用点 ----
+    运行时路径 = root / "crates" / "vp-knowledge-runtime" / "src" / "runtime.rs"
+    if 运行时路径.exists():
+        内容 = 运行时路径.read_text(encoding="utf-8")
+        主流程 = 取函数块(内容, "fn import_inner")
+        rep.check(
+            "判语义(" in 主流程,
+            "代码: 导入主流程走语义核验",
+            "主流程不调，L2 永远不会被触发",
+        )
+        rep.check(
+            块里有代码(内容, "pub fn import_with_semantic"),
+            "代码: 运行时对外有带语义核验的导入入口",
+        )
+        判语义块 = 取函数块(内容, "fn 判语义")
+        rep.check(
+            块里有代码(判语义块, "全部通过()"),
+            "代码: L2 只在 L0、L1 都通过后才调模型",
+            "不可溯源的内容不值得花那次模型调用",
+        )
+        rep.check(
+            块里有代码(判语义块, "判别器.判别(&请求)"),
+            "代码: 运行时真的调了判别器",
+            "光算不算通过，光有端口没有调用等于没做",
+        )
+        rep.check(
+            块里有代码(判语义块, "没跑成"),
+            "代码: 模型这一趟没成记成没跑成",
+            "记成通过就是拿一次没跑成的核验充数",
+        )
+        rep.check(
+            块里有代码(判语义块, "条目正文") and 块里有代码(判语义块, "来源正文"),
+            "代码: 只把当前条目与它的来源正文发给判别器",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-knowledge-runtime/src/runtime.rs")
+
+    # ---- 供应方性质 ----
+    性质路径 = root / "crates" / "vp-provider" / "src" / "nature.rs"
+    if 性质路径.exists():
+        内容 = 性质路径.read_text(encoding="utf-8")
+        性质块 = 取函数块(内容, "pub fn 供应方性质")
+        rep.check(
+            块里有代码(性质块, "供应方性质::占位"),
+            "代码: 供应方性质分得清占位模型",
+            "拿假模型的结论当核验依据，等于拿假话当证据",
+        )
+        rep.check(
+            块里有代码(性质块, "供应方性质::本地") and 块里有代码(性质块, "供应方性质::远程"),
+            "代码: 供应方性质分得清本地与远程",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-provider/src/nature.rs")
+
+    # ---- 应用层：实现与开关 ----
+    判别器路径 = root / "crates" / "vp-application" / "src" / "services" / "knowledge_judge.rs"
+    if 判别器路径.exists():
+        内容 = 判别器路径.read_text(encoding="utf-8")
+        rep.check(
+            块里有代码(内容, "impl 语义判别器 for 模型语义判别器"),
+            "代码: 应用层实现了语义判别器端口",
+            "端口没有实现，等于没有判别器",
+        )
+        判别块 = 取函数块(内容, "fn 判别(&self")
+        rep.check(
+            块里有代码(判别块, "GenerationRequest"),
+            "代码: 判别器真的发一次模型请求",
+        )
+        rep.check(
+            块里有代码(判别块, "拼输入(请求)"),
+            "代码: 判别器只把两段正文拼给模型",
+        )
+        解析块 = 取函数块(内容, "pub fn 解析结论")
+        rep.check(
+            块里有代码(解析块, "SemanticVerdict::Consistent")
+            and 块里有代码(解析块, "SemanticVerdict::Inconsistent")
+            and 块里有代码(解析块, "SemanticVerdict::Uncertain"),
+            "代码: 模型的三种结论都认得出来",
+            "认不出来的结论宁可报错，也不能自己猜一个",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/knowledge_judge.rs")
+
+    服务路径 = root / "crates" / "vp-application" / "src" / "services" / "knowledge.rs"
+    if 服务路径.exists():
+        内容 = 服务路径.read_text(encoding="utf-8")
+        安排块 = 取函数块(内容, "fn 语义安排")
+        rep.check(
+            块里有代码(安排块, "SWITCH_L2_SEMANTIC"),
+            "代码: L2 的全局开关在应用层读",
+            "开关没人读，勾选框就是个摆设",
+        )
+        rep.check(
+            块里有代码(安排块, "判别器情况::占位 => Ok(语义核验安排::跳过("),
+            "代码: 占位模型不许当核验依据",
+            "占位模型判出来的结论不算数——拿它当核验依据等于拿假话当证据",
+        )
+        rep.check(
+            块里有代码(安排块, "语义核验安排::跳过"),
+            "代码: 不能跑的时候记跳过并说明原因",
+            "说成「未启用」，用户就看不出发生过什么",
+        )
+        隐私块 = 取函数块(内容, "fn 允许发往远程")
+        rep.check(
+            块里有代码(隐私块, "SWITCH_ALLOW_REMOTE_CALLS")
+            and 块里有代码(隐私块, "SWITCH_ALLOW_KNOWLEDGE_CHUNKS"),
+            "代码: 远程模型要两个隐私开关都开",
+            "少开一个都不发——L2 发的就是知识正文",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/knowledge.rs")
+
+    # ---- 命令层：契约 ----
+    命令路径 = root / "crates" / "vp-application" / "src" / "commands" / "knowledge.rs"
+    if 命令路径.exists():
+        内容 = 命令路径.read_text(encoding="utf-8")
+        rep.check(
+            块里有代码(内容, "pub enable_semantic_verification: Option<bool>"),
+            "契约: 导入 DTO 带这一批的语义核验开关",
+            "DTO 少这个字段，前端勾了也传不过来",
+        )
+        导入块 = 取函数块(内容, "pub fn 导入知识(")
+        rep.check(
+            块里有代码(导入块, "enable_semantic_verification"),
+            "代码: 导入把这一批的选择传下去",
+        )
+        导入文件块 = 取函数块(内容, "pub fn 导入知识文件(")
+        rep.check(
+            块里有代码(导入文件块, "enable_semantic_verification"),
+            "代码: 文件导入把这一批的选择传下去",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/knowledge.rs")
+
+    # ---- 壳：装配 ----
+    壳路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "lib.rs"
+    if 壳路径.exists():
+        内容 = 壳路径.read_text(encoding="utf-8")
+        rep.check(
+            块里有代码(内容, "pub judge: Box<dyn vp_domain::knowledge::语义判别器>"),
+            "代码: 壳的状态里挂着语义判别器",
+            "组合根不装配，判别器就永远挂不上",
+        )
+        rep.check(
+            块里有代码(内容, "模型语义判别器::new"),
+            "代码: 壳造了一个模型语义判别器",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/lib.rs")
+
+    适配路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "knowledge.rs"
+    if 适配路径.exists():
+        内容 = 适配路径.read_text(encoding="utf-8")
+        rep.check(
+            块里有代码(内容, ".with_semantic_judge("),
+            "代码: 知识命令挂上了语义判别器",
+        )
+        rep.check(
+            块里有代码(内容, ".with_settings("),
+            "代码: 知识命令挂上了能力配置仓储",
+            "开关没人读，勾选框就是个摆设",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/knowledge.rs")
+
+    # ---- 界面 ----
+    前端服务路径 = root / "apps" / "desktop" / "src" / "services" / "knowledge.ts"
+    if 前端服务路径.exists():
+        内容 = 前端服务路径.read_text(encoding="utf-8")
+        rep.check(
+            块里有代码(内容, "enable_semantic_verification?: boolean | null;"),
+            "契约: 前端导入请求带语义核验开关",
+            "类型对不上，后端收不到这一批的选择",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/services/knowledge.ts")
+
+    知识页路径 = root / "apps" / "desktop" / "src" / "pages" / "knowledge" / "KnowledgePage.tsx"
+    if 知识页路径.exists():
+        内容 = 知识页路径.read_text(encoding="utf-8")
+        rep.check(
+            块里有代码(内容, "enable_semantic_verification: 语义核验 ?? null"),
+            "代码: 前端把这一批的选择传给后端",
+            "`null` 是「跟随全局默认」——没动过勾选框就不替用户选",
+        )
+        rep.check(
+            块里有代码(内容, "本次导入启用语义核验"),
+            "代码: 导入表单有语义核验勾选项",
+            "用户没有这一批的选择权",
+        )
+        rep.check(
+            块里有代码(内容, "getCapabilityConfig"),
+            "代码: 勾选框的初始状态跟着全局开关走",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/knowledge/KnowledgePage.tsx")
 
 
 if __name__ == "__main__":

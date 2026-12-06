@@ -13,6 +13,7 @@ use vp_application::commands::knowledge::{知识资产目录, 知识命令};
 use vp_domain::knowledge::{KnowledgeItem, SearchHit};
 use vp_storage::repository::{
     OwnedEmbeddingRepository, OwnedKnowledgeRepository, OwnedKnowledgeSearchRepository,
+    OwnedSettingsRepository,
 };
 
 use crate::AppState;
@@ -156,6 +157,10 @@ pub fn reindex_knowledge_of(state: &AppState) -> Result<(), String> {
 /// 造一个知识命令：挂上向量那路，重排器有就挂上。
 ///
 /// 没有重排器也没关系：没重排的检索照样能用，只是顺序还是融合后的名次。
+///
+/// **语义判别器与能力配置仓储也挂上**：L2 的开关在这两处读
+/// （`kernel.md` §2.7.4）。挂上判别器不等于启用——
+/// 还要看设置里的开关与用户这次的勾选。
 fn 造知识命令<'a>(仓储: &'a Repos<'a>, state: &'a AppState) -> 知识命令<'a> {
     let 命令 = 知识命令::new(
         &*仓储.knowledge,
@@ -164,6 +169,8 @@ fn 造知识命令<'a>(仓储: &'a Repos<'a>, state: &'a AppState) -> 知识命�
         知识资产目录(&state.instance.root),
     )
     .with_embeddings(&*仓储.embeddings, &*state.embedding)
+    .with_semantic_judge(&*state.judge)
+    .with_settings(&*仓储.settings)
     .挂上事件(&*state.events);
 
     match state.rerank.as_deref() {
@@ -180,6 +187,8 @@ struct Repos<'a> {
     knowledge: MutexGuard<'a, OwnedKnowledgeRepository>,
     knowledge_search: MutexGuard<'a, OwnedKnowledgeSearchRepository>,
     embeddings: MutexGuard<'a, OwnedEmbeddingRepository>,
+    /// 配置仓储：读 L2 开关与隐私开关。
+    settings: MutexGuard<'a, OwnedSettingsRepository>,
 }
 
 /// 锁住知识、检索与向量仓储。
@@ -196,10 +205,15 @@ fn lock(state: &AppState) -> Result<Repos<'_>, String> {
         .embeddings
         .lock()
         .map_err(|_| "知识向量仓储不可用".to_string())?;
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "配置仓储不可用".to_string())?;
     Ok(Repos {
         knowledge,
         knowledge_search,
         embeddings,
+        settings,
     })
 }
 

@@ -11,6 +11,13 @@ import {
   type KnowledgeItem,
   type SearchHit,
 } from '../../services/knowledge';
+import { getCapabilityConfig } from '../../services/settings';
+
+/** 能力名：知识核验（`ui.md` §4.8）。 */
+const 能力_知识核验 = 'knowledge_verification';
+
+/** 核验分层开关：语义核验（L0、L1 恒开，界面上不给开关）。 */
+const 开关_L2 = 'l2_semantic';
 
 /** 生命周期标签（`ui.md` §3.4）。 */
 const LIFECYCLE_LABELS: Record<string, string> = {
@@ -52,6 +59,45 @@ const OUTCOME_LABELS: Record<string, string> = {
   pending: '待核验',
   'n/a': '不适用',
 };
+
+/**
+ * 一层的结论怎么写。
+ *
+ * **「未启用」与「已跳过」不是一回事**：启用了却没跑
+ * （用户禁止发往远程、本机没配真实模型）要说「已跳过」，
+ * 把一次没跑成说成一次没开，界面上就看不出发生了什么
+ * （`kernel.md` §2.7.4）。
+ */
+function 层结论(一层: { outcome: string; note: string | null }): string {
+  if (一层.outcome === 'skip' && !(一层.note ?? '').includes('未启用')) {
+    return '已跳过';
+  }
+  return OUTCOME_LABELS[一层.outcome] ?? 一层.outcome;
+}
+
+/**
+ * 语义核验这一层有没有话要说。
+ *
+ * **没跑成也要说**：用户要求了语义核验却没跑成，
+ * 导入完成的提示里得带上原因，不能只说「导入完成」
+ * （`AGENTS.md` §9.1）。
+ *
+ * **没启用就没什么好说的**：那只是复述默认状态，
+ * 每一次导入都跟一遍「语义核验未启用」是噪音。
+ */
+function 语义核验说明(核验: { layers: { layer: string; outcome: string; note: string | null }[] }): string {
+  const 一层 = 核验.layers.find((记录) => 记录.layer === 'L2');
+  if (一层 === undefined || 一层.note === null) {
+    return '';
+  }
+  if (一层.outcome === 'pass') {
+    return '';
+  }
+  if (一层.note.includes('未启用')) {
+    return '';
+  }
+  return 一层.note;
+}
 
 /**
  * 把核验摘要串拆成逐层结论。
@@ -158,11 +204,28 @@ export function KnowledgePage() {
   const [待导入文件, set待导入文件] = useState<File | null>(null);
   const [文件类型, set文件类型] = useState('技术笔记');
   const [notice, setNotice] = useState('');
+  /**
+   * 语义核验这一批要不要做。
+   *
+   * **`undefined` 是「跟着全局开关走」**：用户没动过勾选框时，
+   * 后端按设置里的开关决定；动了才是这一批的显式选择
+   * （`ui.md` §4.8：单独勾选项与全局默认开关解耦）。
+   */
+  const [语义核验, set语义核验] = useState<boolean | undefined>(undefined);
+  /** 设置里的全局开关：勾选框的初始状态。 */
+  const [语义默认, set语义默认] = useState(false);
 
   useEffect(() => {
     void fetchKnowledgeItems()
       .then(setItems)
       .catch(() => setItems([]));
+  }, []);
+
+  useEffect(() => {
+    void getCapabilityConfig(能力_知识核验)
+      .then((配置) => set语义默认(配置.config[开关_L2] === 'true'))
+      // 读不到就当关着：读不到配置不等于用户同意了。
+      .catch(() => set语义默认(false));
   }, []);
 
   const visible = useMemo(() => {
@@ -198,6 +261,7 @@ export function KnowledgePage() {
       type,
       content,
       source_uri: sourceUri.trim(),
+      enable_semantic_verification: 语义核验 ?? null,
     });
     setItems(await fetchKnowledgeItems());
     setNotice(
@@ -205,6 +269,7 @@ export function KnowledgePage() {
         outcome.verification.decision === 'activate'
           ? '导入完成，条目已生效'
           : '导入完成，条目需要进一步核验',
+        语义核验说明(outcome.verification),
         outcome.vector_warning ?? '',
       ]
         .filter(Boolean)
@@ -227,6 +292,7 @@ export function KnowledgePage() {
         file_name: 待导入文件.name,
         content_base64,
         type: 文件类型,
+        enable_semantic_verification: 语义核验 ?? null,
       });
       setItems(await fetchKnowledgeItems());
       setNotice(
@@ -234,6 +300,7 @@ export function KnowledgePage() {
           outcome.verification.decision === 'activate'
             ? '文件导入完成，条目已生效'
             : '文件导入完成，条目需要进一步核验',
+          语义核验说明(outcome.verification),
           outcome.vector_warning ?? '',
         ]
           .filter(Boolean)
@@ -395,7 +462,7 @@ export function KnowledgePage() {
                           {item.verification_details.map((一层) => (
                             <li key={一层.layer}>
                               {LAYER_LABELS[一层.layer] ?? 一层.layer}：
-                              {OUTCOME_LABELS[一层.outcome] ?? 一层.outcome}
+                              {层结论(一层)}
                               {一层.note === null ? null : `——${一层.note}`}
                               {一层.verified_at === null ? null : (
                                 <span className="knowledge-verification-meta">
@@ -455,6 +522,20 @@ export function KnowledgePage() {
               value={content}
               onChange={(event) => setContent(event.target.value)}
             />
+            <label className="knowledge-import-semantic" htmlFor="knowledge-import-semantic">
+              <input
+                id="knowledge-import-semantic"
+                type="checkbox"
+                checked={语义核验 ?? 语义默认}
+                onChange={(event) => set语义核验(event.target.checked)}
+              />
+              本次导入启用语义核验
+            </label>
+            <p className="knowledge-hint">
+              启用后会把这一条资料与它的来源正文发给所选模型做保真判别，
+              不会发送整个知识库；用远程模型时按次计费，导入也会多等一会儿。
+              默认跟着设置里的开关走。
+            </p>
             <button type="submit">导入</button>
           </form>
 
@@ -473,6 +554,20 @@ export function KnowledgePage() {
               value={文件类型}
               onChange={(event) => set文件类型(event.target.value)}
             />
+            <label className="knowledge-import-semantic" htmlFor="knowledge-import-file-semantic">
+              <input
+                id="knowledge-import-file-semantic"
+                type="checkbox"
+                checked={语义核验 ?? 语义默认}
+                onChange={(event) => set语义核验(event.target.checked)}
+              />
+              本次文件导入启用语义核验
+            </label>
+            <p className="knowledge-hint">
+              启用后会把这一份文件与它解析出来的正文发给所选模型做保真判别，
+              不会发送整个知识库；用远程模型时按次计费，导入也会多等一会儿。
+              默认跟着设置里的开关走。
+            </p>
             <button type="submit">导入文件</button>
           </form>
 

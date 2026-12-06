@@ -5,7 +5,8 @@
 //!
 //! 1. L2 无升级权——模型判别「一致」不能单独把条目判为 `active`。
 //! 2. L2 只在 L0、L1 均通过后运行——不可溯源的内容不值得花费模型调用。
-//! 3. L2 的隐私规则与创作同规（由调用方保证只发送当前 chunk 与原文 span）。
+//! 3. L2 的隐私规则与创作同规（由调用方保证只发送当前条目与它的来源正文，
+//!    不发送整个知识库）。
 //!
 //! 结论记录可拼成 `kernel.md` §2.7.5 规定的 `verification_layers` 字符串，
 //! 例如 `L0:pass,L1:pass,L2:skip,L3:n/a`。
@@ -341,6 +342,14 @@ impl DeterministicChecks {
         }
     }
 
+    /// 是不是全部判据都过了。
+    ///
+    /// **调用方要拿它决定要不要调模型**：L0 没通过就不该花那次模型调用
+    /// （`kernel.md` §2.7.4 硬约束 2）。
+    pub fn 全部通过(&self) -> bool {
+        self.failures().is_empty()
+    }
+
     /// 未通过的判据说明，用于生成核验记录。
     fn failures(&self) -> Vec<&'static str> {
         let mut failures = Vec::new();
@@ -387,6 +396,13 @@ impl StructuralChecks {
         }
     }
 
+    /// 是不是全部判据都过了。
+    ///
+    /// **调用方要拿它决定要不要调模型**：L1 没通过同样不该花那次模型调用。
+    pub fn 全部通过(&self) -> bool {
+        self.failures().is_empty()
+    }
+
     /// 未通过的判据说明，用于生成核验记录。
     fn failures(&self) -> Vec<&'static str> {
         let mut failures = Vec::new();
@@ -407,13 +423,42 @@ impl StructuralChecks {
 }
 
 /// L2 语义核验结果。
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SemanticOutcome {
     /// 模型判别结论。
     pub verdict: SemanticVerdict,
     /// 模型给出的置信度；`null` 表示未给出。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confidence: Option<f64>,
+    /// 模型给的理由。
+    ///
+    /// **理由要一起留着**：`ui.md` §4.4.3 要展示「模型判定结论与理由」。
+    /// 只留结论，界面上就只剩一个「通过」，看不出凭什么。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// L2 语义核验的结论。
+///
+/// **四种状态都是事实**：没启用、启用了没跑、跑出了结论、这一趟没跑成。
+/// 少一种就得拿别的顶——把「没跑成」说成「未启用」，
+/// 等于把一次失败说成一次没做（`AGENTS.md` §9.1）。
+#[derive(Debug, Clone, PartialEq)]
+pub enum 语义核验结论 {
+    /// 没启用（L2 默认关闭）。
+    未启用,
+
+    /// 启用过，但这一趟没跑：带原因。
+    跳过(String),
+
+    /// 模型给了结论。
+    判定(SemanticOutcome),
+
+    /// 这一趟没跑成：模型调不通，或它给的结论读不出来。
+    ///
+    /// **不算通过**：用户要求了语义核验却没做成，
+    /// 条目转人工复核，不能悄悄放行。
+    没跑成(String),
 }
 
 /// 一次核验的完整结果。
@@ -444,12 +489,12 @@ impl VerificationOutcome {
 
 /// 执行一次分层核验。
 ///
-/// * `semantic` 为 `None` 表示 L2 未启用（默认关闭）。
+/// * `semantic` 是 L2 的结论：没启用、跳过、判定或没跑成。
 /// * `needs_human` 表示触发了 L3 人工裁决（敏感条目、抽样复核或用户指定）。
 pub fn verify(
     deterministic: &DeterministicChecks,
     structural: &StructuralChecks,
-    semantic: Option<SemanticOutcome>,
+    semantic: 语义核验结论,
     needs_human: bool,
 ) -> VerificationOutcome {
     let mut layers: Vec<VerificationRecord> = Vec::with_capacity(VerificationLayer::all().len());
@@ -531,15 +576,24 @@ pub fn verify(
     // L2 语义：只在 L0、L1 均通过后运行；无升级权。
     let mut confidence = None;
     let mut escalated = false;
+    let mut 模型参与 = false;
     match semantic {
-        None => {
+        语义核验结论::未启用 => {
             layers.push(VerificationRecord::new(
                 VerificationLayer::L2,
                 LayerOutcome::Skipped,
                 Some("语义核验未启用".to_string()),
             ));
         }
-        Some(outcome) => {
+        语义核验结论::跳过(原因) => {
+            layers.push(VerificationRecord::new(
+                VerificationLayer::L2,
+                LayerOutcome::Skipped,
+                Some(format!("语义核验已跳过：{原因}")),
+            ));
+        }
+        语义核验结论::判定(outcome) => {
+            模型参与 = true;
             let (layer_outcome, note) = match outcome.verdict {
                 SemanticVerdict::Consistent => (LayerOutcome::Pass, "语义核验判定一致".to_string()),
                 SemanticVerdict::Inconsistent => {
@@ -551,6 +605,11 @@ pub fn verify(
                     (LayerOutcome::Pending, "语义核验无法判定".to_string())
                 }
             };
+            // 理由跟结论一起记：界面上要能看到「凭什么」（`ui.md` §4.4.3）。
+            let note = match outcome.reason.as_deref() {
+                Some(理由) if !理由.trim().is_empty() => format!("{note}：{理由}"),
+                _ => note,
+            };
             layers.push(
                 VerificationRecord::new(VerificationLayer::L2, layer_outcome, Some(note))
                     .记核验(Verifier::Model, 时刻),
@@ -558,6 +617,20 @@ pub fn verify(
             if layer_outcome == LayerOutcome::Pass {
                 confidence = outcome.confidence;
             }
+        }
+        语义核验结论::没跑成(原因) => {
+            // 跑没成不算通过：用户要求了语义核验却没做成，
+            // 条目转人工复核，不悄悄放行（`kernel.md` §2.7.4 硬约束 1）。
+            模型参与 = true;
+            escalated = true;
+            layers.push(
+                VerificationRecord::new(
+                    VerificationLayer::L2,
+                    LayerOutcome::Pending,
+                    Some(format!("语义核验没跑成：{原因}")),
+                )
+                .记核验(Verifier::Model, 时刻),
+            );
         }
     }
 
@@ -588,8 +661,9 @@ pub fn verify(
         decision,
         layers,
         confidence,
-        // 模型参与过就算模型核验过——哪怕它判的是「不一致」。
-        verifier: Some(if semantic.is_some() {
+        // 模型参与过就算模型核验过——哪怕它判的是「不一致」，
+        // 也哪怕它这一趟没跑成（跑没成的说明写在这一层的明细里）。
+        verifier: Some(if 模型参与 {
             Verifier::Model
         } else {
             Verifier::Deterministic
@@ -645,7 +719,7 @@ mod tests {
         let outcome = verify(
             &DeterministicChecks::all_passed(),
             &StructuralChecks::all_passed(),
-            None,
+            语义核验结论::未启用,
             false,
         );
         let layers: Vec<VerificationLayer> = outcome.layers.iter().map(|r| r.layer).collect();
@@ -657,7 +731,7 @@ mod tests {
         let outcome = verify(
             &DeterministicChecks::all_passed(),
             &StructuralChecks::all_passed(),
-            None,
+            语义核验结论::未启用,
             false,
         );
         assert_eq!(outcome.summary(), "L0:pass,L1:pass,L2:skip,L3:n/a");
