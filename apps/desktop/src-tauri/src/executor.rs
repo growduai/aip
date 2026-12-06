@@ -68,6 +68,10 @@ pub fn publish_to_wechat_of(state: &AppState, artifact_id: &str) -> Result<Strin
     let 审计仓储 = state.audits.lock().map_err(|_| "审计仓储不可用".to_string())?;
     let 批准仓储 = state.approvals.lock().map_err(|_| "批准仓储不可用".to_string())?;
 
+    // **aid 仓**：微信的限额声明在那儿
+    //（`platforms/wechat/capability.toml`）——平台不自己写死一份。
+    let aid仓 = 解析aid仓(state)?;
+
     // 凭据在桌面层读：命令层只拿得到值，密钥不落库也不进日志。
     let 凭据 = crate::credentials::读凭据(&crate::credentials::默认路径().unwrap_or_default()).0;
     let 发布凭据 = 微信发布凭据 {
@@ -83,6 +87,25 @@ pub fn publish_to_wechat_of(state: &AppState, artifact_id: &str) -> Result<Strin
         &*审计仓储,
         &*批准仓储,
         &state.instance.person_id,
+        aid仓,
     )
     .发布到微信(artifact_id, &发布凭据)
+}
+
+/// 解析 aid 仓的路径。
+///
+/// **只解析这一个仓**：发布要的是 aid 仓（微信的限额声明在那儿），
+/// 犯不着把 aiv 与解释器也一起要齐。
+/// **界面配置优先，环境变量兜底**（`kernel.md` §2.12.1）。
+fn 解析aid仓(state: &AppState) -> Result<std::path::PathBuf, String> {
+    let 仓储 = state
+        .settings
+        .lock()
+        .map_err(|_| "配置仓储不可用".to_string())?;
+    let 状态 = vp_application::commands::engine::引擎命令::new(
+        &*仓储,
+        &vp_application::services::engine::系统环境,
+    )
+    .状态()?;
+    vp_application::services::engine::解析单仓(&状态, "aid")
 }

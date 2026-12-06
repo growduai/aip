@@ -27,6 +27,7 @@ use vp_application::services::channels::aiv::{
     aiv环境, aiv流水线, 体检参数, 合成参数, 对齐参数, 派生参数, 渲染参数,
 };
 use vp_application::services::channels::draft::写母稿通道;
+use vp_application::services::channels::wechat::{能力文件, 读限额};
 use vp_application::services::channels::{子进程结果, 引擎路径, 跑python};
 // **别名**：aiv 的 `体检参数` 是人格体检，aim 的是 `doctor.py`——
 // 两个都叫「体检参数」，不改名字，用别名分清。
@@ -42,6 +43,7 @@ use vp_domain::expression_asset::{
     AssetLicense, AssetParams, IdentityAsset, IdentityAssetKind, VoiceParams,
 };
 use vp_domain::persona::contract::PersonaContract;
+use vp_executor_runtime::wechat::{微信文章, 按限额核};
 use vp_executor_runtime::执行通道;
 use vp_provider::adapter::{
     GenerationRequest, GenerationResponse, ModelAdapter, ModelDescriptor, ProviderError,
@@ -1181,4 +1183,132 @@ fn 平台写出来的稿子合aid声明的字段() {
             assert!(错.contains("判据"), "平台拒绝了却没说是判据的事：{错}");
         }
     }
+}
+
+/// 抄真 aid 仓里的微信公众号能力声明。
+///
+/// **抄的是那一份文件本身**：平台读限额读的就是它，
+/// 平台与 aid 必须对着同一份声明。
+fn 抄真能力(引擎: &真引擎, 目录: &Path) -> PathBuf {
+    let 源 = 引擎
+        .aid
+        .join("platforms")
+        .join("wechat")
+        .join("capability.toml");
+    assert!(
+        源.is_file(),
+        "aid 仓里没有 platforms/wechat/capability.toml：{}",
+        源.display()
+    );
+    let 目标目录 = 目录.join("platforms").join("wechat");
+    std::fs::create_dir_all(&目标目录).expect("建目录");
+    std::fs::copy(&源, 目标目录.join("capability.toml")).expect("抄能力声明");
+    目录.to_path_buf()
+}
+
+/// 微信的标题、正文、摘要各有多长：**读 aid 声明的那一份**。
+///
+/// 平台不自己写死这几个数——写死一份就是又造一个漂移源。
+#[test]
+fn 发到微信的限额照aid声明的能力来() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 能力路径 = 引擎
+        .aid
+        .join("platforms")
+        .join("wechat")
+        .join("capability.toml");
+    assert!(
+        能力路径.is_file(),
+        "aid 仓里没有 platforms/wechat/capability.toml：{}",
+        能力路径.display()
+    );
+    let 声明: toml::Value =
+        toml::from_str(&std::fs::read_to_string(&能力路径).expect("读能力声明")).expect("能力声明是合法 TOML");
+    let 限额段 = &声明["limits"];
+    let 标题上限 = 限额段["title_chars"].as_integer().expect("title_chars 是整数") as usize;
+    let 正文上限 = 限额段["body_chars"].as_integer().expect("body_chars 是整数") as usize;
+    let 摘要上限 = 限额段["digest_chars"].as_integer().expect("digest_chars 是整数") as usize;
+
+    // 一、平台读出来的就是那一份声明里的数。
+    let 限额 = 读限额(&引擎.aid).expect("读得到 aid 声明的限额");
+    assert_eq!(限额.标题上限, 标题上限, "标题上限要与 aid 声明的一样");
+    assert_eq!(限额.正文上限, 正文上限, "正文上限要与 aid 声明的一样");
+    assert_eq!(限额.摘要上限, 摘要上限, "摘要上限要与 aid 声明的一样");
+
+    // 二、超一个字的标题就该被拦下来（**拦在网络之前**）。
+    let 超长标题 = 微信文章 {
+        title: "标".repeat(标题上限 + 1),
+        content: "正文".to_string(),
+        author: None,
+        digest: None,
+    };
+    let 错 = 按限额核(&超长标题, &限额).expect_err("超限的标题该被拦住");
+    assert!(错.contains("标题"), "{错}");
+    assert!(错.contains(&标题上限.to_string()), "要说清上限：{错}");
+
+    // 三、正好到上限的标题就该放过去。
+    let 正好 = 微信文章 {
+        title: "标".repeat(标题上限),
+        content: "正文".to_string(),
+        author: None,
+        digest: None,
+    };
+    assert!(按限额核(&正好, &限额).is_ok(), "正好到上限的要放过去");
+
+    // 四、摘要按声明的上限裁（省略号算在上限里）。
+    let 长文 = 微信文章 {
+        title: "标题".to_string(),
+        content: "字".repeat(摘要上限 * 2),
+        author: None,
+        digest: None,
+    };
+    let 裁好的 = 按限额核(&长文, &限额).expect("正文不超限就该放过去");
+    let 摘要 = 裁好的.digest.expect("摘要要有");
+    assert!(
+        摘要.chars().count() <= 摘要上限,
+        "摘要不能超上限（省略号算在里面）：{}",
+        摘要.chars().count()
+    );
+}
+
+/// aid 改了限额，平台跟着改——**不是自己写死一份**。
+#[test]
+fn aid改了限额平台跟着改() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 仓 = 抄真能力(&引擎, 目录.path());
+
+    // 一、先照真声明来：64 字（真 aid 仓里现在就是这个数）。
+    let 原来 = 读限额(&仓).expect("读限额");
+    let 中间标题 = "标".repeat(原来.标题上限 / 2 + 1);
+    let 文章 = 微信文章 {
+        title: 中间标题.clone(),
+        content: "正文".to_string(),
+        author: None,
+        digest: None,
+    };
+    assert!(
+        按限额核(&文章, &原来).is_ok(),
+        "按原来的限额该放过去"
+    );
+
+    // 二、aid 把上限改成 20，平台就该按 20 拦。
+    let 路径 = 能力文件(&仓);
+    let 文本 = std::fs::read_to_string(&路径).expect("读能力声明");
+    let 新的 = 文本.replace(
+        &format!("title_chars = {}", 原来.标题上限),
+        "title_chars = 20",
+    );
+    assert_ne!(新的, 文本, "能力声明里没改到 title_chars：{文本}");
+    std::fs::write(&路径, 新的).expect("写能力声明");
+
+    let 改后 = 读限额(&仓).expect("读限额");
+    assert_eq!(改后.标题上限, 20, "上限要跟着 aid 改");
+    let 错 = 按限额核(&文章, &改后).expect_err("按新上限该拦住");
+    assert!(错.contains("标题"), "{错}");
+    assert!(错.contains("20"), "要说清新的上限：{错}");
 }

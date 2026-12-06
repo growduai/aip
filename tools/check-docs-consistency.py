@@ -4424,6 +4424,7 @@ def main() -> int:
         check_exit_code_contract(root, files, rep)
         check_docs_tree_contract(root, files, rep)
         check_tree_rules_contract(root, files, rep)
+        check_wechat_limits_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8852,12 +8853,14 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aid改了判据平台跟着改",
         "两份规则对不上平台当场就停",
         "平台写出来的稿子合aid声明的字段",
+        "发到微信的限额照aid声明的能力来",
+        "aid改了限额平台跟着改",
     )
     for 名 in 用例名:
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "十七条缝各有一条用例——少一条就有一条缝没人核",
+            "十九条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -9640,6 +9643,152 @@ def check_tree_rules_contract(root: Path, files: dict[str, str], rep: Report) ->
             "判据的出处只有一处，但这一处没走那儿——"
             "平台与引擎对不上同一份判据",
         )
+
+
+
+def check_wechat_limits_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """发到微信的限额只有一处：读 aid 声明的能力，平台不自己写死。
+
+    依据 `kernel.md` §2.12.6（跨仓契约）里的「发到微信的限额只有一处」。
+
+    **为什么要有这一组**：微信的标题、正文、摘要各有多长——
+    aid 把它声明成了**数据**（`platforms/wechat/capability.toml` 的
+    `[limits]` 段），平台原先在通道里写死了 120（摘要），
+    标题与正文根本没查。微信改了上限，平台这边毫无察觉：
+    文章发出去，微信回一个用户看不懂的错码，
+    而真正的原因是平台按着旧上限写。
+
+    盯六件事：
+    - **规范说了**：§2.12.6 写着那件事与那几处出处。
+    - **限额只有一处**：`services/channels/wechat.rs` 里那两个函数，
+      `services/channels/mod.rs` 注册了它。
+    - **读的是 aid 仓里那一份**：路径是
+      `<aid仓>/platforms/wechat/capability.toml`。
+    - **别处不再自己写死**：生产代码里不许再出现那几个数。
+    - **核在碰网络之前**：超限的文章压根不该走到微信那儿去。
+    - **调用点真的在用**：发布命令读限额，桌面层把 aid 仓的路径给它。
+    """
+    print("\n[99] 发到微信的限额只有一处")
+
+    kernel = files.get(KERNEL, "")
+    正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
+    rep.check(
+        "发到微信的限额只有一处" in 正文,
+        "规范: kernel.md §2.12.6 写了「发到微信的限额只有一处」",
+        "微信的限额是跨仓口径，得写进领域 SSOT",
+    )
+    for 出处 in (
+        "platforms/wechat/capability.toml",
+        "channels/wechat.rs",
+        "读限额",
+        "按限额核",
+    ):
+        rep.check(
+            出处 in 正文,
+            f"规范: §2.12.6 写了 {出处}",
+            "规范没点名那几处出处，守卫盯的就不是同一件事",
+        )
+
+    # —— 限额只有一处 ——
+    读取相对 = "crates/vp-application/src/services/channels/wechat.rs"
+    读取路径 = root / 读取相对
+    rep.check(
+        读取路径.exists(),
+        f"代码: 存在 {读取相对}",
+        "没有这个文件，微信的限额就散在各处——正是要防的事",
+    )
+    读取内容 = 读取路径.read_text(encoding="utf-8") if 读取路径.exists() else ""
+    for 函数 in ("能力文件", "读限额"):
+        rep.check(
+            f"pub fn {函数}" in 读取内容,
+            f"代码: {读取相对} 里定义了 {函数}",
+            "限额要有唯一出处——散着写迟早写出两套",
+        )
+    模块相对 = "crates/vp-application/src/services/channels/mod.rs"
+    模块路径 = root / 模块相对
+    模块内容 = 模块路径.read_text(encoding="utf-8") if 模块路径.exists() else ""
+    rep.check(
+        "pub mod wechat;" in 模块内容,
+        f"代码: {模块相对} 里注册了 wechat 模块",
+        "模块没注册就是死代码——那两个函数没人调得到",
+    )
+
+    # —— 读的是 aid 仓里那一份 ——
+    生产读取 = 生产部分(读取内容)
+    for 片 in ('"platforms"', '"wechat"', '"capability.toml"'):
+        rep.check(
+            片 in 生产读取,
+            f"代码: {读取相对} 里指着 {片}",
+            "能力声明的位置是缝的一部分——引擎挪了位置，平台这边什么都不会红",
+        )
+
+    # —— 别处不再自己写死 ——
+    # **只扫生产代码**：测试模块里写死那几个数是**故意的**
+    # （那是在核对声明本身），不该被这条判据误伤。
+    违规: list[str] = []
+    for 相对 in (
+        "crates/vp-executor-runtime/src/wechat.rs",
+        "crates/vp-application/src/services/channels/wechat.rs",
+        "crates/vp-application/src/commands/executor.rs",
+        "apps/desktop/src-tauri/src/executor.rs",
+    ):
+        路径 = root / 相对
+        if not 路径.exists():
+            continue
+        for 号, 行 in enumerate(生产部分(路径.read_text(encoding="utf-8")).split("\n"), 1):
+            for 数 in ("64", "60000", "120"):
+                if re.search(rf"\b{数}\b", 行):
+                    违规.append(f"{相对}:{号} 行写着 {数}")
+    rep.check(
+        not 违规,
+        "代码: 生产代码里没有再自己写死微信的限额",
+        "那三个数只能从 aid 声明的能力来——"
+        + ("；".join(违规[:5]) if 违规 else "别处又写死了一遍"),
+    )
+
+    # —— 核在碰网络之前 ——
+    通道相对 = "crates/vp-executor-runtime/src/wechat.rs"
+    通道路径 = root / 通道相对
+    通道内容 = 通道路径.read_text(encoding="utf-8") if 通道路径.exists() else ""
+    核位 = 通道内容.find("let 文章 = 按限额核(&文章")
+    令牌位 = 通道内容.find("let 令牌 = self.取令牌()")
+    rep.check(
+        核位 != -1 and 令牌位 != -1 and 核位 < 令牌位,
+        f"代码: {通道相对} 里先按限额核再取令牌",
+        "超限的文章压根不该走到微信那儿去——"
+        "先取令牌再核，用户只会看到微信回的一个看不懂的错码",
+    )
+    rep.check(
+        "take(上限 - 1)" in 通道内容,
+        f"代码: {通道相对} 里裁摘要时省略号算在上限里",
+        "微信按字符数收摘要——多一个字符就是「摘要超长」，草稿建不出来",
+    )
+
+    # —— 调用点真的在用 ——
+    命令相对 = "crates/vp-application/src/commands/executor.rs"
+    命令路径 = root / 命令相对
+    命令内容 = 命令路径.read_text(encoding="utf-8") if 命令路径.exists() else ""
+    rep.check(
+        "读限额(&self.aid仓)" in 命令内容,
+        f"代码: {命令相对} 用的是读限额",
+        "限额的出处只有一处，但这一处没走那儿——"
+        "平台与引擎对不上同一份声明",
+    )
+    rep.check(
+        "微信配置::new(app_id, app_secret, 封面, 限额)" in 命令内容,
+        f"代码: {命令相对} 把限额交给通道",
+        "限额读出来了却不给通道，等于没读",
+    )
+    桌面相对 = "apps/desktop/src-tauri/src/executor.rs"
+    桌面路径 = root / 桌面相对
+    桌面内容 = 桌面路径.read_text(encoding="utf-8") if 桌面路径.exists() else ""
+    rep.check(
+        '解析单仓(&状态, "aid")' in 桌面内容,
+        f"代码: {桌面相对} 解析出 aid 仓的路径",
+        "发布要认得 aid 仓（限额声明在那儿）——"
+        "没有路径，平台就只能拿一份写死的数字顶上",
+    )
+
 
 
 if __name__ == "__main__":

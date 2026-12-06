@@ -12,5 +12,5 @@ pub mod web;
 
 pub use channel::{执行通道, 通道错误};
 pub use user::用户工具通道;
-pub use wechat::{微信文章, 微信配置, 微信公众号通道};
+pub use wechat::{微信文章, 微信配置, 微信限额, 微信公众号通道, 按限额核};
 pub use web::{浏览网页通道, 网页抓取配置};

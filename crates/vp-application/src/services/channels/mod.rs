@@ -23,6 +23,7 @@ use vp_executor_runtime::通道错误;
 pub mod aid;
 pub mod aiv;
 pub mod draft;
+pub mod wechat;
 
 /// 缺省的解释器（Linux 本机那个固定路径）。
 ///

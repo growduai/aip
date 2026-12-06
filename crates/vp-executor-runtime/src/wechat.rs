@@ -26,6 +26,25 @@ use crate::channel::{执行通道, 通道错误};
 /// 都从那儿取），这里只是把它带出来。
 pub use vp_domain::skill::tool::微信公众号工具名;
 
+/// 微信公众号的限额：标题、正文、摘要各能有多长。
+///
+/// **数字只有一处**：从 aid 仓的 `platforms/wechat/capability.toml` 读
+/// （读它的是 `vp_application::services::channels::wechat::读限额`）。
+/// **平台不自己写死这几个数**——微信的编辑器改了就跟着改，
+/// 写死一份就是又造一个漂移源。
+///
+/// **按字符算**（与 aid 那边一致：Python 的 `len` 也是按字符，
+/// 不是按字节——一个汉字算一个）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct 微信限额 {
+    /// 标题上限。
+    pub 标题上限: usize,
+    /// 正文上限。
+    pub 正文上限: usize,
+    /// 摘要上限。
+    pub 摘要上限: usize,
+}
+
 /// 微信公众号配置。
 #[derive(Debug, Clone)]
 pub struct 微信配置 {
@@ -42,20 +61,30 @@ pub struct 微信配置 {
     pub thumb_media_id: String,
     /// 接口基址。默认是微信官方的。
     pub api_base: String,
+    /// 微信的限额：照 aid 声明的能力来。
+    ///
+    /// **必填**：没有限额就不知道文章合不合格——
+    /// 与其发出去让微信报一个看不懂的错，不如自己先拦下来。
+    pub 限额: 微信限额,
 }
 
 impl 微信配置 {
     /// 用官方基址造一个配置。
+    ///
+    /// **限额是必填的**：它不是可有可无的调优项——
+    /// 少了它，平台就说不清一篇文章能不能发进草稿箱。
     pub fn new(
         app_id: impl Into<String>,
         app_secret: impl Into<String>,
         thumb_media_id: impl Into<String>,
+        限额: 微信限额,
     ) -> Self {
         Self {
             app_id: app_id.into(),
             app_secret: app_secret.into(),
             thumb_media_id: thumb_media_id.into(),
             api_base: "https://api.weixin.qq.com".to_string(),
+            限额,
         }
     }
 }
@@ -165,7 +194,8 @@ impl 微信公众号通道 {
             "articles": [{
                 "title": 文章.title,
                 "author": 文章.author.clone().unwrap_or_default(),
-                "digest": 文章.digest.clone().unwrap_or_else(|| 摘要(文章)),
+                // **摘要到这里已经有了**（`按限额核` 按上限裁好才轮到这儿）。
+                "digest": 文章.digest.clone().unwrap_or_default(),
                 "content": 正文转html(&文章.content),
                 "thumb_media_id": 封面,
                 "need_open_comment": 0,
@@ -278,6 +308,13 @@ impl 执行通道 for 微信公众号通道 {
             digest: 值.get("digest").and_then(|v| v.as_str()).map(|s| s.to_string()),
         };
 
+        // **先按限额核，再碰网络**：超限的文章发出去，
+        // 微信只会回一个看不懂的错码，用户还得自己去猜是哪儿超了。
+        let 文章 = 按限额核(&文章, &self.配置.限额).map_err(|理由| 通道错误::Failed {
+            name: 微信公众号工具名.to_string(),
+            reason: 理由,
+        })?;
+
         let 令牌 = self.取令牌()?;
         let 草稿标识 = self.建草稿(&文章, &令牌)?;
         Ok(format!(
@@ -285,6 +322,43 @@ impl 执行通道 for 微信公众号通道 {
             草稿标识
         ))
     }
+}
+
+/// 按限额核一遍文章：超了就说清超了多少，摘要按上限裁好。
+///
+/// **标题超限就报错，不悄悄裁**：标题是文章的门面，
+/// 裁掉一半再发出去，用户看到的是另一个标题。
+///
+/// **摘要按上限裁**：裁的时候**省略号算在上限里**——
+/// 微信按字符数收摘要，多出一个字符就是「摘要超长」，草稿建不出来。
+///
+/// **正文超限就报错**：正文超了一档的容量，
+/// 平台不会替用户裁半篇文章——那发出去的是残篇。
+pub fn 按限额核(文章: &微信文章, 限额: &微信限额) -> Result<微信文章, String> {
+    let 标题长 = 文章.title.chars().count();
+    if 标题长 > 限额.标题上限 {
+        return Err(format!(
+            "标题 {标题长} 字，微信的上限是 {} 字——先把标题改短",
+            限额.标题上限
+        ));
+    }
+    let 正文长 = 文章.content.chars().count();
+    if 正文长 > 限额.正文上限 {
+        return Err(format!(
+            "正文 {正文长} 字，微信这一档的容量是 {} 字——先把文章拆短",
+            限额.正文上限
+        ));
+    }
+    let 摘要 = match &文章.digest {
+        Some(摘要) => 截断(摘要, 限额.摘要上限),
+        None => 摘要(文章, 限额.摘要上限),
+    };
+    Ok(微信文章 {
+        title: 文章.title.clone(),
+        content: 文章.content.clone(),
+        author: 文章.author.clone(),
+        digest: Some(摘要),
+    })
 }
 
 /// 正文转 HTML。
@@ -311,8 +385,8 @@ fn 正文转html(正文: &str) -> String {
         .join("")
 }
 
-/// 取摘要：正文头一段，最多 120 字。
-fn 摘要(文章: &微信文章) -> String {
+/// 取摘要：正文头一段，最多 `上限` 字。
+fn 摘要(文章: &微信文章, 上限: usize) -> String {
     let 头 = 文章
         .content
         .trim()
@@ -320,14 +394,21 @@ fn 摘要(文章: &微信文章) -> String {
         .next()
         .unwrap_or("")
         .trim();
-    截断(头, 120)
+    截断(头, 上限)
 }
 
 /// 截断到上限并说明被截了。
+///
+/// **省略号算在上限里**：截出 `上限 - 1` 个字再加省略号，
+/// 正好 `上限` 个——微信按字符数收摘要，
+/// 多出一个字符就是「摘要超长」，草稿建不出来。
 fn 截断(文本: &str, 上限: usize) -> String {
     if 文本.chars().count() <= 上限 {
         return 文本.to_string();
     }
-    let 截到: String = 文本.chars().take(上限).collect();
+    if 上限 == 0 {
+        return String::new();
+    }
+    let 截到: String = 文本.chars().take(上限 - 1).collect();
     format!("{截到}…")
 }

@@ -11,6 +11,8 @@
 //! 五道闸的编排规则在 `vp_application::services::executor`；
 //! 这一层只做两件事：装配依赖、把结果摆成前后端之间的词汇。
 
+use std::path::PathBuf;
+
 use vp_agent_runtime::{ExecutionRequest, Tool, ToolContext};
 use vp_domain::executor::ExecutorApproval;
 use vp_domain::ports::{
@@ -18,6 +20,7 @@ use vp_domain::ports::{
 };
 use vp_executor_runtime::wechat::{微信配置, 微信公众号通道};
 
+use crate::services::channels::wechat::读限额;
 use crate::services::executor::{执行器工具, 批准确认闸, 记批准};
 
 /// 微信公众号的发布凭据。
@@ -88,6 +91,12 @@ pub struct 发布命令<'a> {
     approvals: &'a dyn ApprovalRepository,
     /// 当前数字人。
     person_id: String,
+    /// aid 仓：微信的限额声明在那儿（`platforms/wechat/capability.toml`）。
+    ///
+    /// **发布要认得 aid 仓**：微信的标题、正文、摘要各有多长，
+    /// 是 aid 声明的能力——平台不自己写死一份
+    /// （`kernel.md` §2.12.6「发到微信的限额只有一处」）。
+    aid仓: PathBuf,
 }
 
 impl<'a> 发布命令<'a> {
@@ -99,6 +108,7 @@ impl<'a> 发布命令<'a> {
         audits: &'a dyn AuditRepository,
         approvals: &'a dyn ApprovalRepository,
         person_id: &str,
+        aid仓: PathBuf,
     ) -> Self {
         Self {
             artifacts,
@@ -107,6 +117,7 @@ impl<'a> 发布命令<'a> {
             audits,
             approvals,
             person_id: person_id.to_string(),
+            aid仓,
         }
     }
 
@@ -140,6 +151,10 @@ impl<'a> 发布命令<'a> {
         let 正文 = String::from_utf8_lossy(&字节).to_string();
         let 标题 = 产物.title.clone().unwrap_or_else(|| "未命名".to_string());
 
+        // **限额照 aid 声明的来**：读不到就当场说清，
+        // 不拿一份写死的数字顶上（`kernel.md` §2.12.6）。
+        let 限额 = 读限额(&self.aid仓)?;
+
         // 输入里带上 subject_id——批准是对着这一篇点的。
         let 输入 = serde_json::json!({
             "subject_id": artifact_id,
@@ -148,7 +163,7 @@ impl<'a> 发布命令<'a> {
         })
         .to_string();
 
-        let 通道 = 微信公众号通道::new(微信配置::new(app_id, app_secret, 封面));
+        let 通道 = 微信公众号通道::new(微信配置::new(app_id, app_secret, 封面, 限额));
 
         let 闸 = 批准确认闸::new(self.approvals);
         let 工具 = 执行器工具::new(Box::new(通道))

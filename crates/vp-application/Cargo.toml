@@ -22,12 +22,12 @@ vp-provider = { workspace = true }
 thiserror = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+toml = { workspace = true }
 chrono = { workspace = true }
 uuid = { workspace = true }
 base64 = "0.22"
 
 [dev-dependencies]
-toml = { workspace = true }
 vp-storage = { workspace = true }
 chrono = { workspace = true }
 tempfile = "3"

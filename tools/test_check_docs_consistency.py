@@ -3024,5 +3024,180 @@ class 元测试(unittest.TestCase):
                 )
 
 
+
+class 微信限额(守卫夹具):
+    """第 99 组判据：发到微信的限额只有一处。
+
+    **为什么要有这一组**：微信的标题、正文、摘要各有多长——
+    aid 把它声明成了数据（`platforms/wechat/capability.toml` 的
+    `[limits]` 段），平台原先在通道里把摘要上限写死，
+    标题与正文根本没查。微信改了上限，平台这边毫无察觉：
+    文章发出去，微信回一个用户看不懂的错码。
+
+    注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "crates/vp-application/src/services/channels/wechat.rs",
+        "crates/vp-application/src/services/channels/mod.rs",
+        "crates/vp-executor-runtime/src/wechat.rs",
+        "crates/vp-application/src/commands/executor.rs",
+        "apps/desktop/src-tauri/src/executor.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范与代码，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_wechat_limits_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说限额只有一处会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "发到微信的限额只有一处", "发到微信的限额要统一")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: kernel.md §2.12.6 写了「发到微信的限额只有一处」", 报告)
+
+    def test_规范里少写一处出处会红(self) -> None:
+        """规范没点名那几处出处，守卫盯的就不是同一件事。"""
+        self.造仓库()
+        self.改("kernel.md", "按限额核", "核一遍")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 按限额核", 报告)
+
+    def test_读取文件缺一个函数会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/wechat.rs",
+            "pub fn 读限额",
+            "pub fn 取限额",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/wechat.rs 里定义了 读限额",
+            报告,
+        )
+
+    def test_模块没注册会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/mod.rs",
+            "pub mod wechat;",
+            "pub mod 微信;",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/mod.rs 里注册了 wechat 模块",
+            报告,
+        )
+
+    def test_能力文件路径写错会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/wechat.rs",
+            '"capability.toml"',
+            '"capability.yml"',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            '代码: crates/vp-application/src/services/channels/wechat.rs 里指着 "capability.toml"',
+            报告,
+        )
+
+    def test_生产代码里又写死一个数会红(self) -> None:
+        """平台自己写死一份上限 = 又造一个漂移源。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-executor-runtime/src/wechat.rs",
+            "pub struct 微信限额 {",
+            "pub const 摘要上限: usize = 120;\n\npub struct 微信限额 {",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 生产代码里没有再自己写死微信的限额", 报告)
+
+    def test_先取令牌再核会红(self) -> None:
+        """超限的文章压根不该走到微信那儿去。"""
+        self.造仓库()
+        路径 = self.根 / "crates/vp-executor-runtime/src/wechat.rs"
+        内容 = 路径.read_text(encoding="utf-8")
+        核 = """        let 文章 = 按限额核(&文章, &self.配置.限额).map_err(|理由| 通道错误::Failed {
+            name: 微信公众号工具名.to_string(),
+            reason: 理由,
+        })?;
+
+"""
+        self.assertIn(核, 内容, "注入点不在通道里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(核, ""), encoding="utf-8")
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-executor-runtime/src/wechat.rs 里先按限额核再取令牌",
+            报告,
+        )
+
+    def test_省略号不算在上限里会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-executor-runtime/src/wechat.rs",
+            "take(上限 - 1)",
+            "take(上限)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-executor-runtime/src/wechat.rs 里裁摘要时省略号算在上限里",
+            报告,
+        )
+
+    def test_调用点不用读限额会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/commands/executor.rs",
+            "读限额(&self.aid仓)",
+            "读限额2(&self.aid仓)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: crates/vp-application/src/commands/executor.rs 用的是读限额", 报告)
+
+    def test_桌面层不解析aid仓会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "apps/desktop/src-tauri/src/executor.rs",
+            '解析单仓(&状态, "aid")',
+            '解析单仓(&状态, "aiv")',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: apps/desktop/src-tauri/src/executor.rs 解析出 aid 仓的路径",
+            报告,
+        )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -13,7 +13,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
 
-use vp_executor_runtime::wechat::{微信配置, 微信公众号通道};
+use vp_executor_runtime::wechat::{微信配置, 微信限额, 微信公众号通道};
 use vp_executor_runtime::执行通道;
 
 /// 起一个假服务器：按顺序回两句固定的话。
@@ -86,8 +86,17 @@ fn 请求正文(原始: &str) -> &str {
         .expect("请求里要有头与正文")
 }
 
+/// 一份够用的限额（真数字从 aid 仓的 `platforms/wechat/capability.toml` 读）。
+fn 限额() -> 微信限额 {
+    微信限额 {
+        标题上限: 64,
+        正文上限: 60000,
+        摘要上限: 120,
+    }
+}
+
 fn 通道(地址: &str) -> 微信公众号通道 {
-    let mut 配置 = 微信配置::new("wx-app-id", "the-secret", "thumb-media-id");
+    let mut 配置 = 微信配置::new("wx-app-id", "the-secret", "thumb-media-id", 限额());
     配置.api_base = 地址.to_string();
     微信公众号通道::new(配置)
 }
@@ -186,7 +195,7 @@ fn 没有封面就说不缺什么() {
         r#"{"media_id":"draft-1"}"#,
     );
 
-    let mut 配置 = 微信配置::new("wx-app-id", "the-secret", "");
+    let mut 配置 = 微信配置::new("wx-app-id", "the-secret", "", 限额());
     配置.api_base = 地址;
     let 通道 = 微信公众号通道::new(配置);
 
@@ -255,4 +264,70 @@ fn 已经带标签的正文原样用() {
     let 正文 = 请求正文(&草稿请求);
     let 值: serde_json::Value = serde_json::from_str(正文).expect("body 该是 JSON");
     assert_eq!(值["articles"][0]["content"], "<p>已经是 HTML</p>");
+}
+
+#[test]
+fn 标题超限就拦下来不碰网络() {
+    // **地址是死的**：真发出去会打到外网去。
+    // 报错要说的是标题超限，不是「连不上」——
+    // 连不上就说明限额没在网络之前拦住。
+    let 通道 = 通道("http://127.0.0.1:1");
+    let 长标题 = "标".repeat(65);
+
+    let 错误 = 通道
+        .执行(&format!(
+            r#"{{"title":"{长标题}","content":"正文"}}"#
+        ))
+        .expect_err("标题超限就该拦住");
+
+    let 文案 = 错误.to_string();
+    assert!(文案.contains("标题"), "{文案}");
+    assert!(文案.contains("64"), "要说清上限是多少：{文案}");
+    assert!(
+        !文案.contains("连接") && !文案.contains("refused"),
+        "限额要在网络之前拦住：{文案}"
+    );
+}
+
+#[test]
+fn 正文超限就拦下来() {
+    let 通道 = 通道("http://127.0.0.1:1");
+    let 长正文 = "正".repeat(60001);
+
+    let 错误 = 通道
+        .执行(&format!(
+            r#"{{"title":"标题","content":"{长正文}"}}"#
+        ))
+        .expect_err("正文超限就该拦住");
+
+    let 文案 = 错误.to_string();
+    assert!(文案.contains("正文"), "{文案}");
+    assert!(文案.contains("60000"), "要说清上限是多少：{文案}");
+}
+
+#[test]
+fn 摘要按上限裁省略号算在上限里() {
+    let (地址, 句柄) = 假服务器(
+        r#"{"access_token":"tok-123","expires_in":7200}"#,
+        r#"{"media_id":"draft-1"}"#,
+    );
+
+    let 通道 = 通道(&地址);
+    let 长段 = "字".repeat(300);
+    通道
+        .执行(&format!(
+            r#"{{"title":"标题","content":"{长段}\n\n第二段"}}"#
+        ))
+        .expect("该成功");
+
+    let (_, 草稿请求) = 句柄.join().expect("等服务器");
+    let 正文 = 请求正文(&草稿请求);
+    let 值: serde_json::Value = serde_json::from_str(正文).expect("body 该是 JSON");
+    let 摘要 = 值["articles"][0]["digest"].as_str().expect("摘要要是字符串");
+    assert!(
+        摘要.chars().count() <= 120,
+        "摘要不能超过上限（省略号算在里面）：{}",
+        摘要.chars().count()
+    );
+    assert!(摘要.ends_with('…'), "裁过就该有省略号：{摘要}");
 }

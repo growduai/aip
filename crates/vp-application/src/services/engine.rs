@@ -480,18 +480,9 @@ impl 路径来源 {
 /// **解释器也在里头**：它跟三个仓一样是「从哪来」的问题——
 /// 少了它，创作流根本起不来，报错要跟缺仓一个待遇。
 pub fn 解析引擎(状态: &引擎状态) -> Result<引擎路径, String> {
-    let 取 = |键: &str, 仓名: &str, 变量: &str| -> Result<PathBuf, String> {
-        let 来源 = 状态.按键(键);
-        if 来源.生效.trim().is_empty() {
-            return Err(format!(
-                "没配 {仓名} 仓的路径（去设置页的「引擎」那一节填；老用户也可以设 {变量}）"
-            ));
-        }
-        Ok(PathBuf::from(&来源.生效))
-    };
-    let aim = 取("aim", "aim", "VP_AIM_DIR")?;
-    let aid = 取("aid", "aid", "VP_AID_DIR")?;
-    let aiv = 取("aiv", "aiv", "VP_AIV_DIR")?;
+    let aim = 解析单仓(状态, "aim")?;
+    let aid = 解析单仓(状态, "aid")?;
+    let aiv = 解析单仓(状态, "aiv")?;
     let 解释器 = {
         let 来源 = 状态.按键("python");
         if 来源.生效.trim().is_empty() {
@@ -502,6 +493,28 @@ pub fn 解析引擎(状态: &引擎状态) -> Result<引擎路径, String> {
         来源.生效.clone()
     };
     Ok(引擎路径::new(aim, aid, aiv, 解释器))
+}
+
+/// 解析一个仓的路径（只要那一个仓）。
+///
+/// **为什么单列一个**：发到微信要的是 aid 仓（微信的限额声明在那儿），
+/// 犯不着把 aiv 与解释器也一起要齐——那两样与发布无关。
+/// **报错与 [`解析引擎`] 一样**：路径从哪来是同一件事，
+/// 报错得指向同一个地方。
+pub fn 解析单仓(状态: &引擎状态, 键: &str) -> Result<PathBuf, String> {
+    let (仓名, 变量) = match 键 {
+        "aim" => ("aim", "VP_AIM_DIR"),
+        "aid" => ("aid", "VP_AID_DIR"),
+        "aiv" => ("aiv", "VP_AIV_DIR"),
+        _ => return Err(format!("没有这个仓：{键}")),
+    };
+    let 来源 = 状态.按键(键);
+    if 来源.生效.trim().is_empty() {
+        return Err(format!(
+            "没配 {仓名} 仓的路径（去设置页的「引擎」那一节填；老用户也可以设 {变量}）"
+        ));
+    }
+    Ok(PathBuf::from(&来源.生效))
 }
 
 /// 跑一个解释器探针。
