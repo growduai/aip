@@ -247,6 +247,48 @@ fn 跑三步会留下三步与产物() {
 }
 
 #[test]
+fn 登记的产物按文件说出类型() {
+    // 母稿是 Markdown 写的。不写类型的话界面分不出正文与二进制——
+    // 抽屉里只剩一个下载链接，正文一个字也看不见（`ui.md` §5.6）。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组(false),
+        目录.path().join("作品"),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇讲行锁的").expect("建任务");
+    服务.跑三步("p1", &任务标识, "写一篇讲行锁的").expect("跑");
+
+    let 产物 = 仓储
+        .产物仓储()
+        .list_artifacts("p1", Some(&任务标识))
+        .expect("查产物");
+
+    let 母稿 = 产物
+        .iter()
+        .find(|物| 物.path.ends_with(".md"))
+        .expect("母稿产物");
+    assert_eq!(
+        母稿.mime_type.as_deref(),
+        Some("text/markdown"),
+        "母稿是 Markdown：界面要按正文显示它"
+    );
+
+    let 片子 = 产物
+        .iter()
+        .find(|物| 物.path.ends_with(".mp4"))
+        .expect("成片产物");
+    assert_eq!(
+        片子.mime_type.as_deref(),
+        Some("video/mp4"),
+        "片子是视频：播放器要认得出它"
+    );
+}
+
+#[test]
 fn 中间一步失败任务落失败并且后面的步不跑() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");

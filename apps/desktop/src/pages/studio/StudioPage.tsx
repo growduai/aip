@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { useArtifactDrawer } from '../../app/providers/ArtifactDrawerProvider';
 import { 格式化版本列表 } from '../../app/executionVersions';
+import { 渲染正文 } from '../../app/markdown';
 import {
   createStudioTask,
   expressMultimodal,
@@ -482,7 +483,10 @@ export function StudioPage() {
           {run ? (
             <div className="studio-output">
               <h3 className="studio-output-title">本次产出</h3>
-              <p className="studio-output-content">{run.output}</p>
+              {/* 产出是稿子：母稿是 Markdown 写的，按 Markdown 摊开。 */}
+              <div className="studio-output-content studio-output-markdown">
+                {渲染正文(run.output)}
+              </div>
             </div>
           ) : null}
 

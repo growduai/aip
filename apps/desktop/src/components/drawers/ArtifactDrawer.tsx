@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { convertFileSrc } from '@tauri-apps/api/core';
 
 import { useArtifactDrawer } from '../../app/providers/ArtifactDrawerProvider';
+import { 渲染正文 } from '../../app/markdown';
 import {
   exportArtifact,
   fetchArtifacts,
@@ -233,7 +234,19 @@ export function ArtifactDrawer() {
               大小：{当前.size_bytes ?? 0} 字节 · 路径：{当前.path}
             </p>
 
-            {内容?.text ? <pre className="drawer-content">{内容.text}</pre> : null}
+            {内容?.text ? (
+              // 正文是稿子：母稿是 Markdown 写的，按 Markdown 摊开
+              // （`ui.md` §5.6「正文 / 播放 / 导出」）。
+              // **只认 Markdown 那一类**：JSON 之类的正文原样摊平，
+              // 当成 Markdown 排会把结构显示乱了。
+              内容.mime_type === 'text/markdown' ? (
+                <div className="drawer-content drawer-content-markdown">
+                  {渲染正文(内容.text)}
+                </div>
+              ) : (
+                <pre className="drawer-content">{内容.text}</pre>
+              )
+            ) : null}
 
             {内容?.data_base64 ? (
               当前.modality === 'audio' ? (

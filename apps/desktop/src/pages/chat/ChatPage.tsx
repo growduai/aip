@@ -1,4 +1,5 @@
 import { GlobalInput } from '../../components/layout/GlobalInput';
+import { 渲染正文 } from '../../app/markdown';
 import { MessageFeedback } from './MessageFeedback';
 import { useChat } from './useChat';
 
@@ -9,6 +10,10 @@ import { useChat } from './useChat';
  * 右侧面板展示的是**这一次对话实际用的上下文**——
  * 人格版本、知识快照、引用到的知识、记忆选择与模型，都取自
  * 那次执行冻结下来的上下文快照，不是界面上另编的一套说法。
+ *
+ * **数字人的回复按 Markdown 渲染**（`ui.md` §4.2.3）：它写的是技术文章，
+ * 代码块与表格原样摊开才是能读的样子。用户自己发的那句话是原样显示的——
+ * 那是人的话，不是它写的稿，不必当稿子排版。
  *
  * 这是主界面的**会话视图**：主界面（`/`）是枢纽，这里是它的完整展开。
  * 两边共用 `useChat`，所以看到的会话是同一份。
@@ -54,7 +59,14 @@ export function ChatPage() {
                 <p className="chat-message-role">
                   {message.role === 'user' ? '我' : '数字人'}
                 </p>
-                <p className="chat-message-content">{message.content}</p>
+                {message.role === 'assistant' ? (
+                  // 数字人的回复是稿子：按 Markdown 摊开。
+                  <div className="chat-message-content chat-message-markdown">
+                    {渲染正文(message.content)}
+                  </div>
+                ) : (
+                  <p className="chat-message-content">{message.content}</p>
+                )}
                 {message.citations.length > 0 ? (
                   <p className="chat-message-citations">
                     引用：{message.citations.map((claim) => claim.knowledge_id).join('、')}

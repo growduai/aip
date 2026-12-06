@@ -666,6 +666,30 @@ describe('创作工坊页面', () => {
     expect(await screen.findByText('逻辑解码把字节流还原成源程序。')).toBeInTheDocument();
   });
 
+  it('产出按 Markdown 摊开', async () => {
+    // 产出是稿子：标题与代码块原样摊开才是能读的样子
+    // （`ui.md` §4.6.5「产出按 Markdown 显示」）。
+    runMock.mockResolvedValue({
+      task: 任务(),
+      artifacts: [产物()],
+      output: '## 逻辑解码\n\n先这样：\n\n```rust\nlet x = 1;\n```\n',
+    } as StudioRun);
+
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    await userEvent.type(await screen.findByLabelText('创作要求'), '写一篇技术文章');
+    await userEvent.click(screen.getByRole('button', { name: '创建并运行' }));
+
+    const 标题 = await screen.findByRole('heading', { name: '逻辑解码' });
+    expect(标题.tagName).toBe('H2');
+    expect((await screen.findByText('let x = 1;')).tagName).toBe('CODE');
+  });
+
   it('空白创作要求不发出去', async () => {
     render(
       <ArtifactDrawerProvider>

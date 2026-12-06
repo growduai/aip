@@ -307,6 +307,12 @@ body {
   white-space: pre-wrap;
 }
 
+/* 作品正文按 Markdown 渲染：容器不再逐字保留空白，
+   段落与列表各自保留（`.md-paragraph`、`.md-list-item` 带 pre-wrap）。 */
+.drawer-content-markdown {
+  white-space: normal;
+}
+
 .drawer-player,
 .drawer-cover {
   width: 100%;
@@ -944,6 +950,12 @@ body {
   white-space: pre-wrap;
 }
 
+/* 数字人的回复按 Markdown 渲染：容器不再逐字保留空白，
+   段落与列表各自保留（`.md-paragraph`、`.md-list-item` 带 pre-wrap）。 */
+.chat-message-markdown {
+  white-space: normal;
+}
+
 .chat-message-citations {
   margin: 6px 0 0;
   font-size: var(--size-caption);
@@ -1112,6 +1124,11 @@ body {
 .studio-output-content {
   margin: 0;
   white-space: pre-wrap;
+}
+
+/* 产出是稿子：按 Markdown 摊开，容器不再逐字保留空白。 */
+.studio-output-markdown {
+  white-space: normal;
 }
 
 .studio-task-list,
@@ -2203,41 +2220,41 @@ body {
   font-size: var(--size-caption);
 }
 
-.manual-body {
+.md-body {
   color: var(--text-primary);
 }
 
-.manual-heading {
+.md-heading {
   margin: 20px 0 8px;
   line-height: 1.35;
 }
 
-.manual-heading-1 {
+.md-heading-1 {
   padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
   font-size: var(--size-page-title);
 }
 
-.manual-heading-2 {
+.md-heading-2 {
   font-size: var(--size-region-title);
 }
 
-.manual-paragraph {
+.md-paragraph {
   margin: 8px 0;
   white-space: pre-wrap;
 }
 
-.manual-list {
+.md-list {
   margin: 8px 0;
   padding-left: 22px;
 }
 
-.manual-list-item {
+.md-list-item {
   margin: 4px 0;
   white-space: pre-wrap;
 }
 
-.manual-code {
+.md-code {
   margin: 10px 0;
   padding: 12px;
   overflow: auto;
@@ -2247,29 +2264,29 @@ body {
   font-size: var(--size-caption);
 }
 
-.manual-code code {
+.md-code code {
   font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
 }
 
-.manual-table {
+.md-table {
   width: 100%;
   margin: 10px 0;
   border-collapse: collapse;
   font-size: var(--size-caption);
 }
 
-.manual-table th,
-.manual-table td {
+.md-table th,
+.md-table td {
   padding: 6px 10px;
   border: 1px solid var(--border);
   vertical-align: top;
 }
 
-.manual-table th {
+.md-table th {
   background: var(--bg-panel-alt);
 }
 
-.manual-quote {
+.md-quote {
   margin: 10px 0;
   padding: 8px 14px;
   border-left: 3px solid var(--accent);
@@ -2277,17 +2294,17 @@ body {
   color: var(--text-secondary);
 }
 
-.manual-quote p {
+.md-quote p {
   margin: 0;
   white-space: pre-wrap;
 }
 
-.manual-link-text {
+.md-link-text {
   color: var(--text-secondary);
   border-bottom: 1px dashed var(--border);
 }
 
-.manual-divider {
+.md-divider {
   margin: 18px 0;
   border: 0;
   border-top: 1px solid var(--border);

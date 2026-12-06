@@ -242,6 +242,37 @@ describe('对话页面', () => {
     expect(await screen.findAllByText('尚未发起对话')).not.toHaveLength(0);
   });
 
+  it('数字人的回复按 Markdown 渲染', async () => {
+    // 回复是技术文章：代码块与标题原样摊开才是能读的样子
+    // （`ui.md` §4.2.3「Markdown 渲染」「代码块」）。
+    messagesMock.mockResolvedValue([
+      消息(),
+      消息({
+        message_id: 'm-2',
+        role: 'assistant',
+        content: '## 用法\n\n先这样：\n\n```rust\nlet x = 1;\n```\n',
+        seq: 1,
+      }),
+    ]);
+
+    render(<ChatPage />);
+
+    const 标题 = await screen.findByRole('heading', { name: '用法' });
+    expect(标题.tagName).toBe('H2');
+    expect((await screen.findByText('let x = 1;')).tagName).toBe('CODE');
+  });
+
+  it('用户自己发的话原样显示', async () => {
+    // 用户的话是人的话，不是稿子：`**` 就是两个星号。
+    messagesMock.mockResolvedValue([
+      消息({ message_id: 'm-1', role: 'user', content: '**不是**粗体' }),
+    ]);
+
+    render(<ChatPage />);
+
+    expect(await screen.findByText('**不是**粗体')).toBeInTheDocument();
+  });
+
   it('发送失败时把原因显示出来', async () => {
     sendMock.mockRejectedValue(new Error('没有生效的人格版本'));
 

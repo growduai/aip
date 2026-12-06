@@ -793,6 +793,219 @@ class 人格版本契约检查(守卫夹具):
         self.assertTrue(报告.failures, "注释里的同名串骗过了守卫")
 
 
+class 稿子看得见(守卫夹具):
+    """第 89 组判据：回复与作品正文按 Markdown 看得见。
+
+    这一组横跨规范、渲染器、三个界面与后端登记产物——
+    任一段没落地，稿子就还是一团原样的字。
+    """
+
+    需要文件 = [
+        "ui.md",
+        "README.md",
+        "docs/user-guide.md",
+        "apps/desktop/src/app/markdown.tsx",
+        "apps/desktop/src/pages/chat/ChatPage.tsx",
+        "apps/desktop/src/components/drawers/ArtifactDrawer.tsx",
+        "apps/desktop/src/pages/studio/StudioPage.tsx",
+        "crates/vp-application/src/services/creation.rs",
+    ]
+
+    def 造真仓库(self) -> None:
+        """拿真仓库当夹具：复制这一组判据要读的那些文件。
+
+        **为什么用真仓库而不是手写**：手写的夹具只保证「对守卫友好」——
+        守卫若在真代码上判错了，红的也是夹具不是真代码。
+        """
+        for 相对 in self.需要文件:
+            源 = 仓库根 / 相对
+            目标 = self.根 / 相对
+            目标.parent.mkdir(parents=True, exist_ok=True)
+            目标.write_text(源.read_text(encoding="utf-8"), encoding="utf-8")
+
+    def 改文件(self, 相对: str, 原文: str, 替换: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(原文, 内容, f"夹具没对上：{相对} 里找不到 {原文!r}")
+        路径.write_text(内容.replace(原文, 替换, 1), encoding="utf-8")
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_markdown_body_contract")
+
+    def test_真仓库跑这一组必须绿(self) -> None:
+        self.造真仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"这一组判据在本仓上必须全绿：{输出}")
+
+    def test_规范里那句话删了会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "ui.md",
+            "**只对数字人的回复生效**：",
+            "**对所有消息都生效**：",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范不再说只渲染回复，守卫必须报红")
+
+    def test_README_不讲稿子看得见会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "README.md",
+            "**稿子看得见**：",
+            "**稿子看不见**：",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "README 不讲稿子看得见，守卫必须报红")
+
+    def test_抽屉不再说正文要看得见会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "ui.md",
+            "**正文要看得见**：",
+            "**正文随缘**：",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范不再要求摊开正文，守卫必须报红")
+
+    def test_规范不再说产出按_Markdown_显示会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "ui.md",
+            "**产出按 Markdown 显示**：",
+            "**产出原样显示**：",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范不再要求产出按 Markdown 显示，守卫必须报红")
+
+    def test_规范不再说_HTML_只是文字会红(self) -> None:
+        # 回复是模型写的，不是可信页面——HTML 变成标签就是漏洞。
+        self.造真仓库()
+        self.改文件(
+            "ui.md",
+            "**正文里的 HTML 只是文字**：",
+            "**正文里的 HTML 照样渲染**：",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范不再要求 HTML 只当文字，守卫必须报红")
+
+    def test_规范不再说只对_Markdown_摊会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "ui.md",
+            "**只有 Markdown 那一类按 Markdown 摊**：",
+            "**什么类型都按 Markdown 摊**：",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范不再区分正文类型，守卫必须报红")
+
+    def test_手册不讲按_Markdown_排会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "docs/user-guide.md",
+            "**数字人的回复按 Markdown 排**",
+            "**数字人的回复原样显示**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "手册没讲按 Markdown 排，守卫必须报红")
+
+    def test_手册不讲产出按_Markdown_排会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "docs/user-guide.md",
+            "**产出按 Markdown 排**",
+            "**产出原样显示**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "手册没讲产出按 Markdown 排，守卫必须报红")
+
+    def test_回复不按_Markdown_渲染会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src/pages/chat/ChatPage.tsx",
+            "{渲染正文(message.content)}",
+            "{message.content}",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "回复不按 Markdown 渲染，守卫必须报红")
+
+    def test_用户的话也按_Markdown_渲染会红(self) -> None:
+        # 用户的话是人的话，不是稿子：`**` 就是两个星号。
+        self.造真仓库()
+        路径 = self.根 / "apps/desktop/src/pages/chat/ChatPage.tsx"
+        内容 = 路径.read_text(encoding="utf-8")
+        路径.write_text(
+            内容.replace(
+                '<p className="chat-message-content">{message.content}</p>',
+                '<div className="chat-message-content">{渲染正文(message.content)}</div>',
+                1,
+            ),
+            encoding="utf-8",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "用户的话也走了 Markdown，守卫必须报红")
+
+    def test_抽屉不按_Markdown_渲染正文会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src/components/drawers/ArtifactDrawer.tsx",
+            "{渲染正文(内容.text)}",
+            "{内容.text}",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "抽屉不按 Markdown 渲染正文，守卫必须报红")
+
+    def test_抽屉对_JSON_也按_Markdown_排会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src/components/drawers/ArtifactDrawer.tsx",
+            "内容.mime_type === 'text/markdown'",
+            "true",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "JSON 正文也按 Markdown 排，守卫必须报红")
+
+    def test_工坊的产出不按_Markdown_渲染会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src/pages/studio/StudioPage.tsx",
+            "{渲染正文(run.output)}",
+            "{run.output}",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "工坊的产出不按 Markdown 渲染，守卫必须报红")
+
+    def test_登记产物时不记类型会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "crates/vp-application/src/services/creation.rs",
+            "产物.mime_type = Some(产物类型(&路径));",
+            "",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "产物不记类型，守卫必须报红")
+
+    def test_注释里的同名串骗不过去(self) -> None:
+        """把真调用改成别的、在注释里补一句原名，守卫必须照样报红。
+
+        这是 `AGENTS.md` §5.2 记的坑：注释里写一句
+        「{渲染正文(message.content)}」就能骗过全文搜索。
+        """
+        self.造真仓库()
+        路径 = self.根 / "apps/desktop/src/pages/chat/ChatPage.tsx"
+        内容 = 路径.read_text(encoding="utf-8")
+        内容 = 内容.replace(
+            "{渲染正文(message.content)}",
+            "{message.content}",
+            1,
+        )
+        路径.write_text(
+            "// 这里以前是 {渲染正文(message.content)}\n" + 内容,
+            encoding="utf-8",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "注释里的同名串骗过了守卫")
+
+
 class 元测试(unittest.TestCase):
     """最后一道：守卫在本仓上必须真的绿。
 

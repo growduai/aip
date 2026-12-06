@@ -526,6 +526,11 @@ impl<'a> 创作服务<'a> {
         // **产物要挂在任务上**：不填的话「按任务查产物」查出来是空的。
         产物.task_id = Some(任务标识.to_string());
         产物.title = Some(步.名字.to_string());
+        // **类型要按文件说**：产物是文件，文件类型就写在扩展名里。
+        // 不写的话界面分不出正文与二进制——母稿是 Markdown，
+        // 抽屉里就只能给一个下载链接，正文一个字也看不见
+        // （`ui.md` §5.6「正文 / 播放 / 导出」）。
+        产物.mime_type = Some(产物类型(&路径));
         self.仓储.产物仓储().save_artifact(&产物)?;
 
         let 溯源 = Provenance {
@@ -722,6 +727,35 @@ fn 产物路径(步: &步子, 输出: &serde_json::Value, 作品目录: &Path) -
             })
         }),
         _ => 取(步.产物键).map(PathBuf::from),
+    }
+}
+
+/// 按扩展名说产物的 MIME 类型。
+///
+/// **为什么按扩展名说**：产物是通道写出来的文件，文件类型就写在
+/// 扩展名里——母稿是 `.md`，内容单元是 `.json`，片子是 `.mp4`。
+/// 这比按步骤名硬编码可靠：换通道换文件名，类型跟着文件走。
+///
+/// **猜不出来就说不知道**（`application/octet-stream`）：
+/// 编一个像模像样的类型，界面就会拿它去当正文显示——
+/// 那比明说「不知道」更坏。
+fn 产物类型(路径: &Path) -> String {
+    match 路径.extension().and_then(|扩展| 扩展.to_str()) {
+        Some("md") | Some("markdown") => "text/markdown".to_string(),
+        Some("txt") => "text/plain".to_string(),
+        Some("json") => "application/json".to_string(),
+        Some("png") => "image/png".to_string(),
+        Some("jpg") | Some("jpeg") => "image/jpeg".to_string(),
+        Some("webp") => "image/webp".to_string(),
+        Some("gif") => "image/gif".to_string(),
+        Some("svg") => "image/svg+xml".to_string(),
+        Some("mp3") => "audio/mpeg".to_string(),
+        Some("wav") => "audio/wav".to_string(),
+        Some("m4a") => "audio/mp4".to_string(),
+        Some("mp4") => "video/mp4".to_string(),
+        Some("webm") => "video/webm".to_string(),
+        Some("mov") => "video/quicktime".to_string(),
+        _ => "application/octet-stream".to_string(),
     }
 }
 

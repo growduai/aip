@@ -202,6 +202,42 @@ describe('作品抽屉', () => {
     expect(screen.getByText('模态：text')).toBeInTheDocument();
   });
 
+  it('Markdown 母稿按 Markdown 摊开', async () => {
+    // 母稿是 Markdown 写的：标题与代码块摊开才是能读的样子
+    // （`ui.md` §5.6「正文 / 播放 / 导出」）。
+    contentMock.mockResolvedValue(
+      内容({
+        text: '## 逻辑解码怎么做\n\n先这样：\n\n```rust\nlet x = 1;\n```\n',
+      }),
+    );
+
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+
+    const 标题 = await screen.findByRole('heading', { name: '逻辑解码怎么做' });
+    expect(标题.tagName).toBe('H2');
+    expect((await screen.findByText('let x = 1;')).tagName).toBe('CODE');
+  });
+
+  it('不是 Markdown 的正文原样摊着', async () => {
+    // JSON 之类的正文不是稿子：按 Markdown 排会把结构显示乱了。
+    contentMock.mockResolvedValue(
+      内容({ mime_type: 'application/json', text: '{"doc":"/tmp/母稿.md"}' }),
+    );
+
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+
+    expect(await screen.findByText('{"doc":"/tmp/母稿.md"}')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: '逻辑解码怎么做' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('音频产物能播放', async () => {
     artifactsMock.mockResolvedValue([
       产物({ artifact_id: 'art-a', modality: 'audio', title: '口播稿' }),

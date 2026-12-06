@@ -126,6 +126,23 @@ def 首个代码位置(text: str, 片段: str) -> int:
     return -1
 
 
+def 代码出现次数(text: str, 片段: str) -> int:
+    """数一数片段在「真的代码里」出现了几次。
+
+    **为什么不用 `text.count`**：注释里写一句
+    `// 以前是 渲染正文(message.content)` 就能把次数算多——
+    次数判据被注释骗过，就等于没有这条判据
+    （`AGENTS.md` §5.2 记的坑）。所以按行扫，只数非注释行。
+    """
+    次数 = 0
+    for 行 in text.splitlines():
+        条 = 行.strip()
+        是注释 = 条.startswith("//") or 条.startswith("*") or 条.startswith("/*")
+        if not 是注释:
+            次数 += 行.count(片段)
+    return 次数
+
+
 def 取接口块(text: str, 名字: str) -> str:
     """截取某个 interface 的声明块（含首尾大括号）。
 
@@ -4260,6 +4277,7 @@ def main() -> int:
         check_local_model(root, files, rep)
         check_setup_guide_and_status(root, files, rep)
         check_persona_asset_version_contract(root, files, rep)
+        check_markdown_body_contract(root, files, rep)
         check_no_conflict_markers(root, rep)
         check_guard_has_own_tests(root, rep)
         check_guard_tests_run_in_ci(root, rep)
@@ -7566,6 +7584,173 @@ def check_persona_asset_version_contract(root: Path, files: dict[str, str], rep:
         )
     else:
         rep.check(False, "代码: 存在 apps/desktop/src/pages/persona/PersonaPage.tsx")
+
+
+def check_markdown_body_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """稿子要看得见：回复与作品正文按 Markdown 渲染。
+
+    依据 `ui.md` §4.2.3、§4.6.5、§5.6。
+
+    这一项以前是「有渲染器但没接上」：手册有 Markdown 渲染器，
+    对话回复与作品正文却是原样摊着的字。而作品正文那一处更糟——
+    **产物连类型都没记**，界面分不出正文与二进制，抽屉里只剩
+    一个下载链接，正文一个字也看不见。
+
+    判据分四段看：规范说了什么、渲染器本身安不安全、
+    三个界面有没有接上、后端有没有把类型说清。少一段就是没落地。
+    """
+    print("\n[89] 稿子按 Markdown 看得见")
+    ui = files.get(UI, "")
+
+    # ---- 规范 ----
+    对话节 = section_body(ui, "## 4.2.3 核心功能", "## 4.2.4")
+    rep.check(
+        "只对数字人的回复生效" in 对话节,
+        "规范: ui.md §4.2.3 写明 Markdown 渲染只对数字人的回复生效",
+        "用户自己发的话原样显示——`**` 就是两个星号",
+    )
+    rep.check(
+        "正文里的 HTML 只是文字" in 对话节,
+        "规范: ui.md §4.2.3 写明正文里的 HTML 只是文字",
+        "回复是模型写的，不是可信页面——`<script>` 不得变成标签",
+    )
+
+    作品节 = section_body(ui, "## 4.6.5 作品管理", "# 4.7 人格进化 Evolution")
+    rep.check(
+        "产出按 Markdown 显示" in 作品节,
+        "规范: ui.md §4.6.5 写明创作产出按 Markdown 显示",
+    )
+
+    抽屉节 = section_body(ui, "## 5.6 作品抽屉", "# 6. UI 与系统架构的关系")
+    rep.check(
+        "正文要看得见" in 抽屉节,
+        "规范: ui.md §5.6 写明文章类产物在抽屉里直接摊开正文",
+        "只给一个下载链接等于没给正文",
+    )
+    rep.check(
+        "只有 Markdown 那一类按 Markdown 摊" in 抽屉节,
+        "规范: ui.md §5.6 写明只有 Markdown 那一类按 Markdown 摊",
+        "JSON 之类的正文原样摊平——当成稿子排会把结构显示乱",
+    )
+
+    手册路径 = root / "docs" / "user-guide.md"
+    if 手册路径.exists():
+        手册 = 手册路径.read_text(encoding="utf-8")
+        rep.check(
+            "回复按 Markdown 排" in 手册,
+            "规范: 手册讲明数字人的回复按 Markdown 排",
+            "用户看不懂界面上发生的事",
+        )
+        rep.check(
+            "产出按 Markdown 排" in 手册,
+            "规范: 手册讲明创作产出按 Markdown 排",
+        )
+    else:
+        rep.check(False, "代码: 存在 docs/user-guide.md")
+
+    readme = files.get(README, "")
+    rep.check(
+        "稿子看得见" in readme,
+        "README: 讲明稿子看得见——产物按扩展名记类型，回复与正文按 Markdown 摊开",
+        "README 是本仓的门面，落地了的事得写上",
+    )
+
+    # ---- 渲染器 ----
+    渲染器路径 = root / "apps" / "desktop" / "src" / "app" / "markdown.tsx"
+    if 渲染器路径.exists():
+        内容 = 渲染器路径.read_text(encoding="utf-8")
+        rep.check(
+            "export function 渲染正文(" in 内容,
+            "代码: 渲染器导出「渲染一段正文」",
+            "手册之外没有入口，稿子就摊不开",
+        )
+        rep.check(
+            首个代码位置(内容, "dangerouslySetInnerHTML") < 0,
+            "代码: 渲染器不把正文当 HTML 插进去",
+            "正文进的是 React 节点，原文里的 HTML 只能是文字",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/app/markdown.tsx")
+
+    # ---- 界面：三处都得接上 ----
+    对话页 = root / "apps" / "desktop" / "src" / "pages" / "chat" / "ChatPage.tsx"
+    if 对话页.exists():
+        内容 = 对话页.read_text(encoding="utf-8")
+        rep.check(
+            首个代码位置(内容, "渲染正文(message.content)") >= 0,
+            "代码: 数字人的回复按 Markdown 渲染",
+        )
+        # **只有回复渲染**：用户的话原样显示。
+        # 判据是「渲染正文只在回复那一处出现」——
+        # 连用户的话一起渲染，`**` 就被当成了粗体。
+        rep.check(
+            代码出现次数(内容, "渲染正文(message.content)") == 1,
+            "代码: 只有数字人的回复走 Markdown 渲染",
+            "用户自己发的话是人的话，不是稿子",
+        )
+        rep.check(
+            '<p className="chat-message-content">{message.content}</p>' in 内容,
+            "代码: 用户的消息原样摊着",
+        )
+        rep.check(
+            首个代码位置(内容, "dangerouslySetInnerHTML") < 0,
+            "代码: 对话页不把回复当 HTML 插进去",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/chat/ChatPage.tsx")
+
+    抽屉 = root / "apps" / "desktop" / "src" / "components" / "drawers" / "ArtifactDrawer.tsx"
+    if 抽屉.exists():
+        内容 = 抽屉.read_text(encoding="utf-8")
+        rep.check(
+            首个代码位置(内容, "渲染正文(内容.text)") >= 0,
+            "代码: 作品抽屉把正文按 Markdown 渲染",
+            "母稿是 Markdown 写的，原样摊着看不见结构",
+        )
+        rep.check(
+            首个代码位置(内容, "内容.mime_type === 'text/markdown'") >= 0,
+            "代码: 抽屉只对 Markdown 那一类走 Markdown 渲染",
+            "JSON 之类的正文原样摊平",
+        )
+        rep.check(
+            首个代码位置(内容, "dangerouslySetInnerHTML") < 0,
+            "代码: 抽屉不把正文当 HTML 插进去",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/components/drawers/ArtifactDrawer.tsx")
+
+    工坊 = root / "apps" / "desktop" / "src" / "pages" / "studio" / "StudioPage.tsx"
+    if 工坊.exists():
+        内容 = 工坊.read_text(encoding="utf-8")
+        rep.check(
+            首个代码位置(内容, "渲染正文(run.output)") >= 0,
+            "代码: 创作工坊的产出按 Markdown 渲染",
+        )
+        rep.check(
+            首个代码位置(内容, "dangerouslySetInnerHTML") < 0,
+            "代码: 工坊不把产出当 HTML 插进去",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/studio/StudioPage.tsx")
+
+    # ---- 后端：产物得说清自己是什么类型 ----
+    创作 = root / "crates" / "vp-application" / "src" / "services" / "creation.rs"
+    if 创作.exists():
+        内容 = 创作.read_text(encoding="utf-8")
+        块 = 取函数块(内容, "fn 产物类型(")
+        rep.check(
+            "Some(\"md\") | Some(\"markdown\") => \"text/markdown\"" in 块,
+            "代码: 产物类型按扩展名把母稿说成 Markdown",
+            "类型不按文件说，界面就分不出正文与二进制",
+        )
+        块 = 取函数块(内容, "fn 登产物(")
+        rep.check(
+            "产物.mime_type = Some(产物类型(&路径));" in 块,
+            "代码: 登记产物时把类型记上",
+            "不记类型，抽屉里就只剩一个下载链接，正文一个字也看不见",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/creation.rs")
 
 
 if __name__ == "__main__":

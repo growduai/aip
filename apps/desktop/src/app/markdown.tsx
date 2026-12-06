@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 
 /**
- * 手册渲染器。
+ * Markdown 渲染器。
  *
  * 手册是 Markdown 写的，界面要给人看。这里渲染的是**受控的一个子集**：
  * 标题、段落、列表、表格、代码块、引用、分隔线，以及行内的粗体、
@@ -9,8 +9,14 @@ import { Fragment, type ReactNode } from 'react';
  * `tools/check-docs-consistency.py` 的守卫 [60] 会查手册里用到的写法
  * 都在这份清单里，所以手册不会写着写着用上了渲染器认不出的写法。
  *
- * **不用 `dangerouslySetInnerHTML`**：手册正文进的是 React 节点，
+ * **不用 `dangerouslySetInnerHTML`**：正文进的是 React 节点，
  * 原文里的 HTML 只是文字，不会变成标签。
+ * 这一条对手册与数字人的回答一样要紧——**回答是模型写的，
+ * 不是可信页面**：正文里的 `<script>` 只能是文字。
+ *
+ * **不只给手册用**：对话回复与作品正文都是 Markdown 写的
+ * （`ui.md` §4.2.3、§5.6），走同一套受控子集，界面上的排版才一致。
+ * 认不出来的写法原样当文字留着，不悄悄丢掉。
  */
 
 /** 目录里的一项。 */
@@ -193,7 +199,7 @@ export function 解析手册(markdown: string): 手册文档 {
 /** 渲染手册正文。 */
 export function 渲染手册(文档: 手册文档): ReactNode {
   return (
-    <div className="manual-body">
+    <div className="md-body">
       {文档.块.map((块, 序) => (
         <Fragment key={序}>{渲染块(块, 序)}</Fragment>
       ))}
@@ -218,7 +224,7 @@ function 渲染块(当前: 块, 序: number): ReactNode {
     case '标题': {
       const 标签 = `h${当前.级别}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
       const 标题 = (
-        <标签 id={当前.id} className={`manual-heading manual-heading-${当前.级别}`}>
+        <标签 id={当前.id} className={`md-heading md-heading-${当前.级别}`}>
           {渲染行内(当前.文本, `标题-${序}`)}
         </标签>
       );
@@ -226,23 +232,23 @@ function 渲染块(当前: 块, 序: number): ReactNode {
     }
     case '段落':
       return (
-        <p className="manual-paragraph">{渲染行内(当前.行.join('\n'), `段落-${序}`)}</p>
+        <p className="md-paragraph">{渲染行内(当前.行.join('\n'), `段落-${序}`)}</p>
       );
     case '列表': {
       const 条目 = 当前.条目.map((行, 条序) => (
-        <li key={条序} className="manual-list-item">
+        <li key={条序} className="md-list-item">
           {渲染行内(行.join('\n'), `条目-${序}-${条序}`)}
         </li>
       ));
       return 当前.有序 ? (
-        <ol className="manual-list manual-list-ordered">{条目}</ol>
+        <ol className="md-list md-list-ordered">{条目}</ol>
       ) : (
-        <ul className="manual-list manual-list-unordered">{条目}</ul>
+        <ul className="md-list md-list-unordered">{条目}</ul>
       );
     }
     case '代码块':
       return (
-        <pre className="manual-code">
+        <pre className="md-code">
           <code className={当前.语言 === '' ? undefined : `language-${当前.语言}`}>
             {当前.代码}
           </code>
@@ -250,7 +256,7 @@ function 渲染块(当前: 块, 序: number): ReactNode {
       );
     case '表格':
       return (
-        <table className="manual-table">
+        <table className="md-table">
           <thead>
             <tr>
               {当前.表头.map((格, 列序) => (
@@ -275,12 +281,12 @@ function 渲染块(当前: 块, 序: number): ReactNode {
       );
     case '引用':
       return (
-        <blockquote className="manual-quote">
+        <blockquote className="md-quote">
           <p>{渲染行内(当前.行.join('\n'), `引用-${序}`)}</p>
         </blockquote>
       );
     case '分隔线':
-      return <hr className="manual-divider" />;
+      return <hr className="md-divider" />;
   }
 }
 
@@ -310,7 +316,7 @@ function 渲染行内(文本: string, 键前缀: string): ReactNode[] {
       // 点下去只会 404，把应用刷回首页。
       // 这种链接渲染成文字——至少说得清它指向哪个文件。
       if (!/^(https?:|mailto:)/i.test(目标)) {
-        结果.push(<span key={键} className="manual-link-text">{文字}</span>);
+        结果.push(<span key={键} className="md-link-text">{文字}</span>);
       } else {
         结果.push(
           <a key={键} href={目标} target="_blank" rel="noreferrer">
