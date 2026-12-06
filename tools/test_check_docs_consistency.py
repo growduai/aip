@@ -2064,6 +2064,44 @@ class 跨仓契约(守卫夹具):
         self.断言红("代码: 用例走的是平台自己的 校验参数", 报告)
 
 
+    def test_平台少一个aim参数函数会红(self) -> None:
+        """aim 的 CLI 形状也得有唯一出处。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "pub fn 体检参数(",
+            "pub fn 没了体检参数(",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/creation/identity_export.rs 里定义了 pub fn 体检参数",
+            报告,
+        )
+
+    def test_规范里少写那条退出码用例会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "kernel.md",
+            "`aid的闸门用契约层那套退出码`",
+            "`别的用例`",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了「aid的闸门用契约层那套退出码」这条用例", 报告)
+
+    def test_代码里少那条退出码用例会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "fn aid的闸门用契约层那套退出码()",
+            "fn 没了闸门退出码用例()",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: 用例文件里有「aid的闸门用契约层那套退出码」这条用例",
+            报告,
+        )
+
+
 class 作品目录布局(守卫夹具):
     """第 95 组判据：作品目录的布局只有一处。
 
@@ -2211,6 +2249,143 @@ class 作品目录布局(守卫夹具):
         )
 
 
+
+class 退出码口径(守卫夹具):
+    """第 96 组判据：退出码口径各有一份，平台按各自那份说话。
+
+    **为什么要有这一组**：同一个「2」在几个引擎里是几件事——
+    aid 的「2」是「东西还没准备好」，aim 的「2」是「契约读不了」。
+    把码原样甩给用户，用户只知道「2」，既不知道是哪一种，
+    也不知道该不该重试。
+
+    **混了口径更糟**：把「内容不合格」说成「命令写错了」，
+    用户照着去查命令，会白查。
+
+    注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "crates/vp-application/src/services/exit_code.rs",
+        "crates/vp-application/src/services/mod.rs",
+        "crates/vp-application/src/services/channels/mod.rs",
+        "crates/vp-application/src/services/channels/aid.rs",
+        "crates/vp-application/src/services/channels/aiv.rs",
+        "crates/vp-application/src/services/creation/identity_export.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范与代码，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        真文件才能保证注入的那一处之外，其余判据真的是绿的。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_exit_code_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说退出码口径会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "退出码口径各有一份", "退出码要说清楚")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: kernel.md §2.12.6 写了「退出码口径各有一份」", 报告)
+
+    def test_规范里少写一份口径会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "有硬约束违规", "内容不合格")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 有硬约束违规", 报告)
+
+    def test_口径文件缺一个函数会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/exit_code.rs",
+            "pub fn aiv检查含义",
+            "pub fn 没了aiv检查含义",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/exit_code.rs 里定义了 aiv检查含义",
+            报告,
+        )
+
+    def test_模块没注册会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/mod.rs",
+            "pub mod exit_code;",
+            "pub mod 退出码;",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/mod.rs 里注册了 exit_code 模块",
+            报告,
+        )
+
+    def test_通道用错口径会红(self) -> None:
+        """用错一份比不用更糟：把「内容不合格」说成「命令写错了」。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aiv.rs",
+            '查退出码(&体检, "人格体检", aiv检查含义)',
+            '查退出码(&体检, "人格体检", 契约层含义)',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            '代码: crates/vp-application/src/services/channels/aiv.rs 用的是 查退出码(&体检, "人格体检", aiv检查含义)',
+            报告,
+        )
+
+    def test_失败说明不传口径会红(self) -> None:
+        """口径没传进来，那一步的报错就只剩一个数字。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aid.rs",
+            "失败说明(&校验, 契约层含义)",
+            "失败说明(&校验)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 失败说明的每一处调用都带了口径", 报告)
+
+    def test_失败说明只报数字会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/mod.rs",
+            "含义(结果.退出码)",
+            "结果.退出码",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/mod.rs 的失败说明里带上了含义",
+            报告,
+        )
+
+
 class 守卫自己有测试(守卫夹具):
     """第 85 组判据：守卫脚本自己有测试。
 
@@ -2257,13 +2432,13 @@ class 守卫自己有测试(守卫夹具):
 
     def test_文档里的组数对不上会红(self) -> None:
         self.造仓库()
-        self.改("docs/ci.md", "守卫有 97 组判据", "守卫有 96 组判据")
+        self.改("docs/ci.md", "守卫有 98 组判据", "守卫有 97 组判据")
         报告, _ = self.跑这一组()
         self.断言红("文档: docs/ci.md 说的守卫组数与守卫自己的一样", 报告)
 
     def test_文档里的用例条数对不上会红(self) -> None:
         self.造仓库()
-        self.改("docs/ci.md", "守卫自己的用例有 177 条", "守卫自己的用例有 176 条")
+        self.改("docs/ci.md", "守卫自己的用例有 188 条", "守卫自己的用例有 187 条")
         报告, _ = self.跑这一组()
         self.断言红("文档: docs/ci.md 说的守卫用例条数与守卫自己的一样", 报告)
 

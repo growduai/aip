@@ -4421,6 +4421,7 @@ def main() -> int:
         check_engine_contract_contract(root, files, rep)
         check_interpreter_single_source_contract(root, files, rep)
         check_work_layout_contract(root, files, rep)
+        check_exit_code_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8806,8 +8807,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     平台这边什么都不会红，等用户装完应用才发现那条流水线跑不通。
 
     盯五件事：
-    - **规范说了要核**：§2.12.6 写着那七条用例与「流水线里不许跳过」。
-    - **用例真的在**：测试文件在，七条用例在，跑的是真引擎的入口
+    - **规范说了要核**：§2.12.6 写着那十一条用例与「流水线里不许跳过」。
+    - **用例真的在**：测试文件在，十一条用例在，跑的是真引擎的入口
       （`validate-tree.py` / `build-content-units.py` / `doctor.py` / `pyv.cli`）。
     - **用例走的是平台自己那条路**：图文编译走 `图文编译通道`、
       身份体检走 `身份导出器`、aiv 那两步走 `aiv流水线` / `派生参数` /
@@ -8835,16 +8836,20 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aid的闸门认平台的母稿树",
         "aid能把母稿树编成内容单元",
         "aid的脚本都认平台给的参数",
+        "aid的闸门用契约层那套退出码",
         "aim的体检认平台导出的契约",
+        "aim的体检有它自己那套退出码",
         "aiv能从骨架派生出口播稿",
         "aiv能体检平台派生的口播稿",
         "aiv的每条子命令都认平台给的参数",
+        "aiv的派生用契约层那套退出码",
+        "aiv的人格体检有它自己那套退出码",
     )
     for 名 in 用例名:
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "七条缝各有一条用例——少一条就有一条缝没人核",
+            "十一条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -8900,6 +8905,9 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "渲染参数",
         "合成参数",
         "aiv环境",
+        # **aim 的那一份**：aiv 的 `体检参数` 是人格体检，
+        # aim 的是 `doctor.py`——用例里用别名分清。
+        "aim体检参数",
     ):
         rep.check(
             平台路径 in 用例,
@@ -9047,6 +9055,23 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
             f"代码: 图文编译通道调的是 {函数}",
             "通道里手搓了一份 argv——用例核的是那些函数，核不到通道",
         )
+
+    # —— aim 的 CLI 形状同样只有一处 ——
+    # **导出器手搓 argv 的话**：用例核的是那个函数，核不到导出器——
+    # 缝断在导出器里，测不出来。
+    aim相对 = "crates/vp-application/src/services/creation/identity_export.rs"
+    aim路径 = root / aim相对
+    aim内容 = aim路径.read_text(encoding="utf-8") if aim路径.exists() else ""
+    rep.check(
+        "pub fn 体检参数" in aim内容,
+        f"代码: {aim相对} 里定义了 pub fn 体检参数",
+        "aim 的 CLI 形状要有唯一出处——散着拼迟早拼出两套",
+    )
+    rep.check(
+        "体检参数(&self.aim仓, &契约路径)" in aim内容,
+        f"代码: {aim相对} 的体检调的是 体检参数",
+        "导出器里手搓了一份 argv——用例核的是那个函数，核不到导出器",
+    )
 
     # 规范里也得写明「形状只有一处」，否则守卫盯的是没写下来的事。
     for 形状 in (
@@ -9263,6 +9288,123 @@ def check_work_layout_contract(root: Path, files: dict[str, str], rep: Report) -
                 "布局的出处只有一处，但这一处没走那儿——"
                 "拼的还是老路径，平台与引擎对不上",
             )
+
+
+def check_exit_code_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """退出码口径各有一份：平台按各自那份说话，不把码原样甩给用户。
+
+    依据 `kernel.md` §2.12.6（跨仓契约）里的「退出码口径各有一份」。
+
+    **为什么要有这一组**：同一个「2」在几个引擎里是几件事——
+    aid 的「2」是「东西还没准备好」，aim 的「2」是「契约读不了」。
+    把码原样甩给用户，用户只知道「2」，既不知道是哪一种，
+    也不知道该不该重试：缺前置条件等一会儿可能就好，
+    用法错等多久也不会好。
+
+    **混了口径更糟**：把「内容不合格」说成「命令写错了」，
+    用户照着去查命令，会白查。
+
+    盯四件事：
+    - **规范说了**：§2.12.6 写着那几份口径与「只有一处」。
+    - **映射只有一处**：`services/exit_code.rs` 里那几个函数。
+    - **各调用点用的是自己那份**：aid 与 aiv 的 `derive` 用契约层，
+      `persona check` 用它自己那份，aim 用它自己那份。
+    - **不许把码原样甩出去**：报错那句话里得有含义，不只是数字。
+    """
+    print("\n[96] 退出码口径：每个引擎各有一份")
+
+    kernel = files.get(KERNEL, "")
+    正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
+    rep.check(
+        "退出码口径各有一份" in 正文,
+        "规范: kernel.md §2.12.6 写了「退出码口径各有一份」",
+        "退出码口径是领域口径，得写进领域 SSOT",
+    )
+    for 口径 in ("契约层", "缺前置条件", "做事失败", "契约读不了", "有硬约束违规"):
+        rep.check(
+            口径 in 正文,
+            f"规范: §2.12.6 写了 {口径}",
+            "规范没写明那几份口径，守卫盯的就不是同一件事",
+        )
+
+    # —— 映射只有一处 ——
+    口径相对 = "crates/vp-application/src/services/exit_code.rs"
+    口径路径 = root / 口径相对
+    rep.check(
+        口径路径.exists(),
+        f"代码: 存在 {口径相对}",
+        "没有这个文件，退出码到人话的映射就散在各处——正是要防的事",
+    )
+    口径内容 = 口径路径.read_text(encoding="utf-8") if 口径路径.exists() else ""
+    for 函数 in ("契约层含义", "aim体检含义", "aiv检查含义", "通用含义"):
+        rep.check(
+            f"pub fn {函数}" in 口径内容,
+            f"代码: {口径相对} 里定义了 {函数}",
+            "每个入口各有一份口径——少一份就有一处没地方取",
+        )
+    模块相对 = "crates/vp-application/src/services/mod.rs"
+    模块路径 = root / 模块相对
+    模块内容 = 模块路径.read_text(encoding="utf-8") if 模块路径.exists() else ""
+    rep.check(
+        "pub mod exit_code;" in 模块内容,
+        f"代码: {模块相对} 里注册了 exit_code 模块",
+        "模块没注册就是死代码——那几份口径没人调得到",
+    )
+
+    # —— 各调用点用的是自己那份 ——
+    # **用错一份比不用更糟**：把「内容不合格」说成「命令写错了」。
+    调用点 = {
+        "crates/vp-application/src/services/channels/aid.rs": (
+            '失败说明(&校验, 契约层含义)',
+            '失败说明(&编译, 契约层含义)',
+        ),
+        "crates/vp-application/src/services/channels/aiv.rs": (
+            '查退出码(&派生, "派生口播稿", 契约层含义)',
+            '查退出码(&体检, "人格体检", aiv检查含义)',
+            '查退出码(&对齐, "对齐分镜", 通用含义)',
+            '查退出码(&渲染, "渲染片段", 通用含义)',
+            '查退出码(&合成, "合成成片", 通用含义)',
+        ),
+        "crates/vp-application/src/services/creation/identity_export.rs": ("aim体检含义",),
+    }
+    for 相对, 样子们 in 调用点.items():
+        路径 = root / 相对
+        内容 = 路径.read_text(encoding="utf-8") if 路径.exists() else ""
+        for 样子 in 样子们:
+            rep.check(
+                样子 in 内容,
+                f"代码: {相对} 用的是 {样子}",
+                "那一步用的是**自己那份**口径——用错一份，"
+                "用户会照着错的口径去排查",
+            )
+
+    # —— 不许把码原样甩出去 ——
+    通道相对 = "crates/vp-application/src/services/channels/mod.rs"
+    通道路径 = root / 通道相对
+    通道内容 = 通道路径.read_text(encoding="utf-8") if 通道路径.exists() else ""
+    rep.check(
+        "含义(结果.退出码)" in 通道内容,
+        f"代码: {通道相对} 的失败说明里带上了含义",
+        "只报一个数字，用户既不知道是哪一种，也不知道该不该重试",
+    )
+    rep.check(
+        "含义: fn(i32) -> &'static str" in 通道内容,
+        f"代码: {通道相对} 的失败说明要一份口径",
+        "失败说明自己不带口径，各调用处就各写一遍——映射又散开了",
+    )
+    # **单参数的调用**：口径没传进来，等于没解释。
+    单参数: list[str] = []
+    源目录 = root / "crates" / "vp-application" / "src"
+    for 路径 in sorted(源目录.rglob("*.rs")):
+        内容 = 路径.read_text(encoding="utf-8")
+        for 命中 in re.findall(r"失败说明\([^,)]*\)", 内容):
+            单参数.append(f"{路径.relative_to(root).as_posix()}: {命中}")
+    rep.check(
+        not 单参数,
+        "代码: 失败说明的每一处调用都带了口径",
+        "有一处没带口径——那一处的报错就只剩一个数字："
+        + "；".join(单参数[:5]),
+    )
 
 
 if __name__ == "__main__":

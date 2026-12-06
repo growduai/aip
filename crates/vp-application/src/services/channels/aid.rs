@@ -13,6 +13,7 @@ use std::time::Duration;
 use vp_executor_runtime::{执行通道, 通道错误};
 
 use super::{失败说明, 单行json, 引擎路径, 解析历史, 跑python};
+use crate::services::exit_code::契约层含义;
 use crate::services::layout::{内容单元路径, 母稿树路径};
 
 /// 图文编译通道的时限。
@@ -128,12 +129,13 @@ impl 执行通道 for 图文编译通道 {
         let 校验引用: Vec<&str> = 校验参数.iter().map(|项| 项.as_str()).collect();
         let 校验 = 跑python(&self.引擎.解释器, &self.引擎.aid, &校验引用, &[], 时限)?;
         if 校验.退出码 != 0 {
-            // **退出码 2 = 前置条件不满足**（aid 的契约层口径）。
-            // stderr 原样带出来：aid 的报错很有用
+            // **退出码按契约层那份解释**：aid 的「2」是「缺前置条件」
+            // （东西还没准备好），不是「用法错」——用户照着后一种去查命令，
+            // 会白查。stderr 原样带出来：aid 的报错很有用
             // （「分类页缺 cascade.categories」「这一层没有 _index.md」）。
             return Err(通道错误::Failed {
                 name: "图文编译".into(),
-                reason: format!("母稿树校验没过（{}）", 失败说明(&校验)),
+                reason: format!("母稿树校验没过——{}", 失败说明(&校验, 契约层含义)),
             });
         }
 
@@ -145,7 +147,7 @@ impl 执行通道 for 图文编译通道 {
         if 编译.退出码 != 0 {
             return Err(通道错误::Failed {
                 name: "图文编译".into(),
-                reason: format!("内容单元编译没过（{}）", 失败说明(&编译)),
+                reason: format!("内容单元编译没过——{}", 失败说明(&编译, 契约层含义)),
             });
         }
 

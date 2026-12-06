@@ -6,6 +6,7 @@ pub mod chat;
 pub mod creation;
 pub mod engine;
 pub mod env;
+pub mod exit_code;
 pub mod executor;
 pub mod governance;
 pub mod home;

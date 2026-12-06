@@ -16,6 +16,7 @@ use vp_domain::expression_asset::{
 };
 use vp_domain::persona::contract::PersonaContract;
 
+use crate::services::exit_code::aim体检含义;
 use crate::services::layout::{身份契约路径, 素材路径};
 
 /// aim 的体检脚本：`<aim仓>/scripts/doctor.py`。
@@ -25,6 +26,21 @@ use crate::services::layout::{身份契约路径, 素材路径};
 /// 体检的调用处与引擎体检都从这里取。
 pub fn 体检脚本(aim仓: &Path) -> PathBuf {
     aim仓.join("scripts").join("doctor.py")
+}
+
+/// aim 的体检参数：`[doctor.py, model.json]`。
+///
+/// **CLI 形状只有一处**（`kernel.md` §2.12.6）：体检的调用处与
+/// 跨仓契约用例都从这里取——手搓一遍 argv 的话，
+/// 平台把参数拼错了用例照样绿。
+///
+/// **契约路径是位置参数**：doctor.py 的用法行是
+/// `doctor.py [model]`，缺省才是仓里那唯一的一份。
+pub fn 体检参数(aim仓: &Path, 契约路径: &Path) -> Vec<String> {
+    vec![
+        体检脚本(aim仓).to_string_lossy().into_owned(),
+        契约路径.to_string_lossy().into_owned(),
+    ]
 }
 
 /// 身份导出器：把契约导成 aim 的 `model.json`。
@@ -334,8 +350,10 @@ impl 身份导出器 {
     /// 素材不见了的原因是多样的（没生成 / 路径写错 / 素材在别的机器上），
     /// 自作主张补一个空文件只会把问题盖住。
     pub fn 体检(&self) -> Result<体检报告, 导出错误> {
-        let 脚本 = 体检脚本(&self.aim仓);
         let 契约路径 = 身份契约路径(&self.作品目录);
+        // **参数走平台自己那份**（`体检参数`）：手搓一遍 argv 的话，
+        // 平台把参数拼错了跨仓契约用例照样绿——缝断在导出器里就测不出来。
+        let 参数 = 体检参数(&self.aim仓, &契约路径);
         // **解释器没配就说没配**：不许自己找一个顶上——
         // 自己找的那个与体检用的可能不是同一个。
         let 解释器 = self.解释器.trim();
@@ -345,8 +363,7 @@ impl 身份导出器 {
             ));
         }
         let 输出 = Command::new(解释器)
-            .arg(&脚本)
-            .arg(&契约路径)
+            .args(&参数)
             // **工作目录设成 aim 仓只是为了报错里的相对路径好认**，
             // 不是因为它 import aimkit：doctor 自己把仓根插进了
             // `sys.path`，cwd 是什么它都 import 得到。
@@ -374,7 +391,10 @@ impl 身份导出器 {
             }),
             2 => Err(导出错误::契约读不了(行.join("\n"))),
             其它 => Err(导出错误::跑不了(format!(
-                "doctor.py 退出码 {其它}：只有 0（齐了）、1（缺东西）、2（契约读不了）有说法"
+                // **口径从一处取**（`services::exit_code`）：
+                // aim 的退出码是它自己那一份，跟契约层不一样。
+                "doctor.py 退出码 {其它}（{}）：只有 0、1、2 有说法",
+                aim体检含义(其它)
             ))),
         }
     }

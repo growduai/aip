@@ -306,7 +306,7 @@ impl<'a> 引擎服务<'a> {
                         "解释器",
                         format!(
                             "{解释器} 不是 3.7 以上（{}）",
-                            crate::services::channels::失败说明(&结果)
+                            crate::services::channels::失败说明(&结果, crate::services::exit_code::通用含义)
                         ),
                     ));
                     false
@@ -339,7 +339,7 @@ impl<'a> 引擎服务<'a> {
                         项名,
                         format!(
                             "{解释器} import {模块} 失败（{}）：{谁要}",
-                            crate::services::channels::失败说明(&结果)
+                            crate::services::channels::失败说明(&结果, crate::services::exit_code::通用含义)
                         ),
                     ));
                 }
