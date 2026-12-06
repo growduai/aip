@@ -3503,5 +3503,188 @@ class 期目录产物名(守卫夹具):
         )
 
 
+class 模型形状版本(守卫夹具):
+    """第 102 组判据：model.json 的形状版本只有一处。
+
+    **为什么要有这一组**：`model.json` 里的 `schema` 是契约的版本号，
+    而这个号**一直在涨**——aim 那边 2 加了 `look_spec` 与
+    `brand.backgrounds`，3 加了 `brand.colors`。平台原先在领域层写死
+    一个号，aim 涨了版本，平台这边还在按旧的写：写出去的契约 aim 读不了，
+    报错落在 aim 那一头（「比本仓认识的旧」），**根因却在平台这一头**。
+
+    注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "crates/vp-application/src/services/model_schema.rs",
+        "crates/vp-application/src/services/mod.rs",
+        "crates/vp-application/src/services/creation/identity_export.rs",
+        "crates/vp-domain/src/creation/identity.rs",
+        "crates/vp-application/tests/engine_contract.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范与代码，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_model_schema_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说形状版本只有一处会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "model.json 的形状版本只有一处", "model.json 的版本号要统一")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: kernel.md §2.12.6 写了「model.json 的形状版本只有一处」", 报告)
+
+    def test_规范里少写一处出处会红(self) -> None:
+        """规范没点名那几处出处，守卫盯的就不是同一件事。"""
+        self.造仓库()
+        self.改("kernel.md", "读模型形状", "取模型形状")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 读模型形状", 报告)
+
+    def test_读取文件缺一个函数会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/model_schema.rs",
+            "pub fn 读模型形状",
+            "pub fn 取模型形状",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/model_schema.rs 里定义了 读模型形状",
+            报告,
+        )
+
+    def test_模块没注册会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/mod.rs",
+            "pub mod model_schema;",
+            "pub mod 模型形状;",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/mod.rs 里注册了 model_schema 模块",
+            报告,
+        )
+
+    def test_规则文件路径写错会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/model_schema.rs",
+            '"model-schema.json"',
+            '"model-schema.yml"',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            '代码: crates/vp-application/src/services/model_schema.rs 里指着 "model-schema.json"',
+            报告,
+        )
+
+    def test_导出器不读规则会红(self) -> None:
+        """读出来的号没用上——版本号的出处只有一处，但这一处没走那儿。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "读模型形状(&self.aim仓)",
+            "读模型形状2(&self.aim仓)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/creation/identity_export.rs 用的是 读模型形状(",
+            报告,
+        )
+
+    def test_写进契约的号是自己写死的会红(self) -> None:
+        """平台自己记一个号 = 两边各写死一个号，谁都不觉得自己该改。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "落盘.schema = 形状.版本;",
+            "落盘.schema = 3;",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 生产代码里没有再自己写死要写进 model.json 的版本号", 报告)
+
+    def test_两边对不上不报会红(self) -> None:
+        """不核那一下，平台就会写出一份 aim 读不了的契约。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "if 形状.版本 != 身份契约版本 {",
+            "if false {",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/creation/identity_export.rs 拿平台自己那版与 aim 声明的那版对",
+            报告,
+        )
+
+    def test_领域层不说跟哪一份对会红(self) -> None:
+        """领域层那一份得说清它跟哪一份对——否则两边各记一个号。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/creation/identity.rs",
+            "rules/model-schema.json",
+            "某个地方.json",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-domain/src/creation/identity.rs 指着 rules/model-schema.json",
+            报告,
+        )
+
+    def test_用例不在会红(self) -> None:
+        """规范里写的用例在代码里没有——文档说了不算。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "fn 契约的形状版本照aim声明的来()",
+            "fn 契约的形状版本照aim声明的来2()",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例文件里有「契约的形状版本照aim声明的来」这条用例", 报告)
+
+    def test_用例不读真规则会红(self) -> None:
+        """用例里没有那个路径，说明它跑的不是真 aim。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "rules/model-schema.json",
+            "model-schema.json",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例真的读 aim 仓里的形状规则文件", 报告)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

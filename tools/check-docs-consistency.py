@@ -4427,6 +4427,7 @@ def main() -> int:
         check_wechat_limits_contract(root, files, rep)
         check_content_contract_limits_contract(root, files, rep)
         check_episode_shape_contract(root, files, rep)
+        check_model_schema_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8861,12 +8862,16 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aid改了限额平台跟着改",
         "母稿的字段上限照aid声明的契约来",
         "aid改了字段上限平台跟着改",
+        "期目录的产物名照aiv声明的来",
+        "aiv改了产物名平台跟着改",
+        "契约的形状版本照aim声明的来",
+        "aim改了形状版本平台当场就红",
     )
     for 名 in 用例名:
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "二十一条缝各有一条用例——少一条就有一条缝没人核",
+            "二十五条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -10046,6 +10051,157 @@ def check_episode_shape_contract(root: Path, files: dict[str, str], rep: Report)
         f"代码: {写盘相对} 收的是给定的骨架名",
         "骨架的名字该由 aiv 的形状表给——"
         "在这儿写死，就是又造一个漂移源",
+    )
+
+
+def check_model_schema_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """model.json 的形状版本只有一处：读 aim 声明的版本号，平台不自己写死。
+
+    依据 `kernel.md` §2.12.6（跨仓契约）里的「model.json 的形状版本只有一处」。
+
+    **为什么要有这一组**：`model.json` 里的 `schema` 是契约的版本号，
+    而这个号**一直在涨**——aim 那边 2 加了 `look_spec` 与
+    `brand.backgrounds`，3 加了 `brand.colors`。平台原先在领域层写死
+    一个号（`vp_domain::creation::identity` 的 `身份契约版本`），
+    aim 涨了版本，平台这边还在按旧的写：写出去的契约 aim 读不了，
+    报错落在 aim 那一头（「比本仓认识的旧」），**根因却在平台这一头**
+    ——用户只会去折腾 aim，而真正要改的是平台。
+
+    盯六件事：
+    - **规范说了**：§2.12.6 写着那件事与那几处出处。
+    - **版本只有一处**：`services/model_schema.rs` 里那两个函数，
+      `services/mod.rs` 注册了它。
+    - **读的是 aim 仓里那一份**：路径是
+      `<aim仓>/rules/model-schema.json`。
+    - **别处不再自己写死要写进 model.json 的号**：导出器写进契约的那个
+      版本号得是读来的，不是自己记的一个数。
+    - **两边对不上就当场停**：平台写到第几版是平台的事实，
+      aim 声明的是第几版是 aim 的事实——两个事实对不上就在导出这一层
+      报错，不写一份 aim 读不了的契约出去。
+    - **用例真的在**：那两条契约用例在 `engine_contract.rs` 里，
+      跑的是真 aim 仓。
+    """
+    print("\n[102] model.json 的形状版本只有一处")
+
+    kernel = files.get(KERNEL, "")
+    正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
+    rep.check(
+        "model.json 的形状版本只有一处" in 正文,
+        "规范: kernel.md §2.12.6 写了「model.json 的形状版本只有一处」",
+        "契约的版本号是跨仓口径，得写进领域 SSOT",
+    )
+    for 出处 in (
+        "rules/model-schema.json",
+        "model_schema.rs",
+        "读模型形状",
+    ):
+        rep.check(
+            出处 in 正文,
+            f"规范: §2.12.6 写了 {出处}",
+            "规范没点名那几处出处，守卫盯的就不是同一件事",
+        )
+
+    # —— 版本只有一处 ——
+    读取相对 = "crates/vp-application/src/services/model_schema.rs"
+    读取路径 = root / 读取相对
+    rep.check(
+        读取路径.exists(),
+        f"代码: 存在 {读取相对}",
+        "没有这个文件，形状版本就散在各处——正是要防的事",
+    )
+    读取内容 = 读取路径.read_text(encoding="utf-8") if 读取路径.exists() else ""
+    for 函数 in ("规则文件", "读模型形状"):
+        rep.check(
+            f"pub fn {函数}" in 读取内容,
+            f"代码: {读取相对} 里定义了 {函数}",
+            "版本号要有唯一出处——散着写迟早写出两套",
+        )
+    模块相对 = "crates/vp-application/src/services/mod.rs"
+    模块路径 = root / 模块相对
+    模块内容 = 模块路径.read_text(encoding="utf-8") if 模块路径.exists() else ""
+    rep.check(
+        "pub mod model_schema;" in 模块内容,
+        f"代码: {模块相对} 里注册了 model_schema 模块",
+        "模块没注册就是死代码——那两个函数没人调得到",
+    )
+
+    # —— 读的是 aim 仓里那一份 ——
+    生产读取 = 生产部分(读取内容)
+    for 片 in ('"rules"', '"model-schema.json"'):
+        rep.check(
+            片 in 生产读取,
+            f"代码: {读取相对} 里指着 {片}",
+            "规则文件的位置是缝的一部分——引擎挪了位置，平台这边什么都不会红",
+        )
+
+    # —— 导出器写进契约的号得是读来的 ——
+    导出相对 = "crates/vp-application/src/services/creation/identity_export.rs"
+    导出路径 = root / 导出相对
+    导出内容 = 生产部分(导出路径.read_text(encoding="utf-8")) if 导出路径.exists() else ""
+    for 样子 in ("读模型形状(", "落盘.schema"):
+        rep.check(
+            样子 in 导出内容,
+            f"代码: {导出相对} 用的是 {样子}",
+            "版本号的出处只有一处，但这一处没走那儿——"
+            "平台与 aim 对不上同一份版本号",
+        )
+    rep.check(
+        "形状.版本" in 导出内容,
+        f"代码: {导出相对} 写进契约的号是读来的那个",
+        "写进 model.json 的版本号要是自己记的数，"
+        "aim 涨了版本平台这边还在按旧的写",
+    )
+    # **别处不再自己写死要写进 model.json 的号**：
+    # 生产代码里不许出现 `schema = 3` 这类字面量赋值。
+    违规: list[str] = []
+    for 号, 行 in enumerate(导出内容.split("\n"), 1):
+        if re.search(r"schema\s*=\s*\d", 行):
+            违规.append(f"{导出相对}:{号} 行写着 {行.strip()}")
+    rep.check(
+        not 违规,
+        "代码: 生产代码里没有再自己写死要写进 model.json 的版本号",
+        "那个号只能从 aim 声明的形状规则来——"
+        + ("；".join(违规[:5]) if 违规 else "别处又写死了一遍"),
+    )
+
+    # —— 两边对不上就当场停 ——
+    rep.check(
+        "形状.版本 != 身份契约版本" in 导出内容,
+        f"代码: {导出相对} 拿平台自己那版与 aim 声明的那版对",
+        "两边对不上要当场停——"
+        "写出去的契约 aim 读不了，而报错会落在 aim 那一头",
+    )
+    领域相对 = "crates/vp-domain/src/creation/identity.rs"
+    领域路径 = root / 领域相对
+    领域内容 = 领域路径.read_text(encoding="utf-8") if 领域路径.exists() else ""
+    rep.check(
+        "pub const 身份契约版本" in 领域内容,
+        f"代码: {领域相对} 里写着平台自己写到第几版",
+        "平台那一版得有个出处——它是平台的事实，"
+        "但要与 aim 声明的那一版对上",
+    )
+    for 出处 in ("rules/model-schema.json", "model_schema.rs"):
+        rep.check(
+            出处 in 领域内容,
+            f"代码: {领域相对} 指着 {出处}",
+            "领域层那一份得说清它跟哪一份对——"
+            "否则两边各记一个号，谁都不觉得自己该改",
+        )
+
+    # —— 用例真的在 ——
+    用例路径 = root / "crates" / "vp-application" / "tests" / "engine_contract.rs"
+    用例内容 = 用例路径.read_text(encoding="utf-8") if 用例路径.exists() else ""
+    for 名 in ("契约的形状版本照aim声明的来", "aim改了形状版本平台当场就红"):
+        rep.check(
+            f"fn {名}()" in 用例内容,
+            f"代码: 用例文件里有「{名}」这条用例",
+            "规范里写的用例在代码里没有——文档说了不算",
+        )
+    rep.check(
+        "rules/model-schema.json" in 用例内容,
+        "代码: 用例真的读 aim 仓里的形状规则文件",
+        "用例里没有这个路径，说明它跑的不是真 aim——"
+        "拿替身冒充真引擎，缝断了也不会红",
     )
 
 

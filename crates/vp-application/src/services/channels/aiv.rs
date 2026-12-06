@@ -605,6 +605,12 @@ mod tests {
     use super::*;
     use crate::services::channels::造命令;
     use crate::services::creation::test_support::假模型;
+    use crate::services::episode_shape::测试件::{
+        写形状 as 写期目录形状, 形状表 as 期目录形状表,
+    };
+    use crate::services::model_schema::测试件::{
+        写形状 as 写模型形状, 形状表 as 模型形状表,
+    };
     use vp_domain::expression_asset::{AssetLicense, AssetParams, IdentityAsset, IdentityAssetKind};
     use vp_domain::expression_asset::VoiceParams;
     use vp_domain::persona::contract::PersonaContract;
@@ -654,17 +660,32 @@ mod tests {
         }
     }
 
+    /// 一份假引擎仓：**两份规则都在这儿**——
+    /// aim 的模型形状规则（`rules/model-schema.json`）与
+    /// aiv 的期目录形状规则（`rules/episode-shape.json`）。
+    ///
+    /// **为什么要有它**：这两个号/这些名字都是**引擎的事实**，
+    /// 平台读引擎仓里那一份——假仓也得有那一份，
+    /// 不然「读不到」会盖住别的断言。
+    fn 造引擎() -> tempfile::TempDir {
+        let 目录 = tempfile::tempdir().unwrap();
+        写模型形状(目录.path(), 模型形状表);
+        写期目录形状(目录.path(), 期目录形状表);
+        目录
+    }
+
     /// 造一条成片通道。
     fn 造通道(
+        引擎: &std::path::Path,
         目录: &std::path::Path,
         音色: Option<Box<dyn TtsAdapter>>,
         身份: 身份来源,
     ) -> 成片通道 {
         成片通道::new(
             引擎路径 {
-                aim: PathBuf::from("/tmp"),
-                aid: PathBuf::from("/tmp"),
-                aiv: PathBuf::from("/tmp"),
+                aim: 引擎.to_path_buf(),
+                aid: 引擎.to_path_buf(),
+                aiv: 引擎.to_path_buf(),
                 解释器: "python3".to_string(),
             },
             目录.to_path_buf(),
@@ -677,7 +698,9 @@ mod tests {
     #[test]
     fn 没有音色供应方时第3步不编造产物() {
         let 目录 = tempfile::tempdir().unwrap();
+        let 引擎 = 造引擎();
         let 通道 = 造通道(
+            引擎.path(),
             目录.path(),
             None, // 没配音色
             身份来源带音色("v1"),
@@ -707,7 +730,9 @@ mod tests {
         // **报错要说出缺哪几项，还要指到能改的地方**——
         // 只丢一句「契约读不了」，用户会去反复配已经配过的东西。
         let 目录 = tempfile::tempdir().unwrap();
+        let 引擎 = 造引擎();
         let 通道 = 造通道(
+            引擎.path(),
             目录.path(),
             Some(Box::new(假音色)),
             身份来源带音色(""),
@@ -735,7 +760,9 @@ mod tests {
         // aiv 的配音链路读的就是 `<作品目录>/model.json`（`AIM_MODEL`）——
         // 平台不写它，第 3 步根本起不来。
         let 目录 = tempfile::tempdir().unwrap();
+        let 引擎 = 造引擎();
         let 通道 = 造通道(
+            引擎.path(),
             目录.path(),
             Some(Box::new(假音色)),
             身份来源带音色("Chinese (Mandarin)_Radio_Host"),
@@ -915,7 +942,8 @@ tier: full
         // `kernel.md` §2.9.1 的通道清单：权限 `write` + `execute`、
         // 不需人工确认、30 分钟。
         let 目录 = tempfile::tempdir().unwrap();
-        let 通道 = 造通道(目录.path(), None, 身份来源带音色("v1"));
+        let 引擎 = 造引擎();
+        let 通道 = 造通道(引擎.path(), 目录.path(), None, 身份来源带音色("v1"));
         assert_eq!(通道.名称(), "aiv.render");
         assert_eq!(通道.权限(), &["write", "execute"]);
         assert!(!通道.需人工确认());

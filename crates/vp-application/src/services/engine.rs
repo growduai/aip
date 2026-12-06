@@ -49,7 +49,7 @@ const 体检时限: Duration = Duration::from_secs(20);
 /// 短号在仓库变大以后可能撞号（撞了 git 会报错，不会默默 checkout 错——
 /// 但那也是一次白跑）。体检那边比的是前缀，两边对得上。
 pub const 核对过的提交: &[(&str, &str)] = &[
-    ("aim", "f2726d4e8d3d80953f16105160844b68777ce9c0"),
+    ("aim", "0699f5a251c0ab866eeb3dfaab890ef1bfcab489"),
     ("aid", "b3a66c5e41d80c303f206386c48530a9b21f2214"),
     ("aiv", "cb7dcd1e64cce734d38e603eb7aa78760aa6b86e"),
 ];

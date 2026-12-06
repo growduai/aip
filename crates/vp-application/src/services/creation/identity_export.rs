@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
-use vp_domain::creation::identity::身份契约;
+use vp_domain::creation::identity::{身份契约, 身份契约版本};
 use vp_domain::expression_asset::{
     AssetParams, IdentityAsset, 语速下限, 语速上限, 音调下限, 音调上限,
 };
@@ -18,6 +18,7 @@ use vp_domain::persona::contract::PersonaContract;
 
 use crate::services::exit_code::aim体检含义;
 use crate::services::layout::{身份契约路径, 素材路径};
+use crate::services::model_schema::读模型形状;
 
 /// aim 的体检脚本：`<aim仓>/scripts/doctor.py`。
 ///
@@ -279,6 +280,20 @@ impl 身份导出器 {
         契约: &身份契约,
         素材: &BTreeMap<String, PathBuf>,
     ) -> Result<导出结果, 导出错误> {
+        // **先问 aim 契约是第几版**：版本号是 **aim 的事实**
+        // （读 aim 仓的 `rules/model-schema.json`），平台不自己写死一个。
+        // 两边对不上就当场停——写出去的契约 aim 读不了，
+        // 而报错落在 aim 那一头（"比本仓认识的旧"），
+        // 根因却在这一头：用户只会去折腾 aim。
+        let 形状 = 读模型形状(&self.aim仓).map_err(导出错误::写不出)?;
+        if 形状.版本 != 身份契约版本 {
+            return Err(导出错误::写不出(format!(
+                "aim 的 model.json 形状是第 {} 版，平台写到第 {} 版——两边对不上，\
+                 先把平台（或 aim）改到同一版",
+                形状.版本, 身份契约版本
+            )));
+        }
+
         let 硬缺 = 契约.硬缺项();
         if !硬缺.is_empty() {
             // **报错文案要带出缺了哪几项**：调用方要一眼看出「缺音色」
@@ -293,6 +308,9 @@ impl 身份导出器 {
 
         // 落盘的那份是**洗过颜色的副本**——不改调用方传进来的契约。
         let mut 落盘 = 契约.clone();
+        // **写进文件的那个版本号是 aim 给的**（不是平台自己记的那个）：
+        // 平台上一次读到的就是 aim 声明的那一版。
+        落盘.schema = 形状.版本;
         洗颜色(&mut 落盘);
         拷素材(&self.作品目录, 素材, &mut 落盘)?;
 
@@ -524,16 +542,28 @@ fn 规范化(路径: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::model_schema::测试件::{写形状, 形状表};
     use vp_domain::expression_asset::VisualParams;
 
     fn 临时作品目录() -> tempfile::TempDir {
         tempfile::tempdir().expect("临时目录")
     }
 
+    /// 一份假 aim 仓：**只有形状规则**（导出要读 aim 的版本号）。
+    ///
+    /// **为什么要有它**：版本号是 aim 的事实，平台读 aim 仓里那一份——
+    /// 假仓也要有那一份，不然「读不到」会盖住别的断言。
+    fn 假aim仓() -> tempfile::TempDir {
+        let 目录 = tempfile::tempdir().expect("临时目录");
+        写形状(目录.path(), 形状表);
+        目录
+    }
+
     #[test]
     fn 导出会写出model_json与相对路径的素材() {
         let 目录 = 临时作品目录();
-        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
         let 素材目录 = 目录.path().join("assets");
         std::fs::create_dir_all(&素材目录).unwrap();
         let 立绘 = 素材目录.join("mascot.png");
@@ -566,7 +596,8 @@ mod tests {
     #[test]
     fn 硬缺项没补齐就不导出() {
         let 目录 = 临时作品目录();
-        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
         let 契约 = 身份契约::空("growdu");   // 没有 voice.voice_id
         let 错 = 导出.导出(&契约, &BTreeMap::new()).expect_err("缺音色不该导出");
         assert!(错.to_string().contains("voice.voice_id"),
@@ -579,7 +610,8 @@ mod tests {
     fn 颜色不像rrggbb的就不写进去() {
         // aim 的 validate() 查颜色形状：非空必须是 #RRGGBB。
         let 目录 = 临时作品目录();
-        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
         let mut 契约 = 身份契约::空("growdu");
         契约.voice.voice_id = "v".into();
         契约.look_spec.vest_color = Some("rgb(1,2,3)".into());
@@ -611,7 +643,8 @@ mod tests {
         let 立绘 = 外面.path().join("mascot.png");
         std::fs::write(&立绘, b"\x89PNG\r\n\x1a\n").unwrap();
 
-        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
         let mut 契约 = 身份契约::空("growdu");
         契约.voice.voice_id = "v".into();
         let 素材 = BTreeMap::from([("mascot".to_string(), 立绘.clone())]);
@@ -645,7 +678,8 @@ mod tests {
 
         // 源写成带 `..` 的绕路写法。
         let 绕路 = 素材目录.join("..").join("assets").join("mascot.png");
-        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
         let mut 契约 = 身份契约::空("growdu");
         契约.voice.voice_id = "v".into();
         let 素材 = BTreeMap::from([("mascot".to_string(), 绕路)]);
@@ -662,7 +696,8 @@ mod tests {
     fn 素材不在了就跳过不报错() {
         // 素材缺失不是错误，是降级——契约里那一格空着，导出照样成功。
         let 目录 = 临时作品目录();
-        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
         let mut 契约 = 身份契约::空("growdu");
         契约.voice.voice_id = "v".into();
         let 素材 = BTreeMap::from([(
@@ -924,7 +959,8 @@ mod tests {
         // **这是平台写 `model.json` 的唯一入口**：aiv 的配音链路读它，
         // 平台不写它，第 3 步就卡在「身份契约还没有」。
         let 目录 = 临时作品目录();
-        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
         let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
             voice_id: "Chinese (Mandarin)_Radio_Host".into(),
             pitch: Some(-3.5),
@@ -950,11 +986,35 @@ mod tests {
     }
 
     #[test]
+    fn aim的形状版本对不上就不导出() {
+        // **版本号是 aim 的事实**：aim 涨了形状（4），平台这边还写着旧的号——
+        // 写出去的契约 aim 读不了，而报错落在 aim 那一头（「比本仓认识的旧」），
+        // 根因却在这一头。两边对不上就当场停。
+        let 目录 = 临时作品目录();
+        let aim = tempfile::tempdir().expect("临时目录");
+        写形状(aim.path(), r#"{"version": 4}"#);
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
+        let mut 契约 = 身份契约::空("growdu");
+        契约.voice.voice_id = "v".into();
+        let 错 = 导出
+            .导出(&契约, &BTreeMap::new())
+            .expect_err("版本对不上就不该导出");
+        let 文案 = 错.to_string();
+        assert!(文案.contains("第 4 版"), "要说清 aim 是第几版：{文案}");
+        assert!(文案.contains("第 3 版"), "也要说清平台写到第几版：{文案}");
+        assert!(
+            !目录.path().join("model.json").exists(),
+            "版本对不上就不该落 model.json——写出去 aim 也读不了"
+        );
+    }
+
+    #[test]
     fn 导出身份缺音色时报错要说清缺哪几项() {
         // 硬缺项只有 `voice.voice_id` 会真的缺（`schema` 与 `person`
         // 是平台自己填的）——报错要说出缺哪几项。
         let 目录 = 临时作品目录();
-        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
         let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
             voice_id: "".into(),
             ..Default::default()
@@ -974,7 +1034,8 @@ mod tests {
         // 超范围的音调不写进契约，但要**报出来**——
         // 悄悄丢掉就没人知道这一版的声音是引擎的默认值。
         let 目录 = 临时作品目录();
-        let 导出 = 身份导出器::new(目录.path().to_path_buf(), PathBuf::from("/nonexistent-aim"));
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
         let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
             voice_id: "v".into(),
             pitch: Some(30.0),

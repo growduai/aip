@@ -18,6 +18,7 @@ pub mod knowledge;
 pub mod knowledge_judge;
 pub mod layout;
 pub mod memory;
+pub mod model_schema;
 pub mod multimodal;
 pub mod persona;
 pub mod retrieval;

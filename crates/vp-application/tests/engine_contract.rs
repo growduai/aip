@@ -37,6 +37,7 @@ use vp_application::services::creation::identity_export::{
 };
 use vp_application::services::docs_tree::{形状文件, 读形状};
 use vp_application::services::episode_shape::{必需键 as 期目录必需键, 读期目录形状};
+use vp_application::services::model_schema::读模型形状;
 use vp_application::services::exit_code::{aiv检查含义, aim体检含义, 契约层含义};
 use vp_application::services::creation::skeleton_writer::骨架生成器;
 use vp_domain::artifact::Modality;
@@ -1581,4 +1582,133 @@ print(json.dumps({
     let 值: serde_json::Value =
         serde_json::from_str(结果.标准输出.trim()).map_err(|错| format!("aiv 的形状不是合法 JSON：{错}"))?;
     Ok(值.as_object().cloned().unwrap_or_default())
+}
+
+/// model.json 的形状版本照 aim 声明的来——**平台不自己写死那个号**。
+#[test]
+fn 契约的形状版本照aim声明的来() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    // 一、规则文件在 aim 仓里（**规则是数据**：版本号的唯一出处）。
+    let 规则 = 引擎.aim.join("rules").join("model-schema.json");
+    assert!(
+        规则.is_file(),
+        "aim 仓里没有 rules/model-schema.json：{}",
+        规则.display()
+    );
+    let 声明: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&规则).expect("读形状规则"))
+            .expect("形状规则是合法 JSON");
+    let 声明版本 = 声明["version"]
+        .as_i64()
+        .unwrap_or_else(|| panic!("规则文件缺 version：{}", 规则.display()));
+
+    // 二、**跟 aim 自己的代码对拍**：aim 的 `SCHEMA_VERSION` 也是从那份文件读的。
+    let aim版本 = 读aim形状版本(&引擎).expect("跑 aim 的契约层读形状版本");
+    assert_eq!(
+        aim版本, 声明版本,
+        "aim 代码里的形状版本要与规则文件一样（规则只有一份）"
+    );
+
+    // 三、平台导出写进 model.json 的那个号，要与 aim 声明的一样。
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 导出器 = 身份导出器::new(目录.path().to_path_buf(), 引擎.aim.clone());
+    let (_, 导出) = 导出器
+        .导出身份(&假人格(), &[声音资产()])
+        .expect("导出身份");
+    let 文本 = std::fs::read_to_string(&导出.契约路径).expect("读 model.json");
+    let 值: serde_json::Value = serde_json::from_str(&文本).expect("model.json 是合法 JSON");
+    assert_eq!(
+        值["schema"].as_i64(),
+        Some(声明版本),
+        "平台写进 model.json 的形状版本要与 aim 声明的一样：{文本}"
+    );
+}
+
+/// aim 改了形状版本，平台当场就红——**不是自己写死一份**。
+#[test]
+fn aim改了形状版本平台当场就红() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 假aim = 抄真形状规则(&引擎, 目录.path());
+
+    // 一、先照真声明来：原来的号就是原来的号。
+    let 原来 = 读模型形状(&假aim).expect("读形状");
+    assert!(原来.版本 >= 1, "形状版本要是正整数");
+
+    // 二、aim 涨了形状（比平台认的版本新一版），平台就该当场停：
+    //     写出去的契约 aim 读不了，而报错落在 aim 那一头
+    //     （「比本仓认识的旧」），根因却在平台这一头。
+    let 新版本 = 原来.版本 + 1;
+    改形状规则(&假aim, 新版本);
+    let 改后 = 读模型形状(&假aim).expect("读形状");
+    assert_eq!(改后.版本, 新版本, "平台读的是文件里的那个号");
+
+    let 作品 = tempfile::tempdir().expect("临时目录");
+    let 导出器 = 身份导出器::new(作品.path().to_path_buf(), 假aim.clone());
+    let 错 = 导出器
+        .导出身份(&假人格(), &[声音资产()])
+        .expect_err("aim 涨了形状版本，平台不该还按旧的写");
+    let 文案 = 错.to_string();
+    assert!(
+        文案.contains(&format!("第 {新版本} 版")),
+        "要说清 aim 是第几版：{文案}"
+    );
+    assert!(
+        !作品.path().join("model.json").exists(),
+        "版本对不上就不该落 model.json——写出去 aim 也读不了"
+    );
+}
+
+/// 把真 aim 仓的形状规则抄到一个假仓里
+///（用来造「aim 改了规则」的现场）。
+fn 抄真形状规则(引擎: &真引擎, 目录: &Path) -> PathBuf {
+    let 规则目录 = 目录.join("rules");
+    std::fs::create_dir_all(&规则目录).expect("建规则目录");
+    let 源 = 引擎.aim.join("rules").join("model-schema.json");
+    assert!(
+        源.is_file(),
+        "aim 仓里没有 rules/model-schema.json：{}",
+        源.display()
+    );
+    std::fs::copy(&源, 规则目录.join("model-schema.json")).expect("抄规则文件");
+    目录.to_path_buf()
+}
+
+/// 把假仓里的形状规则改成指定的版本号。
+fn 改形状规则(仓: &Path, 版本: i64) {
+    let 路径 = 仓.join("rules").join("model-schema.json");
+    let 文本 = format!("{{\n  \"version\": {版本}\n}}\n");
+    std::fs::write(&路径, 文本).expect("写形状规则");
+}
+
+/// 跑 aim 自己的契约层，读出**它**那份形状版本号。
+///
+/// **跑的是 aim 自己的代码**（`aimkit.model.SCHEMA_VERSION`）——
+/// 只读同一份 JSON 只能证明「平台读到了那个文件」，
+/// 跟 aim 的代码对拍才证明「两边口径一致」。
+fn 读aim形状版本(引擎: &真引擎) -> Result<i64, String> {
+    let 脚本 = r#"
+from aimkit import model
+print(model.SCHEMA_VERSION)
+"#;
+    let 结果 = 跑python(
+        &引擎.python,
+        &引擎.aim,
+        &["-c", 脚本],
+        &[("PYTHONPATH", 引擎.aim.as_path())],
+        时限,
+    )
+    .map_err(|错| format!("跑 aim 的契约层：{错}"))?;
+    if 结果.退出码 != 0 {
+        return Err(format!("aim 的契约层读形状版本失败：{}", 摊开(&结果)));
+    }
+    结果
+        .标准输出
+        .trim()
+        .parse::<i64>()
+        .map_err(|错| format!("aim 的形状版本不是一个整数：{错}"))
 }

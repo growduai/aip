@@ -1,4 +1,4 @@
-//! 身份契约：aim schema 3 的形状。
+//! 身份契约：aim 的 `model.json` 的形状（平台写到第 3 版）。
 //!
 //! **这是导出的目标形状，不是解析 aim 的输入**——事实来源永远是
 //! v-people 的人格契约与身份资产（设计的 §7.2）。
@@ -11,7 +11,14 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use vp_common::文本摘要;
 
-/// 契约版本。aim 只认 3。
+/// 契约版本：**平台自己写到第几版** aim 的 `model.json`。
+///
+/// **不是 aim 现在认的那一版**：aim 的版本号在 aim 仓的
+/// `rules/model-schema.json` 里，平台读**那一份**
+/// （`services/model_schema.rs` 的 `读模型形状`）——
+/// 两边各写死一个号，涨版本时必有一头忘了改，
+/// 而报错落在 aim 那一头，根因却在这一头。
+/// 两边对不上就在导出时当场报错。
 pub const 身份契约版本: i64 = 3;
 
 /// 身份契约：一个人的完整契约。
