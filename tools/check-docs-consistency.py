@@ -4426,6 +4426,7 @@ def main() -> int:
         check_tree_rules_contract(root, files, rep)
         check_wechat_limits_contract(root, files, rep)
         check_content_contract_limits_contract(root, files, rep)
+        check_episode_shape_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -4611,8 +4612,10 @@ def check_skeleton_shape_contract(root: Path, files: dict[str, str], rep: Report
             "模型不知道母稿相对路径与期目录，瞎猜的路径比没有更糟",
         )
         rep.check(
-            "skeleton.yaml" in 内容,
-            "代码: 骨架写盘落在 skeleton.yaml",
+            "骨架名: &str" in 内容,
+            "代码: 骨架写盘用的是给定的骨架名",
+            "骨架叫什么由 aiv 的期目录形状说了算（§2.12.6）——"
+            "在这儿写死，就是又造一个漂移源",
         )
     else:
         rep.check(False, "代码: 存在 crates/vp-application/src/services/creation/skeleton_writer.rs")
@@ -9907,6 +9910,142 @@ def check_content_contract_limits_contract(root: Path, files: dict[str, str], re
         f"代码: {写盘相对} 把上限交给格式提示",
         "提示里那个上限没接上读来的数——"
         "模型照着旧上限写标题，平台照着旧上限核",
+    )
+
+
+def check_episode_shape_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """期目录的产物名只有一处：读 aiv 声明的期目录形状，平台不自己写死。
+
+    依据 `kernel.md` §2.12.6（跨仓契约）里的「期目录的产物名只有一处」。
+
+    **为什么要有这一组**：期目录里那些文件叫什么（口播稿、视觉契约、
+    配音、分镜、骨架），是 aiv 的期目录形状
+    （`rules/episode-shape.json`）。平台原先在成片通道与骨架写出处
+    各写死那几个名字，aiv 改了名字，平台这边还在按旧的找——
+    片子出不来（或者更糟：找着另一个文件），而用户只看到一句
+    「成片失败」，想不到是平台按着旧名字找的。
+
+    盯六件事：
+    - **规范说了**：§2.12.6 写着那件事与那几处出处。
+    - **形状只有一处**：`services/episode_shape.rs` 里那两个函数，
+      `services/mod.rs` 注册了它。
+    - **读的是 aiv 仓里那一份**：路径是
+      `<aiv仓>/rules/episode-shape.json`。
+    - **要的是同一批键**：平台问 aiv 要的产物名键集得跟 aiv 一样——
+      少一个就是平台按半张表找，aiv 按整张表写。
+    - **别处不再自己写死**：生产代码里不许再出现那几个文件名字面量。
+    - **调用点真的在用**：成片通道先读形状，再拿名字去找文件。
+    """
+    print("\n[101] 期目录的产物名只有一处")
+
+    kernel = files.get(KERNEL, "")
+    正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
+    rep.check(
+        "期目录的产物名只有一处" in 正文,
+        "规范: kernel.md §2.12.6 写了「期目录的产物名只有一处」",
+        "期目录的产物名是跨仓口径，得写进领域 SSOT",
+    )
+    for 出处 in ("rules/episode-shape.json", "episode_shape.rs", "读期目录形状"):
+        rep.check(
+            出处 in 正文,
+            f"规范: §2.12.6 写了 {出处}",
+            "规范没点名那几处出处，守卫盯的就不是同一件事",
+        )
+
+    # —— 形状只有一处 ——
+    读取相对 = "crates/vp-application/src/services/episode_shape.rs"
+    读取路径 = root / 读取相对
+    rep.check(
+        读取路径.exists(),
+        f"代码: 存在 {读取相对}",
+        "没有这个文件，期目录的产物名就散在各处——正是要防的事",
+    )
+    读取内容 = 读取路径.read_text(encoding="utf-8") if 读取路径.exists() else ""
+    for 函数 in ("规则文件", "读期目录形状"):
+        rep.check(
+            f"pub fn {函数}" in 读取内容,
+            f"代码: {读取相对} 里定义了 {函数}",
+            "形状要有唯一出处——散着写迟早写出两套",
+        )
+    rep.check(
+        "pub const 必需键" in 读取内容,
+        f"代码: {读取相对} 里写明了必需键",
+        "平台得说清自己要哪一批键——"
+        "否则只能按半张表找，aiv 按整张表写",
+    )
+    模块相对 = "crates/vp-application/src/services/mod.rs"
+    模块路径 = root / 模块相对
+    模块内容 = 模块路径.read_text(encoding="utf-8") if 模块路径.exists() else ""
+    rep.check(
+        "pub mod episode_shape;" in 模块内容,
+        f"代码: {模块相对} 里注册了 episode_shape 模块",
+        "模块没注册就是死代码——那两个函数没人调得到",
+    )
+
+    # —— 读的是 aiv 仓里那一份 ——
+    生产读取 = 生产部分(读取内容)
+    for 片 in ('"rules"', '"episode-shape.json"'):
+        rep.check(
+            片 in 生产读取,
+            f"代码: {读取相对} 里指着 {片}",
+            "规则文件的位置是缝的一部分——引擎挪了位置，平台这边什么都不会红",
+        )
+
+    # —— 别处不再自己写死 ——
+    # **只扫生产代码**：测试模块里写死那些名字是**故意的**
+    # （那是在核对形状表本身），不该被这条判据误伤。
+    违规: list[str] = []
+    for 相对 in (
+        "crates/vp-application/src/services/channels/aiv.rs",
+        "crates/vp-application/src/services/creation/skeleton_writer.rs",
+        读取相对,
+    ):
+        路径 = root / 相对
+        if not 路径.exists():
+            continue
+        for 号, 行 in enumerate(生产部分(路径.read_text(encoding="utf-8")).split("\n"), 1):
+            for 名 in (
+                '"口播稿.md"',
+                '"contract.json"',
+                '"narration.mp3"',
+                '"storyboard.json"',
+                '"skeleton.yaml"',
+            ):
+                if 名 in 行:
+                    违规.append(f"{相对}:{号} 行写着 {名}")
+    rep.check(
+        not 违规,
+        "代码: 生产代码里没有再自己写死期目录的产物名",
+        "那几个名字只能从 aiv 声明的形状表来——"
+        + ("；".join(违规[:5]) if 违规 else "别处又写死了一遍"),
+    )
+
+    # —— 调用点真的在用 ——
+    通道相对 = "crates/vp-application/src/services/channels/aiv.rs"
+    通道路径 = root / 通道相对
+    通道内容 = 生产部分(通道路径.read_text(encoding="utf-8")) if 通道路径.exists() else ""
+    for 样子 in (
+        "读期目录形状(",
+        "形状.口播稿名",
+        "形状.契约名",
+        "形状.配音名",
+        "形状.分镜名",
+        "形状.骨架名",
+    ):
+        rep.check(
+            样子 in 通道内容,
+            f"代码: {通道相对} 用的是 {样子}",
+            "形状的出处只有一处，但这一处没走那儿——"
+            "平台与引擎对不上同一份形状",
+        )
+    写盘相对 = "crates/vp-application/src/services/creation/skeleton_writer.rs"
+    写盘路径 = root / 写盘相对
+    写盘内容 = 生产部分(写盘路径.read_text(encoding="utf-8")) if 写盘路径.exists() else ""
+    rep.check(
+        "骨架名: &str" in 写盘内容,
+        f"代码: {写盘相对} 收的是给定的骨架名",
+        "骨架的名字该由 aiv 的形状表给——"
+        "在这儿写死，就是又造一个漂移源",
     )
 
 

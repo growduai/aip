@@ -25,6 +25,7 @@ use crate::services::creation::identity_export::{
     导出结果, 导出错误, 导出错误文案, 身份来源, 身份导出器,
 };
 use crate::services::creation::skeleton_writer::骨架生成器;
+use crate::services::episode_shape::读期目录形状;
 use crate::services::exit_code::{aiv检查含义, 契约层含义, 通用含义};
 use crate::services::layout::{期目录路径, 身份契约路径, 母稿树路径};
 
@@ -33,18 +34,6 @@ use crate::services::layout::{期目录路径, 身份契约路径, 母稿树路�
 /// **渲染那几步是最慢的**：一条片子跑几分钟是常事。
 /// 上限由人定（`kernel.md` §2.9.1），通道自己不往外放宽。
 const 时限: Duration = Duration::from_secs(30 * 60);
-
-/// 口播稿的文件名。照 aiv 契约层 `publishkit/shape.py` 的 `SCRIPT_NAME`。
-const 口播稿名: &str = "口播稿.md";
-
-/// 视觉分镜契约的文件名。照 `publishkit/shape.py` 的 `CONTRACT_NAME`。
-const 契约名: &str = "contract.json";
-
-/// 配音的文件名。照 `publishkit/shape.py` 的 `NARRATION_NAME`。
-const 配音名: &str = "narration.mp3";
-
-/// 分镜的文件名。照 `publishkit/shape.py` 的 `STORYBOARD_NAME`。
-const 分镜名: &str = "storyboard.json";
 
 /// 平台与 aiv 的那两条缝。
 ///
@@ -346,7 +335,15 @@ impl 执行通道 for 成片通道 {
         let 文档目录 = self.期根().join(期.文档目录());
         let 档位目录 = 文档目录.join(&期.档位);
 
-        // 六、读母稿 → 出骨架 → 体检 → 落盘。
+        // 六、读 aiv 的期目录形状——期目录里那些文件叫什么，**aiv 说了算**
+        //    （规则在 aiv 仓的 `rules/episode-shape.json`，平台不自己写死）。
+        //    读不出来就当场停：按错名字找下去，用户只看到「成片失败」。
+        let 形状 = 读期目录形状(&self.引擎.aiv).map_err(|理由| 通道错误::Failed {
+            name: "成片".into(),
+            reason: format!("aiv 的期目录形状读不出来：{理由}"),
+        })?;
+
+        // 七、读母稿 → 出骨架 → 体检 → 落盘。
         let 母稿路径 = self.作品目录.join(doc);
         let 母稿 = std::fs::read_to_string(&母稿路径).map_err(|错| 通道错误::Failed {
             name: "成片".into(),
@@ -357,12 +354,14 @@ impl 执行通道 for 成片通道 {
             name: "成片".into(),
             reason: format!("骨架出不来：{err}", err = 错),
         })?;
-        let 骨架路径 = 生成器.写盘(&骨架, &文档目录).map_err(|错| 通道错误::Failed {
-            name: "成片".into(),
-            reason: format!("骨架写不下去：{err}", err = 错),
-        })?;
+        let 骨架路径 = 生成器
+            .写盘(&骨架, &文档目录, &形状.骨架名)
+            .map_err(|错| 通道错误::Failed {
+                name: "成片".into(),
+                reason: format!("骨架写不下去：{err}", err = 错),
+            })?;
 
-        // 七、跑 aiv 的子命令链。
+        // 八、跑 aiv 的子命令链。
         let 流水线 = aiv流水线(&self.引擎.aiv);
         let 环境 = aiv环境(&self.作品目录);
         let 借用: Vec<(&str, &Path)> = 环境.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
@@ -376,8 +375,8 @@ impl 执行通道 for 成片通道 {
         )?;
         查退出码(&派生, "派生口播稿", 契约层含义)?;
 
-        let 口播稿路径 = 档位目录.join(口播稿名);
-        let 分镜契约路径 = 档位目录.join(契约名);
+        let 口播稿路径 = 档位目录.join(&形状.口播稿名);
+        let 分镜契约路径 = 档位目录.join(&形状.契约名);
 
         // 5.2 人格体检。**ERROR 行要带出来**——aiv 把明细打在 stdout 上，
         //     只带 stderr 会把真正的原因漏掉。
@@ -390,7 +389,7 @@ impl 执行通道 for 成片通道 {
         查退出码(&体检, "人格体检", aiv检查含义)?;
 
         // 5.3 配音：**平台自己做**——音色是平台的人设资产。
-        let 配音路径 = 档位目录.join(配音名);
+        let 配音路径 = 档位目录.join(&形状.配音名);
         配音(
             &**音色,
             &契约,
@@ -400,7 +399,7 @@ impl 执行通道 for 成片通道 {
         )?;
 
         // 5.4 分镜：按旁白对齐。
-        let 分镜路径 = 档位目录.join(分镜名);
+        let 分镜路径 = 档位目录.join(&形状.分镜名);
         let 对齐 = 跑aiv(
             &self.引擎.解释器,
             &流水线,

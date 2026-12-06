@@ -8,6 +8,7 @@ pub mod creation;
 pub mod docs_tree;
 pub mod engine;
 pub mod env;
+pub mod episode_shape;
 pub mod exit_code;
 pub mod executor;
 pub mod governance;

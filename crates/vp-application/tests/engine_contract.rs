@@ -36,6 +36,7 @@ use vp_application::services::creation::identity_export::{
     体检参数 as aim体检参数, 身份导出器,
 };
 use vp_application::services::docs_tree::{形状文件, 读形状};
+use vp_application::services::episode_shape::{必需键 as 期目录必需键, 读期目录形状};
 use vp_application::services::exit_code::{aiv检查含义, aim体检含义, 契约层含义};
 use vp_application::services::creation::skeleton_writer::骨架生成器;
 use vp_domain::artifact::Modality;
@@ -616,9 +617,10 @@ fn 摆真aiv现场(引擎: &真引擎) -> 真aiv现场 {
     let 母稿 = std::fs::read_to_string(作品目录.join(&doc)).expect("读母稿");
     let 骨架 = 生成器.生成(&母稿, &doc, &期).expect("生成骨架");
     let 文档目录 = 作品目录.join("episodes").join(期.文档目录());
-    // **骨架路径由写盘那一步给**：它落在哪由平台说了算，
-    // 用例不该自己写死一个文件名。
-    let 骨架路径 = 生成器.写盘(&骨架, &文档目录).expect("写骨架");
+    // **骨架路径由写盘那一步给**：落在哪由平台说了算，
+    // 文件名由 **aiv 的规则文件**给（平台不自己写死那个名字）。
+    let 形状 = 读期目录形状(&引擎.aiv).expect("读 aiv 的期目录形状");
+    let 骨架路径 = 生成器.写盘(&骨架, &文档目录, &形状.骨架名).expect("写骨架");
     let 档位目录 = 作品目录.join("episodes").join(期.档位目录());
 
     真aiv现场 {
@@ -1445,4 +1447,138 @@ fn aid改了字段上限平台跟着改() {
     let 错 = 写一篇带(&作品目录, &假aid, &中间标题, "讲清楚行锁。")
         .expect_err("按新上限该拦住");
     assert!(错.contains("20"), "要说清新的上限：{错}");
+}
+
+/// 期目录的产物名照 aiv 声明的来——**平台不自己写死那五个名字**。
+#[test]
+fn 期目录的产物名照aiv声明的来() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    // 一、规则文件在 aiv 仓里。
+    let 规则 = 引擎.aiv.join("rules").join("episode-shape.json");
+    assert!(
+        规则.is_file(),
+        "aiv 仓里没有 rules/episode-shape.json：{}",
+        规则.display()
+    );
+
+    // 二、平台要的那一批键 = aiv 声明的那一批键（**同一批**）。
+    //     aiv 改了期目录的产物集，平台这边当场就红——
+    //     不是按半张表一路找下去，最后报「成片失败」。
+    let 形状 = 读期目录形状(&引擎.aiv).expect("读得到 aiv 的期目录形状");
+    let 声明: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&规则).expect("读形状规则"))
+            .expect("形状规则是合法 JSON");
+    let 名字们 = 声明["names"].as_object().expect("names 是一个对象");
+    let mut 声明键: Vec<&str> = 名字们.keys().map(|键| 键.as_str()).collect();
+    声明键.sort_unstable();
+    let mut 平台键: Vec<&str> = 期目录必需键.to_vec();
+    平台键.sort_unstable();
+    assert_eq!(
+        平台键, 声明键,
+        "平台要的产物名键要与 aiv 声明的一样（aiv 改了产物集，平台当场就红）"
+    );
+
+    // 三、名字本身也要一样：**跟 aiv 自己的契约层对拍**——
+    //     平台读文件、aiv 读文件，两边读的是同一份 JSON。
+    let aiv的 = 读aiv期目录形状(&引擎).expect("跑 aiv 的契约层读形状");
+    for (键, 平台的) in [
+        ("script", &形状.口播稿名),
+        ("contract", &形状.契约名),
+        ("publish", &形状.发布名),
+        ("narration", &形状.配音名),
+        ("storyboard", &形状.分镜名),
+        ("review", &形状.审校名),
+        ("frames", &形状.抽帧清单名),
+        ("frames_subdir", &形状.抽帧子目录),
+        ("skeleton", &形状.骨架名),
+    ] {
+        let 他们的 = aiv的
+            .get(键)
+            .and_then(|值| 值.as_str())
+            .unwrap_or_else(|| panic!("aiv 的契约层没有 {键}"));
+        assert_eq!(平台的, 他们的, "{键} 的名字要与 aiv 契约层的一样");
+    }
+}
+
+/// aiv 改了产物名，平台跟着改——**不是自己写死一份**。
+#[test]
+fn aiv改了产物名平台跟着改() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 假aiv = 抄真期目录规则(&引擎, 目录.path());
+
+    // 一、先照真声明来：原来的名字就是原来的名字。
+    let 原来 = 读期目录形状(&假aiv).expect("读形状");
+    assert!(!原来.口播稿名.is_empty(), "口播稿名不能是空的");
+
+    // 二、aiv 把口播稿改名，平台就该跟着改。
+    改规则(
+        &假aiv,
+        "episode-shape.json",
+        &原来.口播稿名,
+        "口播稿_v2.md",
+    );
+    let 改后 = 读期目录形状(&假aiv).expect("读形状");
+    assert_eq!(改后.口播稿名, "口播稿_v2.md", "口播稿名要跟着 aiv 改");
+    assert_ne!(改后.口播稿名, 原来.口播稿名, "平台不能还按旧名字找");
+
+    // 三、别的名字**不许跟着乱动**（平台读的是整张表，不是一半）。
+    assert_eq!(改后.骨架名, 原来.骨架名, "别的产物名不该被改坏");
+}
+
+/// 把真 aiv 仓的期目录形状规则抄到一个假仓里
+///（用来造「aiv 改了规则」的现场）。
+fn 抄真期目录规则(引擎: &真引擎, 目录: &Path) -> PathBuf {
+    let 规则目录 = 目录.join("rules");
+    std::fs::create_dir_all(&规则目录).expect("建规则目录");
+    let 源 = 引擎.aiv.join("rules").join("episode-shape.json");
+    assert!(
+        源.is_file(),
+        "aiv 仓里没有 rules/episode-shape.json：{}",
+        源.display()
+    );
+    std::fs::copy(&源, 规则目录.join("episode-shape.json")).expect("抄规则文件");
+    目录.to_path_buf()
+}
+
+/// 跑 aiv 的契约层，读出**它**那份期目录形状。
+///
+/// **跑的是 aiv 自己的代码**（`publishkit.shape`）——
+/// 只读同一份 JSON 只能证明「平台读到了那个文件」，
+/// 跟 aiv 的代码对拍才证明「两边口径一致」。
+fn 读aiv期目录形状(引擎: &真引擎) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let 契约层 = 引擎.aiv.join("publish");
+    let 脚本 = r#"
+import json
+from publishkit import shape
+print(json.dumps({
+    "script": shape.SCRIPT_NAME,
+    "contract": shape.CONTRACT_NAME,
+    "publish": shape.PUBLISH_NAME,
+    "narration": shape.NARRATION_NAME,
+    "storyboard": shape.STORYBOARD_NAME,
+    "review": shape.REVIEW_NAME,
+    "frames": shape.FRAMES_NAME,
+    "frames_subdir": shape.FRAMES_SUBDIR,
+    "skeleton": shape.SKELETON_NAME,
+}, ensure_ascii=False))
+"#;
+    let 结果 = 跑python(
+        &引擎.python,
+        &契约层,
+        &["-c", 脚本],
+        &[("PYTHONPATH", 契约层.as_path())],
+        时限,
+    )
+    .map_err(|错| format!("跑 aiv 的契约层：{错}"))?;
+    if 结果.退出码 != 0 {
+        return Err(format!("aiv 的契约层读形状失败：{}", 摊开(&结果)));
+    }
+    let 值: serde_json::Value =
+        serde_json::from_str(结果.标准输出.trim()).map_err(|错| format!("aiv 的形状不是合法 JSON：{错}"))?;
+    Ok(值.as_object().cloned().unwrap_or_default())
 }

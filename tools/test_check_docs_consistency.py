@@ -3342,5 +3342,166 @@ class 母稿字段上限(守卫夹具):
         )
 
 
+class 期目录产物名(守卫夹具):
+    """第 101 组判据：期目录的产物名只有一处。
+
+    **为什么要有这一组**：期目录里那些文件叫什么（口播稿、视觉契约、
+    配音、分镜、骨架），是 aiv 的期目录形状
+    （`rules/episode-shape.json`）。平台原先在成片通道与骨架写出处
+    各写死那几个名字，aiv 改了名字，平台这边还在按旧的找——
+    片子出不来（或者更糟：找着另一个文件），而用户只看到一句
+    「成片失败」，想不到是平台按着旧名字找的。
+
+    注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "crates/vp-application/src/services/episode_shape.rs",
+        "crates/vp-application/src/services/mod.rs",
+        "crates/vp-application/src/services/channels/aiv.rs",
+        "crates/vp-application/src/services/creation/skeleton_writer.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范与代码，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_episode_shape_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说产物名只有一处会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "期目录的产物名只有一处", "期目录的产物名要统一")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: kernel.md §2.12.6 写了「期目录的产物名只有一处」", 报告)
+
+    def test_规范里少写一处出处会红(self) -> None:
+        """规范没点名那几处出处，守卫盯的就不是同一件事。"""
+        self.造仓库()
+        self.改("kernel.md", "读期目录形状", "取期目录形状")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 读期目录形状", 报告)
+
+    def test_读取文件缺一个函数会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/episode_shape.rs",
+            "pub fn 读期目录形状",
+            "pub fn 取期目录形状",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/episode_shape.rs 里定义了 读期目录形状",
+            报告,
+        )
+
+    def test_必需键那行没了会红(self) -> None:
+        """平台得说清自己要哪一批键——否则只能按半张表找。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/episode_shape.rs",
+            "pub const 必需键",
+            "pub const 别的键",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/episode_shape.rs 里写明了必需键",
+            报告,
+        )
+
+    def test_模块没注册会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/mod.rs",
+            "pub mod episode_shape;",
+            "pub mod 期目录形状;",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/mod.rs 里注册了 episode_shape 模块",
+            报告,
+        )
+
+    def test_规则文件路径写错会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/episode_shape.rs",
+            '"episode-shape.json"',
+            '"episode-shape.yml"',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            '代码: crates/vp-application/src/services/episode_shape.rs 里指着 "episode-shape.json"',
+            报告,
+        )
+
+    def test_生产代码里又写死一个名字会红(self) -> None:
+        """平台自己写死一份名字 = 又造一个漂移源。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aiv.rs",
+            "        let 口播稿路径 = 档位目录.join(&形状.口播稿名);",
+            '        const 口播稿名: &str = "口播稿.md";\n'
+            "        let 口播稿路径 = 档位目录.join(&形状.口播稿名);",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 生产代码里没有再自己写死期目录的产物名", 报告)
+
+    def test_调用点不用读期目录形状会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aiv.rs",
+            "读期目录形状(&self.引擎.aiv)",
+            "读期目录形状2(&self.引擎.aiv)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/aiv.rs 用的是 读期目录形状(",
+            报告,
+        )
+
+    def test_骨架写盘自己写死名字会红(self) -> None:
+        """骨架叫什么由 aiv 的形状表给——写死就是又造一个漂移源。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/skeleton_writer.rs",
+            "骨架名: &str",
+            "骨架名: &路径",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/creation/skeleton_writer.rs 收的是给定的骨架名",
+            报告,
+        )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

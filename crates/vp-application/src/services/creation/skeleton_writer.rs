@@ -8,7 +8,7 @@
 //! 报错发生在出片的中途，那时母稿已经写了、配音可能已经付过钱了。
 //!
 //! 提示词让模型出 **JSON**：JSON 好写也好校验，
-//! 平台校验完再落成 aiv 要的 `skeleton.yaml`。
+//! 平台校验完再落成 aiv 要的那个骨架文件（**文件名由 aiv 的规则文件给**）。
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -88,17 +88,27 @@ impl 骨架生成器 {
         Ok(())
     }
 
-    /// 写 `<文档目录>/skeleton.yaml`。
+    /// 写 `<文档目录>/<骨架名>`。
     ///
     /// **骨架住在文档目录（不是档位目录）**——三档共用一份
     /// （aiv 的 `pyv/skeleton.py` 模块说明就是这么写的）。
-    pub fn 写盘(&self, 骨架: &骨架, 文档目录: &Path) -> Result<PathBuf, 骨架生成错误> {
+    ///
+    /// **文件名是传进来的，不在这里写死**：那个名字是 aiv 的契约
+    /// （aiv 仓的 `rules/episode-shape.json`），平台自己写死一份就是
+    /// 第二份契约——aiv 改了名字，平台这边还在按旧的写，
+    /// aiv 读不到骨架，而用户只看到「成片失败」。
+    pub fn 写盘(
+        &self,
+        骨架: &骨架,
+        文档目录: &Path,
+        骨架名: &str,
+    ) -> Result<PathBuf, 骨架生成错误> {
         // 先把目录建出来——否则第一次跑就因为「目录不存在」而红，
         // 那不是骨架的问题。
         std::fs::create_dir_all(文档目录).map_err(|错| {
             骨架错误::写不出(format!("目录 {} 建不出来：{错}", 文档目录.display()))
         })?;
-        let 路径 = 文档目录.join("skeleton.yaml");
+        let 路径 = 文档目录.join(骨架名);
         let 内容 = 骨架.to_yaml()?;
         std::fs::write(&路径, 内容).map_err(|错| {
             骨架错误::写不出(format!("{} 写不出去：{错}", 路径.display()))
@@ -331,14 +341,15 @@ mod tests {
     }
 
     #[test]
-    fn 写盘落在文档目录下的skeleton_yaml() {
+    fn 写盘落在文档目录下并用给定的名字() {
         // 骨架住在**文档目录**（不是档位目录）——三档共用一份。
         let 骨架 = 骨架::from_json(&骨架json()).expect("解析");
         let 生成 = 骨架生成器::new(Arc::new(假模型(String::new())));
         let 目录 = std::env::temp_dir().join("vp-骨架写盘-测试");
         let _ = std::fs::remove_dir_all(&目录);
-        let 路径 = 生成.写盘(&骨架, &目录).expect("写盘");
-        assert_eq!(路径, 目录.join("skeleton.yaml"));
+        // **文件名是给定的**：平台不自己写死那个名字（aiv 的规则文件说了算）。
+        let 路径 = 生成.写盘(&骨架, &目录, "骨架.yaml").expect("写盘");
+        assert_eq!(路径, 目录.join("骨架.yaml"));
         assert!(路径.exists(), "文件要真在盘上");
         let 读回 = 骨架::from_yaml(&std::fs::read_to_string(&路径).expect("读回")).expect("读得回");
         assert_eq!(读回, 骨架, "写出去的 YAML 要读得回来");
