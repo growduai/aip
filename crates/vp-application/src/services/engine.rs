@@ -50,7 +50,7 @@ const 体检时限: Duration = Duration::from_secs(20);
 /// 但那也是一次白跑）。体检那边比的是前缀，两边对得上。
 pub const 核对过的提交: &[(&str, &str)] = &[
     ("aim", "f2726d4e8d3d80953f16105160844b68777ce9c0"),
-    ("aid", "28465ec96294fcc38034d12d06af8c3859a98f15"),
+    ("aid", "b3a66c5e41d80c303f206386c48530a9b21f2214"),
     ("aiv", "ba5e63f3b11f81e6c306f4e9daa5ebc83aadcb77"),
 ];
 

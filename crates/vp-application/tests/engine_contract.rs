@@ -29,6 +29,7 @@ use vp_application::services::channels::aiv::{
 use vp_application::services::channels::draft::写母稿通道;
 use vp_application::services::channels::wechat::{能力文件, 读限额};
 use vp_application::services::channels::{子进程结果, 引擎路径, 跑python};
+use vp_application::services::content_contract::{读上限, 规则文件};
 // **别名**：aiv 的 `体检参数` 是人格体检，aim 的是 `doctor.py`——
 // 两个都叫「体检参数」，不改名字，用别名分清。
 use vp_application::services::creation::identity_export::{
@@ -205,14 +206,14 @@ fn 写一篇(作品目录: &Path, aid仓: &Path) -> Result<String, String> {
         .map_err(|错| 错.to_string())
 }
 
-/// 抄一份真 aid 的规则（形状 + 判据）到临时目录。
+/// 抄一份真 aid 的规则（形状 + 判据 + 上限）到临时目录。
 ///
-/// **底是真引擎的那两份**：改的是「引擎改了规则」这件事，
+/// **底是真引擎的那几份**：改的是「引擎改了规则」这件事，
 /// 不是造一份假规则——假规则核不到缝。
 fn 抄真规则(引擎: &真引擎, 目录: &Path) -> PathBuf {
     let 规则目录 = 目录.join("rules");
     std::fs::create_dir_all(&规则目录).expect("建规则目录");
-    for 名 in ["docs-tree.json", "tree-rules.json"] {
+    for 名 in ["docs-tree.json", "tree-rules.json", "content-contract.json"] {
         let 源 = 引擎.aid.join("rules").join(名);
         assert!(
             源.is_file(),
@@ -222,6 +223,29 @@ fn 抄真规则(引擎: &真引擎, 目录: &Path) -> PathBuf {
         std::fs::copy(&源, 规则目录.join(名)).expect("抄规则文件");
     }
     目录.to_path_buf()
+}
+
+/// 让平台写一篇标题与描述给定的稿子。
+///
+/// **走的是真的写母稿通道**：上限是平台在**写盘前**自己核的，
+/// 手搓一遍就核不到那条缝了。
+fn 写一篇带(作品目录: &Path, aid仓: &Path, 标题: &str, 描述: &str) -> Result<String, String> {
+    let 模型 = Arc::new(假模型(
+        serde_json::json!({
+            "分类": "技术",
+            "标题": 标题,
+            "描述": 描述,
+            "正文": "行锁锁的是索引记录。",
+        })
+        .to_string(),
+    ));
+    let 通道 = 写母稿通道::new(
+        模型,
+        "你是老兵".into(),
+        作品目录.to_path_buf(),
+        aid仓.to_path_buf(),
+    );
+    通道.执行("写一篇讲行锁的").map_err(|错| 错.to_string())
 }
 
 /// 改抄过来的规则文件里的一个字面量。
@@ -1310,5 +1334,115 @@ fn aid改了限额平台跟着改() {
     assert_eq!(改后.标题上限, 20, "上限要跟着 aid 改");
     let 错 = 按限额核(&文章, &改后).expect_err("按新上限该拦住");
     assert!(错.contains("标题"), "{错}");
+    assert!(错.contains("20"), "要说清新的上限：{错}");
+}
+
+/// 母稿的字段上限，**照 aid 声明的内容契约来**。
+///
+/// **为什么核这个**：标题与描述各能有多长，是 aid 的内容契约
+/// （`rules/content-contract.json`）。平台原先在通道里写死那两个数，
+/// aid 改了上限，平台这边还在按旧的写——闸门报的是「内容不合格」，
+/// 用户会去改稿子，想不到是平台按着旧上限写的。
+///
+/// **底是真引擎的规则文件**：核的是「平台与引擎对同一份上限」。
+#[test]
+fn 母稿的字段上限照aid声明的契约来() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    // **声明从真 aid 仓里读**：这条用例核的就是「平台与引擎对同一份上限」。
+    let 声明路径 = 规则文件(&引擎.aid);
+    assert!(
+        声明路径.is_file(),
+        "aid 仓里没有 rules/content-contract.json：{}",
+        声明路径.display()
+    );
+    let 声明: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&声明路径).expect("读上限表"))
+            .expect("上限表是合法 JSON");
+    let 取上限 = |键: &str| -> usize {
+        声明["field_max_chars"][键]
+            .as_u64()
+            .unwrap_or_else(|| panic!("{键} 是非负整数")) as usize
+    };
+
+    // 一、平台读出来的就是那一份声明里的数。
+    let 上限 = 读上限(&引擎.aid).expect("读得到 aid 声明的上限");
+    assert_eq!(上限.标题上限, 取上限("title"), "标题上限要与 aid 声明的一样");
+    assert_eq!(
+        上限.描述上限,
+        取上限("description"),
+        "描述上限要与 aid 声明的一样"
+    );
+
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 作品目录 = 目录.path().to_path_buf();
+
+    // 二、正好到上限的标题就该放过去（**平台自己先核一遍**）。
+    写一篇带(
+        &作品目录,
+        &引擎.aid,
+        &"标".repeat(上限.标题上限),
+        "讲清楚行锁。",
+    )
+    .expect("正好到上限的标题该放过去");
+
+    // 三、超一个字的标题就该被拦下来（**拦在写盘之前**）。
+    let 超长 = 写一篇带(
+        &作品目录,
+        &引擎.aid,
+        &"标".repeat(上限.标题上限 + 1),
+        "讲清楚行锁。",
+    )
+    .expect_err("超一个字的标题该被拦住");
+    assert!(超长.contains("上限"), "{超长}");
+    assert!(
+        超长.contains(&上限.标题上限.to_string()),
+        "要说清上限：{超长}"
+    );
+
+    // 四、描述同理：上限也是声明里的那个数。
+    let 长描述 = 写一篇带(
+        &作品目录,
+        &引擎.aid,
+        "行锁是怎么回事",
+        &"述".repeat(上限.描述上限 + 1),
+    )
+    .expect_err("超长的描述该被拦住");
+    assert!(长描述.contains("描述"), "{长描述}");
+    assert!(
+        长描述.contains(&上限.描述上限.to_string()),
+        "要说清上限：{长描述}"
+    );
+}
+
+/// aid 改了字段上限，平台跟着改——**不是自己写死一份**。
+#[test]
+fn aid改了字段上限平台跟着改() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 假aid = 抄真规则(&引擎, 目录.path());
+
+    // 一、先照真声明来：原来的上限是多少就用多少。
+    let 原来 = 读上限(&假aid).expect("读上限");
+    let 中间标题 = "标".repeat(原来.标题上限 / 2 + 1);
+    let 作品 = tempfile::tempdir().expect("临时目录");
+    let 作品目录 = 作品.path().to_path_buf();
+    写一篇带(&作品目录, &假aid, &中间标题, "讲清楚行锁。")
+        .expect("按原来的上限该放过去");
+
+    // 二、aid 把上限改成 20，平台就该按 20 拦。
+    改规则(
+        &假aid,
+        "content-contract.json",
+        &format!("\"title\": {}", 原来.标题上限),
+        "\"title\": 20",
+    );
+    let 改后 = 读上限(&假aid).expect("读上限");
+    assert_eq!(改后.标题上限, 20, "上限要跟着 aid 改");
+    let 错 = 写一篇带(&作品目录, &假aid, &中间标题, "讲清楚行锁。")
+        .expect_err("按新上限该拦住");
     assert!(错.contains("20"), "要说清新的上限：{错}");
 }

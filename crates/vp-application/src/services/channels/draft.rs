@@ -22,6 +22,11 @@
 //! 写死一份，aid 改了判据，平台这边还在按旧的写——
 //! 闸门报的是「内容不合格」，用户会去改稿子，
 //! 想不到是平台按着旧规则写的。
+//!
+//! **字段的上限也读 aid 的规则文件**（`services/content_contract.rs`）：
+//! 标题与描述各能有多长，是 aid 的内容契约，不在这儿写死。
+//! 写死一份，aid 改了上限，平台这边还在按旧的写——
+//! 稿子写出来了，闸门报的是「内容不合格」。
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,6 +37,7 @@ use vp_executor_runtime::{执行通道, 通道错误};
 use vp_provider::adapter::{GenerationRequest, ModelAdapter};
 
 use super::单行json;
+use crate::services::content_contract::{字段上限, 读上限};
 use crate::services::creation::skeleton_writer::剥围栏;
 use crate::services::docs_tree::{母稿树形状, 读形状};
 use crate::services::layout::母稿树路径;
@@ -41,19 +47,6 @@ use crate::services::tree_rules::{字段路径, 核对两份规则, 读判据, �
 ///
 /// **固定值**，不从 `模型.models()` 里挑——那个列表可以是空的。
 const 模型标识: &str = "draft-writer";
-
-/// 标题与分类的名字上限。
-///
-/// **aid 的内容契约上限**（`aid/publish/publishkit/contract.py` 的
-/// `_FIELD_MAX_CHARS`：`title ≤ 80 字`）。超了 aid 的 `validate-tree.py`
-/// 会报不合格——**平台要在写盘前就拦住**，别等下一道闸才发现。
-const 名字上限: usize = 80;
-
-/// 描述的上限。
-///
-/// **同一份契约的另一个字段**（`description ≤ 150 字`）。
-/// 跟标题那一条同源：平台自己先体检一遍，别用「aid 会报错」当校验手段。
-const 描述上限: usize = 150;
 
 /// 写母稿通道：按人格与形象契约写母稿。
 pub struct 写母稿通道 {
@@ -130,11 +123,18 @@ impl 执行通道 for 写母稿通道 {
             name: "写母稿".into(),
             reason: 错,
         })?;
+        // **再读上限**：标题与描述各能有多长，是 aid 的内容契约。
+        // 上限不知道，平台就只能按自己那份写——稿子写出来了，
+        // aid 的闸门报「内容不合格」，用户会去改稿子。
+        let 上限 = 读上限(&self.aid仓).map_err(|错| 通道错误::Failed {
+            name: "写母稿".into(),
+            reason: 错,
+        })?;
 
         let 请求 = GenerationRequest {
             provider_id: self.模型.provider_id().to_string(),
             model_id: 模型标识.to_string(),
-            system_prompt: format!("{}\n\n{}", self.人格提示, 母稿格式提示(&形状)),
+            system_prompt: format!("{}\n\n{}", self.人格提示, 母稿格式提示(&形状, &上限)),
             // **用户的原话进 user_prompt，一字不改**：
             // 改写用户的话是人格层的事，不是通道的事。
             user_prompt: 输入.to_string(),
@@ -163,14 +163,15 @@ impl 执行通道 for 写母稿通道 {
         let 描述 = 取可省字段(&值, "描述");
         let 正文 = 取可省字段(&值, "正文");
 
-        校验名字(&分类, "分类")?;
-        校验名字(&标题, "标题")?;
-        if 描述.chars().count() > 描述上限 {
+        校验名字(&分类, "分类", 上限.标题上限)?;
+        校验名字(&标题, "标题", 上限.标题上限)?;
+        if 描述.chars().count() > 上限.描述上限 {
             return Err(通道错误::Failed {
                 name: "写母稿".into(),
                 reason: format!(
-                    "模型给的「描述」有 {} 个字，超过 {描述上限} 字的上限（aid 的内容契约上限）",
-                    描述.chars().count()
+                    "模型给的「描述」有 {} 个字，超过 {} 字的上限（aid 的内容契约上限）",
+                    描述.chars().count(),
+                    上限.描述上限
                 ),
             });
         }
@@ -442,9 +443,10 @@ fn 取可省字段(值: &serde_json::Value, 名字: &str) -> String {
 /// **不许含路径分隔符与 `..`**：这两个字段直接变成目录名与文件名，
 /// 模型给一个 `../../etc/passwd` 出来就是往树外写文件。
 ///
-/// **长度上限 80 字**——aid 的内容契约上限，aid 的 `validate-tree.py`
-/// 会查这一条；平台先拦下来，别让下一道闸才报。
-fn 校验名字(名字: &str, 字段: &str) -> Result<(), 通道错误> {
+/// **长度上限读 aid 的内容契约**（`services/content_contract.rs`）：
+/// 标题有上限，分类页的标题也是同一个字段、同一个上限。
+/// 平台先拦下来，别让下一道闸才报「内容不合格」。
+fn 校验名字(名字: &str, 字段: &str, 上限: usize) -> Result<(), 通道错误> {
     if 名字.trim().is_empty() {
         return Err(通道错误::Failed {
             name: "写母稿".into(),
@@ -466,11 +468,11 @@ fn 校验名字(名字: &str, 字段: &str) -> Result<(), 通道错误> {
         });
     }
     let 宽 = 名字.chars().count();
-    if 宽 > 名字上限 {
+    if 宽 > 上限 {
         return Err(通道错误::Failed {
             name: "写母稿".into(),
             reason: format!(
-                "模型给的「{字段}」有 {宽} 个字，超过 {名字上限} 字的上限（aid 的内容契约上限）"
+                "模型给的「{字段}」有 {宽} 个字，超过 {上限} 字的上限（aid 的内容契约上限）"
             ),
         });
     }
@@ -483,10 +485,16 @@ fn 校验名字(名字: &str, 字段: &str) -> Result<(), 通道错误> {
 ///
 /// **禁用的名字按规则文件现算**：保留名是 aid 的规则，
 /// 写死一份，aid 改了规则，平台这边还在叫模型用那些名字。
-fn 母稿格式提示(形状: &母稿树形状) -> String {
+///
+/// **长度上限也按规则文件现算**：aid 改了上限，
+/// 平台这边还在叫模型按旧上限写——模型照着旧上限写出来的稿子，
+/// 闸门报的是「内容不合格」。
+fn 母稿格式提示(形状: &母稿树形状, 上限: &字段上限) -> String {
     format!(
-        "{母稿格式底稿}\n\n不许用的名字（撞上了那一篇编不出内容单元）：{}",
-        禁用的名字(形状)
+        "{母稿格式底稿}\n\n不许用的名字（撞上了那一篇编不出内容单元）：{}\n\n\
+         分类与标题都不许超过 {} 个字。",
+        禁用的名字(形状),
+        上限.标题上限
     )
 }
 
@@ -519,13 +527,12 @@ const 母稿格式底稿: &str = "\
 - 分类：这一篇归到哪个分类下。只能是一个目录名，不许带斜杠，不许带上一级目录。
 - 标题：这篇的标题。只能是一个文件名，不许带斜杠，不许带上一级目录。
 - 描述：一句话，说明这篇讲什么。
-- 正文：正文本体，用 markdown。
-
-分类与标题都不许超过 80 个字。";
+- 正文：正文本体，用 markdown。";
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::content_contract::测试件::{写上限, 上限表};
     use crate::services::creation::test_support::{假模型, 草稿json};
     use crate::services::docs_tree::测试件::写规则;
     use crate::services::tree_rules::测试件::{写判据, 造aid仓};
@@ -537,6 +544,8 @@ mod tests {
         let 作品 = tempfile::tempdir().unwrap();
         let 引擎 = tempfile::tempdir().unwrap();
         let aid = 造aid仓(引擎.path());
+        // **上限表也在那儿**：写母稿通道要读它（aid 的内容契约）。
+        写上限(&aid, 上限表);
         (作品, 引擎, aid)
     }
 
@@ -625,15 +634,64 @@ mod tests {
 
     #[test]
     fn 标题太长要被拦住() {
-        // 80 字是 aid 的内容契约上限——超了 aid 的校验会报不合格。
-        let 长标题 = "标".repeat(81);
+        // 上限是 aid 的内容契约上限——超了 aid 的校验会报不合格。
         let (目录, _引擎, aid) = 现场();
+        let 上限 = 读上限(&aid).expect("读上限");
+        let 长标题 = "标".repeat(上限.标题上限 + 1);
         let 模型 = Arc::new(假模型(
             serde_json::json!({"分类":"技术","标题":长标题,"描述":"d","正文":"p"}).to_string(),
         ));
         let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
         let 错 = 通道.执行("写一篇").expect_err("太长的标题不行");
-        assert!(错.to_string().contains("80"), "{err}", err = 错);
+        assert!(
+            错.to_string().contains(&上限.标题上限.to_string()),
+            "{err}",
+            err = 错
+        );
+    }
+
+    #[test]
+    fn 长度上限照aid的规则文件来() {
+        // **写死一份上限就是又造一个漂移源**：aid 改了上限，
+        // 平台这边还在按旧的写——稿子写出来了，闸门报「内容不合格」，
+        // 用户会去改稿子，想不到是平台按着旧上限写的。
+        let (目录, 引擎, _aid) = 现场();
+        let aid = 引擎.path().join("aid");
+        // **把上限改小**：改的是「引擎改了规则」这件事。
+        let 改小 = 上限表.replace(r#""title": 80"#, r#""title": 10"#);
+        assert_ne!(改小, 上限表, "上限表里没改到 title");
+        写上限(&aid, &改小);
+        let 模型 = Arc::new(假模型(
+            serde_json::json!({"分类":"技术","标题":"标".repeat(11),"描述":"d","正文":"p"}).to_string(),
+        ));
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
+        let 错 = 通道.执行("写一篇").expect_err("按新上限该拦住");
+        let 文案 = 错.to_string();
+        assert!(文案.contains("10"), "要说清上限：{文案}");
+        // **不许落盘**：超限的稿子写出去就是一篇不合格的稿子。
+        assert!(
+            !目录.path().join("docs").join("技术").exists(),
+            "超限的稿子不该落盘"
+        );
+    }
+
+    #[test]
+    fn 上限表不在要报错() {
+        // **上限不知道就别写**：按自己那份上限写出来的东西，
+        // aid 那边认不出来——闸门报的是「内容不合格」。
+        let 目录 = tempfile::tempdir().unwrap();
+        let 引擎 = tempfile::tempdir().unwrap();
+        // 只有形状与判据，没有上限表。
+        let aid = crate::services::tree_rules::测试件::造aid仓(引擎.path());
+        let 模型 = Arc::new(假模型(草稿json()));
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
+        let 错 = 通道.执行("写一篇").expect_err("上限表不在");
+        let 文案 = 错.to_string();
+        assert!(文案.contains("读不到"), "{文案}");
+        assert!(
+            文案.contains("content-contract.json"),
+            "要说清是哪个文件：{文案}"
+        );
     }
 
     #[test]

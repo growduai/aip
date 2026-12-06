@@ -3,6 +3,7 @@
 pub mod asset;
 pub mod channels;
 pub mod chat;
+pub mod content_contract;
 pub mod creation;
 pub mod docs_tree;
 pub mod engine;

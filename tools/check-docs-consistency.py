@@ -4425,6 +4425,7 @@ def main() -> int:
         check_docs_tree_contract(root, files, rep)
         check_tree_rules_contract(root, files, rep)
         check_wechat_limits_contract(root, files, rep)
+        check_content_contract_limits_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8855,12 +8856,14 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "平台写出来的稿子合aid声明的字段",
         "发到微信的限额照aid声明的能力来",
         "aid改了限额平台跟着改",
+        "母稿的字段上限照aid声明的契约来",
+        "aid改了字段上限平台跟着改",
     )
     for 名 in 用例名:
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "十九条缝各有一条用例——少一条就有一条缝没人核",
+            "二十一条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -9789,6 +9792,122 @@ def check_wechat_limits_contract(root: Path, files: dict[str, str], rep: Report)
         "没有路径，平台就只能拿一份写死的数字顶上",
     )
 
+
+
+def check_content_contract_limits_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """母稿的字段上限只有一处：读 aid 声明的内容契约，平台不自己写死。
+
+    依据 `kernel.md` §2.12.6（跨仓契约）里的「母稿的字段上限只有一处」。
+
+    **为什么要有这一组**：标题与描述各能有多长，是 aid 的内容契约
+    （`rules/content-contract.json`）。平台原先在写母稿通道里写死那两个数，
+    aid 改了上限，平台这边还在按旧的写——闸门报的是「内容不合格」，
+    用户会去改稿子，想不到是平台按着旧上限写的。
+
+    盯六件事：
+    - **规范说了**：§2.12.6 写着那件事与那几处出处。
+    - **上限只有一处**：`services/content_contract.rs` 里那两个函数，
+      `services/mod.rs` 注册了它。
+    - **读的是 aid 仓里那一份**：路径是
+      `<aid仓>/rules/content-contract.json`。
+    - **别处不再自己写死**：生产代码里不许再出现那几个上限的字面量。
+    - **调用点真的在用**：写母稿通道先读上限，再核标题与描述。
+    - **提示里说的上限也是读来的**：叫模型按旧上限写标题，
+      与平台自己按旧上限核，是同一个漂移源。
+    """
+    print("\n[100] 母稿的字段上限只有一处")
+
+    kernel = files.get(KERNEL, "")
+    正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
+    rep.check(
+        "母稿的字段上限只有一处" in 正文,
+        "规范: kernel.md §2.12.6 写了「母稿的字段上限只有一处」",
+        "母稿的字段上限是跨仓口径，得写进领域 SSOT",
+    )
+    for 出处 in ("rules/content-contract.json", "content_contract.rs", "读上限"):
+        rep.check(
+            出处 in 正文,
+            f"规范: §2.12.6 写了 {出处}",
+            "规范没点名那几处出处，守卫盯的就不是同一件事",
+        )
+
+    # —— 上限只有一处 ——
+    读取相对 = "crates/vp-application/src/services/content_contract.rs"
+    读取路径 = root / 读取相对
+    rep.check(
+        读取路径.exists(),
+        f"代码: 存在 {读取相对}",
+        "没有这个文件，母稿的字段上限就散在各处——正是要防的事",
+    )
+    读取内容 = 读取路径.read_text(encoding="utf-8") if 读取路径.exists() else ""
+    for 函数 in ("规则文件", "读上限"):
+        rep.check(
+            f"pub fn {函数}" in 读取内容,
+            f"代码: {读取相对} 里定义了 {函数}",
+            "上限要有唯一出处——散着写迟早写出两套",
+        )
+    模块相对 = "crates/vp-application/src/services/mod.rs"
+    模块路径 = root / 模块相对
+    模块内容 = 模块路径.read_text(encoding="utf-8") if 模块路径.exists() else ""
+    rep.check(
+        "pub mod content_contract;" in 模块内容,
+        f"代码: {模块相对} 里注册了 content_contract 模块",
+        "模块没注册就是死代码——那两个函数没人调得到",
+    )
+
+    # —— 读的是 aid 仓里那一份 ——
+    生产读取 = 生产部分(读取内容)
+    for 片 in ('"rules"', '"content-contract.json"'):
+        rep.check(
+            片 in 生产读取,
+            f"代码: {读取相对} 里指着 {片}",
+            "规则文件的位置是缝的一部分——引擎挪了位置，平台这边什么都不会红",
+        )
+
+    # —— 别处不再自己写死 ——
+    # **只扫生产代码**：测试模块里写死那些数是**故意的**
+    # （那是在核对上限表本身），不该被这条判据误伤。
+    违规: list[str] = []
+    for 相对 in (
+        "crates/vp-application/src/services/channels/draft.rs",
+        读取相对,
+    ):
+        路径 = root / 相对
+        if not 路径.exists():
+            continue
+        for 号, 行 in enumerate(生产部分(路径.read_text(encoding="utf-8")).split("\n"), 1):
+            for 数 in ("80", "150", "32", "120"):
+                if re.search(rf"\b{数}\b", 行):
+                    违规.append(f"{相对}:{号} 行写着 {数}")
+            for 名 in ("const 名字上限", "const 描述上限"):
+                if 名 in 行:
+                    违规.append(f"{相对}:{号} 行写着 {名}")
+    rep.check(
+        not 违规,
+        "代码: 生产代码里没有再自己写死母稿的字段上限",
+        "那几个上限只能从 aid 声明的内容契约来——"
+        + ("；".join(违规[:5]) if 违规 else "别处又写死了一遍"),
+    )
+
+    # —— 调用点真的在用 ——
+    写盘相对 = "crates/vp-application/src/services/channels/draft.rs"
+    写盘路径 = root / 写盘相对
+    写盘内容 = 生产部分(写盘路径.read_text(encoding="utf-8")) if 写盘路径.exists() else ""
+    for 样子 in ("读上限(", "上限.标题上限", "上限.描述上限"):
+        rep.check(
+            样子 in 写盘内容,
+            f"代码: {写盘相对} 用的是 {样子}",
+            "上限的出处只有一处，但这一处没走那儿——"
+            "平台与引擎对不上同一份上限",
+        )
+    # **提示里说的上限也是读来的**：叫模型按旧上限写标题，
+    # 与平台自己按旧上限核，是同一个漂移源。
+    rep.check(
+        "母稿格式提示(&形状, &上限)" in 写盘内容,
+        f"代码: {写盘相对} 把上限交给格式提示",
+        "提示里那个上限没接上读来的数——"
+        "模型照着旧上限写标题，平台照着旧上限核",
+    )
 
 
 if __name__ == "__main__":

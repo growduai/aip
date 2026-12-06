@@ -1746,7 +1746,7 @@ class 跨仓契约(守卫夹具):
         self.造仓库()
         self.改(
             "crates/vp-application/src/services/engine.rs",
-            '    ("aid", "28465ec96294fcc38034d12d06af8c3859a98f15"),\n',
+            '    ("aid", "b3a66c5e41d80c303f206386c48530a9b21f2214"),\n',
             "",
         )
         报告, 输出 = self.跑这一组()
@@ -1756,7 +1756,7 @@ class 跨仓契约(守卫夹具):
         self.造仓库()
         self.改(
             "kernel.md",
-            "| aid | `28465ec96294fcc38034d12d06af8c3859a98f15` |",
+            "| aid | `b3a66c5e41d80c303f206386c48530a9b21f2214` |",
             "| aid | `0000000000000000000000000000000000000000` |",
         )
         报告, 输出 = self.跑这一组()
@@ -1766,7 +1766,7 @@ class 跨仓契约(守卫夹具):
         self.造仓库()
         self.改(
             ".github/workflows/ci.yml",
-            "git -C aid checkout --quiet 28465ec96294fcc38034d12d06af8c3859a98f15",
+            "git -C aid checkout --quiet b3a66c5e41d80c303f206386c48530a9b21f2214",
             "git -C aid checkout --quiet 1111111111111111111111111111111111111111",
         )
         报告, 输出 = self.跑这一组()
@@ -3195,6 +3195,149 @@ class 微信限额(守卫夹具):
         报告, _ = self.跑这一组()
         self.断言红(
             "代码: apps/desktop/src-tauri/src/executor.rs 解析出 aid 仓的路径",
+            报告,
+        )
+
+
+class 母稿字段上限(守卫夹具):
+    """第 100 组判据：母稿的字段上限只有一处。
+
+    **为什么要有这一组**：标题与描述各能有多长，是 aid 的内容契约
+    （`rules/content-contract.json`）。平台原先在写母稿通道里写死那两个数，
+    aid 改了上限，平台这边还在按旧的写——闸门报的是「内容不合格」，
+    用户会去改稿子，想不到是平台按着旧上限写的。
+
+    注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "crates/vp-application/src/services/content_contract.rs",
+        "crates/vp-application/src/services/mod.rs",
+        "crates/vp-application/src/services/channels/draft.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范与代码，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_content_contract_limits_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说上限只有一处会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "母稿的字段上限只有一处", "母稿的字段上限要统一")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: kernel.md §2.12.6 写了「母稿的字段上限只有一处」", 报告)
+
+    def test_规范里少写一处出处会红(self) -> None:
+        """规范没点名那几处出处，守卫盯的就不是同一件事。"""
+        self.造仓库()
+        self.改("kernel.md", "读上限", "取上限")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 读上限", 报告)
+
+    def test_读取文件缺一个函数会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/content_contract.rs",
+            "pub fn 读上限",
+            "pub fn 取上限",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/content_contract.rs 里定义了 读上限",
+            报告,
+        )
+
+    def test_模块没注册会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/mod.rs",
+            "pub mod content_contract;",
+            "pub mod 内容契约;",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/mod.rs 里注册了 content_contract 模块",
+            报告,
+        )
+
+    def test_规则文件路径写错会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/content_contract.rs",
+            '"content-contract.json"',
+            '"content-contract.yml"',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            '代码: crates/vp-application/src/services/content_contract.rs 里指着 "content-contract.json"',
+            报告,
+        )
+
+    def test_生产代码里又写死一个数会红(self) -> None:
+        """平台自己写死一份上限 = 又造一个漂移源。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/draft.rs",
+            'const 模型标识: &str = "draft-writer";',
+            'const 模型标识: &str = "draft-writer";\nconst 名字上限: usize = 80;',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 生产代码里没有再自己写死母稿的字段上限", 报告)
+
+    def test_调用点不用读上限会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/draft.rs",
+            "读上限(&self.aid仓)",
+            "读上限2(&self.aid仓)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/draft.rs 用的是 读上限(",
+            报告,
+        )
+
+    def test_提示里的上限不接读来的数会红(self) -> None:
+        """叫模型按旧上限写标题，跟平台按旧上限核，是同一个漂移源。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/draft.rs",
+            "母稿格式提示(&形状, &上限)",
+            "母稿格式提示(&形状)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/draft.rs 把上限交给格式提示",
             报告,
         )
 
