@@ -169,7 +169,10 @@ pub fn 缺档解释器() -> String {
 ///
 /// **版本从解释器自己嘴里问出来**：PATH 上那个 `python3` 是哪个版本，
 /// 猜不出来——pyenv 随时可能切一个 3.6 下来。
-fn 解释器够用(解释器: &str) -> bool {
+///
+/// **暴露出来是为了能断言**：第三档探出来的那个，
+/// 用例要能自己验一遍「它真的能用」。
+pub fn 解释器够用(解释器: &str) -> bool {
     let 探针 = ["-c", "import sys; print('%d.%d' % sys.version_info[:2])"];
     let 目录 = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let Ok(结果) = 跑python(解释器, &目录, &探针, &[], Duration::from_secs(10)) else {

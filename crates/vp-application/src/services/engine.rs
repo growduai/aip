@@ -577,7 +577,6 @@ fn 提交号相同(本地: &str, 期望: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::channels::缺省解释器;
 
     /// 假环境：按给的键值对回答。
     struct 假环境 {
@@ -622,24 +621,22 @@ mod tests {
 
         let 空环境 = 假环境 { 值: vec![] };
         let 没环境 = 路径来源::算("", &空环境, "VP_PYTHON", true);
-        // **第三档按平台给**：Linux 上是那个固定路径，
-        // Windows 上是从 PATH 里探一个 3.7+ 的。
-        // 探不到就是「没配」——空串是「没配」，不是「配了个空的」。
-        if cfg!(target_os = "windows") {
-            assert!(
-                没环境.生效 != "/home/dys/.local/bin/python3.11",
-                "Windows 上那个 Linux 路径跑不起来：{}",
-                没环境.生效
-            );
-            assert!(
-                没环境.来自 == "缺省路径" || 没环境.来自 == "未配",
-                "第三档只有两种来由：{}",
-                没环境.来自
-            );
-        } else {
-            assert_eq!(没环境.生效, 缺省解释器);
-            assert_eq!(没环境.来自, "缺省路径");
+        // **第三档按平台给**：这台机器上有那个固定路径就是它，
+        // 没有就探 PATH 上的；一个都探不到就是「没配」。
+        //
+        // **不许写死那个路径**：CI 上没有这台机器的固定路径，
+        // 写死了这条用例在流水线上真红（`kernel.md` §2.9.1）。
+        if 没环境.生效.is_empty() {
+            // 空串是「没配」，不是「配了个空的」。
+            assert_eq!(没环境.来自, "未配");
+            return;
         }
+        assert_eq!(没环境.来自, "缺省路径");
+        assert!(
+            crate::services::channels::解释器够用(&没环境.生效),
+            "探出来的解释器要真的能用：{}",
+            没环境.生效
+        );
     }
 
     #[test]
@@ -666,7 +663,7 @@ mod tests {
             python: 路径来源 {
                 界面: String::new(),
                 环境: String::new(),
-                生效: 缺省解释器.to_string(),
+                生效: "python3".to_string(),
                 来自: "缺省路径".to_string(),
             },
         };
