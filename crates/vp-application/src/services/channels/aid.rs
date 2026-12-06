@@ -42,6 +42,43 @@ impl 图文编译通道 {
     }
 }
 
+/// aid 的闸门脚本：`<aid仓>/tools/validate-tree.py`。
+///
+/// **入口路径是缝的一部分**（`kernel.md` §2.12.6）：引擎挪了入口，
+/// 平台这边什么都不会红——所以收在这里，跨仓契约用例也调它。
+pub fn 闸门脚本(aid仓: &Path) -> PathBuf {
+    aid仓.join("tools").join("validate-tree.py")
+}
+
+/// aid 的编译器脚本：`<aid仓>/tools/build-content-units.py`。
+pub fn 编译器脚本(aid仓: &Path) -> PathBuf {
+    aid仓.join("tools").join("build-content-units.py")
+}
+
+/// 校验母稿树的子命令参数。
+///
+/// **位置参数**（不是 `--docs`）：aid 的闸门「扫指定目录」就是这么调的。
+///
+/// **收在这里是为了只有一处形状**：平台那条路与跨仓契约用例
+/// 调的是同一份参数——aid 改了参数名，本仓就红。
+pub fn 校验参数(aid仓: &Path, 母稿树: &Path) -> Vec<String> {
+    vec![
+        闸门脚本(aid仓).to_string_lossy().into_owned(),
+        母稿树.to_string_lossy().into_owned(),
+    ]
+}
+
+/// 编译内容单元的子命令参数。
+pub fn 编译参数(aid仓: &Path, 母稿树: &Path, 单元目录: &Path) -> Vec<String> {
+    vec![
+        编译器脚本(aid仓).to_string_lossy().into_owned(),
+        "--docs".to_string(),
+        母稿树.to_string_lossy().into_owned(),
+        "--units".to_string(),
+        单元目录.to_string_lossy().into_owned(),
+    ]
+}
+
 impl 执行通道 for 图文编译通道 {
     fn 名称(&self) -> &str {
         "aid.compile"
@@ -85,14 +122,8 @@ impl 执行通道 for 图文编译通道 {
             });
         }
 
-        // 一、校验母稿树。**位置参数**（不是 `--docs`）：
-        //    aid 的闸门「扫指定目录」就是这么调的。
-        let 校验脚本 = self.引擎.aid.join("tools").join("validate-tree.py");
-        let 母稿树文本 = 母稿树.to_string_lossy().into_owned();
-        let 校验参数 = [
-            校验脚本.to_string_lossy().into_owned(),
-            母稿树文本.clone(),
-        ];
+        // 一、校验母稿树。
+        let 校验参数 = 校验参数(&self.引擎.aid, &母稿树);
         let 校验引用: Vec<&str> = 校验参数.iter().map(|项| 项.as_str()).collect();
         let 校验 = 跑python(&self.引擎.解释器, &self.引擎.aid, &校验引用, &[], 时限)?;
         if 校验.退出码 != 0 {
@@ -106,15 +137,8 @@ impl 执行通道 for 图文编译通道 {
         }
 
         // 二、编译成内容单元。
-        let 编译脚本 = self.引擎.aid.join("tools").join("build-content-units.py");
         let 单元目录 = self.单元目录();
-        let 编译参数 = [
-            编译脚本.to_string_lossy().into_owned(),
-            "--docs".to_string(),
-            母稿树文本,
-            "--units".to_string(),
-            单元目录.to_string_lossy().into_owned(),
-        ];
+        let 编译参数 = 编译参数(&self.引擎.aid, &母稿树, &单元目录);
         let 编译引用: Vec<&str> = 编译参数.iter().map(|项| 项.as_str()).collect();
         let 编译 = 跑python(&self.引擎.解释器, &self.引擎.aid, &编译引用, &[], 时限)?;
         if 编译.退出码 != 0 {

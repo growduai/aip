@@ -1905,6 +1905,60 @@ class 跨仓契约(守卫夹具):
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 aiv流水线", 报告)
 
+    def test_用例手搓aid的编译参数会红(self) -> None:
+        """手搓 argv 的话，通道把参数拼错了这个用例照样绿。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "编译参数",
+            "手搓编译参",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例走的是平台自己的 编译参数", 报告)
+
+    def test_平台那几处少一个aid参数函数会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aid.rs",
+            "pub fn 编译参数(",
+            "pub fn 没了编译参数(",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/aid.rs 里定义了 pub fn 编译参数",
+            报告,
+        )
+
+    def test_aid的参数函数里没有真入口会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aid.rs",
+            "build-content-units.py",
+            "build-content-unit.py",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/aid.rs 里真的有引擎的 build-content-units.py",
+            报告,
+        )
+
+    def test_图文编译通道手搓argv会红(self) -> None:
+        """定义了参数函数却不用——等于没有，用例核不到通道。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aid.rs",
+            "编译参数(&self.引擎.aid, &母稿树, &单元目录)",
+            "手搓编译参数",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 图文编译通道调的是 编译参数", 报告)
+
+    def test_规范里不说aid的形状会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "编译参数", "编译参")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 编译参数", 报告)
+
 
 class 解释器只有一份(守卫夹具):
     """第 94 组判据：解释器只有一份解析结果。

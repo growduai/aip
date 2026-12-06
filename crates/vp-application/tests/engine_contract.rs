@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use vp_application::services::channels::aid::图文编译通道;
+use vp_application::services::channels::aid::{编译器脚本, 图文编译通道, 编译参数};
 use vp_application::services::channels::aiv::{aiv环境, aiv流水线, 体检参数, 派生参数};
 use vp_application::services::channels::draft::写母稿通道;
 use vp_application::services::channels::{子进程结果, 引擎路径, 跑python};
@@ -278,30 +278,19 @@ fn aid能把母稿树编成内容单元() {
     let 母稿树 = 目录.path().join("docs");
     let 单元目录 = 目录.path().join("units");
 
-    let 脚本 = 引擎.aid.join("tools").join("build-content-units.py");
+    // **入口由平台给**：aid 挪了脚本位置，平台这边要跟着红。
+    let 脚本 = 编译器脚本(&引擎.aid);
     assert!(
         脚本.is_file(),
         "aid 仓里没有 tools/build-content-units.py：{}",
         脚本.display()
     );
 
-    let 脚本文本 = 脚本.to_string_lossy().into_owned();
-    let 母稿树文本 = 母稿树.to_string_lossy().into_owned();
-    let 单元文本 = 单元目录.to_string_lossy().into_owned();
-    let 结果 = 跑python(
-        &引擎.python,
-        &引擎.aid,
-        &[
-            脚本文本.as_str(),
-            "--docs",
-            母稿树文本.as_str(),
-            "--units",
-            单元文本.as_str(),
-        ],
-        &[],
-        时限,
-    )
-    .expect("跑 aid 的编译器");
+    // **参数走平台自己那份**：手搓一遍 argv 的话，
+    // 平台把参数拼错了这个用例照样绿——缝断在通道里，测不出来。
+    let 参数 = 编译参数(&引擎.aid, &母稿树, &单元目录);
+    let 引用: Vec<&str> = 参数.iter().map(String::as_str).collect();
+    let 结果 = 跑python(&引擎.python, &引擎.aid, &引用, &[], 时限).expect("跑 aid 的编译器");
 
     assert_eq!(
         结果.退出码,

@@ -8755,9 +8755,9 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
       身份体检走 `身份导出器`、aiv 那两步走 `aiv流水线` / `派生参数` /
       `体检参数` / `aiv环境`——手搓一遍 argv 的话，
       通道把参数拼错了用例照样绿。
-    - **aiv 的 CLI 形状只有一处**：`aiv.rs` 里那些参数函数是唯一出处，
-      通道与契约用例都从这里取。两处各拼一遍，改了一处另一处还在，
-      缝就断在两处之间。
+    - **CLI 形状只有一处**：`aid.rs` 与 `aiv.rs` 里那些参数函数
+      是各自唯一的出处，通道与契约用例都从这里取。
+      两处各拼一遍，改了一处另一处还在，缝就断在两处之间。
     - **版本钉住了**：三个仓各一个提交号，一个都不少；
       **三处说的是同一个号**：代码里的常量、`kernel.md` 的表、
       流水线里 `git checkout` 的那个号。三处不一致，
@@ -8815,7 +8815,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
             f"代码: 用例文件里有「{名}」这条用例",
             "规范里写的用例在代码里没有——文档说了不算",
         )
-    for 入口 in ("validate-tree.py", "build-content-units.py", "doctor.py"):
+    # **用例点名的入口**：这两个用例自己认入口文件在不在。
+    for 入口 in ("validate-tree.py", "doctor.py"):
         rep.check(
             入口 in 用例,
             f"代码: 用例真的调了引擎的 {入口}",
@@ -8828,6 +8829,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     for 平台路径 in (
         "图文编译通道",
         "身份导出器",
+        "编译器脚本",
+        "编译参数",
         "aiv流水线",
         "派生参数",
         "体检参数",
@@ -8897,8 +8900,49 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
             f"代码: 成片通道调的是 {函数}",
             "通道里手搓了一份 argv——用例核的是那些函数，核不到通道",
         )
+    # —— aid 的 CLI 形状同样只有一处 ——
+    aid相对 = "crates/vp-application/src/services/channels/aid.rs"
+    aid路径 = root / aid相对
+    aid内容 = aid路径.read_text(encoding="utf-8") if aid路径.exists() else ""
+    for 函数 in (
+        "pub fn 闸门脚本",
+        "pub fn 编译器脚本",
+        "pub fn 校验参数",
+        "pub fn 编译参数",
+    ):
+        rep.check(
+            函数 in aid内容,
+            f"代码: {aid相对} 里定义了 {函数}",
+            "aid 的 CLI 形状要有唯一出处——散着拼迟早拼出两套",
+        )
+    for 入口, 相对 in (
+        ("validate-tree.py", aid相对),
+        ("build-content-units.py", aid相对),
+    ):
+        rep.check(
+            入口 in aid内容,
+            f"代码: {相对} 里真的有引擎的 {入口}",
+            "参数函数在，但里面没有那个入口——拼出来的形状对不上真引擎",
+        )
+    for 函数, 样子 in (
+        ("校验参数", "校验参数(&self.引擎.aid"),
+        ("编译参数", "编译参数(&self.引擎.aid"),
+    ):
+        rep.check(
+            样子 in aid内容,
+            f"代码: 图文编译通道调的是 {函数}",
+            "通道里手搓了一份 argv——用例核的是那些函数，核不到通道",
+        )
+
     # 规范里也得写明「形状只有一处」，否则守卫盯的是没写下来的事。
-    for 形状 in ("aiv流水线", "派生参数", "体检参数", "aiv环境"):
+    for 形状 in (
+        "aiv流水线",
+        "派生参数",
+        "体检参数",
+        "aiv环境",
+        "编译器脚本",
+        "编译参数",
+    ):
         rep.check(
             形状 in 正文,
             f"规范: §2.12.6 写了 {形状}",
