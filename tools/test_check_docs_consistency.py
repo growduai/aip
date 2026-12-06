@@ -2018,6 +2018,63 @@ class 跨仓契约(守卫夹具):
         self.断言红("代码: 用例走的是平台自己的 校验参数", 报告)
 
 
+class 守卫自己有测试(守卫夹具):
+    """第 85 组判据：守卫脚本自己有测试。
+
+    **这组新盯的两条是「文档里说的数」**：`docs/ci.md` 那节
+    「已知不足」写着守卫有多少组判据、自己有多少条用例。
+    **数字是给人估工作量用的**——对不上，文档就落后了，
+    而过时的那句话没人会去核。
+    """
+
+    文件清单 = (
+        "tools/check-docs-consistency.py",
+        "tools/test_check_docs_consistency.py",
+        "docs/ci.md",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据数的就是守卫自己与它的测试文件，
+        手写的假文件数出来的组数与条数都是假的。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_guard_has_own_tests")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_文档里的组数对不上会红(self) -> None:
+        self.造仓库()
+        self.改("docs/ci.md", "守卫有 96 组判据", "守卫有 95 组判据")
+        报告, _ = self.跑这一组()
+        self.断言红("文档: docs/ci.md 说的守卫组数与守卫自己的一样", 报告)
+
+    def test_文档里的用例条数对不上会红(self) -> None:
+        self.造仓库()
+        self.改("docs/ci.md", "守卫自己的用例有 164 条", "守卫自己的用例有 163 条")
+        报告, _ = self.跑这一组()
+        self.断言红("文档: docs/ci.md 说的守卫用例条数与守卫自己的一样", 报告)
+
+
 class 解释器只有一份(守卫夹具):
     """第 94 组判据：解释器只有一份解析结果。
 

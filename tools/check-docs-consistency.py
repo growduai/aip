@@ -7429,6 +7429,32 @@ def check_guard_has_own_tests(root: Path, rep: Report) -> None:
             "这几条钉的是最容易悄悄坏掉的地方",
         )
 
+    # —— `docs/ci.md` 里说的数得跟守卫自己的一样 ——
+    # **那句话是给人看现状的**：数字对不上，文档就落后了，
+    # 下一个人照着文档估工作量就估错了。
+    ci文档路径 = root / "docs" / "ci.md"
+    ci文档 = ci文档路径.read_text(encoding="utf-8") if ci文档路径.exists() else ""
+    守卫源路径 = root / "tools" / "check-docs-consistency.py"
+    组数 = (
+        守卫源路径.read_text(encoding="utf-8").count('print("\\n[')
+        if 守卫源路径.exists()
+        else 0
+    )
+    说的组数 = re.search(r"守卫有\s*(\d+)\s*组判据", ci文档)
+    rep.check(
+        说的组数 is not None and int(说的组数.group(1)) == 组数,
+        "文档: docs/ci.md 说的守卫组数与守卫自己的一样",
+        f"守卫自己数出来是 {组数} 组——文档说的数对不上，"
+        "读文档的人就会读到过期的现状",
+    )
+    说的用例数 = re.search(r"守卫自己的用例有\s*(\d+)\s*条", ci文档)
+    rep.check(
+        说的用例数 is not None and int(说的用例数.group(1)) == 用例数,
+        "文档: docs/ci.md 说的守卫用例条数与守卫自己的一样",
+        f"守卫自己数出来是 {用例数} 条——文档说的数对不上，"
+        "读文档的人就会读到过期的现状",
+    )
+
 
 def check_guard_tests_run_in_ci(root: Path, rep: Report) -> None:
     """守卫的测试得真的在 CI 里跑。
