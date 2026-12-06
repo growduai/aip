@@ -3686,5 +3686,180 @@ class 模型形状版本(守卫夹具):
         self.断言红("代码: 用例真的读 aim 仓里的形状规则文件", 报告)
 
 
+class 档位词汇(守卫夹具):
+    """第 103 组判据：档位的词汇只有一处。
+
+    **为什么要有这一组**：档位名是期坐标的第四层，平台把它当
+    `--tier` 递给 aiv。平台在领域层写死了一个档位名
+    （`vp_domain::creation::episode` 的 `第一版档位`）——
+    那是**平台第一版要做哪一档**（平台的事实），
+    可**一共有哪几档、叫什么**是 **aiv 的事实**：
+    aiv 在 `rules/episode-shape.json` 的 `tiers` 里声明。
+    aiv 改了档位词汇，平台还在递旧名——aiv 报「档位不认识」
+    （用法错，退出码 1），**报错落在 aiv 那一头**，
+    用户只会去折腾 aiv，而真正要改的是平台。
+
+    注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "crates/vp-application/src/services/episode_shape.rs",
+        "crates/vp-application/src/services/mod.rs",
+        "crates/vp-application/src/services/channels/aiv.rs",
+        "crates/vp-domain/src/creation/episode.rs",
+        "crates/vp-application/tests/engine_contract.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范与代码，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_tier_vocabulary_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说档位词汇只有一处会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "档位的词汇只有一处", "档位的词汇要统一")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: kernel.md §2.12.6 写了「档位的词汇只有一处」", 报告)
+
+    def test_规范里少写一处出处会红(self) -> None:
+        """规范没点名那几处出处，守卫盯的就不是同一件事。"""
+        self.造仓库()
+        self.改("kernel.md", "核档位", "核档")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 核档位", 报告)
+
+    def test_读取文件缺核档位会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/episode_shape.rs",
+            "pub fn 核档位",
+            "pub fn 核档",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/episode_shape.rs 里写着 pub fn 核档位",
+            报告,
+        )
+
+    def test_读的不是tiers会红(self) -> None:
+        """键名也是缝的一部分——引擎改了键名，平台这边什么都不会红。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/episode_shape.rs",
+            '"tiers"',
+            '"档位"',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            '代码: crates/vp-application/src/services/episode_shape.rs 里指着 "tiers"',
+            报告,
+        )
+
+    def test_别处又写死一个档位名会红(self) -> None:
+        """平台自己抄一份档位名 = 又造一个漂移源。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aiv.rs",
+            "        // 六之二、**核档位**",
+            "        const 档位: &str = \"full\";\n        // 六之二、**核档位**",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 生产代码里没有再自己写死档位名", 报告)
+
+    def test_通道不核档位会红(self) -> None:
+        """不核那一下，平台就会把旧档位名递过去，报错落在 aiv 那一头。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aiv.rs",
+            "核档位(&形状, &期.档位)",
+            "核档位2(&形状, &期.档位)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/aiv.rs 里核了档位",
+            报告,
+        )
+
+    def test_领域层不说跟哪一份对会红(self) -> None:
+        """领域层那一份得说清它跟哪一份对——否则两边各记一个号。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/creation/episode.rs",
+            "rules/episode-shape.json",
+            "某个地方.json",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-domain/src/creation/episode.rs 指着 rules/episode-shape.json",
+            报告,
+        )
+
+    def test_领域层没有那一档会红(self) -> None:
+        """平台第一版要做哪一档得有个出处——它是平台的事实。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/creation/episode.rs",
+            "pub const 第一版档位",
+            "pub const 别的档位",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-domain/src/creation/episode.rs 里写着平台第一版要做哪一档",
+            报告,
+        )
+
+    def test_用例不在会红(self) -> None:
+        """规范里写的用例在代码里没有——文档说了不算。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "fn 档位词汇照aiv声明的来()",
+            "fn 档位词汇照aiv声明的来2()",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例文件里有「档位词汇照aiv声明的来」这条用例", 报告)
+
+    def test_用例不跟aiv对拍会红(self) -> None:
+        """用例里没有这一句，说明它跑的不是真 aiv。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "shape.TIERS",
+            "shape.TIER_NAMES",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例真的跟 aiv 自己的档位词汇对拍", 报告)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -36,12 +36,12 @@ use vp_application::services::creation::identity_export::{
     体检参数 as aim体检参数, 身份导出器,
 };
 use vp_application::services::docs_tree::{形状文件, 读形状};
-use vp_application::services::episode_shape::{必需键 as 期目录必需键, 读期目录形状};
+use vp_application::services::episode_shape::{必需键 as 期目录必需键, 核档位, 读期目录形状};
 use vp_application::services::model_schema::读模型形状;
 use vp_application::services::exit_code::{aiv检查含义, aim体检含义, 契约层含义};
 use vp_application::services::creation::skeleton_writer::骨架生成器;
 use vp_domain::artifact::Modality;
-use vp_domain::creation::episode::期路径;
+use vp_domain::creation::episode::{第一版档位, 期路径};
 use vp_domain::expression_asset::{
     AssetLicense, AssetParams, IdentityAsset, IdentityAssetKind, VoiceParams,
 };
@@ -1582,6 +1582,119 @@ print(json.dumps({
     let 值: serde_json::Value =
         serde_json::from_str(结果.标准输出.trim()).map_err(|错| format!("aiv 的形状不是合法 JSON：{错}"))?;
     Ok(值.as_object().cloned().unwrap_or_default())
+}
+
+/// 档位词汇照 aiv 声明的来——**平台不自己抄一份档位名**。
+#[test]
+fn 档位词汇照aiv声明的来() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    // 一、规则文件在 aiv 仓里（规则是数据：档位词汇的唯一出处）。
+    let 规则 = 引擎.aiv.join("rules").join("episode-shape.json");
+    assert!(
+        规则.is_file(),
+        "aiv 仓里没有 rules/episode-shape.json：{}",
+        规则.display()
+    );
+
+    // 二、平台读到的那份 = aiv 声明的那份（**跟 aiv 自己的契约层对拍**）。
+    //     aiv 那边是 `publishkit.shape.TIERS`——两边各抄一份就会漂。
+    let 形状 = 读期目录形状(&引擎.aiv).expect("读得到 aiv 的期目录形状");
+    let aiv的 = 读aiv档位词汇(&引擎).expect("跑 aiv 的契约层读档位词汇");
+    assert_eq!(
+        形状.档位集合, aiv的,
+        "平台读到的档位词汇要与 aiv 契约层的一样（两边各抄一份就会漂）"
+    );
+
+    // 三、平台第一版要做的那一档，aiv 得认——
+    //     平台做**哪一档**是平台的事实，aiv 认**哪几档**是 aiv 的事实，
+    //     两个事实对不上，成片通道当场就停（`核档位`）。
+    assert!(
+        形状.档位集合.iter().any(|一档| 一档 == 第一版档位),
+        "平台第一版要做的档位 {第一版档位} 得在 aiv 认的词汇里：{:?}",
+        形状.档位集合
+    );
+}
+
+/// aiv 改了档位词汇，平台当场就红——**不是自己写死一份**。
+#[test]
+fn aiv改了档位词汇平台当场就红() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 假aiv = 抄真期目录规则(&引擎, 目录.path());
+
+    // 一、先照真声明来：平台要的那一档，aiv 认。
+    let 原来 = 读期目录形状(&假aiv).expect("读形状");
+    assert!(
+        原来.档位集合.iter().any(|一档| 一档 == 第一版档位),
+        "先要成立：aiv 认平台要的那一档"
+    );
+
+    // 二、aiv 改了档位词汇（把那一档改名），平台读到的就是改后的那个。
+    改规则(
+        &假aiv,
+        "episode-shape.json",
+        &format!("\"{第一版档位}\""),
+        "\"long\"",
+    );
+    let 改后 = 读期目录形状(&假aiv).expect("读形状");
+    assert!(
+        改后.档位集合.iter().any(|一档| 一档 == "long"),
+        "平台读的是文件里的那个词汇"
+    );
+    assert!(
+        !改后.档位集合.iter().any(|一档| 一档 == 第一版档位),
+        "平台不能还按旧档位派活"
+    );
+
+    // 三、两个事实对不上 → **当场停**：别等 aiv 报「档位不认识」
+    //     （那是用法错，退出码 1，报错落在 aiv 那一头，
+    //     用户只会去折腾 aiv——而真正要改的是平台这一边）。
+    let 错 = 核档位(&改后, 第一版档位).expect_err("档位对不上要当场停");
+    let 文案 = 错.clone();
+    assert!(文案.contains(第一版档位), "要说清平台要的是哪一档：{文案}");
+    assert!(文案.contains("long"), "要说清 aiv 认的是哪几档：{文案}");
+}
+
+/// 跑 aiv 的契约层，读出**它**那份档位词汇。
+///
+/// **跑的是 aiv 自己的代码**（`publishkit.shape.TIERS`）——
+/// 只读同一份 JSON 只能证明「平台读到了那个文件」，
+/// 跟 aiv 的代码对拍才证明「两边口径一致」。
+fn 读aiv档位词汇(引擎: &真引擎) -> Result<Vec<String>, String> {
+    let 契约层 = 引擎.aiv.join("publish");
+    let 脚本 = r#"
+import json
+from publishkit import shape
+print(json.dumps(list(shape.TIERS), ensure_ascii=False))
+"#;
+    let 结果 = 跑python(
+        &引擎.python,
+        &契约层,
+        &["-c", 脚本],
+        &[("PYTHONPATH", 契约层.as_path())],
+        时限,
+    )
+    .map_err(|错| format!("跑 aiv 的契约层：{错}"))?;
+    if 结果.退出码 != 0 {
+        return Err(format!("aiv 的契约层读档位词汇失败：{}", 摊开(&结果)));
+    }
+    let 值: serde_json::Value = serde_json::from_str(结果.标准输出.trim())
+        .map_err(|错| format!("aiv 的档位词汇不是合法 JSON：{错}"))?;
+    let 数组 = 值
+        .as_array()
+        .ok_or_else(|| "aiv 的档位词汇不是一个数组".to_string())?;
+    数组
+        .iter()
+        .map(|项| {
+            项.as_str()
+                .map(|串| 串.to_string())
+                .ok_or_else(|| "aiv 的档位词汇里有不是字符串的".to_string())
+        })
+        .collect()
 }
 
 /// model.json 的形状版本照 aim 声明的来——**平台不自己写死那个号**。

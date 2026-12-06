@@ -4428,6 +4428,7 @@ def main() -> int:
         check_content_contract_limits_contract(root, files, rep)
         check_episode_shape_contract(root, files, rep)
         check_model_schema_contract(root, files, rep)
+        check_tier_vocabulary_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8866,12 +8867,14 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aiv改了产物名平台跟着改",
         "契约的形状版本照aim声明的来",
         "aim改了形状版本平台当场就红",
+        "档位词汇照aiv声明的来",
+        "aiv改了档位词汇平台当场就红",
     )
     for 名 in 用例名:
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "二十五条缝各有一条用例——少一条就有一条缝没人核",
+            "二十七条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -10201,6 +10204,158 @@ def check_model_schema_contract(root: Path, files: dict[str, str], rep: Report) 
         "rules/model-schema.json" in 用例内容,
         "代码: 用例真的读 aim 仓里的形状规则文件",
         "用例里没有这个路径，说明它跑的不是真 aim——"
+        "拿替身冒充真引擎，缝断了也不会红",
+    )
+
+
+def check_tier_vocabulary_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """档位的词汇只有一处：读 aiv 声明的档位词汇，平台不自己抄一份。
+
+    依据 `kernel.md` §2.12.6（跨仓契约）里的「档位的词汇只有一处」。
+
+    **为什么要有这一组**：档位名是期坐标的第四层，
+    平台把它当 `--tier` 递给 aiv。平台在领域层写死了一个档位名
+    （`vp_domain::creation::episode` 的 `第一版档位`）——
+    那是**平台第一版要做哪一档**（平台的事实），
+    可**一共有哪几档、叫什么**是 **aiv 的事实**：
+    aiv 在 `rules/episode-shape.json` 的 `tiers` 里声明它。
+    aiv 改了档位词汇，平台还在递旧名——aiv 报「档位不认识」
+    （用法错，退出码 1），**报错落在 aiv 那一头**，
+    用户只会去折腾 aiv，而真正要改的是平台。
+
+    盯六件事：
+    - **规范说了**：§2.12.6 写着那件事与那几处出处。
+    - **词汇只有一处**：`services/episode_shape.rs` 里读 `tiers`、
+      核档位；`services/mod.rs` 注册了它。
+    - **读的是 aiv 仓里那一份**：路径是
+      `<aiv仓>/rules/episode-shape.json`。
+    - **词汇读得出来**：缺 `tiers`、不是非空字符串数组，一律报错——
+      平台跟 aiv 要同一批（aiv 的 `load_shape` 也是这么判的）。
+    - **别处不再自己写死档位名**：生产代码里只许有领域层那一个
+      （平台要做哪一档），别处一个都不许有。
+    - **两个事实对不上就当场停**：成片通道里核档位，
+      领域层那一份得说清它跟哪一份对。
+    """
+    print("\n[103] 档位的词汇只有一处")
+
+    kernel = files.get(KERNEL, "")
+    正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
+    rep.check(
+        "档位的词汇只有一处" in 正文,
+        "规范: kernel.md §2.12.6 写了「档位的词汇只有一处」",
+        "档位词汇是跨仓口径，得写进领域 SSOT",
+    )
+    for 出处 in (
+        "rules/episode-shape.json",
+        "episode_shape.rs",
+        "核档位",
+        "tiers",
+    ):
+        rep.check(
+            出处 in 正文,
+            f"规范: §2.12.6 写了 {出处}",
+            "规范没点名那几处出处，守卫盯的就不是同一件事",
+        )
+
+    # —— 词汇只有一处 ——
+    读取相对 = "crates/vp-application/src/services/episode_shape.rs"
+    读取路径 = root / 读取相对
+    rep.check(
+        读取路径.exists(),
+        f"代码: 存在 {读取相对}",
+        "没有这个文件，档位词汇就散在各处——正是要防的事",
+    )
+    读取内容 = 读取路径.read_text(encoding="utf-8") if 读取路径.exists() else ""
+    for 样子 in ("pub fn 核档位", "pub 档位集合"):
+        rep.check(
+            样子 in 读取内容,
+            f"代码: {读取相对} 里写着 {样子}",
+            "档位词汇要有唯一出处——散着写迟早写出两套",
+        )
+    模块相对 = "crates/vp-application/src/services/mod.rs"
+    模块路径 = root / 模块相对
+    模块内容 = 模块路径.read_text(encoding="utf-8") if 模块路径.exists() else ""
+    rep.check(
+        "pub mod episode_shape;" in 模块内容,
+        f"代码: {模块相对} 里注册了 episode_shape 模块",
+        "模块没注册就是死代码——读档位词汇的那个函数没人调得到",
+    )
+
+    # —— 读的是 aiv 仓里那一份 ——
+    生产读取 = 生产部分(读取内容)
+    for 片 in ('"rules"', '"episode-shape.json"', '"tiers"'):
+        rep.check(
+            片 in 生产读取,
+            f"代码: {读取相对} 里指着 {片}",
+            "规则文件的位置与键名都是缝的一部分——"
+            "引擎挪了位置或改了键名，平台这边什么都不会红",
+        )
+
+    # —— 别处不再自己写死档位名 ——
+    # **只扫生产代码**：测试模块里写死那些档位名是**故意的**
+    # （那是在核对形状表本身），不该被这条判据误伤。
+    # **只许领域层那一个**：平台第一版要做哪一档是平台的事实，
+    # 它可以写死；别处再写就是又抄了一份词汇。
+    允许 = "crates/vp-domain/src/creation/episode.rs"
+    违规: list[str] = []
+    for 路径 in sorted((root / "crates").rglob("*.rs")):
+        相对 = str(路径.relative_to(root))
+        if "tests" in 相对.split(os.sep):
+            continue
+        for 号, 行 in enumerate(生产部分(路径.read_text(encoding="utf-8")).split("\n"), 1):
+            for 名 in ('"short"', '"mid"', '"full"'):
+                if 名 not in 行:
+                    continue
+                if 相对 == 允许 and "第一版档位" in 行:
+                    continue
+                违规.append(f"{相对}:{号} 行写着 {名}")
+    rep.check(
+        not 违规,
+        "代码: 生产代码里没有再自己写死档位名",
+        "档位词汇只能从 aiv 声明的规则文件来——"
+        + ("；".join(违规[:5]) if 违规 else "别处又写死了一遍"),
+    )
+
+    # —— 两个事实对不上就当场停 ——
+    通道相对 = "crates/vp-application/src/services/channels/aiv.rs"
+    通道路径 = root / 通道相对
+    通道内容 = 生产部分(通道路径.read_text(encoding="utf-8")) if 通道路径.exists() else ""
+    rep.check(
+        "核档位(" in 通道内容,
+        f"代码: {通道相对} 里核了档位",
+        "两个事实对不上要当场停——"
+        "不然报错会落在 aiv 那一头（用法错），用户只会去折腾 aiv",
+    )
+    领域相对 = 允许
+    领域路径 = root / 领域相对
+    领域内容 = 领域路径.read_text(encoding="utf-8") if 领域路径.exists() else ""
+    rep.check(
+        "pub const 第一版档位" in 领域内容,
+        f"代码: {领域相对} 里写着平台第一版要做哪一档",
+        "平台那一档得有个出处——它是平台的事实，"
+        "但要与 aiv 声明的词汇对得上",
+    )
+    for 出处 in ("rules/episode-shape.json", "episode_shape.rs"):
+        rep.check(
+            出处 in 领域内容,
+            f"代码: {领域相对} 指着 {出处}",
+            "领域层那一份得说清它跟哪一份对——"
+            "否则两边各记一个号，谁都不觉得自己该改",
+        )
+
+    # —— 用例真的在 ——
+    用例路径 = root / "crates" / "vp-application" / "tests" / "engine_contract.rs"
+    用例内容 = 用例路径.read_text(encoding="utf-8") if 用例路径.exists() else ""
+    for 名 in ("档位词汇照aiv声明的来", "aiv改了档位词汇平台当场就红"):
+        rep.check(
+            f"fn {名}()" in 用例内容,
+            f"代码: 用例文件里有「{名}」这条用例",
+            "规范里写的用例在代码里没有——文档说了不算",
+        )
+    rep.check(
+        "shape.TIERS" in 用例内容,
+        "代码: 用例真的跟 aiv 自己的档位词汇对拍",
+        "用例里没有这一句，说明它跑的不是真 aiv——"
         "拿替身冒充真引擎，缝断了也不会红",
     )
 

@@ -1,13 +1,17 @@
-//! 期目录的形状：aiv 说期目录里那些文件叫什么，平台就按那个名字找。
+//! 期目录的形状：aiv 说期目录里那些文件叫什么、档位叫什么，
+//! 平台就按那个名字找。
 //!
-//! **只有一处**：口播稿、视觉契约、配音、分镜、骨架这些名字
-//! 全部读 aiv 仓的 `rules/episode-shape.json`
-//! （aiv 那边是契约层 `publish/publishkit/shape.py` 与根工具层
-//! `tools/episode_shape.py` 各读的那一份），平台不自己写死。
+//! **只有一处**：口播稿、视觉契约、配音、分镜、骨架这些名字，
+//! 以及**档位的词汇**（一共有哪几档），全部读 aiv 仓的
+//! `rules/episode-shape.json`（aiv 那边是契约层
+//! `publish/publishkit/shape.py` 与根工具层 `tools/episode_shape.py`
+//! 各读的那一份），平台不自己写死。
 //!
 //! **为什么不能自己写死**：aiv 改了名字，平台这边还在按旧的找——
 //! 片子出不来（或者更糟：找着另一个文件），而用户只看到「成片失败」，
-//! 想不到是平台按着旧名字找的。
+//! 想不到是平台按着旧名字找的。档位词汇也一样：aiv 改了档位名，
+//! 平台还在把旧名当 `--tier` 递过去，aiv 报「档位不认识」——
+//! 报错落在 aiv 那一头，**根因却在平台这一头**。
 //!
 //! **为什么是读文件而不是 import**：跨仓零 import——
 //! 下游只**读**引擎仓的文件，不 import 它的模块。
@@ -62,6 +66,13 @@ pub struct 期目录形状 {
     pub 抽帧子目录: String,
     /// 讲稿骨架叫什么（住在文档目录里，三档共用）。
     pub 骨架名: String,
+    /// 档位词汇：一共有哪几档、叫什么。
+    ///
+    /// **这是 aiv 的事实**：aiv 在规则文件的 `tiers` 里声明，
+    /// 平台读它，不自己抄一份。
+    /// 平台第一版做**哪一档**是平台的事（领域层的 `第一版档位`）——
+    /// 那一个名字要与这份词汇对得上，对不上就 `核档位` 报错。
+    pub 档位集合: Vec<String>,
 }
 
 /// aiv 的期目录形状规则文件：`<aiv仓>/rules/episode-shape.json`。
@@ -130,7 +141,63 @@ pub fn 读期目录形状(aiv仓: &Path) -> Result<期目录形状, String> {
         抽帧清单名: 取名字(名字们, "frames", &路径)?,
         抽帧子目录: 取名字(名字们, "frames_subdir", &路径)?,
         骨架名: 取名字(名字们, "skeleton", &路径)?,
+        档位集合: 读档位(对象, &路径)?,
     })
+}
+
+/// 读规则文件里的**档位词汇**。
+///
+/// **跟 aiv 的读取器同一口径**（aiv 的 `publish/publishkit/shape.py` 的
+/// `load_shape`）：`tiers` 得是一个**非空**数组，元素得是**非空字符串**。
+/// 平台跟 aiv 要同一批——平台按自己的宽松口径读、aiv 按严口径读，
+/// 平台就会拿着一份 aiv 不认的词汇去派活。
+fn 读档位(
+    对象: &serde_json::Map<String, serde_json::Value>,
+    路径: &Path,
+) -> Result<Vec<String>, String> {
+    let Some(serde_json::Value::Array(档位们)) = 对象.get("tiers") else {
+        return Err(format!(
+            "{} 缺键：tiers（规则文件坏了要立刻知道，不能按自己那份词汇派活）",
+            路径.display()
+        ));
+    };
+    if 档位们.is_empty() {
+        return Err(format!(
+            "{} 的 tiers 是一个空数组（没有档位可选，规则文件坏了）",
+            路径.display()
+        ));
+    }
+    let mut 词汇 = Vec::with_capacity(档位们.len());
+    for (号, 值) in 档位们.iter().enumerate() {
+        if !是名字(值) {
+            return Err(format!(
+                "{} 的 tiers 第 {} 个不是一个非空字符串",
+                路径.display(),
+                号 + 1
+            ));
+        }
+        词汇.push(值.as_str().unwrap_or_default().to_string());
+    }
+    Ok(词汇)
+}
+
+/// 核档位：平台要的那一档，aiv 认不认。
+///
+/// **两个事实对不上就在这一层当场停**：
+/// 平台第一版做**哪一档**是平台的事实（领域层的 `第一版档位`），
+/// aiv 认**哪几档**是 aiv 的事实（规则文件的 `tiers`）——
+/// 两个事实对不上，报错要落在**平台这一头**。
+/// 不然的话，平台把旧档位名当 `--tier` 递过去，aiv 报「档位不认识」
+/// （用法错，退出码 1），用户只会去折腾 aiv，而真正要改的是平台。
+pub fn 核档位(形状: &期目录形状, 档位: &str) -> Result<(), String> {
+    if 形状.档位集合.iter().any(|一档| 一档 == 档位) {
+        return Ok(());
+    }
+    Err(format!(
+        "aiv 现在只认这些档位：{}（规则文件 rules/episode-shape.json 的 tiers）；\
+         平台第一版要做的是 {档位}——两边对不上，先改平台这一边",
+        形状.档位集合.join("、"),
+    ))
 }
 
 /// 取一个名字。
@@ -196,6 +263,23 @@ mod tests {
     use super::测试件::{写形状, 形状表};
     use super::*;
 
+    /// 一份**只有产物名**的形状表（还没有收尾的 `}`）——
+    /// 用来造「缺 tiers」与「tiers 不合法」的坏规则。
+    const 名字段: &str = r#"{
+  "version": 1,
+  "names": {
+    "script": "口播稿.md",
+    "contract": "contract.json",
+    "publish": "publish.json",
+    "narration": "narration.mp3",
+    "storyboard": "storyboard.json",
+    "review": "review.md",
+    "frames": "frames.md",
+    "frames_subdir": "frames",
+    "skeleton": "skeleton.yaml"
+  }
+"#;
+
     #[test]
     fn 形状读得出来() {
         let 目录 = tempfile::tempdir().unwrap();
@@ -206,6 +290,60 @@ mod tests {
         assert_eq!(读.配音名, "narration.mp3");
         assert_eq!(读.分镜名, "storyboard.json");
         assert_eq!(读.骨架名, "skeleton.yaml");
+    }
+
+    #[test]
+    fn 档位词汇读得出来() {
+        let 目录 = tempfile::tempdir().unwrap();
+        写形状(目录.path(), 形状表);
+        let 读 = 读期目录形状(目录.path()).expect("读期目录形状");
+        assert_eq!(读.档位集合, vec!["short", "mid", "full"]);
+    }
+
+    #[test]
+    fn 形状缺tiers要报错() {
+        // **档位词汇也得读**：缺了它，平台就没有「aiv 认哪几档」这份事实，
+        // 只能按自己那份写死的那一个名字派活——那正是要防的事。
+        let 目录 = tempfile::tempdir().unwrap();
+        写形状(目录.path(), &format!("{名字段}}}"));
+        let 错 = 读期目录形状(目录.path()).expect_err("缺 tiers");
+        assert!(错.contains("tiers"), "{错}");
+    }
+
+    #[test]
+    fn 档位不是非空字符串数组要报错() {
+        let 目录 = tempfile::tempdir().unwrap();
+        for 坏 in [
+            r#", "tiers": [] }"#,
+            r#", "tiers": "full" }"#,
+            r#", "tiers": ["short", 3] }"#,
+            r#", "tiers": ["short", ""] }"#,
+        ] {
+            写形状(目录.path(), &format!("{名字段}{坏}"));
+            let 错 = 读期目录形状(目录.path()).expect_err("tiers 不合法");
+            assert!(错.contains("tiers"), "{错}");
+        }
+    }
+
+    #[test]
+    fn 核档位认得出平台要的那一档() {
+        let 目录 = tempfile::tempdir().unwrap();
+        写形状(目录.path(), 形状表);
+        let 形状 = 读期目录形状(目录.path()).expect("读期目录形状");
+        assert!(核档位(&形状, "full").is_ok(), "full 是 aiv 认的档位");
+        assert!(核档位(&形状, "short").is_ok(), "short 是 aiv 认的档位");
+    }
+
+    #[test]
+    fn 核档位对不上要当场停() {
+        let 目录 = tempfile::tempdir().unwrap();
+        写形状(目录.path(), 形状表);
+        let 形状 = 读期目录形状(目录.path()).expect("读期目录形状");
+        let 错 = 核档位(&形状, "不是档位").expect_err("对不上要报错");
+        // **报错要说清两边各是什么**：平台要的是哪一档、aiv 认的是哪几档。
+        assert!(错.contains("不是档位"), "{错}");
+        assert!(错.contains("short"), "{错}");
+        assert!(错.contains("full"), "{错}");
     }
 
     #[test]

@@ -25,7 +25,7 @@ use crate::services::creation::identity_export::{
     导出结果, 导出错误, 导出错误文案, 身份来源, 身份导出器,
 };
 use crate::services::creation::skeleton_writer::骨架生成器;
-use crate::services::episode_shape::读期目录形状;
+use crate::services::episode_shape::{核档位, 读期目录形状};
 use crate::services::exit_code::{aiv检查含义, 契约层含义, 通用含义};
 use crate::services::layout::{期目录路径, 身份契约路径, 母稿树路径};
 
@@ -342,6 +342,21 @@ impl 执行通道 for 成片通道 {
             name: "成片".into(),
             reason: format!("aiv 的期目录形状读不出来：{理由}"),
         })?;
+
+        // 六之二、**核档位**：平台第一版要做的那一档，aiv 认不认。
+        //     档位的**词汇**是 aiv 的事实（规则文件的 `tiers`），
+        //     平台要做**哪一档**是平台的事实（领域层的 `第一版档位`）——
+        //     两个事实对不上，就在这里当场停。
+        //     不然的话，平台把旧档位名当 `--tier` 递过去，
+        //     aiv 报「档位不认识」（用法错，退出码 1），
+        //     报错落在 aiv 那一头，用户只会去折腾 aiv——
+        //     而真正要改的是平台这一边。
+        if let Err(理由) = 核档位(&形状, &期.档位) {
+            return Err(通道错误::Failed {
+                name: "成片".into(),
+                reason: format!("档位对不上：{理由}"),
+            });
+        }
 
         // 七、读母稿 → 出骨架 → 体检 → 落盘。
         let 母稿路径 = self.作品目录.join(doc);
