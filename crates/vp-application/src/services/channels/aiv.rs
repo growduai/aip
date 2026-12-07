@@ -26,6 +26,7 @@ use crate::services::creation::identity_export::{
 };
 use crate::services::creation::skeleton_writer::骨架生成器;
 use crate::services::episode_shape::{核档位, 读期目录形状};
+use crate::services::engine::读提交号;
 use crate::services::exit_code::{aiv检查含义, 契约层含义, 通用含义};
 use crate::services::layout::{期目录路径, 身份契约路径, 母稿树路径};
 use crate::services::skeleton_shape::{核骨架形状, 读骨架形状};
@@ -477,6 +478,11 @@ impl 执行通道 for 成片通道 {
             // **软缺项如实带出来**：超范围的音调与语速被剔掉了，
             // 不说一声就没人知道这一版的声音是引擎的默认值。
             "身份软缺项": 导出.软缺项,
+            // **实际跑的是哪一版引擎**：溯源要记「这次实际跑的」，
+            // 不是「产品核对过的那一版」——引擎仓在平台外面，
+            // 用户随时可能换版本，事后只有这个提交号说得上话。
+            "引擎": "aiv",
+            "引擎版本": 读提交号(&self.引擎.aiv),
         }))
     }
 }

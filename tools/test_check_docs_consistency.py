@@ -1077,7 +1077,7 @@ class 稿子看得见(守卫夹具):
         self.造真仓库()
         self.改文件(
             "crates/vp-application/src/services/creation.rs",
-            "产物.mime_type = Some(产物类型(&路径));",
+            "产物.mime_type = Some(产物类型(&清单.路径));",
             "",
         )
         报告, 输出 = self.跑这一组()
@@ -5382,3 +5382,84 @@ class 交叉引用有上限(守卫夹具):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class 产物登记不留假成功(守卫夹具):
+    """第 113 组判据：核过才登记，登记时记来源步骤、父产物与实际引擎版本。
+
+    **为什么要有这一组**：原来登记产物是「通道报一个路径，平台照着存」——
+    路径是通道说的，文件在不在没人核。引擎说「成了」，平台就记一条指向
+    空处的产物，界面上那件作品点开是空的。判据盯的是「核」这一步别被
+    悄悄挪到登记之后，也别被删掉。
+    """
+
+    文件清单 = (
+        "docs/kernel.md",
+        "migrations/011_artifact_lineage.sql",
+        "crates/vp-storage/src/sqlite/migrate.rs",
+        "crates/vp-domain/src/artifact/mod.rs",
+        "crates/vp-storage/src/repository/artifact.rs",
+        "crates/vp-application/src/services/creation.rs",
+        "crates/vp-application/src/services/channels/aid.rs",
+        "crates/vp-application/src/services/channels/aiv.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_artifact_registration_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范没写核不过就失败会红(self) -> None:
+        self.造仓库()
+        self.改("docs/kernel.md", "核不过这一步就算失败", "核不过就再说")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §7.5.1 写明通道说成了不算数、核不过这一步就失败", 报告.failures)
+
+    def test_代码先登记后核会红(self) -> None:
+        # **先登记后核等于没核**：核不过的时候那件产物已经在库里了。
+        self.造仓库()
+        路径 = self.根 / "crates/vp-application/src/services/creation.rs"
+        内容 = 路径.read_text(encoding="utf-8")
+        核 = "核产物(步序, 步, &结果.output, &self.作品目录)"
+        登 = "self.登产物("
+        self.assertIn(核, 内容)
+        self.assertIn(登, 内容)
+        路径.write_text(内容.replace(核, "清单占位(步序)").replace(登, "let _ = 清单占位(步序); self.登产物("), encoding="utf-8")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 跑步骤段里先核产物再登记", 报告.failures)
+
+    def test_迁移少加一列会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "migrations/011_artifact_lineage.sql",
+            "ALTER TABLE provenance ADD COLUMN engine_version TEXT;",
+            "-- 少加了一列",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("迁移: 011 加了 engine_version 列", 报告.failures)
+
+    def test_通道不报引擎版本会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aid.rs",
+            '"引擎版本": 读提交号(&self.引擎.aid),',
+            '"引擎版本": None,',
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: aid 通道报出实际跑的引擎与提交号", 报告.failures)

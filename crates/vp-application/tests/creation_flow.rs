@@ -74,7 +74,7 @@ fn 造仓储() -> (仓储组, tempfile::TempDir) {
 /// 所以这个测试**不种工具注册表、也不种 `creation` 技能**。
 struct 假通道 {
     名称: &'static str,
-    输出: &'static str,
+    输出: String,
     /// 前几次调用失败。`0` 是永远成功。
     ///
     /// **用次数而不是布尔**：重跑那一步要能成功——
@@ -84,7 +84,7 @@ struct 假通道 {
 }
 
 impl 假通道 {
-    fn 新(名称: &'static str, 输出: &'static str, 失败次数: usize) -> Self {
+    fn 新(名称: &'static str, 输出: String, 失败次数: usize) -> Self {
         Self {
             名称,
             输出,
@@ -111,7 +111,35 @@ impl 执行通道 for 假通道 {
                 reason: "这一步做不成".to_string(),
             });
         }
-        Ok(self.输出.to_string())
+        Ok(self.输出.clone())
+    }
+}
+
+/// 三步各自要产出的文件（都落在作品目录里）。
+struct 三件产物 {
+    母稿: std::path::PathBuf,
+    单元目录: std::path::PathBuf,
+    片子: std::path::PathBuf,
+}
+
+/// 把三步的产物真写出来。
+///
+/// **必须真写**：平台登记产物前要核文件在不在、算摘要
+/// （`crates/vp-application/src/services/creation.rs` 的 `核产物`）。
+/// 通道报一个不存在的路径，那一步现在会失败——这正是要的行为。
+fn 造产物文件(作品目录: &std::path::Path) -> 三件产物 {
+    std::fs::create_dir_all(作品目录).expect("建作品目录");
+    let 母稿 = 作品目录.join("母稿.md");
+    std::fs::write(&母稿, "# 行锁\n\n正文。\n").expect("写母稿");
+    let 单元目录 = 作品目录.join("units");
+    std::fs::create_dir_all(&单元目录).expect("建内容单元目录");
+    std::fs::write(单元目录.join("unit-1.json"), r#"{"unit":1}"#).expect("写内容单元");
+    let 片子 = 作品目录.join("成片.mp4");
+    std::fs::write(&片子, "不是真的片子".as_bytes()).expect("写成片");
+    三件产物 {
+        母稿,
+        单元目录,
+        片子,
     }
 }
 
@@ -122,26 +150,60 @@ impl 执行通道 for 假通道 {
 /// Rust 的孤儿规则不让本文件给 `通道组` 加固有方法；
 /// 而写进库里的 `#[cfg(test)] impl 通道组` 只在库自己的单元测试里编译，
 /// 集成测试链接的是不带 `cfg(test)` 的库。两种写法都找不到 `通道组::假()`。
-fn 假通道组(第二步失败: bool) -> 通道组 {
+fn 假通道组(作品目录: &std::path::Path, 第二步失败: bool) -> 通道组 {
+    let 产物 = 造产物文件(作品目录);
     通道组 {
-        母稿: Box::new(假通道::新("draft.write", r#"{"doc":"/tmp/母稿.md"}"#, 0)),
+        母稿: Box::new(假通道::新(
+            "draft.write",
+            format!(r#"{{"doc":{:?}}}"#, 产物.母稿.to_string_lossy()),
+            0,
+        )),
         图文: Box::new(假通道::新(
             "aid.compile",
-            r#"{"units":"/tmp/units"}"#,
+            format!(
+                r#"{{"units":{:?},"引擎":"aid","引擎版本":"b3a66c5"}}"#,
+                产物.单元目录.to_string_lossy()
+            ),
             usize::from(第二步失败),
         )),
-        成片: Box::new(假通道::新("aiv.render", r#"{"片子":"/tmp/成片.mp4"}"#, 0)),
+        成片: Box::new(假通道::新(
+            "aiv.render",
+            format!(
+                r#"{{"片子":{:?},"引擎":"aiv","引擎版本":"6291a55"}}"#,
+                产物.片子.to_string_lossy()
+            ),
+            0,
+        )),
     }
 }
 
 /// 造一组通道：图文编译**只第一次**失败。
 ///
 /// **用来测重跑**：第一次跑三步在第 2 步挂掉，重跑第 2 步时它就成了。
-fn 假通道组_图文只失败一次() -> 通道组 {
+fn 假通道组_图文只失败一次(作品目录: &std::path::Path) -> 通道组 {
+    let 产物 = 造产物文件(作品目录);
     通道组 {
-        母稿: Box::new(假通道::新("draft.write", r#"{"doc":"/tmp/母稿.md"}"#, 0)),
-        图文: Box::new(假通道::新("aid.compile", r#"{"units":"/tmp/units"}"#, 1)),
-        成片: Box::new(假通道::新("aiv.render", r#"{"片子":"/tmp/成片.mp4"}"#, 0)),
+        母稿: Box::new(假通道::新(
+            "draft.write",
+            format!(r#"{{"doc":{:?}}}"#, 产物.母稿.to_string_lossy()),
+            0,
+        )),
+        图文: Box::new(假通道::新(
+            "aid.compile",
+            format!(
+                r#"{{"units":{:?},"引擎":"aid","引擎版本":"b3a66c5"}}"#,
+                产物.单元目录.to_string_lossy()
+            ),
+            1,
+        )),
+        成片: Box::new(假通道::新(
+            "aiv.render",
+            format!(
+                r#"{{"片子":{:?},"引擎":"aiv","引擎版本":"6291a55"}}"#,
+                产物.片子.to_string_lossy()
+            ),
+            0,
+        )),
     }
 }
 
@@ -213,7 +275,7 @@ fn 跑三步会留下三步与产物() {
     let 供应方 = MockProvider::new();
     let 服务 = 创作服务::new(
         &仓储,
-        假通道组(false),
+        假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         &供应方,
     );
@@ -255,7 +317,7 @@ fn 登记的产物按文件说出类型() {
     let 供应方 = MockProvider::new();
     let 服务 = 创作服务::new(
         &仓储,
-        假通道组(false),
+        假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         &供应方,
     );
@@ -295,7 +357,7 @@ fn 中间一步失败任务落失败并且后面的步不跑() {
     let 供应方 = MockProvider::new();
     let 服务 = 创作服务::new(
         &仓储,
-        假通道组(true),
+        假通道组(&目录.path().join("作品"), true),
         目录.path().join("作品"),
         &供应方,
     );
@@ -319,7 +381,7 @@ fn 没有生效人格就不许创作() {
     let 供应方 = MockProvider::new();
     let 服务 = 创作服务::new(
         &仓储,
-        假通道组(false),
+        假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         &供应方,
     );
@@ -346,7 +408,7 @@ fn 前两步有幂等键第三步没有() {
     let 供应方 = MockProvider::new();
     let 服务 = 创作服务::new(
         &仓储,
-        假通道组(false),
+        假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         &供应方,
     );
@@ -377,7 +439,7 @@ fn 重跑某一步是追加行前面跑完的步骤不重跑() {
     let 供应方 = MockProvider::new();
     let 服务 = 创作服务::new(
         &仓储,
-        假通道组_图文只失败一次(),
+        假通道组_图文只失败一次(&目录.path().join("作品")),
         目录.path().join("作品"),
         &供应方,
     );
@@ -409,7 +471,7 @@ fn 跑完了的任务不许重跑() {
     let 供应方 = MockProvider::new();
     let 服务 = 创作服务::new(
         &仓储,
-        假通道组(false),
+        假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         &供应方,
     );
@@ -431,7 +493,7 @@ fn 后台任务被杀后任务落终态() {
     let 供应方 = MockProvider::new();
     let 服务 = 创作服务::new(
         &仓储,
-        假通道组(false),
+        假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         &供应方,
     );
@@ -459,4 +521,199 @@ fn 后台任务被杀后任务落终态() {
     // 聊天任务不受影响。
     let 聊天 = 仓储.任务仓储().load_task("chat-001").unwrap().unwrap();
     assert_eq!(聊天.status, TaskStatus::Running, "聊天任务不许被收尾");
+}
+
+/// 造一组通道：成片**报一个磁盘上没有的路径**。
+///
+/// **通道说成了不等于东西出来了**：平台登记产物前要自己核文件在不在。
+fn 假通道组_成片说谎(作品目录: &std::path::Path) -> 通道组 {
+    let 产物 = 造产物文件(作品目录);
+    通道组 {
+        母稿: Box::new(假通道::新(
+            "draft.write",
+            format!(r#"{{"doc":{:?}}}"#, 产物.母稿.to_string_lossy()),
+            0,
+        )),
+        图文: Box::new(假通道::新(
+            "aid.compile",
+            format!(r#"{{"units":{:?}}}"#, 产物.单元目录.to_string_lossy()),
+            0,
+        )),
+        成片: Box::new(假通道::新(
+            "aiv.render",
+            format!(
+                r#"{{"片子":{:?}}}"#,
+                作品目录.join("根本没这个片子.mp4").to_string_lossy()
+            ),
+            0,
+        )),
+    }
+}
+
+#[test]
+fn 通道说产物在但磁盘上没有就不算成功() {
+    // **不留假成功**：通道报一个路径，平台得自己看见文件。
+    // 核不过这一步就落失败，产物表里也不许有那件东西。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组_成片说谎(&目录.path().join("作品")),
+        目录.path().join("作品"),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
+
+    let 任务 = 仓储.任务仓储().load_task(&任务标识).unwrap().unwrap();
+    assert_eq!(任务.status, TaskStatus::Failed, "核不过就不许算完成");
+    let 步骤 = 仓储.任务仓储().list_steps(&任务标识).unwrap();
+    assert_eq!(步骤[2].status, StepStatus::Failed, "成片那一步要落失败");
+
+    let 产物 = 仓储
+        .产物仓储()
+        .list_artifacts("p1", Some(&任务标识))
+        .expect("查产物");
+    assert!(
+        产物.iter().all(|物| !物.path.ends_with(".mp4")),
+        "没核到的片子不许登记：{产物:?}"
+    );
+}
+
+#[test]
+fn 产物记着来源步骤与父产物() {
+    // **只挂任务不够**：重跑之后同名的步骤有好几行，
+    // 事后要答得出「这件是哪一步做的、它是从哪件来的」。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组(&目录.path().join("作品"), false),
+        目录.path().join("作品"),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    服务.跑三步("p1", &任务标识, "写一篇").expect("跑");
+
+    let 步骤 = 仓储.任务仓储().list_steps(&任务标识).unwrap();
+    let 产物 = 仓储
+        .产物仓储()
+        .list_artifacts("p1", Some(&任务标识))
+        .expect("查产物");
+    let 找 = |结尾: &str| {
+        产物
+            .iter()
+            .find(|物| 物.path.ends_with(结尾))
+            .unwrap_or_else(|| panic!("没有结尾是 {结尾} 的产物：{产物:?}"))
+            .clone()
+    };
+    let 母稿 = 找("母稿.md");
+    let 单元 = 找("units");
+    let 片子 = 找("成片.mp4");
+
+    assert_eq!(母稿.source_step_id.as_deref(), Some(步骤[0].step_id.as_str()));
+    assert_eq!(母稿.parent_artifact_id, None, "第一步没有父产物");
+    assert_eq!(单元.source_step_id.as_deref(), Some(步骤[1].step_id.as_str()));
+    assert_eq!(
+        单元.parent_artifact_id.as_deref(),
+        Some(母稿.artifact_id.as_str()),
+        "内容单元是从母稿编译出来的"
+    );
+    assert_eq!(片子.source_step_id.as_deref(), Some(步骤[2].step_id.as_str()));
+    assert_eq!(
+        片子.parent_artifact_id.as_deref(),
+        Some(单元.artifact_id.as_str()),
+        "片子是从内容单元来的"
+    );
+}
+
+#[test]
+fn 产物记着摘要与实际引擎版本() {
+    // **摘要是平台自己算的，引擎版本是通道报的实际提交号**：
+    // 两样都不是「应该是」——文件可能被改过，引擎可能被换过。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组(&目录.path().join("作品"), false),
+        目录.path().join("作品"),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    服务.跑三步("p1", &任务标识, "写一篇").expect("跑");
+
+    let 产物 = 仓储
+        .产物仓储()
+        .list_artifacts("p1", Some(&任务标识))
+        .expect("查产物");
+    let 母稿 = 产物
+        .iter()
+        .find(|物| 物.path.ends_with("母稿.md"))
+        .expect("母稿产物");
+    let 字节 = std::fs::read(&母稿.path).expect("读母稿");
+    assert_eq!(
+        母稿.sha256.as_deref(),
+        Some(vp_common::内容摘要(&字节).as_str()),
+        "摘要得是文件内容的摘要"
+    );
+    assert_eq!(母稿.size_bytes, Some(字节.len() as i64));
+
+    // 目录也是产物（内容单元）：摘要不能是空的。
+    let 单元 = 产物
+        .iter()
+        .find(|物| 物.path.ends_with("units"))
+        .expect("内容单元产物");
+    assert!(
+        单元.sha256.as_deref().map(|值| !值.is_empty()).unwrap_or(false),
+        "目录也要有摘要：{单元:?}"
+    );
+
+    let 溯源 = 仓储
+        .产物仓储()
+        .load_provenance(&单元.artifact_id)
+        .expect("读溯源")
+        .expect("有溯源");
+    assert_eq!(溯源.engine_id.as_deref(), Some("aid"));
+    assert_eq!(溯源.engine_version.as_deref(), Some("b3a66c5"));
+}
+
+#[test]
+fn 重跑出来的产物父产物指向前一步那一件() {
+    // **重跑只跑后面的步骤**：前面那步不重跑，它的产物还是上一次那件，
+    // 新产物要挂在那一件下面，不是挂在「任务」下面了事。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组_图文只失败一次(&目录.path().join("作品")),
+        目录.path().join("作品"),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
+    服务.重跑步骤("p1", &任务标识, 1).expect("重跑第 2 步");
+
+    let 步骤 = 仓储.任务仓储().list_steps(&任务标识).unwrap();
+    let 写母稿行 = 步骤.iter().find(|步| 步.name == "写母稿").expect("写母稿行");
+    let 产物 = 仓储
+        .产物仓储()
+        .list_artifacts("p1", Some(&任务标识))
+        .expect("查产物");
+    let 母稿 = 产物
+        .iter()
+        .find(|物| 物.path.ends_with("母稿.md"))
+        .expect("母稿产物");
+    let 新单元 = 产物
+        .iter()
+        .find(|物| 物.source_step_id.as_deref() != Some(写母稿行.step_id.as_str()) && 物.path.ends_with("units"))
+        .expect("重跑出来的内容单元");
+    assert_eq!(
+        新单元.parent_artifact_id.as_deref(),
+        Some(母稿.artifact_id.as_str()),
+        "重跑出来的内容单元还是从那篇母稿来的"
+    );
 }

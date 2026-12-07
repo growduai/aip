@@ -68,6 +68,11 @@ pub fn migrations() -> &'static [Migration] {
             name: "verification_layer_records",
             sql: include_str!("../../../../migrations/010_verification_layer_records.sql"),
         },
+        Migration {
+            version: 11,
+            name: "artifact_lineage",
+            sql: include_str!("../../../../migrations/011_artifact_lineage.sql"),
+        },
     ]
 }
 

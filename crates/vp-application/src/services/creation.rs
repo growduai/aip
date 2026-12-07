@@ -234,7 +234,7 @@ impl<'a> 创作服务<'a> {
         // `pending`——跑到才建的话，没跑的那一步压根没有行可看。
         let 行 = self.建步骤行(任务标识, 0, 0, &上下文)?;
 
-        self.跑步骤段(任务标识, &人格, &上下文, &行, &[])
+        self.跑步骤段(任务标识, &人格, &上下文, &行, &[], None)
     }
 
     /// 重跑某一步及它后面的步骤。
@@ -274,21 +274,25 @@ impl<'a> 创作服务<'a> {
         // 前面的步骤不重跑：拿它们上一次跑出来的输出当这次的输入。
         let 旧行 = self.仓储.任务仓储().list_steps(任务标识)?;
         let mut 历史: Vec<String> = Vec::new();
+        let mut 上一件产物: Option<String> = None;
         for (序号, 前一步) in 三步[..步序].iter().enumerate() {
-            let Some(输出) = 最近一次完成的输出(&旧行, 前一步.名字) else {
+            let Some(前一行) = 最近一次完成的行(&旧行, 前一步.名字) else {
                 return Err(创作错误::任务(format!(
                     "第 {} 步（{}）没有跑完的记录，重跑它得先把它跑完",
                     序号 + 1,
                     前一步.名字
                 )));
             };
-            历史.push(输出);
+            历史.push(前一行.output.clone().unwrap_or_default());
+            // **父产物要指到那一步真正登记的那一件**：重跑的是后面的步骤，
+            // 前面那步不重跑——它的产物还是上一次那件。
+            上一件产物 = self.查步骤产物(person_id, 任务标识, &前一行.step_id);
         }
 
         // 这次的行接着往下排。
         let 起始seq = 旧行.iter().map(|行| 行.seq).max().unwrap_or(-1) + 1;
         let 行 = self.建步骤行(任务标识, 步序, 起始seq, &上下文)?;
-        self.跑步骤段(任务标识, &人格, &上下文, &行, &历史)
+        self.跑步骤段(任务标识, &人格, &上下文, &行, &历史, 上一件产物)
     }
 
     /// 读任务。
@@ -395,7 +399,8 @@ impl<'a> 创作服务<'a> {
 
     /// 跑一批步骤。
     ///
-    /// `历史` 是跑之前就已经有的输出（重跑时前面几步的结果）。
+    /// `历史` 是跑之前就已经有的输出（重跑时前面几步的结果）；
+    /// `上一件产物` 是这批里第一步的输入产物（重跑时前面那步登记的那件）。
     fn 跑步骤段(
         &'a self,
         任务标识: &str,
@@ -403,9 +408,11 @@ impl<'a> 创作服务<'a> {
         上下文: &ExecutionRequest,
         行: &[TaskStep],
         历史: &[String],
+        上一件产物: Option<String>,
     ) -> Result<(), 创作错误> {
         let 提示 = system_prompt(人格);
         let mut 已跑: Vec<String> = 历史.to_vec();
+        let mut 上一件产物 = 上一件产物;
 
         for 步行 in 行 {
             let 步序 = 步行.seq;
@@ -448,14 +455,36 @@ impl<'a> 创作服务<'a> {
                 system_prompt: &提示,
             };
 
-            match 工具.invoke(&输入, &工具上下文) {
-                Ok(结果) => {
+            // **先核产物，核过了这一步才算成功**（`docs/kernel.md` §2.9.1）：
+            // 通道说「成了」只是它自己说，磁盘上得真有那件东西。
+            // 核不过与通道报错走同一条路——这一步落 `failed`。
+            let 跑出来 = match 工具.invoke(&输入, &工具上下文) {
+                Ok(结果) => 核产物(步序, 步, &结果.output, &self.作品目录)
+                    .map(|清单| (结果.output, 清单)),
+                Err(错) => Err(创作错误::步骤 {
+                    步序,
+                    原因: 错.to_string(),
+                }),
+            };
+
+            match 跑出来 {
+                Ok((输出, 清单)) => {
                     当前
-                        .complete(结果.output.clone())
+                        .complete(输出.clone())
                         .map_err(|错| 创作错误::步骤 { 步序, 原因: 错.to_string() })?;
                     self.仓储.任务仓储().save_step(&当前)?;
-                    self.登产物(&上下文.person_id, 任务标识, 步, 人格, 上下文, &结果.output)?;
-                    已跑.push(结果.output);
+                    let 新产物 = self.登产物(
+                        &上下文.person_id,
+                        任务标识,
+                        &当前.step_id,
+                        步,
+                        人格,
+                        上下文,
+                        清单,
+                        上一件产物.as_deref(),
+                    )?;
+                    上一件产物 = 新产物.or(上一件产物);
+                    已跑.push(输出);
                 }
                 Err(错) => {
                     // 失败：这一步落 `failed`，任务落 `failed`，
@@ -465,10 +494,7 @@ impl<'a> 创作服务<'a> {
                         .map_err(|错| 创作错误::步骤 { 步序, 原因: 错.to_string() })?;
                     self.仓储.任务仓储().save_step(&当前)?;
                     self.落失败(任务标识, &错.to_string())?;
-                    return Err(创作错误::步骤 {
-                        步序,
-                        原因: 错.to_string(),
-                    });
+                    return Err(错);
                 }
             }
         }
@@ -504,26 +530,44 @@ impl<'a> 创作服务<'a> {
         Ok(())
     }
 
-    /// 把这一步的产物登记进去，并写一份溯源。
+    /// 查某一步登记的产物标识。
+    ///
+    /// **按来源步骤查，不按名字猜**：一条任务重跑过之后同名的步骤有好几行，
+    /// 每一次跑出来的是不同的产物。
+    fn 查步骤产物(&self, person_id: &str, 任务标识: &str, 步骤标识: &str) -> Option<String> {
+        self.仓储
+            .产物仓储()
+            .list_artifacts(person_id, Some(任务标识))
+            .ok()?
+            .into_iter()
+            .find(|产物| 产物.source_step_id.as_deref() == Some(步骤标识))
+            .map(|产物| 产物.artifact_id)
+    }
+
+    /// 把核过的产物登记进去，并写一份溯源。返回新产物的标识。
+    ///
+    /// **登记的是核过的那件**（[`核产物`]）：路径在磁盘上真有、
+    /// 摘要已经算好。登记一个指向空处的产物是骗人。
+    #[allow(clippy::too_many_arguments)]
     fn 登产物(
         &self,
         person_id: &str,
         任务标识: &str,
+        步骤标识: &str,
         步: &步子,
         人格: &PersonaRuntimeContext,
         上下文: &ExecutionRequest,
-        输出: &str,
-    ) -> Result<(), 创作错误> {
-        let 值: serde_json::Value =
-            serde_json::from_str(输出.trim()).unwrap_or(serde_json::Value::Null);
-        let Some(路径) = 产物路径(步, &值, &self.作品目录) else {
-            // **通道的输出里没有路径就不登记**：登记一个指向空处的产物是骗人。
-            return Ok(());
-        };
+        清单: 产物清单,
+        父产物: Option<&str>,
+    ) -> Result<Option<String>, 创作错误> {
         let 产物标识 = format!("artifact-{}", uuid::Uuid::new_v4());
-        let mut 产物 =
-            Artifact::new(person_id, 产物标识.clone(), 步.模态, 路径.to_string_lossy())
-                .map_err(|错| 创作错误::仓储(错.to_string()))?;
+        let mut 产物 = Artifact::new(
+            person_id,
+            产物标识.clone(),
+            步.模态,
+            清单.路径.to_string_lossy(),
+        )
+        .map_err(|错| 创作错误::仓储(错.to_string()))?;
         // **产物要挂在任务上**：不填的话「按任务查产物」查出来是空的。
         产物.task_id = Some(任务标识.to_string());
         产物.title = Some(步.名字.to_string());
@@ -531,11 +575,17 @@ impl<'a> 创作服务<'a> {
         // 不写的话界面分不出正文与二进制——母稿是 Markdown，
         // 抽屉里就只能给一个下载链接，正文一个字也看不见
         // （`docs/ui.md` §5.6「正文 / 播放 / 导出」）。
-        产物.mime_type = Some(产物类型(&路径));
+        产物.mime_type = Some(产物类型(&清单.路径));
+        // **来源步骤与父产物**：事后要答得出「这件是哪一步做的、
+        // 它是从哪件来的」。只挂任务不够——重跑之后同名的步骤有好几行。
+        产物.source_step_id = Some(步骤标识.to_string());
+        产物.parent_artifact_id = 父产物.map(str::to_string);
+        // **摘要与大小是核出来的，不是通道说的**：通道报路径，平台自己算。
+        产物.record_digest(&清单.sha256, 清单.大小);
         self.仓储.产物仓储().save_artifact(&产物)?;
 
         let 溯源 = Provenance {
-            artifact_id: 产物标识,
+            artifact_id: 产物标识.clone(),
             persona_release_id: Some(人格.persona_release_id.clone()),
             knowledge_snapshot_id: None,
             memory_selection: None,
@@ -548,6 +598,10 @@ impl<'a> 创作服务<'a> {
             claim_refs: Vec::new(),
             evaluation_id: None,
             identity_contract_version: 身份契约版本(&self.作品目录),
+            // **实际跑的引擎与提交号**：由通道在跑完那一步时报出来，
+            // 平台自己写死「产品核对过的那一版」是骗人的。
+            engine_id: 清单.引擎,
+            engine_version: 清单.引擎版本,
             created_at: chrono::Utc::now(),
         };
         // **溯源的四项必填一个都不能空**：缺了就报错，
@@ -556,8 +610,121 @@ impl<'a> 创作服务<'a> {
             .validate()
             .map_err(|错| 创作错误::仓储(错.to_string()))?;
         self.仓储.产物仓储().save_provenance(&溯源)?;
-        Ok(())
+        Ok(Some(产物标识))
     }
+}
+
+/// 一步要登记的产物：核过之后的样子。
+struct 产物清单 {
+    /// 磁盘上的位置。
+    路径: PathBuf,
+    /// 内容摘要。
+    sha256: String,
+    /// 字节数（目录是它里面所有文件的字节数之和）。
+    大小: i64,
+    /// 实际跑这一步的引擎仓。
+    引擎: Option<String>,
+    /// 实际跑这一步的引擎提交号。
+    引擎版本: Option<String>,
+}
+
+/// 核一步的产物：通道说成了，磁盘上得真有。
+///
+/// **核不过这一步就不算成功**（`docs/kernel.md` §2.9.1）：
+/// 通道报一个路径，平台不能照着登记——路径是它说的，文件得我们自己看见。
+/// 之前登记的产物「路径按引擎规则拼、不核文件在不在」，等于把
+/// 「引擎说成了」当成「东西出来了」。
+fn 核产物(
+    步序: i64,
+    步: &步子,
+    输出: &str,
+    作品目录: &Path,
+) -> Result<产物清单, 创作错误> {
+    let 值: serde_json::Value =
+        serde_json::from_str(输出.trim()).unwrap_or(serde_json::Value::Null);
+    let Some(路径) = 产物路径(步, &值, 作品目录) else {
+        return Err(创作错误::步骤 {
+            步序,
+            原因: format!(
+                "{}这一步的输出里没说产物在哪（这一步的产物键是「{}」）：{输出}",
+                步.名字, 步.产物键
+            ),
+        });
+    };
+    let (sha256, 大小) = 产物摘要(&路径).map_err(|原因| 创作错误::步骤 { 步序, 原因 })?;
+    let 取文本 = |键: &str| {
+        值.get(键)
+            .and_then(|项| 项.as_str())
+            .map(str::trim)
+            .filter(|文本| !文本.is_empty())
+            .map(str::to_string)
+    };
+    Ok(产物清单 {
+        路径,
+        sha256,
+        大小,
+        引擎: 取文本("引擎"),
+        引擎版本: 取文本("引擎版本"),
+    })
+}
+
+/// 算一件产物的摘要与大小；文件不在就报错。
+///
+/// **文件**：读全量字节算 sha256。
+/// **目录**（图文编译的内容单元是目录）：把里面每个文件的相对路径与
+/// 各自的摘要按路径排序拼起来再算一次——目录本身没有字节，
+/// 不这么算就只能写个空摘要，那等于没核。
+fn 产物摘要(路径: &Path) -> Result<(String, i64), String> {
+    let 元数据 = std::fs::metadata(路径)
+        .map_err(|错| format!("通道说产物在 {}，但那儿没有东西（{错}）——这一步不算成功", 路径.display()))?;
+    if 元数据.is_file() {
+        let 字节 = std::fs::read(路径)
+            .map_err(|错| format!("产物 {} 读不出来（{错}）——这一步不算成功", 路径.display()))?;
+        let 大小 = 字节.len() as i64;
+        return Ok((vp_common::内容摘要(&字节), 大小));
+    }
+    let mut 条目: Vec<(String, String)> = Vec::new();
+    let mut 大小 = 0i64;
+    收集文件(路径, 路径, &mut 条目, &mut 大小)?;
+    // **按相对路径排序再拼**：目录遍历的顺序不保证，顺序不一样摘要就不一样，
+    // 同一份产物会被算成两个版本。
+    条目.sort();
+    let 文本 = 条目
+        .iter()
+        .map(|(相对, 摘要)| format!("{相对}\t{摘要}\n"))
+        .collect::<String>();
+    Ok((vp_common::内容摘要(文本.as_bytes()), 大小))
+}
+
+/// 把目录里的文件逐个收进清单。
+fn 收集文件(
+    根: &Path,
+    目录: &Path,
+    条目: &mut Vec<(String, String)>,
+    大小: &mut i64,
+) -> Result<(), String> {
+    let 读目录 = std::fs::read_dir(目录)
+        .map_err(|错| format!("产物目录 {} 读不出来（{错}）", 目录.display()))?;
+    for 项 in 读目录 {
+        let 项 = 项.map_err(|错| format!("产物目录 {} 里有项读不出来（{错}）", 目录.display()))?;
+        let 路径 = 项.path();
+        let 元数据 = std::fs::metadata(&路径)
+            .map_err(|错| format!("产物 {} 读不出来（{错}）", 路径.display()))?;
+        if 元数据.is_dir() {
+            收集文件(根, &路径, 条目, 大小)?;
+            continue;
+        }
+        let 字节 = std::fs::read(&路径)
+            .map_err(|错| format!("产物 {} 读不出来（{错}）", 路径.display()))?;
+        *大小 += 字节.len() as i64;
+        let 相对 = 路径
+            .strip_prefix(根)
+            .unwrap_or(&路径)
+            .to_string_lossy()
+            .into_owned();
+        条目.push((相对, vp_common::内容摘要(&字节)));
+    }
+    Ok(())
 }
 
 /// 校看重跑请求：任务标识不能空，步序得在这条流水线之内。
@@ -814,12 +981,14 @@ fn 身份契约版本(作品目录: &Path) -> Option<String> {
     身份契约::from_json(&文本).ok().map(|契约| 契约.版本())
 }
 
-/// 某个步骤最近一次跑完的输出。
-fn 最近一次完成的输出(行: &[TaskStep], 名字: &str) -> Option<String> {
+/// 某个步骤最近一次跑完的那一行。
+///
+/// **按 `seq` 取最大**：重跑是追加行，旧行留着（`docs/kernel.md` §2.6.3），
+/// 所以「最近一次」是 `seq` 最大的那行，不是查出来的第一行。
+fn 最近一次完成的行<'a>(行: &'a [TaskStep], 名字: &str) -> Option<&'a TaskStep> {
     行.iter()
         .filter(|行| 行.name == 名字 && 行.status == StepStatus::Completed)
         .max_by_key(|行| 行.seq)
-        .and_then(|行| 行.output.clone())
 }
 
 #[cfg(test)]

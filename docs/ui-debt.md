@@ -146,3 +146,5 @@
 | UI-P38 | `apps/desktop/src/pages/studio/StudioPage.tsx:660-666` | 任务详情只渲染步骤的序号、名称与状态，`TaskStep` 的 `output` / `error` / `tool` / 时间都不显示（`apps/desktop/src/services/model.ts:71-87`） | 某一步出错时界面上看不到原因 |
 | UI-P39 | `StudioPage.tsx:225-242` | 执行上下文四项只随文本路建任务发出；多模态路（`expressMultimodal`）不收这四项、也不建任务（`crates/vp-application/src/commands/studio.rs:255`）；「使用范围」只发给多模态路 | 同一页上两套上下文口径：用户在多模态路上调的执行上下文不生效 |
 | UI-P40 | `crates/vp-application/src/services/governance.rs:117-131` | 通过率与趋势对**全部**评测计算，存储层列评测没有条数上限（`crates/vp-storage/src/repository/governance.rs:97-114`），没有时间窗 | 评测攒得多了，很早以前的一次失败会一直把通过率往下拽。文档与守卫已按实现改成「全部评测」，这里只记这个口径本身 |
+| UI-P41 | `apps/desktop/src/components/drawers/ArtifactDrawer.tsx:337-360` | 溯源面板只渲染人格版本、知识快照、知识条目、模型、模板版本、评测结果；`provenance` 新加的 `engine_id` / `engine_version`（实际跑这一步的引擎仓与提交号）不显示 | 「这条片子是哪一版引擎做的」在界面上看不到，只能查库 |
+| UI-P42 | `ArtifactDrawer.tsx:337-360` | 产物新记的 `source_step_id` / `parent_artifact_id`（哪一步做的、从哪件来的）界面上无处可看；任务详情的步骤列表也没有产物引用（`StudioPage.tsx:660-666`） | 重跑之后同名的步骤有好几行，界面上认不出这件产物是哪一次跑出来的 |

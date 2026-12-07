@@ -29,18 +29,21 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
             .execute(
                 "INSERT INTO artifacts
                     (artifact_id, person_id, task_id, modality, title, path, sha256,
-                     size_bytes, mime_type, content_ir_id, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                     size_bytes, mime_type, content_ir_id, created_at, updated_at,
+                     source_step_id, parent_artifact_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
                  ON CONFLICT(artifact_id) DO UPDATE SET
-                    task_id       = excluded.task_id,
-                    modality      = excluded.modality,
-                    title         = excluded.title,
-                    path          = excluded.path,
-                    sha256        = excluded.sha256,
-                    size_bytes    = excluded.size_bytes,
-                    mime_type     = excluded.mime_type,
-                    content_ir_id = excluded.content_ir_id,
-                    updated_at    = excluded.updated_at",
+                    task_id            = excluded.task_id,
+                    modality           = excluded.modality,
+                    title              = excluded.title,
+                    path               = excluded.path,
+                    sha256             = excluded.sha256,
+                    size_bytes         = excluded.size_bytes,
+                    mime_type          = excluded.mime_type,
+                    content_ir_id      = excluded.content_ir_id,
+                    source_step_id     = excluded.source_step_id,
+                    parent_artifact_id = excluded.parent_artifact_id,
+                    updated_at         = excluded.updated_at",
                 rusqlite::params![
                     artifact.artifact_id,
                     artifact.person_id,
@@ -54,6 +57,8 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
                     artifact.content_ir_id,
                     format_time(artifact.created_at),
                     format_time(artifact.updated_at),
+                    artifact.source_step_id,
+                    artifact.parent_artifact_id,
                 ],
             )
             .map_err(storage_err)?;
@@ -65,7 +70,8 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
             .conn
             .prepare(
                 "SELECT artifact_id, person_id, task_id, modality, title, path, sha256,
-                        size_bytes, mime_type, content_ir_id, created_at, updated_at
+                        size_bytes, mime_type, content_ir_id, created_at, updated_at,
+                        source_step_id, parent_artifact_id
                  FROM artifacts WHERE artifact_id = ?1",
             )
             .map_err(storage_err)?;
@@ -88,14 +94,16 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
         let sql = match task_id {
             Some(_) => {
                 "SELECT artifact_id, person_id, task_id, modality, title, path, sha256,
-                        size_bytes, mime_type, content_ir_id, created_at, updated_at
+                        size_bytes, mime_type, content_ir_id, created_at, updated_at,
+                        source_step_id, parent_artifact_id
                  FROM artifacts
                  WHERE person_id = ?1 AND task_id = ?2
                  ORDER BY created_at DESC, artifact_id"
             }
             None => {
                 "SELECT artifact_id, person_id, task_id, modality, title, path, sha256,
-                        size_bytes, mime_type, content_ir_id, created_at, updated_at
+                        size_bytes, mime_type, content_ir_id, created_at, updated_at,
+                        source_step_id, parent_artifact_id
                  FROM artifacts
                  WHERE person_id = ?1
                  ORDER BY created_at DESC, artifact_id"
@@ -122,8 +130,8 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
                     (artifact_id, persona_release_id, knowledge_snapshot_id, memory_selection,
                      skill_version_id, prompt_template_version, provider_id, model_id,
                      model_version, model_parameters, claim_refs, evaluation_id, created_at,
-                     identity_contract_version)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                     identity_contract_version, engine_id, engine_version)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
                  ON CONFLICT(artifact_id) DO UPDATE SET
                     persona_release_id         = excluded.persona_release_id,
                     knowledge_snapshot_id      = excluded.knowledge_snapshot_id,
@@ -136,7 +144,9 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
                     model_parameters           = excluded.model_parameters,
                     claim_refs                 = excluded.claim_refs,
                     evaluation_id              = excluded.evaluation_id,
-                    identity_contract_version  = excluded.identity_contract_version",
+                    identity_contract_version  = excluded.identity_contract_version,
+                    engine_id                  = excluded.engine_id,
+                    engine_version             = excluded.engine_version",
                 rusqlite::params![
                     provenance.artifact_id,
                     provenance.persona_release_id,
@@ -152,6 +162,8 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
                     provenance.evaluation_id,
                     format_time(provenance.created_at),
                     provenance.identity_contract_version,
+                    provenance.engine_id,
+                    provenance.engine_version,
                 ],
             )
             .map_err(storage_err)?;
@@ -165,7 +177,7 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
                 "SELECT artifact_id, persona_release_id, knowledge_snapshot_id, memory_selection,
                         skill_version_id, prompt_template_version, provider_id, model_id,
                         model_version, model_parameters, claim_refs, evaluation_id, created_at,
-                        identity_contract_version
+                        identity_contract_version, engine_id, engine_version
                  FROM provenance WHERE artifact_id = ?1",
             )
             .map_err(storage_err)?;
@@ -186,7 +198,8 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
                 "SELECT p.artifact_id, p.persona_release_id, p.knowledge_snapshot_id,
                         p.memory_selection, p.skill_version_id, p.prompt_template_version,
                         p.provider_id, p.model_id, p.model_version, p.model_parameters,
-                        p.claim_refs, p.evaluation_id, p.created_at, p.identity_contract_version
+                        p.claim_refs, p.evaluation_id, p.created_at, p.identity_contract_version,
+                        p.engine_id, p.engine_version
                  FROM provenance p
                  JOIN artifacts a ON a.artifact_id = p.artifact_id
                  WHERE a.person_id = ?1
@@ -222,6 +235,10 @@ fn read_artifact(row: &rusqlite::Row<'_>) -> Result<Artifact, RepositoryError> {
         content_ir_id: row.get(9).map_err(storage_err)?,
         created_at: parse_time(&created_at)?,
         updated_at: parse_time(&updated_at)?,
+        // 新列加在末尾（第 13、14 列，索引 12、13）：前 12 个列号不动，
+        // 插在中间的话每个 row.get 的索引都得跟着挪，漏一个就读到别的列。
+        source_step_id: row.get(12).map_err(storage_err)?,
+        parent_artifact_id: row.get(13).map_err(storage_err)?,
     })
 }
 
@@ -249,6 +266,9 @@ fn read_provenance(row: &rusqlite::Row<'_>) -> Result<Provenance, RepositoryErro
         // 新列加在末尾（第 14 列，索引 13）：前 13 个列号不动，
         // 插在中间的话每个 row.get 的索引都得跟着挪，漏一个就读到别的列。
         identity_contract_version: row.get(13).map_err(storage_err)?,
+        // 引擎两列同样加在末尾（索引 14、15）。
+        engine_id: row.get(14).map_err(storage_err)?,
+        engine_version: row.get(15).map_err(storage_err)?,
         created_at: parse_time(&created_at)?,
     })
 }

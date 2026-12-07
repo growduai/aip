@@ -346,6 +346,8 @@ impl<'a> ExpressionRuntime<'a> {
             claim_refs: request.claim_refs.clone(),
             evaluation_id: None,
             identity_contract_version: None,
+        engine_id: None,
+        engine_version: None,
             created_at: Utc::now(),
         };
 

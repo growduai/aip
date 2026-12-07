@@ -4547,6 +4547,7 @@ def main() -> int:
         check_no_milestone_ledger_contract(files, rep)
         check_cross_reference_budget_contract(root, files, rep)
         check_kernel_runtime_alignment_contract(root, files, rep)
+        check_artifact_registration_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8038,7 +8039,7 @@ def check_markdown_body_contract(root: Path, files: dict[str, str], rep: Report)
         )
         块 = 取函数块(内容, "fn 登产物(")
         rep.check(
-            "产物.mime_type = Some(产物类型(&路径));" in 块,
+            "产物.mime_type = Some(产物类型(&清单.路径));" in 块,
             "代码: 登记产物时把类型记上",
             "不记类型，抽屉里就只剩一个下载链接，正文一个字也看不见",
         )
@@ -11502,6 +11503,154 @@ def check_kernel_runtime_alignment_contract(root: Path, files: dict[str, str], r
     else:
         rep.check(False, "代码: 存在 crates/vp-knowledge-runtime/src/runtime.rs")
 
+
+
+def check_artifact_registration_contract(root: Path, files: dict, rep: Report) -> None:
+    """产物登记不留假成功：核过才登记，登记时记来源步骤、父产物与实际引擎版本。
+
+    依据 `docs/kernel.md` §6.1 D 组与 §7.5.1。
+
+    **为什么要有这一组**：原来登记产物是「通道报一个路径，平台照着存」——
+    路径是通道说的，文件在不在没人核；aiv 的产物路径还是平台按引擎的规则
+    文件自己拼的。引擎说「成了」，平台就记一条指向空处的产物，
+    界面上那件作品点开是空的。规范写了「核不过这一步就算失败」，
+    就得有判据盯着实现别退回去。
+    """
+    print("\n[113] 产物登记不留假成功（核验、来源步骤、父产物、引擎版本）")
+    kernel = files.get(KERNEL, "")
+
+    登记节 = section_body(kernel, "### 7.5.1 登记产物之前要核", "## 7.6 ")
+    rep.check(bool(登记节), "规范: docs/kernel.md 有 §7.5.1 登记产物之前要核")
+    rep.check(
+        "通道说「成了」只是它自己说" in 登记节 and "核不过这一步就算失败" in 登记节,
+        "规范: §7.5.1 写明通道说成了不算数、核不过这一步就失败",
+    )
+    rep.check(
+        "| 路径 |" in 登记节 and "| 文件 |" in 登记节 and "| 摘要与大小 |" in 登记节,
+        "规范: §7.5.1 列了要核的三样（路径、文件、摘要与大小）",
+    )
+    rep.check(
+        "目录也要有摘要" in 登记节 and "按路径排序" in 登记节,
+        "规范: §7.5.1 写明目录怎么算摘要、为什么要排序",
+    )
+
+    表清单 = section_body(kernel, "### D. 任务与表达", "### E. 治理和反馈")
+    for 字段 in ("source_step_id", "parent_artifact_id", "engine_id", "engine_version"):
+        rep.check(
+            字段 in 表清单,
+            f"规范: §6.1 D 组写了 {字段}",
+            "产物与溯源的字段块在 §6.1 D 组，少一个就没人知道这列是干什么的",
+        )
+
+    迁移 = root / "migrations" / "011_artifact_lineage.sql"
+    if 迁移.exists():
+        迁移内容 = 迁移.read_text(encoding="utf-8")
+        for 列 in (
+            "ALTER TABLE artifacts ADD COLUMN source_step_id",
+            "ALTER TABLE artifacts ADD COLUMN parent_artifact_id",
+            "ALTER TABLE provenance ADD COLUMN engine_id",
+            "ALTER TABLE provenance ADD COLUMN engine_version",
+        ):
+            rep.check(列 in 迁移内容, f"迁移: 011 加了 {列.split()[-1]} 列")
+        rep.check(
+            "CREATE TABLE" not in 迁移内容.upper(),
+            "迁移: 011 只加列不加表",
+        )
+    else:
+        rep.check(False, "代码: 存在 migrations/011_artifact_lineage.sql")
+
+    迁移器 = root / "crates" / "vp-storage" / "src" / "sqlite" / "migrate.rs"
+    if 迁移器.exists():
+        rep.check(
+            "011_artifact_lineage.sql" in 迁移器.read_text(encoding="utf-8"),
+            "代码: 迁移清单里登记了 011",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/sqlite/migrate.rs")
+
+    领域 = root / "crates" / "vp-domain" / "src" / "artifact" / "mod.rs"
+    if 领域.exists():
+        内容 = 领域.read_text(encoding="utf-8")
+        产物结构 = re.search(r"pub struct Artifact \{(.*?)\n\}", 内容, re.S)
+        溯源结构 = re.search(r"pub struct Provenance \{(.*?)\n\}", 内容, re.S)
+        rep.check(
+            bool(产物结构)
+            and "source_step_id" in 产物结构.group(1)
+            and "parent_artifact_id" in 产物结构.group(1),
+            "代码: Artifact 有来源步骤与父产物两个字段",
+        )
+        rep.check(
+            bool(溯源结构)
+            and "engine_id" in 溯源结构.group(1)
+            and "engine_version" in 溯源结构.group(1),
+            "代码: Provenance 有引擎与引擎版本两个字段",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/artifact/mod.rs")
+
+    仓储 = root / "crates" / "vp-storage" / "src" / "repository" / "artifact.rs"
+    if 仓储.exists():
+        内容 = 仓储.read_text(encoding="utf-8")
+        rep.check(
+            "source_step_id" in 内容 and "parent_artifact_id" in 内容,
+            "代码: 产物仓储读写带着来源步骤与父产物",
+        )
+        rep.check(
+            "engine_id" in 内容 and "engine_version" in 内容,
+            "代码: 溯源仓储读写带着引擎与引擎版本",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/repository/artifact.rs")
+
+    编排 = root / "crates" / "vp-application" / "src" / "services" / "creation.rs"
+    if 编排.exists():
+        内容 = 编排.read_text(encoding="utf-8")
+        核 = 内容.find("核产物(步序, 步, &结果.output, &self.作品目录)")
+        登 = 内容.find("self.登产物(")
+        rep.check(
+            0 <= 核 < 登,
+            "代码: 跑步骤段里先核产物再登记",
+            f"实际位置 核={核} 登={登}——先登记后核，核不过也已经记进库了",
+        )
+        rep.check(
+            "产物.record_digest(&清单.sha256, 清单.大小)" in 内容,
+            "代码: 登记时把平台自己算的摘要写进产物",
+        )
+        rep.check(
+            "产物.source_step_id = Some(步骤标识.to_string())" in 内容
+            and "产物.parent_artifact_id = 父产物.map(str::to_string)" in 内容,
+            "代码: 登记时记来源步骤与父产物",
+        )
+        rep.check(
+            "engine_id: 清单.引擎" in 内容 and "engine_version: 清单.引擎版本" in 内容,
+            "代码: 溯源记的是通道报的实际引擎版本",
+        )
+        摘要函数 = section_body(内容, "fn 产物摘要(", "/// 把目录里的文件逐个收进清单。")
+        rep.check(
+            "std::fs::metadata" in 摘要函数 and "这一步不算成功" in 摘要函数,
+            "代码: 产物摘要先核文件在不在，不在就报错",
+        )
+        rep.check(
+            "条目.sort()" in 摘要函数,
+            "代码: 目录摘要按相对路径排序后再算",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/creation.rs")
+
+    for 相对, 仓 in (
+        ("crates/vp-application/src/services/channels/aid.rs", "aid"),
+        ("crates/vp-application/src/services/channels/aiv.rs", "aiv"),
+    ):
+        通道 = root / 相对
+        if not 通道.exists():
+            rep.check(False, f"代码: 存在 {相对}")
+            continue
+        内容 = 通道.read_text(encoding="utf-8")
+        rep.check(
+            f'"引擎": "{仓}"' in 内容
+            and '"引擎版本": 读提交号(&self.引擎.' in 内容,
+            f"代码: {仓} 通道报出实际跑的引擎与提交号",
+        )
 
 
 if __name__ == "__main__":

@@ -54,6 +54,8 @@ fn 溯源(artifact_id: &str) -> Provenance {
         claim_refs: Vec::new(),
         evaluation_id: None,
         identity_contract_version: None,
+        engine_id: None,
+        engine_version: None,
         created_at: Utc::now(),
     }
 }

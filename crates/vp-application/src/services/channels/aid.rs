@@ -14,6 +14,7 @@ use vp_executor_runtime::{执行通道, 通道错误};
 
 use super::{失败说明, 单行json, 引擎路径, 解析历史, 跑python};
 use crate::services::docs_tree::{母稿树形状, 读形状};
+use crate::services::engine::读提交号;
 use crate::services::exit_code::契约层含义;
 use crate::services::layout::{内容单元路径, 母稿树路径};
 
@@ -168,6 +169,11 @@ impl 执行通道 for 图文编译通道 {
             "units": 单元目录.to_string_lossy(),
             "文档数": 数母稿(&母稿树, &形状),
             "校验": "通过",
+            // **实际跑的是哪一版引擎**：溯源要记「这次实际跑的」，
+            // 不是「产品核对过的那一版」——引擎仓在平台外面，
+            // 用户随时可能换版本，事后只有这个提交号说得上话。
+            "引擎": "aid",
+            "引擎版本": 读提交号(&self.引擎.aid),
         }))
     }
 }

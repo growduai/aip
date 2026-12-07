@@ -107,6 +107,19 @@ pub struct Artifact {
     /// 内容中间表示标识。P5 之前保持为空（`docs/kernel.md` §2.10）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_ir_id: Option<String>,
+    /// 产出这件产物的那一步。
+    ///
+    /// **只记任务不够**：一条任务重跑过之后，同一个步骤名会有好几行
+    /// （`task_steps` 里追加行、旧行留着），光看 `task_id` 认不出
+    /// 这件产物是哪一次跑出来的。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_step_id: Option<String>,
+    /// 父产物：这一步的输入是哪件产物。
+    ///
+    /// **没有它就只剩猜**：图文编译的输入是母稿、成片的输入是内容单元，
+    /// 路径长得像不代表就是那一次的那一份。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_artifact_id: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -145,6 +158,8 @@ impl Artifact {
             size_bytes: None,
             mime_type: None,
             content_ir_id: None,
+            source_step_id: None,
+            parent_artifact_id: None,
             created_at: now,
             updated_at: now,
         })
@@ -238,6 +253,18 @@ pub struct Provenance {
     /// 生成产物时固定的身份契约版本（`model.json` 的内容哈希）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity_contract_version: Option<String>,
+    /// 实际跑这一步的引擎仓（`aim` / `aid` / `aiv`）。
+    ///
+    /// **平台自己做的步骤没有引擎**（写母稿走的是模型供应方），所以可空。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_id: Option<String>,
+    /// 实际跑这一步的引擎提交号。
+    ///
+    /// **记「实际跑的」而不是「产品核对过的」**：引擎仓在平台外面，
+    /// 用户随时可能换版本。事后要说清「这条片子是哪一版引擎做的」，
+    /// 只能靠执行当时读到的那个提交号。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_version: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -357,6 +384,8 @@ mod tests {
             claim_refs: Vec::new(),
             evaluation_id: None,
             identity_contract_version: None,
+            engine_id: None,
+            engine_version: None,
             created_at: Utc::now(),
         };
         assert!(基准.validate().is_ok());
@@ -393,6 +422,8 @@ mod tests {
             claim_refs: Vec::new(),
             evaluation_id: None,
             identity_contract_version: None,
+            engine_id: None,
+            engine_version: None,
             created_at: Utc::now(),
         };
         assert!(!p.traces_persona());

@@ -2187,6 +2187,38 @@ asset_id / asset_version / checksum
 | artifacts | 创作产物元数据 |
 | provenance | 产物溯源 |
 
+`artifacts` 的字段（创作产物元数据）：
+
+```text
+artifact_id / person_id / task_id
+modality / title / path / mime_type
+sha256 / size_bytes        ← 登记时平台自己算，不由通道给（见 §7.5）
+content_ir_id              ← 预留，P5 启用
+source_step_id             ← 产出这件产物的那一步（见 §7.5）
+parent_artifact_id         ← 这一步的输入是哪件产物（见 §7.5）
+created_at / updated_at
+```
+
+**只挂任务不够**：一条任务重跑过之后，同一个步骤名在 `task_steps` 里有
+好几行（追加行，旧行留着）。产物只记 `task_id` 的话，事后认不出
+「这件是哪一次跑出来的」，也认不出「它是从哪件来的」。
+
+`provenance` 的字段（产物溯源）：
+
+```text
+artifact_id
+persona_release_id / knowledge_snapshot_id / memory_selection
+skill_version_id / prompt_template_version
+provider_id / model_id / model_version / model_parameters
+identity_contract_version ← 身份契约版本（model.json 的内容哈希）
+engine_id / engine_version ← 实际跑这一步的引擎仓与提交号（见 §7.5）
+claim_refs / evaluation_id / created_at
+```
+
+**引擎那两列记的是「实际跑的」**，不是「产品核对过的那一版」：
+引擎仓在平台外面，用户随时可能换版本。平台自己做的步骤（写母稿走的是
+模型供应方）没有引擎，两列留空。
+
 ### E. 治理和反馈（5 张）
 
 | 表 | 职责 |
@@ -2400,10 +2432,36 @@ skill_version_id / prompt_template_version
 provider_id / model_id / model_version / model_parameters
 content_ir_id            ← 预留，P5 启用
 identity_contract_version ← 身份契约版本（model.json 的内容哈希）
+engine_id / engine_version ← 实际跑这一步的引擎仓与提交号
 claim_refs / evaluation_id / created_at
 ```
 
 溯源的目标是**可追溯和尽可能复现**，不承诺随机生成系统逐字确定性。
+
+### 7.5.1 登记产物之前要核
+
+**通道说「成了」只是它自己说，磁盘上得真有那件东西。** 登记产物前平台要
+自己核三样，核不过这一步就算失败（步骤落 `failed`、任务落 `failed`），
+不许把一件指向空处的产物记进库：
+
+| 核什么 | 口径 |
+|---|---|
+| 路径 | 通道的输出里得说得出产物在哪；说不出来就是这一步没产出 |
+| 文件 | 那个位置上得真有文件（内容单元是目录，目录也得真在） |
+| 摘要与大小 | 平台自己读出来算（`sha256` / `size_bytes`），不由通道给 |
+
+**目录也要有摘要**：目录本身没有字节，把里面每个文件的相对路径与各自的
+摘要按路径排序拼起来再算一次——不这么算就只能写个空摘要，那等于没核。
+排序是必须的：目录遍历的顺序不保证，顺序不一样同一份产物会被算成两个版本。
+
+**来源步骤与父产物要一起记**（`artifacts` 的 `source_step_id` /
+`parent_artifact_id`）：重跑是追加步骤行，旧行留着，所以产物只挂任务
+认不出「哪一次做的」；图文编译的输入是母稿、成片的输入是内容单元，
+不记父产物就只剩猜路径。重跑后面的步骤时，前面那步不重跑——
+新产物的父产物指向前一步**上一次登记的那一件**。
+
+**引擎与引擎版本由通道报**（`provenance` 的 `engine_id` / `engine_version`）：
+通道跑完那一步时读一次引擎仓的提交号，平台不写死「产品核对过的那一版」。
 
 **读产物详情（`get_artifact`）一次给三样东西**：产物本体、溯源、
 内容摘要（字节数、内容摘要值，以及文本类产物的开头一段）。
