@@ -124,6 +124,7 @@ tools/                    文档一致性校验脚本
 |---|---|
 | `docs/kernel.md` | 领域 SSOT：人格契约、任务状态机、数据表、架构约束 |
 | `docs/ui.md` | 界面 SSOT：一级导航、页面布局、视觉规范 |
+| `docs/ui-debt.md` | `docs/ui.md` 的附属清单：文档承诺过、界面上还没有的欠债，与实现自身的毛病 |
 | `docs/v-people-single-machine-architecture-v1.2.md` | 产品约束：单机部署、数据目录、隐私、交付清单 |
 | `docs/design-alignment-v1.0.md` | 跨文档裁定记录（裁定 C-01~C-20、待拍板 D-1~D-5） |
 | `docs/ui-debugging-guide.md` | 开发手册：环境准备、界面启动与调试流程（不是 SSOT） |

@@ -779,7 +779,9 @@ def check_capability_wiring_contract(files: dict[str, str], rep: Report) -> None
         "技能管理",
         "工具",
         "知识核验设置",
-        "隐私设置",
+        # 这一块在界面上叫「隐私配置」（`SettingsPage.tsx` 的
+        # `aria-label="隐私配置"`），原来写成「隐私设置」与界面对不上。
+        "隐私配置",
         "数据管理",
     ]
     # 认标题而不是认词：docs/ui.md 别的章节也会提到「技能管理」，
@@ -2278,9 +2280,23 @@ def check_main_truth_contract(root: Path, files: dict[str, str], rep: Report) ->
         "docs/ui.md: 「去编辑」指向技能管理，不指创作工坊",
         "技能管理在设置页；创作工坊里没有技能，指过去是死路",
     )
+    # 成长评分是**全部**评测的门禁通过率：这里原来守的是「最近若干次评测的
+    # 通过率与趋势」，而实现对整份评测列表求平均（`services/governance.rs` 的
+    # `通过率与趋势`），存储层列评测也没有条数上限。文档按实现改写，判据跟着改——
+    # 否则守的就是一句假话，而且会逼着文档把实现没有的口径写回去。
     rep.check(
-        "最近若干次评测的通过率与趋势" in ui,
-        "docs/ui.md: 成长评分写明是通过率与趋势",
+        "全部评测记录的门禁通过率" in ui,
+        "docs/ui.md: 成长评分写明是全部评测的门禁通过率",
+        "实现对全部评测求平均，不是最近若干次",
+    )
+    rep.check(
+        "成长趋势" in ui,
+        "docs/ui.md: 写明成长趋势这一项",
+    )
+    rep.check(
+        "最近若干次评测" not in ui,
+        "docs/ui.md: 不再声称只看最近若干次评测",
+        "实现没有这个口径——留着这句话就是文档在说假话",
     )
 
     # —— 主界面的实现 ——
@@ -3237,10 +3253,26 @@ def check_executor_ui_contract(root: Path, files: dict[str, str], rep: Report) -
         "执行通道要一眼认出来" in ui,
         "docs/ui.md: 写明执行通道要标出来",
     )
+    # 内置通道有四条（`crates/vp-domain/src/skill/tool.rs` 的内置工具目录），
+    # 公众号草稿箱是 `wechat.draft`，它只在注册表里、不在内置目录里。
+    # 这里原来守的是「第一批是「浏览网页」与「公众号草稿箱」」——那句话与
+    # `docs/kernel.md` §2.9.1 的四条内置通道对不上，文档按实现改写，判据跟着改：
+    # 不写清楚就成了「什么都有」——那是假的。
     rep.check(
-        "第一批是「浏览网页」与「公众号草稿箱」" in ui,
-        "docs/ui.md: 写明第一批有哪些通道",
+        "内置通道是四条" in ui,
+        "docs/ui.md: 写明内置通道有几条",
         "不写清楚就成了「什么都有」——那是假的",
+    )
+    for 通道名 in ("`web.fetch`", "`draft.write`", "`aid.compile`", "`aiv.render`"):
+        rep.check(
+            通道名 in ui,
+            f"docs/ui.md: 写明内置通道 {通道名}",
+            "四条内置通道要逐条点名，漏一条就等于界面上少一条",
+        )
+    rep.check(
+        "`wechat.draft`" in ui and "不在内置工具目录里" in ui,
+        "docs/ui.md: 写明发布通道只在注册表里",
+        "技能的工作流引用它会被早失败拦下——文档得说清这件事",
     )
 
     设置页 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
@@ -8253,7 +8285,9 @@ def check_semantic_verification_contract(root: Path, files: dict[str, str], rep:
         "规范: docs/ui.md 写明 L2 启用了却没跑显示「已跳过」",
         "说成「未启用」就是把一次没跑成的核验说成一次没做",
     )
-    设置节 = section_body(ui, "### 知识核验设置", "### 隐私设置")
+    # 结束锚点跟着界面走：设置页那一块的区域名是「隐私配置」
+    # （`SettingsPage.tsx` 的 `aria-label="隐私配置"`），docs/ui.md 已按实现改名。
+    设置节 = section_body(ui, "### 知识核验设置", "### 隐私配置")
     rep.check(
         "本次导入启用语义核验" in 设置节,
         "规范: docs/ui.md 写明导入批次有单独的语义核验勾选项",

@@ -72,7 +72,8 @@ React/TypeScript 前端 + Rust workspace（14 个 crate）+ 本地 SQLite。
 | 2 | [`docs/ui.md`](docs/ui.md) | **界面 SSOT**：一级导航、页面布局、视觉规范。它定义「长什么样」 |
 | 3 | [`docs/v-people-single-machine-architecture-v1.2.md`](docs/v-people-single-machine-architecture-v1.2.md) | 产品约束：单机部署、数据目录、隐私边界、交付清单 |
 | 4 | [`docs/design-alignment-v1.0.md`](docs/design-alignment-v1.0.md) | 跨文档裁定记录 C-01~C-20 与待决项 D-1~D-5。**两边文档打架时看这里** |
-| 5 | [`docs/superpowers/specs/`](docs/superpowers/specs/) | 设计与落地文档：每条设计决定为什么这么定、落地到什么程度 |
+| 5 | [`docs/ui-debt.md`](docs/ui-debt.md) | `docs/ui.md` 的附属清单：文档承诺过、界面上还没有的欠债，与实现自身的毛病 |
+| 6 | [`docs/superpowers/specs/`](docs/superpowers/specs/) | 设计与落地文档：每条设计决定为什么这么定、落地到什么程度 |
 
 **冲突时谁说了算**：`docs/kernel.md` §1 说得很清楚——本文与其他文档冲突时以本文为准；
 界面问题以 `docs/ui.md` 为准。`docs/superpowers/specs/` 是**过程记录**，
@@ -195,7 +196,7 @@ UI → Application → Domain + Runtime → Infrastructure
 
 改了 `docs/kernel.md` / `docs/ui.md` / schema，就要有对应的实现；
 改了实现，就要有对应的规范。文档一致性守卫
-（`tools/check-docs-consistency.py`，当前 **1828 项检查**）两头都查。
+（`tools/check-docs-consistency.py`）两头都查，判据组数与用例条数见 `docs/ci.md`。
 
 **「文档先写、实现后补」分两条提交**——只要其中一条还在树上，守卫就会红。
 
@@ -368,8 +369,9 @@ git commit -C <原提交>        # 保留原提交信息
 | **CI 上没有这台机器的路径** | 用例里写死 `/home/dys/.local/bin/python3.11` 这样的路径 → 流水线上一片 FAILED（真红过一次） | 用例里**找一个真实存在的解释器**（`VP_PYTHON` → 固定路径 → PATH 上的 `python3`，版本要 ≥ 3.7），一个都没有就**跳过并说一声**。规范见 `docs/kernel.md` §2.9.1，守卫 `check_test_interpreter_contract`（§75） |
 | **CI 的 clippy 用 stable，抓得比 1.91 细** | 本机 `cargo +1.91.0 clippy` 报 0 警告，CI（stable = 1.100）却抓出 `unnecessary_sort_by` | 自检跟 CI 走同一个工具链：`cargo clippy --workspace --all-targets`（默认 stable 就是 CI 用的那个）。`+1.91.0` 只在要复现旧行为时用 |
 
-**已知的环境偏差**：`python3.11` 跑守卫是 **1828 项全通过**，
-`npm run typecheck` 干净、`npm run test` **37 个测试文件 / 408 个用例全过**。
+**已知的环境偏差**：`python3.11` 跑守卫全通过，`npm run typecheck` 干净，
+`npm run test` 全过。守卫的判据组数、守卫自己的用例条数与前端测试规模，
+都写在 `docs/ci.md`（那里由守卫自己核对，写错会红）。
 
 ---
 

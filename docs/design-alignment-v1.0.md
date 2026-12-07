@@ -387,7 +387,7 @@ V1.0 §3.2 L2 有完整七态：`candidate → validating → (active | rejected
 | kernel §10.1 | **8 页**：Home / Chat / Persona / Knowledge / Memory / Studio / Evolution / Settings |
 | ui §2.2 | **8 页**：首页 / 对话 / 人格 / 知识 / 记忆 / 创作工坊 / 进化 / 设置 |
 
-**裁定：8 页主导航。** kernel 与 ui 完全一致，且 `docs/images/ui-visual.png` 设计稿已经是 8 项左侧导航（已核对）。V1.1 的 Skills / Artifacts 两页并入：
+**裁定：8 页主导航。** kernel 与 ui 完全一致，且当时的 `docs/images/ui-visual.png` 设计稿已经是 8 项左侧导航（已核对；该视觉稿与实现对不上，已作废删除，`docs/ui.md` 改为按实现现状描述）。V1.1 的 Skills / Artifacts 两页并入：
 
 | V1.1 页面 | 裁定后的落点 |
 |---|---|
@@ -608,7 +608,7 @@ persona-draft-saved     persona-evaluation-completed
 1. 每个概念只在**一份**文档定义，其余文档写「见 docs/kernel.md §X」。
 2. 修改领域定义时，同步更新本文档的裁定编号与状态。
 3. 状态枚举、事件名、页面标签三张表是**跨文档契约**，任何改动需同时更新 DB migration、docs/kernel.md、docs/ui.md。
-4. `docs/images/ui-visual.png` 是 docs/ui.md 的附属设计稿；若 docs/ui.md 结构变更，设计稿需同步更新。
+4. `docs/images/ui-visual.png` 曾是 docs/ui.md 的附属设计稿；它画的界面与实现对不上，已作废删除。docs/ui.md 改为按实现现状描述，不再有附属视觉稿——`docs/images/` 下只剩 `docs/ui-debugging-guide.md` 引用的三张真实截图。
 5. **契约变更必须过校验脚本**：`python3 tools/check-docs-consistency.py --cross` 退出码非 0 即视为未完成。该脚本是本仓库唯一的自动化检查（文档仓库无代码测试），覆盖枚举跨文档齐全性、表清单逐名一致、分组计数、导航页数、状态计数、章节引用命中、失效文件名、编码与 Markdown 结构。
 6. 新增枚举（如第 N 类反馈、第 N 个评测集）时，**先改 `tools/check-docs-consistency.py` 的契约常量**，再改三份文档——让脚本先红，避免「文档改完才发现漏了一处」。
 
