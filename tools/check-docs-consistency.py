@@ -4431,6 +4431,7 @@ def main() -> int:
         check_tier_vocabulary_contract(root, files, rep)
         check_skeleton_shape_vocabulary_contract(root, files, rep)
         check_subtitle_width_contract(root, files, rep)
+        check_terminology_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8873,12 +8874,16 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aiv改了档位词汇平台当场就红",
         "骨架的形状照aiv声明的来",
         "aiv改了骨架的形状平台当场就红",
+        "字幕的宽度上限照aiv声明的来",
+        "aiv改了字幕的宽度上限平台跟着改",
+        "平台写出来的稿子合aid声明的词表",
+        "aid改了词表平台跟着改",
     )
     for 名 in 用例名:
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "二十九条缝各有一条用例——少一条就有一条缝没人核",
+            "三十三条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -9918,7 +9923,7 @@ def check_content_contract_limits_contract(root: Path, files: dict[str, str], re
     # **提示里说的上限也是读来的**：叫模型按旧上限写标题，
     # 与平台自己按旧上限核，是同一个漂移源。
     rep.check(
-        "母稿格式提示(&形状, &上限)" in 写盘内容,
+        "母稿格式提示(&形状, &上限" in 写盘内容,
         f"代码: {写盘相对} 把上限交给格式提示",
         "提示里那个上限没接上读来的数——"
         "模型照着旧上限写标题，平台照着旧上限核",
@@ -10702,6 +10707,191 @@ def check_subtitle_width_contract(root: Path, files: dict[str, str], rep: Report
         "MAX_SUBTITLE_LINE" in 用例内容,
         "代码: 用例真的跟 aiv 自己的行宽上限对拍",
         "用例里没有这一句，说明它跑的不是真 aiv——"
+        "拿替身冒充真引擎，缝断了也不会红",
+    )
+
+
+def check_terminology_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """术语的词表只有一处：读 aid 声明的术语词表，平台不自己写死。
+
+    依据 `kernel.md` §2.12.6（跨仓契约）里的「术语的词表只有一处」。
+
+    **为什么要有这一组**：标题、分类名与正文里的用词，是 aid 的
+    **作者的术语纪律**（「要么用有公认定义的术语，要么用通用描述，不造词」），
+    它住在 aid 仓的 `rules/terminology.json`——**别的仓读规则只认
+    这一个目录**（aid 的 `rules/README.md` 就是这么说的）。
+    平台原先根本不读它：稿子写出来了、发上去了，
+    **没人说得清是哪儿不对**——aid 那边只报一句「内容不合格」，
+    用户会去改稿子，想不到是平台按着旧词表写的。
+
+    盯七件事：
+    - **规范说了**：§2.12.6 写着那件事与那几处出处。
+    - **词表只有一处**：`services/terminology.rs` 里那两个函数，
+      `services/mod.rs` 注册了它。
+    - **读的是 aid 仓里那一份**：路径是
+      `<aid仓>/rules/terminology.json`。
+    - **规则文件坏了要立刻知道**：缺表、值不是字符串——一律报错。
+    - **别处不再自己写死**：生产代码里不许再出现那些词的字面量。
+    - **写盘前就核**：调用点先读词表，再核标题、分类名与正文。
+    - **提示里说的词表也是读来的**：叫模型按旧词表避让，
+      与平台自己按旧词表核，是同一个漂移源。
+    """
+    print("\n[106] 术语的词表只有一处")
+
+    kernel = files.get(KERNEL, "")
+    正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
+    rep.check(
+        "术语的词表只有一处" in 正文,
+        "规范: kernel.md §2.12.6 写了「术语的词表只有一处」",
+        "用词的口径是跨仓口径，得写进领域 SSOT",
+    )
+    for 出处 in ("rules/terminology.json", "terminology.rs", "读词表"):
+        rep.check(
+            出处 in 正文,
+            f"规范: §2.12.6 写了 {出处}",
+            "规范没点名那几处出处，守卫盯的就不是同一件事",
+        )
+
+    # —— 词表只有一处 ——
+    读取相对 = "crates/vp-application/src/services/terminology.rs"
+    读取路径 = root / 读取相对
+    rep.check(
+        读取路径.exists(),
+        f"代码: 存在 {读取相对}",
+        "没有这个文件，用词的口径就散在各处——正是要防的事",
+    )
+    读取内容 = 读取路径.read_text(encoding="utf-8") if 读取路径.exists() else ""
+    for 函数 in ("词表文件", "读词表"):
+        rep.check(
+            f"pub fn {函数}" in 读取内容,
+            f"代码: {读取相对} 里定义了 {函数}",
+            "词表要有唯一出处——散着写迟早写出两套",
+        )
+    模块相对 = "crates/vp-application/src/services/mod.rs"
+    模块路径 = root / 模块相对
+    模块内容 = 模块路径.read_text(encoding="utf-8") if 模块路径.exists() else ""
+    rep.check(
+        "pub mod terminology;" in 模块内容,
+        f"代码: {模块相对} 里注册了 terminology 模块",
+        "模块没注册就是死代码——那两个函数没人调得到",
+    )
+
+    # —— 读的是 aid 仓里那一份 ——
+    生产读取 = 生产部分(读取内容)
+    for 片 in ('"rules"', '"terminology.json"'):
+        rep.check(
+            片 in 生产读取,
+            f"代码: {读取相对} 里指着 {片}",
+            "规则文件的位置是缝的一部分——引擎挪了位置，平台这边什么都不会红",
+        )
+
+    # —— 规则文件坏了要立刻知道 ——
+    # **缺表那句在读词表里**（表名是那儿列的），
+    # **类型那句在取词表那个帮手里**（值得逐个查）。
+    # 两处都在这个文件里——盯全文就够，
+    # 盯某一个函数会以为另一处没管。
+    # **盯带冒号的那半句**：模块文档里也写着「缺表、值不是字符串」，
+    # 盯光秃秃的两个词，文档改一个字这条判据就废了。
+    for 片 in ("缺表：", "说明不是字符串"):
+        rep.check(
+            片 in 生产读取,
+            f"代码: {读取相对} 里说了「{片}」",
+            "规则文件坏了要立刻知道：缺表就是半张词表，"
+            "按半张词表写出去的稿子，用户查不出是哪儿不对",
+        )
+
+    # —— 别处不再自己写死 ——
+    # **只盯硬表里的词**：软表（常见行话、标题懒词）里的词
+    # 在别的上下文里是常用字（`沉淀` 就是治理那一套的说法），
+    # 拿它们当判据会误伤一片。
+    # **只扫生产代码**：测试里的夹具值是**故意的**。
+    硬词 = (
+        "管线",
+        "心智模型",
+        "抓手",
+        "拉齐",
+        "三摊",
+        "揭秘",
+        "干货",
+        "一文读懂",
+        "玩转",
+        "保姆级",
+        "终极",
+        "最强",
+        "必看",
+        "史上最全",
+        "全面解析",
+        "深度解析",
+        "震惊",
+        "惊呆",
+        "必学",
+        "神器",
+        "宝藏",
+        "起步与全景",
+    )
+    违规: list[str] = []
+    for 路径 in sorted((root / "crates").rglob("*.rs")):
+        相对 = str(路径.relative_to(root))
+        if "tests" in 相对.split(os.sep):
+            continue
+        if 路径.stem.startswith("test"):
+            continue
+        for 号, 行 in enumerate(生产部分(路径.read_text(encoding="utf-8")).split("\n"), 1):
+            for 词 in 硬词:
+                if 词 in 行:
+                    违规.append(f"{相对}:{号} 行写着「{词}」")
+    rep.check(
+        not 违规,
+        "代码: 生产代码里没有再自己写死那些词",
+        "用词的判据只能从 aid 声明的术语词表来——"
+        + ("；".join(违规[:5]) if 违规 else "别处又写死了一遍"),
+    )
+
+    # —— 写盘前就核 ——
+    写盘相对 = "crates/vp-application/src/services/channels/draft.rs"
+    写盘路径 = root / 写盘相对
+    写盘内容 = 生产部分(写盘路径.read_text(encoding="utf-8")) if 写盘路径.exists() else ""
+    for 样子 in ("读词表(", "核用词(", "核标题(", "核命名(", "核正文("):
+        rep.check(
+            样子 in 写盘内容 or 样子 in 生产读取,
+            f"代码: 写母稿通道用上了 {样子}",
+            "词表的出处只有一处，但这一处没走那儿——"
+            "平台与引擎对不上同一份词表",
+        )
+    rep.check(
+        "核用词(&词表, &分类, &标题, &描述, &正文)?" in 写盘内容,
+        f"代码: {写盘相对} 在写盘前核了那四个字段",
+        "带禁词的稿子写出去就是一篇标题党的稿子——"
+        "下一个闸门才发现的话，用户只看到一句「内容不合格」",
+    )
+
+    # —— 提示里说的词表也是读来的 ——
+    rep.check(
+        "母稿格式提示(&形状, &上限, &词表)" in 写盘内容,
+        f"代码: {写盘相对} 把词表交给格式提示",
+        "提示里那个词表没接上读来的数——"
+        "模型照着旧词表写标题，平台照着旧词表核",
+    )
+    rep.check(
+        "pub fn 提示(" in 生产读取,
+        f"代码: {读取相对} 里有一份读来的提示",
+        "读来的词表得能进提示词——"
+        "先说给模型听，比写完了再报错省一趟",
+    )
+
+    # —— 用例真的在 ——
+    用例路径 = root / "crates" / "vp-application" / "tests" / "engine_contract.rs"
+    用例内容 = 用例路径.read_text(encoding="utf-8") if 用例路径.exists() else ""
+    for 名 in ("平台写出来的稿子合aid声明的词表", "aid改了词表平台跟着改"):
+        rep.check(
+            f"fn {名}()" in 用例内容,
+            f"代码: 用例文件里有「{名}」这条用例",
+            "规范里写的用例在代码里没有——文档说了不算",
+        )
+    rep.check(
+        "terminology.json" in 用例内容,
+        "代码: 用例真的跟 aid 的术语词表对拍",
+        "用例里没有这一句，说明它跑的不是真 aid——"
         "拿替身冒充真引擎，缝断了也不会红",
     )
 

@@ -39,6 +39,7 @@ use vp_application::services::docs_tree::{形状文件, 读形状};
 use vp_application::services::episode_shape::{必需键 as 期目录必需键, 核档位, 读期目录形状};
 use vp_application::services::model_schema::读模型形状;
 use vp_application::services::skeleton_shape::{核骨架形状, 读骨架形状};
+use vp_application::services::terminology::读词表;
 use vp_application::services::exit_code::{aiv检查含义, aim体检含义, 契约层含义};
 use vp_application::services::creation::skeleton_writer::骨架生成器;
 use vp_domain::artifact::Modality;
@@ -210,14 +211,19 @@ fn 写一篇(作品目录: &Path, aid仓: &Path) -> Result<String, String> {
         .map_err(|错| 错.to_string())
 }
 
-/// 抄一份真 aid 的规则（形状 + 判据 + 上限）到临时目录。
+/// 抄一份真 aid 的规则（形状 + 判据 + 上限 + 词表）到临时目录。
 ///
 /// **底是真引擎的那几份**：改的是「引擎改了规则」这件事，
 /// 不是造一份假规则——假规则核不到缝。
 fn 抄真规则(引擎: &真引擎, 目录: &Path) -> PathBuf {
     let 规则目录 = 目录.join("rules");
     std::fs::create_dir_all(&规则目录).expect("建规则目录");
-    for 名 in ["docs-tree.json", "tree-rules.json", "content-contract.json"] {
+    for 名 in [
+        "docs-tree.json",
+        "tree-rules.json",
+        "content-contract.json",
+        "terminology.json",
+    ] {
         let 源 = 引擎.aid.join("rules").join(名);
         assert!(
             源.is_file(),
@@ -240,6 +246,35 @@ fn 写一篇带(作品目录: &Path, aid仓: &Path, 标题: &str, 描述: &str) 
             "标题": 标题,
             "描述": 描述,
             "正文": "行锁锁的是索引记录。",
+        })
+        .to_string(),
+    ));
+    let 通道 = 写母稿通道::new(
+        模型,
+        "你是老兵".into(),
+        作品目录.to_path_buf(),
+        aid仓.to_path_buf(),
+    );
+    通道.执行("写一篇讲行锁的").map_err(|错| 错.to_string())
+}
+
+/// 让平台写一篇标题、描述与正文都给定的稿子。
+///
+/// **走的是真的写母稿通道**：用词是平台在**写盘前**自己核的，
+/// 手搓一遍就核不到那条缝了。
+fn 写一篇三样(
+    作品目录: &Path,
+    aid仓: &Path,
+    标题: &str,
+    描述: &str,
+    正文: &str,
+) -> Result<String, String> {
+    let 模型 = Arc::new(假模型(
+        serde_json::json!({
+            "分类": "技术",
+            "标题": 标题,
+            "描述": 描述,
+            "正文": 正文,
         })
         .to_string(),
     ));
@@ -1455,6 +1490,136 @@ fn aid改了字段上限平台跟着改() {
     let 错 = 写一篇带(&作品目录, &假aid, &中间标题, "讲清楚行锁。")
         .expect_err("按新上限该拦住");
     assert!(错.contains("20"), "要说清新的上限：{错}");
+}
+
+/// 平台写出来的稿子合 aid 声明的词表——**平台不自己写死一份**。
+///
+/// **底是真引擎的词表**：核的是「平台与引擎对同一份用词纪律」。
+/// 平台自己抄一份，aid 改了词表，平台这边还在按旧的写——
+/// 稿子写出来了、发上去了，**没人说得清是哪儿不对**。
+#[test]
+fn 平台写出来的稿子合aid声明的词表() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    // 一、词表在真 aid 仓里。
+    let 词表路径 = 引擎.aid.join("rules").join("terminology.json");
+    assert!(
+        词表路径.is_file(),
+        "aid 仓里没有 rules/terminology.json：{}",
+        词表路径.display()
+    );
+    let 声明: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&词表路径).expect("读词表"))
+            .expect("词表是合法 JSON");
+
+    // 二、平台读出来的就是那一份声明（**同一批词**）。
+    let 词表 = 读词表(&引擎.aid).expect("读得到 aid 声明的词表");
+    for (表, 平台的) in [
+        ("banned", &词表.硬禁词),
+        ("soft", &词表.常见行话),
+        ("bad_names", &词表.不合格命名),
+        ("title_words", &词表.标题禁词),
+        ("title_words_soft", &词表.标题懒词),
+    ] {
+        let 声明那一批 = 声明[表]
+            .as_object()
+            .unwrap_or_else(|| panic!("{表} 是一张表"));
+        assert_eq!(
+            声明那一批.len(),
+            平台的.len(),
+            "{表} 的条数要与 aid 声明的一样"
+        );
+        for 词 in 声明那一批.keys() {
+            assert!(
+                平台的.iter().any(|条| &条.词 == 词),
+                "平台没读进 {表} 里的「{词}」"
+            );
+        }
+    }
+
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 作品目录 = 目录.path().to_path_buf();
+
+    // 三、标题里带营销词的稿子该被拦住（**拦在写盘之前**）。
+    let 错 = 写一篇三样(
+        &作品目录,
+        &引擎.aid,
+        "揭秘行锁的底层机制",
+        "讲清楚行锁。",
+        "行锁锁的是索引记录。",
+    )
+    .expect_err("标题带营销词该被拦住");
+    assert!(错.contains("揭秘"), "要点名是哪个词：{错}");
+    assert!(
+        !作品目录.join("docs").join("技术").exists(),
+        "带禁词的稿子不该落盘"
+    );
+
+    // 四、正文里带硬禁词的稿子该被拦住。
+    let 错 = 写一篇三样(
+        &作品目录,
+        &引擎.aid,
+        "行锁是怎么回事",
+        "讲清楚行锁。",
+        "这条管线的三个抓手。",
+    )
+    .expect_err("正文带硬禁词该被拦住");
+    assert!(错.contains("管线"), "{错}");
+
+    // 五、干干净净的稿子该放过去（**别把平台变成编辑器**）。
+    写一篇三样(
+        &作品目录,
+        &引擎.aid,
+        "行锁是怎么回事",
+        "讲清楚行锁。",
+        "行锁锁的是索引记录。",
+    )
+    .expect("干净的稿子该放过去");
+}
+
+/// aid 改了词表，平台跟着改——**不是自己写死一份**。
+#[test]
+fn aid改了词表平台跟着改() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 假aid = 抄真规则(&引擎, 目录.path());
+    let 作品 = tempfile::tempdir().expect("临时目录");
+    let 作品目录 = 作品.path().to_path_buf();
+
+    // 一、先照真词表来：干净的稿子该放过去。
+    写一篇三样(
+        &作品目录,
+        &假aid,
+        "行锁是怎么回事",
+        "讲清楚行锁。",
+        "行锁锁的是索引记录。",
+    )
+    .expect("按真词表该放过去");
+
+    // 二、aid 把「行锁」加进硬禁词，平台就该按新词表拦。
+    改规则(
+        &假aid,
+        "terminology.json",
+        "\"抓手\":",
+        "\"行锁\": \"换个说法\",\n    \"抓手\":",
+    );
+    let 改后 = 读词表(&假aid).expect("读词表");
+    assert!(
+        改后.硬禁词.iter().any(|条| 条.词 == "行锁"),
+        "词表要跟着 aid 改"
+    );
+    let 错 = 写一篇三样(
+        &作品目录,
+        &假aid,
+        "行锁是怎么回事",
+        "讲清楚行锁。",
+        "行锁锁的是索引记录。",
+    )
+    .expect_err("按新词表该拦住");
+    assert!(错.contains("行锁"), "要说清是哪个词：{错}");
 }
 
 /// 期目录的产物名照 aiv 声明的来——**平台不自己写死那五个名字**。

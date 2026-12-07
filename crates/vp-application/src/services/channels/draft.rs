@@ -41,6 +41,7 @@ use crate::services::content_contract::{字段上限, 读上限};
 use crate::services::creation::skeleton_writer::剥围栏;
 use crate::services::docs_tree::{母稿树形状, 读形状};
 use crate::services::layout::母稿树路径;
+use crate::services::terminology::{词表, 读词表};
 use crate::services::tree_rules::{字段路径, 核对两份规则, 读判据, 闸门判据};
 
 /// 写母稿用的模型标识。
@@ -130,11 +131,22 @@ impl 执行通道 for 写母稿通道 {
             name: "写母稿".into(),
             reason: 错,
         })?;
+        // **再读词表**：标题与正文里的用词，是 aid 声明的术语纪律。
+        // 词表不知道，平台就按自己那份写——稿子写出来了、发上去了，
+        // **没人说得清是哪儿不对**：aid 那边只是「内容不合格」。
+        let 词表 = 读词表(&self.aid仓).map_err(|错| 通道错误::Failed {
+            name: "写母稿".into(),
+            reason: 错,
+        })?;
 
         let 请求 = GenerationRequest {
             provider_id: self.模型.provider_id().to_string(),
             model_id: 模型标识.to_string(),
-            system_prompt: format!("{}\n\n{}", self.人格提示, 母稿格式提示(&形状, &上限)),
+            system_prompt: format!(
+                "{}\n\n{}",
+                self.人格提示,
+                母稿格式提示(&形状, &上限, &词表)
+            ),
             // **用户的原话进 user_prompt，一字不改**：
             // 改写用户的话是人格层的事，不是通道的事。
             user_prompt: 输入.to_string(),
@@ -178,6 +190,10 @@ impl 执行通道 for 写母稿通道 {
         // **文章要哪些字段**：aid 的判据。缺了当场停——
         // 稿子写出来，页面上少一句话，没人说得清是怎么少的。
         核文章字段(&判据, &描述)?;
+        // **用词也要核**：标题、分类名与正文里的词，是 aid 的术语纪律。
+        // 写了带禁词的稿子——稿子编译得出来、发得出去，
+        // 可它一进文章就是「标题党」。**当场停**，人还能改。
+        核用词(&词表, &分类, &标题, &描述, &正文)?;
 
         // **撞保留名就不写**：撞上的稿子 aid 编不出内容单元——
         // 稿子还在，页面上没有。用户只会去怀疑编译器。
@@ -369,6 +385,42 @@ fn 核文章字段(判据: &闸门判据, 描述: &str) -> Result<(), 通道错�
     Ok(())
 }
 
+/// 按 aid 的术语词表核一遍用词。
+///
+/// **核的是写出去的四个字段**：分类名、标题、描述、正文。
+/// 分类名与标题是**名字**（aid 那边也拿它们当名字核），
+/// 描述与正文是**正文**。
+///
+/// **软词不拦**：常见行话与标题懒词只进提示词。
+/// 拿它们当硬错，平台就成了编辑器——人得自己决定改不改。
+///
+/// **报错要点名是哪个词**：只说「用词不合格」，
+/// 人得自己回去找那句是哪儿写的。
+fn 核用词(
+    词表: &词表,
+    分类: &str,
+    标题: &str,
+    描述: &str,
+    正文: &str,
+) -> Result<(), 通道错误> {
+    let mut 违规 = Vec::new();
+    违规.extend(词表.核命名(分类));
+    违规.extend(词表.核标题(标题));
+    违规.extend(词表.核正文(描述));
+    违规.extend(词表.核正文(正文));
+    if 违规.is_empty() {
+        return Ok(());
+    }
+    let 说明: Vec<String> = 违规.iter().map(|条| 条.说明()).collect();
+    Err(通道错误::Failed {
+        name: "写母稿".into(),
+        reason: format!(
+            "用词不合 aid 的术语纪律：{}（重写一篇）",
+            说明.join("；")
+        ),
+    })
+}
+
 /// YAML 的单引号标量：里面的单引号要写成两个。
 ///
 /// **不转义会怎样**：标题里有一个 `'`，YAML 就读不出那个字段，
@@ -489,12 +541,17 @@ fn 校验名字(名字: &str, 字段: &str, 上限: usize) -> Result<(), 通道�
 /// **长度上限也按规则文件现算**：aid 改了上限，
 /// 平台这边还在叫模型按旧上限写——模型照着旧上限写出来的稿子，
 /// 闸门报的是「内容不合格」。
-fn 母稿格式提示(形状: &母稿树形状, 上限: &字段上限) -> String {
+///
+/// **用词也是按规则文件现算**：aid 的术语词表说哪些词不许用，
+/// 平台这边就把那些词列给模型看。**先说给模型听**，
+/// 比写完了再报错省一趟。
+fn 母稿格式提示(形状: &母稿树形状, 上限: &字段上限, 词表: &词表) -> String {
     format!(
         "{母稿格式底稿}\n\n不许用的名字（撞上了那一篇编不出内容单元）：{}\n\n\
-         分类与标题都不许超过 {} 个字。",
+         分类与标题都不许超过 {} 个字。\n\n{}",
         禁用的名字(形状),
-        上限.标题上限
+        上限.标题上限,
+        词表.提示()
     )
 }
 
@@ -535,6 +592,7 @@ mod tests {
     use crate::services::content_contract::测试件::{写上限, 上限表};
     use crate::services::creation::test_support::{假模型, 草稿json};
     use crate::services::docs_tree::测试件::写规则;
+    use crate::services::terminology::测试件::{写词表, 词表文本};
     use crate::services::tree_rules::测试件::{写判据, 造aid仓};
 
     /// 一套现场：作品目录与「aid 仓」（母稿树的形状规则在它那儿）。
@@ -546,6 +604,8 @@ mod tests {
         let aid = 造aid仓(引擎.path());
         // **上限表也在那儿**：写母稿通道要读它（aid 的内容契约）。
         写上限(&aid, 上限表);
+        // **词表也在那儿**：写母稿通道要读它（aid 的术语纪律）。
+        写词表(&aid, 词表文本);
         (作品, 引擎, aid)
     }
 
@@ -728,6 +788,137 @@ mod tests {
         );
         let 错 = 通道.执行("   ").expect_err("空输入不行");
         assert!(错.to_string().contains("请求不合法"), "{err}", err = 错);
+    }
+
+    /// 记下系统提示的假模型。
+    ///
+    /// **为什么要记**：提示词里的词表是**读来的**——
+    /// 平台自己写死一份，叫模型避让的就是旧的词。
+    #[derive(Debug)]
+    struct 记提示的模型 {
+        回话: String,
+        提示: std::sync::Mutex<Option<String>>,
+    }
+
+    impl vp_provider::adapter::ModelAdapter for 记提示的模型 {
+        fn provider_id(&self) -> &str {
+            "fake"
+        }
+        fn models(&self) -> Vec<vp_provider::adapter::ModelDescriptor> {
+            Vec::new()
+        }
+        fn supports(&self, _modality: Modality) -> bool {
+            true
+        }
+        fn generate(
+            &self,
+            请求: &vp_provider::adapter::GenerationRequest,
+        ) -> Result<vp_provider::adapter::GenerationResponse, vp_provider::adapter::ProviderError> {
+            *self.提示.lock().unwrap() = Some(请求.system_prompt.clone());
+            Ok(vp_provider::adapter::GenerationResponse {
+                content: self.回话.clone(),
+                model_version: None,
+                usage: None,
+            })
+        }
+    }
+
+    #[test]
+    fn 提示里要带上读来的词表() {
+        // **先说给模型听**：叫模型按旧的词表避让，
+        // 与平台按旧的词表核，是同一个漂移源。
+        let (目录, _引擎, aid) = 现场();
+        let 模型 = Arc::new(记提示的模型 {
+            回话: 草稿json(),
+            提示: std::sync::Mutex::new(None),
+        });
+        let 通道 = 写母稿通道::new(模型.clone(), "你是老兵".into(), 目录.path().to_path_buf(), aid);
+        通道.执行("写一篇讲行锁的").expect("执行");
+        let 提示 = 模型.提示.lock().unwrap().clone().expect("记下提示");
+        assert!(提示.contains("揭秘"), "标题禁词要进提示：{提示}");
+        assert!(提示.contains("管线"), "硬禁词要进提示：{提示}");
+        assert!(提示.contains("沉淀"), "软词也要提醒：{提示}");
+    }
+
+    #[test]
+    fn 标题里有禁词要拦住并点名() {
+        // **当场停**：写了带禁词的稿子——它编得出、发得出去，
+        // 可它一进文章就是「标题党」。
+        let (目录, _引擎, aid) = 现场();
+        let 回话 = serde_json::json!({
+            "分类": "技术",
+            "标题": "揭秘行锁的底层机制",
+            "描述": "讲清楚行锁到底锁的是什么。",
+            "正文": "行锁锁的是索引记录。"
+        })
+        .to_string();
+        let 模型 = Arc::new(假模型(回话));
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
+        let 错 = 通道.执行("写一篇讲行锁的").expect_err("标题有禁词");
+        let 文案 = 错.to_string();
+        assert!(文案.contains("揭秘"), "要点名是哪个词：{文案}");
+        assert!(文案.contains("直接说这一节讲什么"), "要把怎么改带出来：{文案}");
+        // **不许落盘**：带禁词的稿子写出去就是一篇标题党的稿子。
+        assert!(
+            !目录.path().join("docs").join("技术").exists(),
+            "带禁词的稿子不该落盘"
+        );
+    }
+
+    #[test]
+    fn 正文里有禁词要拦住并点名() {
+        let (目录, _引擎, aid) = 现场();
+        let 回话 = serde_json::json!({
+            "分类": "技术",
+            "标题": "行锁是怎么回事",
+            "描述": "讲清楚行锁到底锁的是什么。",
+            "正文": "这条管线的三个抓手。"
+        })
+        .to_string();
+        let 模型 = Arc::new(假模型(回话));
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
+        let 错 = 通道.执行("写一篇讲行锁的").expect_err("正文有禁词");
+        let 文案 = 错.to_string();
+        assert!(文案.contains("管线"), "要点名是哪个词：{文案}");
+        assert!(!目录.path().join("docs").join("技术").exists(), "不该落盘");
+    }
+
+    #[test]
+    fn 词表不在要报错() {
+        // **词表不知道就别写**：按自己那份词表写出来的东西，
+        // aid 那边认不出来——报的是「内容不合格」，用户会去改稿子。
+        let 目录 = tempfile::tempdir().unwrap();
+        let 引擎 = tempfile::tempdir().unwrap();
+        let aid = 造aid仓(引擎.path());
+        // 只有形状、判据与上限表，没有词表。
+        写上限(&aid, 上限表);
+        let 模型 = Arc::new(假模型(草稿json()));
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
+        let 错 = 通道.执行("写一篇").expect_err("词表不在");
+        let 文案 = 错.to_string();
+        assert!(文案.contains("读不到"), "{文案}");
+        assert!(文案.contains("terminology.json"), "要说清是哪个文件：{文案}");
+    }
+
+    #[test]
+    fn 改了词表平台跟着改() {
+        // **aid 改了词表，平台这边要跟着改**：
+        // 平台自己写死一份，就是又造一个漂移源。
+        let (目录, _引擎, aid) = 现场();
+        let 改过的 = 词表文本.replace(r#""揭秘": "直接说这一节讲什么""#, r#""行锁": "换个说法""#);
+        assert_ne!(改过的, 词表文本, "词表里没改到 揭秘");
+        写词表(&aid, &改过的);
+        let 回话 = serde_json::json!({
+            "分类": "技术",
+            "标题": "行锁是怎么回事",
+            "描述": "讲清楚行锁到底锁的是什么。",
+            "正文": "行锁锁的是索引记录。"
+        })
+        .to_string();
+        let 模型 = Arc::new(假模型(回话));
+        let 通道 = 写母稿通道::new(模型, "你是老兵".into(), 目录.path().to_path_buf(), aid);
+        let 错 = 通道.执行("写一篇讲行锁的").expect_err("按新词表该拦住");
+        assert!(错.to_string().contains("行锁"), "{err}", err = 错);
     }
 
     #[test]
