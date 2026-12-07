@@ -18,3 +18,9 @@ apps/desktop/src-tauri/gen/schemas/
 # 隔离的 git worktree（git worktree add .worktrees/<分支>）。
 # 不入库，免得 worktree 的检出内容被当成仓库内容。
 .worktrees/
+
+# 引擎仓的本地 checkout（aim / aid / aiv）。
+# 多仓库协同：三个引擎仓各自提交各自的代码，本仓只按文件与 CLI 的接缝用它们
+# （见 docs/kernel.md §1.5、§2.12），不入库它们的源码——入了就成了本仓的副本，
+# 引擎一改本仓就跟着旧。
+3rd/

@@ -237,7 +237,7 @@ PersonaContract
     └── ModalityPreferences
 ```
 
-**关于版本元数据：** `Version`、`CreatedAt`、`PublishedAt`、`ChangeDescription` **不属于第五类资产**，由 `persona_releases` 承载（见 §6.1 A 组）。
+**关于版本元数据：** `Version`、`CreatedAt`、`PublishedAt` **不属于第五类资产**，由 `persona_releases` 与 `persona_release_items` 承载（见 §6.1 A 组）。`ChangeDescription` **目前没有落处**：发布版本结构里没有变更说明字段（`crates/vp-domain/src/persona/release.rs` 的 `PersonaRelease`），实现侧的欠债记在 `docs/ui-debt.md` 的 UI-C04。
 
 **四类资产独立版本化：** 每类资产有自己的版本号序列，互不牵连——改了语气只升语气那一版，身份的版本号不动。发布版本因此引用的是**逐类的版本号**，不是四类共用一个全局版本号。内容没变的类别沿用它现在的版本号：版本号是给人看的，凭空多出来的版本号是噪声。
 
@@ -866,17 +866,22 @@ Task ID、Task Type、输入参数、Persona Execution Context、当前步骤、
 切块
    |
    v
-元数据提取
+元数据与条目
+   |
+   v
+知识入库（候选态）
+   |
+   v
+核验（逐层，见 §2.7.4）
    |
    v
 索引构建
    |
    v
-知识入库
-   |
-   v
 检索和引用
 ```
+
+**顺序是「先入库、再核验、最后建索引」**：条目以候选态落库（`crates/vp-domain/src/knowledge/item.rs` 的 `KnowledgeItem::new`），逐层核验跑完才改判，改判之后才重建全文索引（`crates/vp-knowledge-runtime/src/runtime.rs` 的 `import_inner`）——所以索引里不会有没过核验的内容。文件解析与内容提取在应用层做（`crates/vp-application/src/services/knowledge.rs` 的 `import_document`），运行时从文本清洗开始接。
 
 ### 2.7.2 知识数据要求
 

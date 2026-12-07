@@ -288,6 +288,106 @@ class 替换字符检查(守卫夹具):
         报告, 输出 = self.跑检查("check_source_encoding")
         self.assertEqual([], 报告.failures)
 
+    def test_引擎仓里的替换字符放行(self) -> None:
+        """`3rd/` 是引擎仓的 checkout，不是本仓源码。
+
+        别人的仓里有坏字符，本仓的守卫不该替它变红——
+        红了只会让人去本仓源码里找一段并不存在的乱码。
+        """
+        self.造仓库({"3rd/aiv/x.py": f"坏 = '{chr(0xFFFD)}'\n"})
+        报告, 输出 = self.跑检查("check_source_encoding")
+        self.assertEqual([], 报告.failures, f"引擎仓里的替换字符不该让本仓变红：{输出}")
+
+
+class kernel与运行时对齐(守卫夹具):
+    """第 112 组判据：kernel.md 的两处说法得跟运行时对得上。
+
+    两处都是「规范写了、实现没有」：变更说明字段不存在；知识入库的顺序
+    规范写成「索引构建 → 知识入库」且没有核验，实现却是「入库 → 核验 → 建索引」。
+    """
+
+    规范 = (
+        "**关于版本元数据：** `Version`、`CreatedAt`、`PublishedAt` **不属于第五类资产**，"
+        "由 `persona_releases` 与 `persona_release_items` 承载（见 §6.1 A 组）。"
+        "`ChangeDescription` **目前没有落处**。\n\n"
+        "**四类资产独立版本化：** 每类资产有自己的版本号序列。\n\n"
+        "### 2.7.1 知识处理流程\n\n"
+        "知识入库（候选态）\n   |\n   v\n核验（逐层）\n   |\n   v\n索引构建\n\n"
+        "### 2.7.2 知识数据要求\n"
+    )
+    发布版本 = "pub struct PersonaRelease {\n    pub release_id: String,\n}\n"
+    运行时 = (
+        "        self.repo.save_item(&item)?;\n"
+        "        item.transition_to(KnowledgeLifecycle::Validating)?;\n"
+        "        self.search.rebuild_index(&request.person_id)?;\n"
+    )
+
+    def 造这一组(
+        self,
+        规范: str | None = None,
+        发布版本: str | None = None,
+        运行时: str | None = None,
+    ) -> None:
+        self.造仓库(
+            {
+                "docs/kernel.md": self.规范 if 规范 is None else 规范,
+                "crates/vp-domain/src/persona/release.rs": (
+                    self.发布版本 if 发布版本 is None else 发布版本
+                ),
+                "crates/vp-knowledge-runtime/src/runtime.rs": (
+                    self.运行时 if 运行时 is None else 运行时
+                ),
+            }
+        )
+
+    def test_两边对得上时放行(self) -> None:
+        self.造这一组()
+        报告, 输出 = self.跑检查("check_kernel_runtime_alignment_contract")
+        self.assertEqual([], 报告.failures, f"规范与实现一致时不该报红：{输出}")
+
+    def test_规范说变更说明由persona_releases承载会红(self) -> None:
+        """实现里没有这个字段，规范不能再说它由那张表承载。"""
+        self.造这一组(
+            规范=self.规范.replace(
+                "`ChangeDescription` **目前没有落处**",
+                "`ChangeDescription` **不属于第五类资产**，由 `persona_releases` 承载",
+            )
+        )
+        报告, _ = self.跑检查("check_kernel_runtime_alignment_contract")
+        self.assertIn("规范: 不再声称变更说明由 persona_releases 承载", 报告.failures)
+
+    def test_字段真加上了规范没跟会红(self) -> None:
+        """字段实现了，规范就得改回去写明它由谁承载。"""
+        self.造这一组(
+            发布版本="pub struct PersonaRelease {\n    pub release_id: String,\n    pub change_description: Option<String>,\n}\n"
+        )
+        报告, _ = self.跑检查("check_kernel_runtime_alignment_contract")
+        self.assertIn(
+            "规范: 字段已实现，kernel.md 要写明它由 persona_releases 承载",
+            报告.failures,
+        )
+
+    def test_规范把入库顺序写反会红(self) -> None:
+        self.造这一组(
+            规范=self.规范.replace(
+                "知识入库（候选态）\n   |\n   v\n核验（逐层）\n   |\n   v\n索引构建",
+                "索引构建\n   |\n   v\n核验（逐层）\n   |\n   v\n知识入库",
+            )
+        )
+        报告, _ = self.跑检查("check_kernel_runtime_alignment_contract")
+        self.assertIn("规范: §2.7.1 的顺序是入库 → 核验 → 建索引", 报告.failures)
+
+    def test_代码把索引建在核验之前会红(self) -> None:
+        self.造这一组(
+            运行时=(
+                "        self.search.rebuild_index(&request.person_id)?;\n"
+                "        self.repo.save_item(&item)?;\n"
+                "        item.transition_to(KnowledgeLifecycle::Validating)?;\n"
+            )
+        )
+        报告, _ = self.跑检查("check_kernel_runtime_alignment_contract")
+        self.assertIn("代码: 导入是候选态入库 → 核验 → 建索引", 报告.failures)
+
 
 class 截块辅助(守卫夹具):
     """守卫的两个截块辅助函数。

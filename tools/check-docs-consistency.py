@@ -1109,7 +1109,9 @@ def check_source_encoding(root: Path, rep: Report) -> None:
     """
     print("\n[22] 源码编码（前端与脚本不能有替换字符）")
     后缀 = (".ts", ".tsx", ".py", ".json", ".css")
-    跳过目录 = {"node_modules", "target", "dist", ".git", "__pycache__"}
+    # `3rd/` 是引擎仓（aim / aid / aiv）的本地 checkout，不是本仓源码：
+    # 别人的仓里有替换字符，不该让本仓的守卫变红——真要查，去引擎仓自己查。
+    跳过目录 = {"node_modules", "target", "dist", ".git", "__pycache__", "3rd"}
 
     坏: list[str] = []
     for 目录, 子目录, 文件 in os.walk(root):
@@ -4544,6 +4546,7 @@ def main() -> int:
         check_single_roadmap_contract(files, rep)
         check_no_milestone_ledger_contract(files, rep)
         check_cross_reference_budget_contract(root, files, rep)
+        check_kernel_runtime_alignment_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -11423,6 +11426,81 @@ def check_cross_reference_budget_contract(root: Path, files: dict[str, str], rep
             f"文档: {相对} 的跨文档章节引用不超过 {顶} 处",
             f"实际 {次数} 处——多出来的都是要读者跳过去的地方",
         )
+
+
+def check_kernel_runtime_alignment_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """kernel.md 有两处曾经与实现对不上，这里把它们钉住。
+
+    依据 `docs/kernel.md` §2.1.1（版本元数据）与 §2.7.1（知识处理流程）。
+
+    盯两件事：
+
+    - **变更说明有没有落处**：规范曾说 `ChangeDescription` 由 `persona_releases`
+      承载，实现里 `PersonaRelease` 一直没有这个字段——照着规范写代码的人会
+      去找一个不存在的列。字段哪天真加上了，这条会红，逼着把规范改回去。
+    - **知识入库的顺序**：实现是「候选态入库 → 核验 → 建索引」，规范却写成
+      「索引构建 → 知识入库」且没有核验。顺序反了，读的人会以为索引里可能
+      留着没过核验的内容。
+    """
+    print("\n[112] kernel.md 与运行时对得上（变更说明、入库顺序）")
+    kernel = files.get(KERNEL, "")
+
+    版本元数据 = section_body(kernel, "**关于版本元数据：**", "**四类资产独立版本化：**")
+    rep.check(bool(版本元数据), "规范: docs/kernel.md 有「关于版本元数据」一段")
+
+    发布版本 = root / "crates" / "vp-domain" / "src" / "persona" / "release.rs"
+    有变更说明字段 = False
+    if 发布版本.exists():
+        内容 = 发布版本.read_text(encoding="utf-8")
+        匹配 = re.search(r"pub struct PersonaRelease \{(.*?)\n\}", 内容, re.S)
+        rep.check(bool(匹配), "代码: 找得到 PersonaRelease 结构")
+        有变更说明字段 = bool(匹配) and "change_description" in 匹配.group(1)
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/persona/release.rs")
+
+    if 有变更说明字段:
+        rep.check(
+            "`ChangeDescription` **不属于第五类资产**，由 `persona_releases` 承载" in 版本元数据,
+            "规范: 字段已实现，kernel.md 要写明它由 persona_releases 承载",
+        )
+    else:
+        rep.check(
+            "ChangeDescription" in 版本元数据 and "没有落处" in 版本元数据,
+            "规范: kernel.md 写明变更说明目前没有落处",
+            "实现里没有这个字段，规范不能再说它由 persona_releases 承载",
+        )
+        rep.check(
+            "`ChangeDescription` **不属于第五类资产**" not in 版本元数据,
+            "规范: 不再声称变更说明由 persona_releases 承载",
+        )
+
+    流程 = section_body(kernel, "### 2.7.1 知识处理流程", "### 2.7.2")
+    入库 = 流程.find("知识入库")
+    核验 = 流程.find("核验")
+    索引 = 流程.find("索引构建")
+    rep.check(
+        入库 != -1 and 核验 != -1 and 索引 != -1,
+        "规范: §2.7.1 的流程里有入库、核验、建索引三步",
+    )
+    rep.check(
+        0 <= 入库 < 核验 < 索引,
+        "规范: §2.7.1 的顺序是入库 → 核验 → 建索引",
+        f"实际位置 {入库}/{核验}/{索引}——顺序反了，索引里就可能留着没核验的内容",
+    )
+
+    运行时 = root / "crates" / "vp-knowledge-runtime" / "src" / "runtime.rs"
+    if 运行时.exists():
+        内容 = 运行时.read_text(encoding="utf-8")
+        码入库 = 内容.find("self.repo.save_item(&item)?;")
+        码核验 = 内容.find("item.transition_to(KnowledgeLifecycle::Validating)?;")
+        码索引 = 内容.find("self.search.rebuild_index(&request.person_id)?;")
+        rep.check(
+            0 <= 码入库 < 码核验 < 码索引,
+            "代码: 导入是候选态入库 → 核验 → 建索引",
+            f"实际位置 {码入库}/{码核验}/{码索引}——规范写的是这个顺序，代码也得是",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-knowledge-runtime/src/runtime.rs")
 
 
 
