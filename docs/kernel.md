@@ -2758,7 +2758,7 @@ Human Approval      按变更等级执行（见 §2.1.2）
 
 ## 13.1 P0：领域模型与骨架
 
-实现：Persona Contract（四资产）、Persona Release、Knowledge Item、Memory Item、Task、Task Context Snapshot；Cargo workspace（12 crate）、SQLite schema（31 表）与 migration、本地数据目录、Tauri 窗口与 8 页路由骨架。
+实现：Persona Contract（四资产）、Persona Release、Knowledge Item、Memory Item、Task、Task Context Snapshot；Cargo workspace（crate 清单见 §8）、SQLite schema（表清单见 §6.1）与 migration、本地数据目录、Tauri 窗口与 8 页路由骨架。
 
 验收：能够完整定义一个数字人，并保存其人格版本和任务执行上下文；能安装、启动、退出，重启后数据仍在。
 

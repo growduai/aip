@@ -100,7 +100,7 @@ push / PR → main
 > 得由守卫的第 85 组判据盯住文件在不在、用例数够不够、关键用例还在不在。
 
 **还有一半**：第 85 组查的是「测试在不在」，**没人查「有没有人跑它」**。
-把 CI 里那条 `unittest discover` 删掉，测试文件照样在、照样有 99 条用例，
+把 CI 里那条 `unittest discover` 删掉，测试文件照样在、照样有那几百条用例，
 第 85 组照样绿——而一条用例都不会执行。这是假绿灯的另一张脸。
 所以有第 86 组判据：它查 CI 的 docs job 里跑着
 「`unittest discover ... | tee guard-tests.log`」、查 `guard-tests.log` 在上传清单里、

@@ -231,11 +231,12 @@ cl.exe   : E:\dev_tool\software\vs_buildtools\VC\Tools\MSVC\14.44.35207\bin\Host
 > 一旦乱码里出现引号或括号就会被当成语法错误，整个脚本直接跑不起来。
 > 脚本内容**只用 ASCII**，或者存成带 BOM 的 UTF-8。
 
-### 2.7 本机实测环境（2026-11-28）
+### 2.7 一套跑通过的环境组合
 
-下面这套环境在本机完整跑通了编译、测试与桌面端启动：
+下面这套组合完整跑通过编译、测试与桌面端启动。版本号会随上游更新，
+对不上时以各自官网为准——**要盯的是组合，不是这几个具体版本**。
 
-| 组件 | 实测版本 | 位置 |
+| 组件 | 版本 | 位置 |
 |---|---|---|
 | Rust | 1.100.1（stable，minimal profile） | `E:\dev_tool\software\cargo`（CARGO_HOME）<br>`E:\dev_tool\software\rustup`（RUSTUP_HOME） |
 | MSVC Build Tools | 14.44.35207 | `E:\dev_tool\software\vs_buildtools` |
@@ -258,8 +259,8 @@ npm run desktop:dev
 
 这条命令会：
 
-1. 编译 Rust 桌面壳（**第一次很慢**：本机实测 `cargo build --workspace`
-   用了 **20 分 49 秒**；之后走增量，几秒到几十秒），
+1. 编译 Rust 桌面壳（**第一次很慢**：全量编译本机量级在二十分钟上下；
+   之后走增量，几秒到几十秒），
 2. 自动执行 `npm run dev` 起 Vite（端口 5173，`strictPort: true`），
 3. 弹出桌面窗口，标题「v-people」，尺寸 1280×860。
 
@@ -620,7 +621,13 @@ npx vitest run src/pages/persona/PersonaPage.test.tsx -t "保存草稿"
 npx vitest run --coverage
 ```
 
-当前基线：**21 个测试文件 / 194 个用例全绿**，跑一次约 3 分钟。
+用例数以 `npm run test` 的实际输出为准——**数量随上游增长而变，别写死在这里**。
+全量跑一次约几分钟。
+
+> **全量并行跑偶发超时**：`SettingsPage.test.tsx` 的「新增供应方时把配置存下去」
+> 曾在全量并行时因耗时超过 5 秒触发超时而失败一次；单独重跑该文件与再次
+> 全量重跑都通过。**这是并行下的资源争抢，不是断言不符**——
+> 真失败会是毫秒级的断言不符，不是整秒超时。
 
 ### 5.3 类型检查
 
@@ -698,20 +705,11 @@ cargo test -p vp-domain -- --nocapture
 cargo clippy --workspace --all-targets
 ```
 
-仓库里 Rust 测试函数上千个（应用层 `crates/vp-application/tests` 占 117 个）。
+仓库里 Rust 测试函数上千个，应用层的集成测试（`crates/vp-application/tests/`）
+最厚。
 
-**实测结果（2026-11-28，Windows / rustc 1.100.1 / MSVC 14.44.35207）**：
-
-```text
-测试二进制：104 个
-通过：1045    失败：0    忽略：0
-```
-
-全部通过，退出码 0。编译期只有 2 条 `unused dependency` 警告
-（`vp-domain` 的 `uuid` 与 `vp-common` 未使用），不影响构建。
-
-> 测试数量会随上游功能增长而变，这里记的是 2026-11-28 同步上游后的实测值。
-> **别把数字写死在别处**——以 `cargo test --workspace` 的实际输出为准。
+> 测试数量会随上游功能增长而变，**别把数字写死在别处**——
+> 以 `cargo test --workspace` 的实际输出为准。
 
 > **Windows 注意事项**：跑 `cargo test` 时如果子进程输出中文，父进程按
 > 系统 locale（GBK）解码、子进程按 UTF-8 输出，会触发
@@ -883,7 +881,7 @@ Get-ChildItem "$env:APPDATA\cn.growduai.vpeople\dataackups"
 `diagnostics::list_logs`。
 
 **日志会轮转。** 单个日志文件超过 5MB 就轮转成带序号的旧文件
-（`vpeople-2026-11-28-1.log`），只保留最新的 30 份，更旧的删掉——
+（`vpeople-YYYY-MM-DD-1.log`），只保留最新的 30 份，更旧的删掉——
 日志是本机的东西，但也不能无限长，磁盘满了谁都别想用。
 
 ### 7.5 重置实例
@@ -922,7 +920,7 @@ cd ../..
 cargo test --workspace
 cargo clippy --workspace --all-targets
 
-# 4. 文档契约守卫（项数随上游增长，见 §12.3）
+# 4. 文档契约守卫（项数随上游增长，以运行输出为准）
 python tools/check-docs-consistency.py --cross
 ```
 
@@ -930,11 +928,9 @@ python tools/check-docs-consistency.py --cross
 它会检查表清单是否逐名对齐、章节引用是否指向真实章节、界面契约是否齐全。
 **改文档不改实现会被它挡下来，改实现不改文档也会。**
 
-> 仓库目前**没有配置 CI**（没有 `.github` 目录），所以上面这些检查只能
-> 靠本地跑。这一千多个 Rust 测试与上百项文档守卫目前是**无人看守**的状态。
->
-> 2026-11-28 本机实测：上述四项全部通过（前端 200 测试全绿、
-> Rust 1045 全绿、文档守卫 113 项全绿）。但**只有一台机器在守**，仍是缺口。
+> 上面这四道**每次推送都会在 CI 上跑一遍**（`.github/workflows/ci.yml`），
+> 流水线上的判据与本地一致。本地跑是为了改完立刻知道结果，不必等流水线。
+> CI 跑哪几道、结果记在哪，见 `docs/ci.md`。
 
 ---
 
@@ -1057,10 +1053,10 @@ P6 的完整交付清单（安装包签名、备份恢复、升级机制、日�
 用户文档）见 `docs/kernel.md` §13.7 与
 `docs/v-people-single-machine-architecture-v1.2.md` §12。
 
-> **Windows 桌面安装包还没产出**：本轮的目标平台是 Windows 与 Linux
-> （macOS 不在范围，见 `docs/v-people-single-machine-architecture-v1.2.md` §12）。
-> Linux 的 `.deb` 流水线每次都打（§3.3），Windows 的 NSIS 包还没打过。
-> V1.0 其余 16 项已逐项核验，方式与证据见 §12.8 与 README 的「V1.0 交付清单验收」。
+> **两个平台的安装包流水线都在跑**：Linux 打 `.deb`、Windows 打 NSIS（§3.3）。
+> 两个包都**不签名也能装**——签名的证书放不进仓库，签名因此单列为欠账项，
+> 不与「打出安装包」混在一处。交付清单逐项的验收方式与证据见
+> README 的「V1.0 交付清单验收」。
 
 ---
 
@@ -1088,72 +1084,28 @@ cargo clippy --workspace --all-targets    # 静态检查
 cargo build                        # 编译
 
 # ---------- 文档 ----------
-python tools/check-docs-consistency.py --cross   # 契约守卫（项数随上游增长，见 §12.3）
+python tools/check-docs-consistency.py --cross   # 契约守卫（项数随上游增长，以运行输出为准）
 ```
 
 ---
 
-## 12. 验证记录（2026-11-28）
+## 12. 跑起来长什么样
 
-本节是**本机实际跑过一遍**的记录，不是设想。每一条都有命令与输出。
+这一节是**跑起来之后该看到什么**的对照：截图 + 该盯的点。
+判断「有没有跑对」看这里，而不是看某一轮的运行记录。
 
-### 12.1 环境
-
-| 组件 | 实测版本 |
-|---|---|
-| Rust | 1.100.1（stable，minimal profile） |
-| MSVC Build Tools | 14.44.35207 |
-| Windows SDK | 10.0.26100.0 |
-| Node.js / npm | 22.14.0 / 9.1.3 |
-| 平台 | Windows 10 19045 x64 |
-
-全部装在 `E:\dev_tool\software`（SDK 除外，它固定装到系统盘，见 §2.3.2）。
-
-### 12.2 编译
-
-```text
-$ cargo build --workspace
-   Finished `dev` profile [unoptimized + debuginfo] target(s) in 20m 49s
-=== cargo build exit: 0 ===
-```
-
-整个 workspace（含 Tauri 桌面壳）编译通过，退出码 0。
-只有 3 条 `unused dependency` 警告。
-
-### 12.3 测试
-
-同步上游之后重跑了一遍（上游新增了执行上下文功能，测试数随之增长）：
-
-| 检查 | 结果 |
-|---|---|
-| `cargo test --workspace` | **1045 passed / 0 failed / 0 ignored**（104 个测试二进制，2 条 unused dependency 警告） |
-| `npm run test`（vitest） | **21 文件 / 200 测试全通过** |
-| `npm run typecheck` | 通过（`tsc --noEmit` 无输出） |
-| `python tools/check-docs-consistency.py --cross` | **113 项检查全部通过** |
-
-> **前端测试偶发超时**：全量并行跑时，`SettingsPage.test.tsx` 的
-> 「新增供应方时把配置存下去」曾因耗时 5043ms 触发超时而失败一次；
-> 单独重跑该文件（14 项）与再次全量重跑都通过。**这是并行下的资源
-> 争抢，不是断言不符**——真失败会是毫秒级的断言不符，不是整秒超时。
->
-> **守卫项数会随上游增长**：它由 `tools/check-docs-consistency.py` 的
-> 检查清单决定，上游每加一条契约就多一项（103 → 113）。别把项数写死
-> 在文档里。
-
-### 12.4 桌面端启动
-
-按 §3 执行 `npm run desktop:dev`，桌面窗口正常弹出：
+### 12.1 首页
 
 ![桌面端首页：顶栏显示「运行中」](images/desktop-home.png)
 
-关键观察点：
+盯三点：
 
 - 顶栏实例状态是 **「运行中」**，而不是浏览器预览模式下的「未连接」
   —— 说明 `get_instance_info` 命令真的被后端应答了；
 - 「备份」「帮助」两个按钮都能点：「备份」建备份，「帮助」打开用户手册；
 - 左侧八项导航齐全，与 `docs/ui.md` §2.2 一致。
 
-人格页（后端有真实数据时）：
+### 12.2 人格页
 
 ![人格页：四个资产页签与 L0 标记，无「读取人格失败」报错](images/desktop-persona.png)
 
@@ -1162,127 +1114,45 @@ $ cargo build --workspace
 而在桌面端里**没有这句报错**，四类资产页签、L0 禁止自动修改标记、
 发布/回滚/保存草稿按钮全部正常渲染。
 
-设置页（后端读出的真实路径）：
+### 12.3 设置页
 
 ![设置页：数据管理区显示实例、数据库、资产等六个真实路径](images/desktop-settings.png)
 
-路径与 §7.1 描述完全一致。
+路径与 §7.1 描述完全一致——设置页显示的是后端读出来的真实路径，
+不是占位文案。
 
-### 12.5 实例自动初始化
+### 12.4 新实例里有什么
 
 首次启动后，实例目录被自动创建并完成迁移：
 
 ```text
-C:\Users\growd\AppData\Roaming\cn.growduai.vpeople\
+%APPDATA%\cn.growduai.vpeople\
   data\
-    vpeople.sqlite      360 KB
+    vpeople.sqlite      库文件
     instance.lock       0 字节（实例锁，文件内容为空）
     assets\{artifacts,audio,images,imports,knowledge,video,visuals,voices}\
     backups\ logs\ models\ temp\
   config\
 ```
 
-数据库内容（用 `sqlite3` / Python `sqlite3` 读）：
+数据库里有什么（用 `sqlite3` 或 Python 的 `sqlite3` 读）：
 
-```text
-tables: 31
-schema_version: 1
-v_people: [('v-people-ffe3f942', 'v-people')]
-skills: [('knowledge-qa', '知识问答'), ('tech-article', '技术文章写作'), ('video-script', '视频脚本')]
-```
-
-新实例会自带三个内置技能（知识问答、技术文章写作、视频脚本），
-让技能链路开箱就能跑。改过的内置技能不会被下次启动覆盖回去。
-
-**36 张表**、schema 版本 1、首个数字人 `v-people-ffe3f942`
-——与 `migrations/001_initial.sql` 和 `docs/kernel.md` §6.1 的表清单一致。
-
-**首次启动会走一遍向导**（三步：这是什么 → 起名 → 完成）。向导走完后，
-数据库的 `app_meta` 里会多一条 `setup_completed`：
-
-```text
-app_meta: [('instance_id', '...'), ('person_id', 'v-people-...'),
-           ('display_name', 'v-people'), ('setup_completed', '1')]
-```
+- **表**：整套 schema，由迁移建出来，表清单见 `docs/kernel.md` §6.1；
+- **schema_version**：跟着迁移走，别写死——它由
+  `crates/vp-storage/src/sqlite/migrate.rs` 的迁移列表决定，
+  每个迁移文件对应一个版本号；
+- **内置技能**三个（知识问答、技术文章写作、视频脚本），
+  让技能链路开箱就能跑。改过的内置技能不会被下次启动覆盖回去；
+- **首个数字人**与 `app_meta` 里的 `setup_completed`——
+  首次启动会走一遍向导（三步：这是什么 → 起名 → 完成）。
 
 > **向导只出现在真正空白的实例上。** 判据是「实例里有没有内容」，不是
 > 「有没有走过向导」：已经有对话、知识、记忆或产物的实例不会再被弹一次
 > 「欢迎使用」（§7.5）。
 
-> **schema_version 会跟着迁移走，别写死。** 它由
-> `crates/vp-storage/src/sqlite/migrate.rs` 的迁移列表决定，每个迁移文件
-> 对应一个版本号。上游在 2026-11-28 之后新增了
-> `migrations/002_task_execution_options.sql`（给 `tasks` 加
-> `execution_options` 列），此时版本号变成 **2**。
-> 它是 `ALTER TABLE`，**不新增表**，所以表数量仍是 31。
-> 应用启动时会自动跑未应用的迁移，已有实例无需手动处理。
-
-### 12.6 重启复验
-
-首轮验证结束后，桌面端进程被自动化任务的时限收掉（**不是应用崩溃**——
-终端里没有任何 Rust 侧错误输出，启动日志本身是完全干净的：
-`VITE ready in 1044 ms` → `Finished dev profile in 3.72s` →
-`Running v-people-desktop.exe`）。重新执行 `npm run desktop:dev`：
-
-- 增量编译，启动耗时约 1 分钟；
-- 进程 `v-people-desktop` 正常起来，窗口标题「v-people」；
-- 顶栏仍是「**运行中**」，八项导航齐全，渲染与首轮一致。
-
-这说明实例初始化是幂等的——第二次启动没有重建数据，
-直接复用了已有的 `%APPDATA%\cn.growduai.vpeople`。
-
-第三次改用 §3.1 的**脱离式启动**（`Start-Process` 起独立进程），
-45 秒后复查：应用进程存活（PID 18300，内存 28 MB），
-`cargo` 与 `node` 伴生进程齐全，Vite 日志正常写入文件。
-此时它的父进程已退出，**不再受任何任务时限约束**。
-
-### 12.7 这次验证补上的三个坑
-
-跑通之前踩了三个坑，都已写进对应章节：
-
-1. **VS 静默安装缺 `--includeRecommended`** → C++ 编译器组件一个没装上，
-   但目录骨架建好了，报错还是 `link.exe not found`，重装也不自动修复。
-   见 §2.3.1。
-2. **Windows SDK 单独安装** → VS 安装器里的 SDK 组件有时不落盘，
-   缺 `kernel32.lib` 报 `LNK1181`。见 §2.3.2。
-3. **PowerShell 5.1 读无 BOM 的 UTF-8 脚本** → 中文注释变乱码，
-   乱码里的引号被当语法错误，脚本直接跑不起来。激活脚本要用纯 ASCII。
-   见 §2.6。
-
-### 12.8 V1.0 交付清单逐项核验
-
-V1.0 的 17 项交付（`docs/v-people-single-machine-architecture-v1.2.md` §12）
-在 2026-11-28 逐项核验过一遍，方式如下。
-
-**怎么核的。** 不是靠人回忆清单勾过没有，是让机器查：
-
-- 每一项在代码里挂了一个**标记**（命令名、表名、迁移文件、模块）。
-  守卫 [23] 逐条查：清单勾了而代码里找不到标记 → 红。
-- 每一项在 README 的「V1.0 交付清单验收」表里都有一行，写明验了什么。
-  没勾的项也必须在表里写明欠什么，不许悄悄漏掉。
-- 反向验证注入 5 类缺陷（清单退回未勾选、代码里删掉命令、验收表删行、
-  把没做完的标成已完成），全部转红且原因正确。
-
-**核验时的实测数字。**
-
-| 项目 | 实测 |
-|---|---|
-| Rust 测试 | 115 个测试二进制、1111 个用例，0 失败 |
-| clippy | `cargo clippy --workspace --all-targets`，0 警告 |
-| 前端 | 227 个用例全过；`tsc --noEmit` 与 `vite build` 通过 |
-| 文档守卫 | 210 项检查全部通过 |
-
-**没完成的一项：Windows 桌面安装包。** 目标平台由 macOS 改成 Windows 与 Linux
-（macOS 的安装包要签名与公证，证书放不进仓库）。Linux 的 `.deb` 流水线每次都打，
-Windows 的 NSIS 包还没在 CI 里打过——打包配置
-（`apps/desktop/src-tauri/tauri.conf.json` 的 `bundle.targets`）对它照样成立。
-
-**核验时守卫生效的证据。** 写完 [23] 第一次跑，它就抓出了我自己的一个错：
-标记写成了根 `Cargo.toml` 里的 `name = "v-people-desktop"`，而那个字符串在
-`apps/desktop/src-tauri/Cargo.toml` 里。清单勾上了、代码里却找不到——
-这正是这个守卫要拦的事。
-
----
+> **实例初始化是幂等的。** 第二次启动不会重建数据，直接复用已有的目录——
+> 重启后数据仍在，这是「能安装、启动、退出，重启后数据仍在」那条验收的
+> 实际含义。
 
 ## 相关文档
 
@@ -1292,4 +1162,4 @@ Windows 的 NSIS 包还没在 CI 里打过——打包配置
 | `docs/ui.md` | 界面 SSOT：一级导航、页面布局、视觉规范 |
 | `docs/v-people-single-machine-architecture-v1.2.md` | 产品约束：单机部署、数据目录、隐私 |
 | `docs/design-alignment-v1.0.md` | 跨文档裁定记录（C-01~C-20） |
-| `README.md` | 里程碑进度与各模块能力清单 |
+| `README.md` | 架构总览：这是什么、与三个引擎仓的关系、能力与实现状态 |

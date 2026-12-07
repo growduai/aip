@@ -673,7 +673,7 @@ def check_multimodal_contract(files: dict[str, str], rep: Report) -> None:
             f"kernel: 授权拦截写明「{phrase}」",
         )
 
-    # IR 与身份资产都不新增表：表清单仍是 31 张，SQL 里也不该多出这两张表。
+    # IR 与身份资产都不新增表：表清单仍是 36 张，SQL 里也不该多出这两张表。
     for name in (KERNEL, SINGLE):
         text = files.get(name, "")
         rep.check(
