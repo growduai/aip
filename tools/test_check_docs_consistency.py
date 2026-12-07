@@ -54,6 +54,18 @@ def 载入守卫():
     return 模块
 
 
+def 读真仓库钉住的仓(守卫) -> dict[str, tuple[str, str]]:
+    """真仓库里代码钉住的「仓 → (地址, 提交号)」。
+
+    **注入点从真文件里读，不在用例里抄一份**：抄一份的话，重钉引擎仓以后
+    注入点就找不到了——那些用例会红在「测试跟仓库脱节了」，
+    而不是红在「判据抓得住缺陷」。解析用守卫自己的 `取_钉住的仓`，
+    不另写一个解析器：两个解析器迟早会各读各的。
+    """
+    内容 = (仓库根 / "crates/vp-application/src/services/engine.rs").read_text(encoding="utf-8")
+    return 守卫.取_钉住的仓(内容)
+
+
 class 守卫夹具(unittest.TestCase):
     """造一个假的仓库，跑守卫里的某一个检查。"""
 
@@ -1845,10 +1857,10 @@ class 跨仓契约(守卫夹具):
 
     def test_少钉一个仓会红(self) -> None:
         self.造仓库()
+        地址, 号 = 读真仓库钉住的仓(self.守卫)["aid"]
         self.改(
             "crates/vp-application/src/services/engine.rs",
-            '        "https://github.com/growduai/aid.git",\n'
-            '        "b3a66c5e41d80c303f206386c48530a9b21f2214",\n',
+            f'        "{地址}",\n' f'        "{号}",\n',
             "",
         )
         报告, 输出 = self.跑这一组()
@@ -1856,21 +1868,21 @@ class 跨仓契约(守卫夹具):
 
     def test_规范里的号与代码不一致会红(self) -> None:
         self.造仓库()
+        地址, 号 = 读真仓库钉住的仓(self.守卫)["aid"]
         self.改(
             "docs/kernel.md",
-            "| aid | `https://github.com/growduai/aid.git` | "
-            "`b3a66c5e41d80c303f206386c48530a9b21f2214` |",
-            "| aid | `https://github.com/growduai/aid.git` | "
-            "`0000000000000000000000000000000000000000` |",
+            f"| aid | `{地址}` | `{号}` |",
+            f"| aid | `{地址}` | `0000000000000000000000000000000000000000` |",
         )
         报告, 输出 = self.跑这一组()
         self.assertTrue(报告.failures, "规范与代码说的不是同一个号，守卫必须报红")
 
     def test_流水线拉的号与代码不一致会红(self) -> None:
         self.造仓库()
+        号 = 读真仓库钉住的仓(self.守卫)["aid"][1]
         self.改(
             ".github/workflows/ci.yml",
-            "git -C aid checkout --quiet b3a66c5e41d80c303f206386c48530a9b21f2214",
+            f"git -C aid checkout --quiet {号}",
             "git -C aid checkout --quiet 1111111111111111111111111111111111111111",
         )
         报告, 输出 = self.跑这一组()
@@ -4688,10 +4700,11 @@ class 仓在链上的位置(守卫夹具):
     def test_规范表里的地址跟代码不一致会红(self) -> None:
         """规范与代码说的不是同一个地址，就有一处拉错了仓。"""
         self.造仓库()
+        地址 = 读真仓库钉住的仓(self.守卫)["aim"][0]
         self.改(
             "docs/kernel.md",
-            "https://github.com/growdu/aim.git",
-            "https://github.com/growdu/aim-old.git",
+            地址,
+            地址.replace("aim.git", "aim-old.git"),
         )
         报告, _ = self.跑这一组()
         self.断言红(
@@ -4702,9 +4715,10 @@ class 仓在链上的位置(守卫夹具):
     def test_代码里那个常量没地址会红(self) -> None:
         """常量里没有地址，体检就报不出「去哪儿拿那一版」。"""
         self.造仓库()
+        地址 = 读真仓库钉住的仓(self.守卫)["aim"][0]
         self.改(
             "crates/vp-application/src/services/engine.rs",
-            '"https://github.com/growdu/aim.git",',
+            f'"{地址}",',
             "",
         )
         报告, _ = self.跑这一组()
@@ -4727,10 +4741,11 @@ class 仓在链上的位置(守卫夹具):
     def test_流水线拉的地址不对会红(self) -> None:
         """拉的不是钉住的那个仓，契约就核在别的仓上。"""
         self.造仓库()
+        地址 = 读真仓库钉住的仓(self.守卫)["aim"][0]
         self.改(
             ".github/workflows/ci.yml",
-            "git clone --quiet https://github.com/growdu/aim.git aim",
-            "git clone --quiet https://github.com/growdu/aim-old.git aim",
+            f"git clone --quiet {地址} aim",
+            f"git clone --quiet {地址.replace('aim.git', 'aim-old.git')} aim",
         )
         报告, _ = self.跑这一组()
         self.断言红("CI: 流水线克隆的是钉住的那个地址（aim）", 报告)
@@ -4740,7 +4755,7 @@ class 仓在链上的位置(守卫夹具):
         self.造仓库()
         self.改(
             "docs/user-guide.md",
-            "https://github.com/growdu/aim.git",
+            读真仓库钉住的仓(self.守卫)["aim"][0],
             "见平台文档",
         )
         报告, _ = self.跑这一组()

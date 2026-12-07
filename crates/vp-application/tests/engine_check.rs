@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use vp_application::services::engine::{
-    引擎服务, 引擎配置, 引擎状态, 路径来源, 环境读取, 解析引擎, 系统环境, 体检报告,
+    核对过的仓, 引擎服务, 引擎配置, 引擎状态, 路径来源, 环境读取, 解析引擎, 系统环境, 体检报告,
 };
 use vp_storage::repository::OwnedSettingsRepository;
 use vp_storage::sqlite::{apply_migrations, open_database};
@@ -59,6 +59,18 @@ fn 造git仓(根: &Path, 仓名: &str, 提交: &str) -> PathBuf {
     .expect("写 HEAD");
     fs::write(目录.join(".git/refs/heads/main"), format!("{提交}\n")).expect("写引用");
     目录
+}
+
+/// 产品钉住的某个仓的提交号。
+///
+/// **从表里取，不在这儿抄一份**：抄一份的话，表重钉了下面那两条用例照样绿——
+/// 它们核的是「体检拿表里那个号当标准」，不是「拿某个字面量当标准」。
+fn 钉住的提交(仓名: &str) -> &'static str {
+    核对过的仓
+        .iter()
+        .find(|(名, _, _)| *名 == 仓名)
+        .map(|(_, _, 提交)| *提交)
+        .unwrap_or_else(|| panic!("核对过的仓里没有 {仓名}"))
 }
 
 /// 从报告里找某一项。
@@ -240,7 +252,8 @@ fn git仓的提交号读得出来() {
     let 环境 = 假环境 { 值: vec![] };
     let 根 = tempfile::tempdir().expect("建临时目录");
 
-    let 仓 = 造git仓(根.path(), "aiv", "6291a559684b1a9c2bc3fb9f5ab607dece537871");
+    let 提交 = 钉住的提交("aiv");
+    let 仓 = 造git仓(根.path(), "aiv", 提交);
     fs::create_dir_all(仓.join("video/pipeline/pyv")).expect("建入口目录");
     fs::write(仓.join("video/pipeline/pyv/cli.py"), "# 假的\n").expect("写入口");
 
@@ -254,7 +267,7 @@ fn git仓的提交号读得出来() {
     let 版本 = 找项(&报告, "aiv 版本");
     // aiv 是产品钉过版本的仓：提交号一样就该是通过。
     assert_eq!(版本.结论, "通过", "{}", 版本.详情);
-    assert!(版本.详情.contains("6291a55"), "{}", 版本.详情);
+    assert!(版本.详情.contains(&提交[..7]), "{}", 版本.详情);
 }
 
 #[test]
@@ -278,7 +291,11 @@ fn 版本对不上是提醒不是不通过() {
     // **版本对不上不等于装坏了**：算成「不通过」会让人以为流水线跑不了。
     assert_eq!(版本.结论, "提醒");
     assert!(版本.详情.contains("895c044"), "{}", 版本.详情);
-    assert!(版本.详情.contains("6291a55"), "{}", 版本.详情);
+    assert!(
+        版本.详情.contains(&钉住的提交("aiv")[..7]),
+        "{}",
+        版本.详情
+    );
 }
 
 #[test]

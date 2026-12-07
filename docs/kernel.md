@@ -1423,9 +1423,9 @@ SQLite 和本地文件系统是两个不同的持久化资源。
 
 | 仓 | 仓库 | 提交号 |
 |---|---|---|
-| aim | `https://github.com/growdu/aim.git` | `0699f5a251c0ab866eeb3dfaab890ef1bfcab489` |
-| aid | `https://github.com/growduai/aid.git` | `b3a66c5e41d80c303f206386c48530a9b21f2214` |
-| aiv | `https://github.com/growduai/aiv.git` | `6291a559684b1a9c2bc3fb9f5ab607dece537871` |
+| aim | `https://github.com/growduai/aim.git` | `47e9a62d1f07fe5c679409b376c19138c3e4fa10` |
+| aid | `https://github.com/growduai/aid.git` | `5944a10089ad7b1b42b905f9fb35d34d8c097bf7` |
+| aiv | `https://github.com/growduai/aiv.git` | `794edbaf76bf00c91d4b35646d106197d65ff9df` |
 
 这三个号有两个用处：体检拿它当标准（§2.12.2），流水线拿它拉引擎（§2.12.6）。
 **改了任何一个，体检与流水线的口径要一起改**——两边说的不是同一个号，

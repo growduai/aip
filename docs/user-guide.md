@@ -166,7 +166,7 @@ Windows 与 Linux 用的是上面两条路：环境变量或凭据文件。
 
 | 仓 | 干什么 | 在哪儿拿 |
 |---|---|---|
-| aim 仓 | 形象契约与形象素材（身份体检、母稿的人格提示） | `https://github.com/growdu/aim.git`（公开） |
+| aim 仓 | 形象契约与形象素材（身份体检、母稿的人格提示） | `https://github.com/growduai/aim.git`（公开） |
 | aid 仓 | 图文编译（校验母稿树、产出内容单元与图文件） | `https://github.com/growduai/aid.git`（私有，要令牌） |
 | aiv 仓 | 出片流水线（骨架 → 配音 → 分镜 → 渲染 → 合成） | `https://github.com/growduai/aiv.git`（私有，要令牌） |
 

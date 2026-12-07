@@ -326,8 +326,8 @@ fn 读远端地址(仓: &Path) -> Option<String> {
 /// 把远端地址归一成 https 形式。
 ///
 /// **ssh 与 https 是同一个仓的两种写法**：本地 clone 下来的是
-/// `git@github.com:growdu/aim.git`，流水线里拉的是
-/// `https://github.com/growdu/aim.git`。比地址得比到同一个形状，
+/// `git@github.com:growduai/aim.git`，流水线里拉的是
+/// `https://github.com/growduai/aim.git`。比地址得比到同一个形状，
 /// 否则同一个仓会被判成两个——地址写错与写法不同得分得清。
 fn 归一地址(地址: &str) -> String {
     let 修 = 地址.trim().trim_end_matches(".git");

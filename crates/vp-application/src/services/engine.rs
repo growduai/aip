@@ -61,18 +61,18 @@ const 体检时限: Duration = Duration::from_secs(20);
 pub const 核对过的仓: &[(&str, &str, &str)] = &[
     (
         "aim",
-        "https://github.com/growdu/aim.git",
-        "0699f5a251c0ab866eeb3dfaab890ef1bfcab489",
+        "https://github.com/growduai/aim.git",
+        "47e9a62d1f07fe5c679409b376c19138c3e4fa10",
     ),
     (
         "aid",
         "https://github.com/growduai/aid.git",
-        "b3a66c5e41d80c303f206386c48530a9b21f2214",
+        "5944a10089ad7b1b42b905f9fb35d34d8c097bf7",
     ),
     (
         "aiv",
         "https://github.com/growduai/aiv.git",
-        "6291a559684b1a9c2bc3fb9f5ab607dece537871",
+        "794edbaf76bf00c91d4b35646d106197d65ff9df",
     ),
 ];
 
@@ -822,17 +822,16 @@ mod tests {
         // **版本对不上是提醒不是不通过**：算成不通过会让人以为流水线跑不了。
         assert_eq!(项.结论, "提醒", "版本对不上不该是不通过");
         assert!(项.详情.contains(别的号), "要报出手上这一版：{}", 项.详情);
+        // **钉住的值从表里取，不在这儿抄一份**：抄一份的话，表重钉了这条用例
+        // 还绿着——它核的是「报的是不是表里那个」，不是「报的是不是某个字面量」。
+        let (_, 地址, 提交) = 核对过的仓[0];
         assert!(
-            项.详情.contains("0699f5a251c0ab866eeb3dfaab890ef1bfcab489"),
+            项.详情.contains(提交),
             "要报出核对过的那一版：{}",
             项.详情
         );
         // **地址是这句里最要紧的一段**：用户得知道去哪儿拿那一版。
-        assert!(
-            项.详情.contains("https://github.com/growdu/aim.git"),
-            "要报出该去哪儿拿那一版：{}",
-            项.详情
-        );
+        assert!(项.详情.contains(地址), "要报出该去哪儿拿那一版：{}", 项.详情);
     }
 
     #[test]
