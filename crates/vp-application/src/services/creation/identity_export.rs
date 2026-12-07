@@ -22,7 +22,7 @@ use crate::services::model_schema::读模型形状;
 
 /// aim 的体检脚本：`<aim仓>/scripts/doctor.py`。
 ///
-/// **入口路径是缝的一部分**（`kernel.md` §2.12.6）：引擎挪了入口，
+/// **入口路径是缝的一部分**（`docs/kernel.md` §2.12.6）：引擎挪了入口，
 /// 平台这边什么都不会红——所以收在这里，
 /// 体检的调用处与引擎体检都从这里取。
 pub fn 体检脚本(aim仓: &Path) -> PathBuf {
@@ -31,7 +31,7 @@ pub fn 体检脚本(aim仓: &Path) -> PathBuf {
 
 /// aim 的体检参数：`[doctor.py, model.json]`。
 ///
-/// **CLI 形状只有一处**（`kernel.md` §2.12.6）：体检的调用处与
+/// **CLI 形状只有一处**（`docs/kernel.md` §2.12.6）：体检的调用处与
 /// 跨仓契约用例都从这里取——手搓一遍 argv 的话，
 /// 平台把参数拼错了用例照样绿。
 ///
@@ -53,7 +53,7 @@ pub struct 身份导出器 {
     aim仓: PathBuf,
     /// 跑 aim 脚本的解释器。
     ///
-    /// **它是解析出来的结果**（`kernel.md` §2.12.1）：
+    /// **它是解析出来的结果**（`docs/kernel.md` §2.12.1）：
     /// 界面配置 → 环境变量 → 缺省，解析出来之后传下来。
     /// **这里不许自己再读一遍 `VP_PYTHON`**——那会造出
     /// 「体检说通过、创作跑不起来」。
@@ -153,7 +153,7 @@ impl 身份导出器 {
     /// 带解释器：体检要跑 aim 的 `doctor.py`，得知道用哪个解释器。
     ///
     /// **传进来，不自己找**：解释器的解析只有一处
-    /// （`services::engine`，`kernel.md` §2.12.1）。
+    /// （`services::engine`，`docs/kernel.md` §2.12.1）。
     pub fn 带解释器(mut self, 解释器: impl Into<String>) -> Self {
         self.解释器 = 解释器.into();
         self
@@ -184,7 +184,7 @@ impl 身份导出器 {
     /// 视觉资产的主色与配色能唯一对上 aim 的 `look_spec` 与 `brand.colors`；
     /// 声音资产的**音色标识、音调、语速、情绪原样进 `voice`**——
     /// 这四项以前**根本没有来源**，契约里是空的，成片那一步就卡住
-    /// （`kernel.md` §2.11）。基频与语速实测值进 `voice.measured`
+    /// （`docs/kernel.md` §2.11）。基频与语速实测值进 `voice.measured`
     /// （aim 那边的键名是 `f0_median` / `chars_per_sec`），
     /// 音色描述进 `voice.voice_name`——那是 aim 给音色写的展示名。
     ///
@@ -339,7 +339,7 @@ impl 身份导出器 {
     ///
     /// **这是平台写 `model.json` 的唯一入口**：aiv 的配音链路读的
     /// 就是这份文件（`AIM_MODEL` 指它）——平台不写它，
-    /// 第 3 步就卡在「身份契约还没有」（`kernel.md` §2.9.1）。
+    /// 第 3 步就卡在「身份契约还没有」（`docs/kernel.md` §2.9.1）。
     ///
     /// **软缺项 = 契约自身的软缺项 + 合资产没生效的项**：
     /// 超范围的音调与语速不写进契约，但要**如实报出来**——

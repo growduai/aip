@@ -16,7 +16,7 @@ import type {
  * 与后端逐字对应。
  */
 
-/** 实例的目录清单（`ui.md` §4.8「数据管理」）。 */
+/** 实例的目录清单（`docs/ui.md` §4.8「数据管理」）。 */
 export interface InstancePaths {
   root: string;
   database: string;
@@ -35,7 +35,7 @@ export async function listProviderConfigs(): Promise<ProviderConfig[]> {
  * 读一个模型供应方的配置详情。
  *
  * **只有非密信息**：密钥引用本身不在这儿，只给「配了没有」
- * （`kernel.md` §11.2）。
+ * （`docs/kernel.md` §11.2）。
  */
 export async function fetchProviderConfig(
   providerId: string,
@@ -144,7 +144,7 @@ export async function checkLocalModel(): Promise<本地模型状态> {
  *
  * **档案由后端建**：这里只报「选了哪个模型」——
  * 档案归哪个供应方、标识怎么拼，规矩在应用层
- * （`kernel.md` §2.13.4）。界面自己拼一份，拼歪了就是
+ * （`docs/kernel.md` §2.13.4）。界面自己拼一份，拼歪了就是
  * 「界面选的模型」与「后端跑的模型」不是同一个。
  */
 export async function selectLocalModel(model: string): Promise<ModelProfile> {

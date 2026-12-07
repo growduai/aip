@@ -5,7 +5,7 @@ import contract from '../../contract/engine.json';
 /**
  * 引擎配置：三个仓的路径与解释器的路径。
  *
- * **引擎不在安装包里**：这三个仓要另外装（`kernel.md` §2.12）。
+ * **引擎不在安装包里**：这三个仓要另外装（`docs/kernel.md` §2.12）。
  * 这里配的是「它们在哪儿」。
  */
 export interface EngineConfig {

@@ -2,7 +2,7 @@
 //!
 //! 覆盖 P3-C7a：技能注册与版本。
 //! 执行上下文固定的是技能版本，所以「取到哪个版本」必须准确
-//! （`kernel.md` §13.4）。
+//! （`docs/kernel.md` §13.4）。
 
 use vp_domain::skill::{Skill, SkillVersion};
 use vp_domain::ports::SkillRepository;

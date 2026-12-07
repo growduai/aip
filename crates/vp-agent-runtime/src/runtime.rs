@@ -1,10 +1,10 @@
 //! 多步骤执行。
 //!
-//! 依据 `kernel.md` §4.2 与 §2.6：智能体运行时负责理解任务、规划、
+//! 依据 `docs/kernel.md` §4.2 与 §2.6：智能体运行时负责理解任务、规划、
 //! 工具调用、多步骤执行、上下文管理与任务恢复。
 //!
 //! 执行的每一步都立刻落库：任务状态、任务步骤、执行上下文快照都要能
-//! 在应用异常退出后读回来（`kernel.md` §2.6.3）。
+//! 在应用异常退出后读回来（`docs/kernel.md` §2.6.3）。
 
 use std::collections::BTreeMap;
 
@@ -57,7 +57,7 @@ pub enum AgentError {
 
 /// 一次执行请求。
 ///
-/// 这里的字段就是被冻结的执行上下文（`kernel.md` §2.3.3）：
+/// 这里的字段就是被冻结的执行上下文（`docs/kernel.md` §2.3.3）：
 /// 人格版本、知识快照、提示模板版本、模型供应方与标识都要带上。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExecutionRequest {
@@ -85,7 +85,7 @@ pub struct ExecutionRequest {
     pub memory_selection: Vec<MemorySelection>,
     /// 知识范围：只检索这些分类的知识条目。空表示不限制。
     ///
-    /// 依据 `ui.md` §4.6.3：用户能选知识范围。
+    /// 依据 `docs/ui.md` §4.6.3：用户能选知识范围。
     pub knowledge_scope: Vec<String>,
     /// 进入上下文的记忆正文。
     ///
@@ -102,7 +102,7 @@ pub struct ExecutionRequest {
     ///
     /// 有共享内容中间层的任务（多模态表达）才填：
     /// 快照里记着它，这次产物的语义来源才说得清
-    /// （`kernel.md` §2.10、§7.3）。单体模态没有中间层，留空。
+    /// （`docs/kernel.md` §2.10、§7.3）。单体模态没有中间层，留空。
     pub content_ir_id: Option<String>,
     /// 技能工作流给出的计划。
     ///
@@ -135,7 +135,7 @@ pub struct AgentRuntime<'a> {
     planner: &'a dyn Planner,
     tools: BTreeMap<String, Box<dyn Tool<'a> + 'a>>,
     /// 事件发布口：任务跑到第几步了，界面得看得见
-    /// （`kernel.md` §9.2）。
+    /// （`docs/kernel.md` §9.2）。
     events: Option<&'a dyn 事件发布器>,
 }
 
@@ -164,7 +164,7 @@ impl<'a> AgentRuntime<'a> {
     /// 发一条任务事件。
     ///
     /// 发不出去不算失败：任务状态已经落库了，
-    /// 事件只是让界面快一步知道（`kernel.md` §2.6.3）。
+    /// 事件只是让界面快一步知道（`docs/kernel.md` §2.6.3）。
     fn 发(
         &self,
         名字: &'static str,
@@ -189,7 +189,7 @@ impl<'a> AgentRuntime<'a> {
 
     /// 查产出里有没有禁语。
     ///
-    /// 人格一致性检查走人格运行时（`kernel.md` §4.2）：
+    /// 人格一致性检查走人格运行时（`docs/kernel.md` §4.2）：
     /// 智能体运行时不能自己造一套人格定义来判合规。
     ///
     /// 返回 `None` 表示没有违规；返回 `Some` 是给人看的原因。
@@ -265,7 +265,7 @@ impl<'a> AgentRuntime<'a> {
             _ => self.planner.plan(&request.task_type, &request.user_request),
         };
         // 校验不通过的任务是 `rejected`——终态，不再往下走
-        // （`kernel.md` §2.6.1）。停在 `validating` 不动的话，
+        // （`docs/kernel.md` §2.6.1）。停在 `validating` 不动的话，
         // 恢复扫描会一直把它当成没做完的任务。
         if plan.is_empty() {
             task.transition_to(TaskStatus::Rejected)?;
@@ -324,7 +324,7 @@ impl<'a> AgentRuntime<'a> {
         let mut 引用: Vec<KnowledgeClaimRef> = Vec::new();
 
         // 恢复出来的任务带着上次的步骤记录：做过的步骤不重跑，
-        // 没做完的接着做（`kernel.md` §2.6.3）。
+        // 没做完的接着做（`docs/kernel.md` §2.6.3）。
         let 旧步骤: Vec<TaskStep> = self.tasks.list_steps(&request.task_id).unwrap_or_default();
 
         for (序号, plan_step) in plan.steps.iter().enumerate() {
@@ -378,7 +378,7 @@ impl<'a> AgentRuntime<'a> {
                 .expect("规划时已确认工具存在");
 
             // 报一下进展：长任务不能让人对着一个不动的界面等
-            // （`kernel.md` §9.2）。
+            // （`docs/kernel.md` §9.2）。
             let 进度 = (序号 as f64 + 1.0) / (plan.steps.len().max(1) as f64);
             self.发(
                 事件名::任务有进展,
@@ -409,7 +409,7 @@ impl<'a> AgentRuntime<'a> {
                 Ok(ToolOutput { output, claim_refs }) => {
                     // 最后一步的产出就是要给人看的答案：它违反禁语就不算做完。
                     // 中间步骤不查——检索到的知识原文里可能就写着那些词，
-                    // 拿它当违规是误判（`kernel.md` §2.1.3 第 6 条）。
+                    // 拿它当违规是误判（`docs/kernel.md` §2.1.3 第 6 条）。
                     if 序号 + 1 == plan.steps.len() {
                         if let Some(原因) = self.查禁语(&persona_context, &output) {
                             // 这一步没做完：留着失败，任务才算失败。
@@ -447,7 +447,7 @@ impl<'a> AgentRuntime<'a> {
                     self.tasks.save_step(&step)?;
                     task.record_error(e.to_string());
                     // 等外部确认不是失败：任务停在「等工具」上，
-                    // 东西到了再接着跑（`kernel.md` §2.6.1 的 `waiting_tool`）。
+                    // 东西到了再接着跑（`docs/kernel.md` §2.6.1 的 `waiting_tool`）。
                     let 下一步 = match &e {
                         ToolError::NeedsApproval { .. } => TaskStatus::WaitingTool,
                         _ => TaskStatus::Failed,
@@ -472,7 +472,7 @@ impl<'a> AgentRuntime<'a> {
         }
 
         // 跑完先过一遍复核：产物与上下文齐备才算完
-        // （`kernel.md` §2.6.1 的 `reviewing`）。
+        // （`docs/kernel.md` §2.6.1 的 `reviewing`）。
         task.transition_to(TaskStatus::Reviewing)?;
         self.tasks.save_task(&task)?;
         self.发(事件名::任务在复核, &task, None, Some(1.0), None);

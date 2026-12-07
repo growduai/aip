@@ -1,14 +1,14 @@
 //! 记忆运行时。
 //!
-//! 依据 `kernel.md` §2.2.5：记忆的**自动提取**允许，**自动写入**必须经人工确认。
+//! 依据 `docs/kernel.md` §2.2.5：记忆的**自动提取**允许，**自动写入**必须经人工确认。
 //! 因此运行时提供两条分开的路：`propose` 只产出待确认候选，
 //! `confirm` 才把记忆写进长期记忆。
 //!
-//! 依据 `kernel.md` §2.2.2：记忆不承载可独立核验的外部事实，
+//! 依据 `docs/kernel.md` §2.2.2：记忆不承载可独立核验的外部事实，
 //! 这类内容由分类器标出来之后走知识库，运行时直接拒收。
 //!
 //! 运行时只依赖 `vp_domain::ports` 里的仓储接口，不接触具体存储实现
-//! （`kernel.md` §8.1 约束 3）。
+//! （`docs/kernel.md` §8.1 约束 3）。
 
 use vp_domain::conversation::Message;
 use vp_domain::memory::{
@@ -126,7 +126,7 @@ impl<'a> MemoryRuntime<'a> {
 
     /// 从一段会话里提取记忆候选。
     ///
-    /// 依据 `kernel.md` §2.2.5：自动提取允许，自动写入必须经人工确认——
+    /// 依据 `docs/kernel.md` §2.2.5：自动提取允许，自动写入必须经人工确认——
     /// 这里只把候选落成**待确认**条目，`confirm` 才让它进长期记忆。
     ///
     /// 已经存在的同样内容不再重复提：同一句话反复提取只会堆候选，
@@ -254,7 +254,7 @@ impl<'a> MemoryRuntime<'a> {
     /// **不物理删行**：记忆事件与来源对条目是级联删除的
     /// （`migrations/001_initial.sql`），硬删会把「谁在什么时候删的」
     /// 一起抹掉——删完就再也说不清了。删除落在 `expired` 状态上：
-    /// kernel 的记忆生命周期里没有物理删除态（`kernel.md` §4.4）。
+    /// kernel 的记忆生命周期里没有物理删除态（`docs/kernel.md` §4.4）。
     ///
     /// 事件类型记 `deleted`，跟「标记失效」的 `expired` 区分得开——
     /// 记忆事件里能看出这条是用户主动删的。
@@ -350,7 +350,7 @@ impl<'a> MemoryRuntime<'a> {
     /// 召回是**确定性**的：查询与记忆正文的二元组重合度。
     /// 本机的模型供应方是本地 mock 供应方，拿它判「这条记忆相不相关」
     /// 只会得到像模像样的假分数——同一套道理，评测那边也一样
-    /// （`kernel.md` §13.5）。
+    /// （`docs/kernel.md` §13.5）。
     ///
     /// 只取已经人工确认的记忆：待确认的候选不是长期记忆。
     pub fn retrieve(
@@ -394,7 +394,7 @@ impl<'a> MemoryRuntime<'a> {
 
     /// 找出互相矛盾的记忆候选对。
     ///
-    /// 依据 `kernel.md` §4.4 的「冲突识别」职责：这里只做确定性召回，
+    /// 依据 `docs/kernel.md` §4.4 的「冲突识别」职责：这里只做确定性召回，
     /// 判定权归人——系统不自动改写也不自动删除任何记忆。
     pub fn detect_conflicts(&self, person_id: &str) -> Result<Vec<MemoryConflict>, MemoryError> {
         let items = self.repo.list_items(person_id, &MemoryFilter::new())?;

@@ -2,23 +2,23 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /**
- * 读取 `ui.md`（界面 SSOT）的测试辅助。
+ * 读取 `docs/ui.md`（界面 SSOT）的测试辅助。
  *
- * 前端的导航与布局不是自由发挥的结果，它们必须与 `ui.md` 逐字对齐。
- * 这些辅助把 `ui.md` 的 Markdown 表格解析成结构化数据，
+ * 前端的导航与布局不是自由发挥的结果，它们必须与 `docs/ui.md` 逐字对齐。
+ * 这些辅助把 `docs/ui.md` 的 Markdown 表格解析成结构化数据，
  * 供契约测试比对；解析失败一律抛错，不静默跳过。
  */
 
-/** 定位仓库根目录：同时含有 `kernel.md` 与 `ui.md` 的目录。 */
+/** 定位仓库根目录：同时含有 `docs/kernel.md` 与 `docs/ui.md` 的目录。 */
 function findRepoRoot(start: string): string {
   let dir = start;
   for (;;) {
-    if (existsSync(join(dir, 'kernel.md')) && existsSync(join(dir, 'ui.md'))) {
+    if (existsSync(join(dir, 'docs/kernel.md')) && existsSync(join(dir, 'docs/ui.md'))) {
       return dir;
     }
     const parent = dirname(dir);
     if (parent === dir) {
-      throw new Error(`从 ${start} 向上未找到含 kernel.md 与 ui.md 的仓库根目录`);
+      throw new Error(`从 ${start} 向上未找到含 docs/kernel.md 与 docs/ui.md 的仓库根目录`);
     }
     dir = parent;
   }
@@ -27,16 +27,16 @@ function findRepoRoot(start: string): string {
 /** 仓库根目录。 */
 export const REPO_ROOT = findRepoRoot(process.cwd());
 
-/** 读取 `ui.md` 全文。 */
+/** 读取 `docs/ui.md` 全文。 */
 export function readUiDoc(): string {
-  return readFileSync(join(REPO_ROOT, 'ui.md'), 'utf-8');
+  return readFileSync(join(REPO_ROOT, 'docs/ui.md'), 'utf-8');
 }
 
 /** 取出某个二级章节的正文，不含下一章。 */
 function sectionOf(doc: string, heading: string): string {
   const start = doc.indexOf(heading);
   if (start < 0) {
-    throw new Error(`ui.md 缺少章节「${heading}」`);
+    throw new Error(`docs/ui.md 缺少章节「${heading}」`);
   }
   const rest = doc.slice(start + heading.length);
   const next = rest.indexOf('\n## ');
@@ -55,7 +55,7 @@ function cellsOf(line: string): string[] {
 function headerIndexOf(lines: string[], header: string): number {
   const index = lines.findIndex((line) => line.startsWith(header));
   if (index < 0) {
-    throw new Error(`ui.md 缺少以「${header}」开头的表格`);
+    throw new Error(`docs/ui.md 缺少以「${header}」开头的表格`);
   }
   return index;
 }
@@ -72,7 +72,7 @@ function dataRowsOf(lines: string[], headerIndex: number): string[][] {
   return rows;
 }
 
-/** `ui.md` §2.2 一级导航表：菜单名、页面标识与角色。 */
+/** `docs/ui.md` §2.2 一级导航表：菜单名、页面标识与角色。 */
 export interface UiNavigationRow {
   label: string;
   pageId: string;

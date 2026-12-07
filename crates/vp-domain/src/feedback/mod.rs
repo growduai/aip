@@ -1,6 +1,6 @@
 //! 反馈事件。
 //!
-//! 依据 `kernel.md` §2.4.1、§2.4.2：反馈来源与反馈分类是两回事——
+//! 依据 `docs/kernel.md` §2.4.1、§2.4.2：反馈来源与反馈分类是两回事——
 //! 来源记录「从哪来」，分类决定「归谁管」。两者在界面上也不能混为一谈：
 //! 来源在反馈录入处选择，分类在反馈详情中展示与纠正。
 //!
@@ -11,7 +11,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-/// 反馈来源（`kernel.md` §2.4.1，七类）。
+/// 反馈来源（`docs/kernel.md` §2.4.1，七类）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FeedbackSource {
@@ -80,7 +80,7 @@ impl std::str::FromStr for FeedbackSource {
 #[error("未知的反馈来源：{0}")]
 pub struct FeedbackSourceParseError(pub String);
 
-/// 反馈分类（`kernel.md` §2.4.2）。
+/// 反馈分类（`docs/kernel.md` §2.4.2）。
 ///
 /// 九个值与数据库检查约束逐字对应：八个可治理的类别，
 /// 加上 `session_preference`——后者是会话里的临时要求，
@@ -147,7 +147,7 @@ impl FeedbackCategory {
             .ok_or_else(|| FeedbackCategoryParseError(text.to_string()))
     }
 
-    /// 归属 owner（`kernel.md` §2.4.2）。
+    /// 归属 owner（`docs/kernel.md` §2.4.2）。
     pub fn owner(&self) -> FeedbackOwner {
         match self {
             FeedbackCategory::Fact
@@ -187,7 +187,7 @@ impl std::str::FromStr for FeedbackCategory {
 #[error("未知的反馈分类：{0}")]
 pub struct FeedbackCategoryParseError(pub String);
 
-/// 反馈的归属 owner（`kernel.md` §2.4.2）。
+/// 反馈的归属 owner（`docs/kernel.md` §2.4.2）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FeedbackOwner {
@@ -264,7 +264,7 @@ pub enum FeedbackEventError {
 /// 一条反馈事件。
 ///
 /// 反馈是人格进化的唯一入口：用户的修改与评价先落成反馈事件，
-/// 再按分类决定归谁管（`kernel.md` §2.4.3）。
+/// 再按分类决定归谁管（`docs/kernel.md` §2.4.3）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FeedbackEvent {
     pub event_id: String,
@@ -351,7 +351,7 @@ impl FeedbackEvent {
 
     /// 人工纠正机器给出的分类。
     ///
-    /// 机器分类只是初判，人可以改（`kernel.md` §2.4.2）；
+    /// 机器分类只是初判，人可以改（`docs/kernel.md` §2.4.2）；
     /// 纠正之后 owner 跟着变，否则反馈会走错治理通路。
     /// 纠正动作本身要另记审计事件，不靠这里留痕。
     pub fn correct_category(&mut self, category: FeedbackCategory) {
@@ -430,7 +430,7 @@ mod tests {
 
     #[test]
     fn 会话临时要求永不进入人格提案() {
-        // kernel.md §2.4.2：session_preference 永不进入人格提案。
+        // docs/kernel.md §2.4.2：session_preference 永不进入人格提案。
         assert!(!FeedbackCategory::SessionPreference.enters_persona_proposal());
         assert_eq!(
             FeedbackCategory::SessionPreference.owner(),

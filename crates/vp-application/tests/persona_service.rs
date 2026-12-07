@@ -19,7 +19,7 @@ use vp_storage::sqlite::{apply_migrations, open_database};
 /// 建好一个带数字人的实例数据库。
 ///
 /// 这里刻意不写出 `rusqlite::Connection` 这个类型名：应用层不得直接
-/// 依赖数据库驱动（`kernel.md` §8.1 约束 5），类型由 `open_database` 推断。
+/// 依赖数据库驱动（`docs/kernel.md` §8.1 约束 5），类型由 `open_database` 推断。
 macro_rules! 数据库 {
     () => {{
         let dir = tempfile::tempdir().expect("创建临时目录");
@@ -170,7 +170,7 @@ fn 发布记录上一版本作为回滚目标() {
     assert_eq!(
         second.previous_release_id.as_deref(),
         Some("rel-001"),
-        "发布必须留有明确的回滚目标（kernel.md §7.3）"
+        "发布必须留有明确的回滚目标（docs/kernel.md §7.3）"
     );
 }
 
@@ -473,7 +473,7 @@ fn 版本号(release: &vp_domain::persona::PersonaRelease, kind: AssetKind) -> i
 #[test]
 fn 改一类资产只升那一类的版本号() {
     // 四类资产独立版本化：改动语气不牵动身份的版本号
-    // （`ui.md` §4.3.2「每类资产独立保存与独立版本化」）。
+    // （`docs/ui.md` §4.3.2「每类资产独立保存与独立版本化」）。
     let (_dir, conn) = 数据库!();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);
@@ -600,7 +600,7 @@ fn 编排层不直接依赖具体存储实现() {
 #[test]
 fn 详情给界面的字段名跟前端一致() {
     // 前端 `apps/desktop/src/services/persona.ts` 按这些字段名解析——
-    // 两边各写一套，界面上的版本号就全是空的（`ui.md` §9.1「不说假话」）。
+    // 两边各写一套，界面上的版本号就全是空的（`docs/ui.md` §9.1「不说假话」）。
     let (_dir, conn) = 数据库!();
 
     let persona_repo = SqlitePersonaRepository::new(&conn);

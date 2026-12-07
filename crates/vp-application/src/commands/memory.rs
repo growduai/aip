@@ -2,11 +2,11 @@
 //!
 //! 记忆相关的 JSON 字段沿用领域模型的 snake_case。
 //!
-//! 写入长期记忆必须带确认人（`kernel.md` §2.2.5）：
+//! 写入长期记忆必须带确认人（`docs/kernel.md` §2.2.5）：
 //! 确认命令拿不到确认人就会失败，前端也不该把这条路走通。
 //!
 //! 依赖走仓储接口——具体实现由桌面壳这个组合根注入
-//! （`kernel.md` §8.1 约束 3）。
+//! （`docs/kernel.md` §8.1 约束 3）。
 
 use serde::{Deserialize, Serialize};
 use vp_domain::memory::{MemoryEvent, MemoryItem, MemoryKind, MemorySource};

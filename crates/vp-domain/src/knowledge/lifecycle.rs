@@ -1,6 +1,6 @@
 //! 知识生命周期状态机。
 //!
-//! 依据 `kernel.md` §2.7.3：知识条目有明确的七态生命周期。
+//! 依据 `docs/kernel.md` §2.7.3：知识条目有明确的七态生命周期。
 //!
 //! ```text
 //! [*] --> Candidate --> Validating --> Active --> Superseded --> Archived
@@ -10,7 +10,7 @@
 //! ```
 //!
 //! 状态图另有一条「退回」边：L1 结构核验不通过时条目退回 `candidate`
-//! 补齐元数据（见 `kernel.md` §2.7.4 的 L1 行）。
+//! 补齐元数据（见 `docs/kernel.md` §2.7.4 的 L1 行）。
 
 use serde::{Deserialize, Serialize};
 
@@ -78,7 +78,7 @@ impl KnowledgeLifecycle {
 
     /// 允许的后继状态。
     ///
-    /// 依据 `kernel.md` §2.7.3 的状态图与 §2.7.4 的 L1 退回规则。
+    /// 依据 `docs/kernel.md` §2.7.3 的状态图与 §2.7.4 的 L1 退回规则。
     pub fn allowed_transitions(&self) -> &'static [KnowledgeLifecycle] {
         use KnowledgeLifecycle::*;
         match self {

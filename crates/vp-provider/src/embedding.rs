@@ -1,6 +1,6 @@
 //! 嵌入适配器：把文本变成向量。
 //!
-//! 依据 `kernel.md` §2.3.3 与 §7.4：检索要用向量，产物要能说清
+//! 依据 `docs/kernel.md` §2.3.3 与 §7.4：检索要用向量，产物要能说清
 //! 「用了哪个模型」。嵌入模型与生成模型是**两回事**：这里只管把
 //! 文本变成向量，不生成内容。
 //!
@@ -93,7 +93,7 @@ impl MiniMaxEmbedding {
     /// 建一个嵌入适配器。
     ///
     /// 端点与密钥由调用方给：适配器不读环境变量，也不读钥匙串
-    /// （`kernel.md` §8.1）。
+    /// （`docs/kernel.md` §8.1）。
     pub fn new(
         endpoint: impl Into<String>,
         api_key: impl Into<String>,

@@ -1,8 +1,8 @@
 //! 知识仓储的 SQLite 实现。
 //!
 //! 条目、切片与来源分表存放，写入的列与 `migrations/001_initial.sql` 一一对应。
-//! 生命周期与核验状态在库里存的是文档约定的字面量（见 `kernel.md` §2.7.3
-//! 与 `ui.md` §3.4），不是枚举变体名。
+//! 生命周期与核验状态在库里存的是文档约定的字面量（见 `docs/kernel.md` §2.7.3
+//! 与 `docs/ui.md` §3.4），不是枚举变体名。
 
 use rusqlite::types::Value;
 use rusqlite::{Connection, Row};

@@ -1,8 +1,8 @@
 //! 任务编排服务。
 //!
-//! 依据 `ui.md` §4.6.4：任务列表要能查看详情、暂停、继续、取消、重试、
+//! 依据 `docs/ui.md` §4.6.4：任务列表要能查看详情、暂停、继续、取消、重试、
 //! 删除任务记录；启动时还要能扫描出未完成的任务并给出恢复决策
-//! （`kernel.md` §2.6.3）。
+//! （`docs/kernel.md` §2.6.3）。
 
 use vp_domain::ports::{RepositoryError, TaskRepository};
 use vp_domain::task::{Task, TaskContextSnapshot, TaskStatus, TaskStep, 任务命中};
@@ -63,7 +63,7 @@ impl<'a> TaskService<'a> {
 
     /// 按技能反查：这个技能跑过哪些任务。
     ///
-    /// 口径在仓储那一层定死了（`kernel.md` §7.6）：技能出现在
+    /// 口径在仓储那一层定死了（`docs/kernel.md` §7.6）：技能出现在
     /// 执行上下文里就算它跑过这个任务。
     pub fn 按技能查(
         &self,

@@ -5,7 +5,7 @@
  * 与后端逐字对应——两边不能各写一套。
  */
 
-/** 任务状态（`ui.md` §3.4 的 12 态）。 */
+/** 任务状态（`docs/ui.md` §3.4 的 12 态）。 */
 export type TaskStatus =
   | 'created'
   | 'validating'
@@ -20,7 +20,7 @@ export type TaskStatus =
   | 'rejected'
   | 'archived';
 
-/** 任务状态标签（`ui.md` §3.4）。 */
+/** 任务状态标签（`docs/ui.md` §3.4）。 */
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   created: '待执行',
   validating: '处理中',
@@ -178,7 +178,7 @@ export interface Provenance {
  * 身份资产类型。
  *
  * 说的是「同一套数字人在不同模态里怎么说话、怎么好看」——
- * 音色、语速、主色、构图（`kernel.md` §2.11）。
+ * 音色、语速、主色、构图（`docs/kernel.md` §2.11）。
  */
 export type IdentityAssetKind = 'voice' | 'visual';
 
@@ -186,7 +186,7 @@ export type IdentityAssetKind = 'voice' | 'visual';
  * 声音参数。
  *
  * 音调 `-12`～`12`、语速 `0.5`～`2.0`（MiniMax 的口径，
- * `kernel.md` §2.11）——超范围的参数后端不会收。
+ * `docs/kernel.md` §2.11）——超范围的参数后端不会收。
  *
  * `speed` 是引擎那边的**倍率**，`speech_rate` 是实测值（每秒几个字），
  * 不是一回事。
@@ -250,7 +250,7 @@ export interface IdentityAsset {
  * 产物的内容。
  *
  * 文本类产物给正文，二进制类产物给 base64——
- * 界面要能预览正文、播放音频、显示图片（`ui.md` §5.6）。
+ * 界面要能预览正文、播放音频、显示图片（`docs/ui.md` §5.6）。
  */
 export interface ArtifactContent {
   artifact_id: string;
@@ -281,7 +281,7 @@ export interface ArtifactSummary {
 /**
  * 产物详情：产物本体 + 溯源 + 内容摘要。
  *
- * 溯源单列：产物溯源是 `kernel.md` §7.5 的硬要求，
+ * 溯源单列：产物溯源是 `docs/kernel.md` §7.5 的硬要求，
  * 详情页不带着它，用户就看不出这作品是谁做的。
  */
 export interface ArtifactDetail {
@@ -333,7 +333,7 @@ export interface ModelProfile {
  * 一个模型供应方的配置详情。
  *
  * **凭据不进来**：密钥引用本身也不带出去，只给「配了没有」——
- * 钥匙串里那把钥匙叫什么，界面用不着知道（`kernel.md` §11.2）。
+ * 钥匙串里那把钥匙叫什么，界面用不着知道（`docs/kernel.md` §11.2）。
  */
 export interface ProviderConfigDetail {
   provider_id: string;
@@ -386,7 +386,7 @@ export interface CapabilityConfig {
  * 一个技能。
  *
  * 技能描述「这个能力是什么」，版本描述「某次执行具体用了哪一版」
- * （`kernel.md` §13.4）。
+ * （`docs/kernel.md` §13.4）。
  */
 export interface Skill {
   skill_id: string;
@@ -421,7 +421,7 @@ export interface ToolVersion {
 /**
  * 任务的执行上下文选项。
  *
- * 用户能看见并调整的那几项（`ui.md` §4.6.3）：
+ * 用户能看见并调整的那几项（`docs/ui.md` §4.6.3）：
  * 人格版本、知识范围、记忆范围、模型档案。
  */
 export interface TaskExecutionOptions {

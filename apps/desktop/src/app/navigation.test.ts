@@ -23,7 +23,7 @@ describe('一级导航', () => {
     }
   });
 
-  it('与 ui.md §2.2 的导航表逐行一致', () => {
+  it('与 docs/ui.md §2.2 的导航表逐行一致', () => {
     const rows = parseUiNavigationTable(readUiDoc());
 
     expect(rows).toHaveLength(8);
@@ -33,7 +33,7 @@ describe('一级导航', () => {
   });
 
   it('技能与作品不占用一级导航位', () => {
-    // ui.md §2.2：技能落在创作工坊能力卡片与设置页，作品落在创作工坊与全局抽屉。
+    // docs/ui.md §2.2：技能落在创作工坊能力卡片与设置页，作品落在创作工坊与全局抽屉。
     const doc = readUiDoc();
     expect(doc).toContain('技能 Skills');
     expect(doc).toContain('作品 Artifacts');

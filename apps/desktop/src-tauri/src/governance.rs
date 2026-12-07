@@ -1,6 +1,6 @@
 //! 治理命令：Tauri 适配层。
 //!
-//! 业务规则在 `vp_application::commands::governance`（`kernel.md` §9）。
+//! 业务规则在 `vp_application::commands::governance`（`docs/kernel.md` §9）。
 //!
 //! 每个命令分两层：带 `#[tauri::command]` 的薄壳只负责取状态，
 //! 真正的逻辑在 `*_of(&AppState)` 里——后者可以被测试直接调用
@@ -61,12 +61,12 @@ pub fn record_governance_feedback_of(
 
 /// 对一条数字人回复提交反馈。
 ///
-/// `ui.md` §4.2.3：每条数字人回复支持有帮助、没有帮助、修改回答、
+/// `docs/ui.md` §4.2.3：每条数字人回复支持有帮助、没有帮助、修改回答、
 /// 加入知识库、生成记忆与提交人格改进建议。这里管的是会产生反馈事件的那几个——
 /// 有帮助 / 没有帮助 / 修改回答 / 提交人格改进建议。
 ///
 /// 反馈要指回它来自哪条回复、哪次任务：不然它就只是一句话，没有出处
-/// （`kernel.md` §2.4.2）。
+/// （`docs/kernel.md` §2.4.2）。
 #[tauri::command]
 pub fn submit_answer_feedback(
     state: State<'_, AppState>,
@@ -104,7 +104,7 @@ pub fn submit_answer_feedback_of(
 
 /// 提交对作品的编辑，产生一条反馈事件。
 ///
-/// 依据 `ui.md` §5.6：作品抽屉支持「编辑并生成反馈」。
+/// 依据 `docs/ui.md` §5.6：作品抽屉支持「编辑并生成反馈」。
 /// **编辑不改写原作品**：改写后的内容作为反馈证据留着，
 /// 原作品还在（与对话页「修改回答」同一条道理）。
 #[tauri::command]
@@ -412,7 +412,7 @@ pub fn governance_overview_of(state: &AppState) -> Result<GovernanceOverview, St
 /// 从一次任务提出「这套做法可以沉淀成技能」的提案。
 ///
 /// **沉淀不自动入库**：提案要人去进化页批准，批准后才能发布
-/// （`kernel.md` §4.6 的治理闭环）。
+/// （`docs/kernel.md` §4.6 的治理闭环）。
 #[tauri::command]
 pub fn propose_skill_from_task(
     state: State<'_, AppState>,

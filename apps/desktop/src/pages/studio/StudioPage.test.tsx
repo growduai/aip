@@ -669,7 +669,7 @@ describe('创作工坊页面', () => {
 
   it('产出按 Markdown 摊开', async () => {
     // 产出是稿子：标题与代码块原样摊开才是能读的样子
-    // （`ui.md` §4.6.5「产出按 Markdown 显示」）。
+    // （`docs/ui.md` §4.6.5「产出按 Markdown 显示」）。
     runMock.mockResolvedValue({
       task: 任务(),
       artifacts: [产物()],
@@ -894,7 +894,7 @@ describe('创作工坊页面', () => {
       expect(recoverMock).toHaveBeenCalledWith('t-2');
     });
     // 恢复不是简单改状态：机器不替人拍板，
-    // 所以恢复命令才说了算（`kernel.md` §2.6.3）。
+    // 所以恢复命令才说了算（`docs/kernel.md` §2.6.3）。
     expect(resumeMock).not.toHaveBeenCalled();
   });
 

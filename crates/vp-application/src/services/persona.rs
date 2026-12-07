@@ -2,7 +2,7 @@
 //!
 //! 应用层通过仓储接口协调人格的编辑、发布、回滚与版本比较，
 //! 并把人格版本固定到任务的执行上下文上。
-//! 它**不直接依赖具体存储实现**（`kernel.md` §8.1 约束 3）。
+//! 它**不直接依赖具体存储实现**（`docs/kernel.md` §8.1 约束 3）。
 
 use vp_domain::persona::{
     AssetKind, AssetVersions, ContractError, PersonaContract, PersonaRelease, ReleaseError,
@@ -65,7 +65,7 @@ impl<'a> PersonaService<'a> {
     /// 发布版本以 `draft` 状态入库，不参与生效版本的判定。
     ///
     /// 四类资产各自独立版本化：只有内容变了的类别才升版本，
-    /// 没变的类别沿用它现在的版本号（`ui.md` §4.3.2）。
+    /// 没变的类别沿用它现在的版本号（`docs/ui.md` §4.3.2）。
     pub fn save_draft(
         &self,
         contract: &PersonaContract,
@@ -254,7 +254,7 @@ impl<'a> PersonaService<'a> {
     /// 逐类资产的下一个版本号。
     ///
     /// 内容没变的类别沿用它现在的版本号——改动一类资产不该牵动其他三类
-    /// （`ui.md` §4.3.2「每类资产独立保存与独立版本化」）。
+    /// （`docs/ui.md` §4.3.2「每类资产独立保存与独立版本化」）。
     /// 比对的是内容校验和：内容一样就是同一版，不因为又点了一次保存而升版。
     fn next_asset_versions(
         &self,

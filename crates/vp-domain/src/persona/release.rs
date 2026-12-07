@@ -1,6 +1,6 @@
 //! 人格发布版本。
 //!
-//! 依据 `kernel.md` §6.1 / §7.3：发布版本不可变；发布必须绑定评测记录
+//! 依据 `docs/kernel.md` §6.1 / §7.3：发布版本不可变；发布必须绑定评测记录
 //! 与审批人，并保留明确的回滚目标。
 
 use chrono::{DateTime, Utc};
@@ -95,7 +95,7 @@ impl PersonaRelease {
     /// 由契约创建一份草稿发布版本，逐类指定引用的资产版本。
     ///
     /// 四类资产各自独立版本化：一个发布版本引用的是四类资产各自的
-    /// 某一版，不是四类共用的某一版（`ui.md` §4.3.2）。
+    /// 某一版，不是四类共用的某一版（`docs/ui.md` §4.3.2）。
     pub fn new_draft_with_versions(
         release_id: impl Into<String>,
         contract: &PersonaContract,
@@ -279,7 +279,7 @@ mod tests {
     #[test]
     fn 四类资产各自引用自己的版本号() {
         // 四类资产独立版本化：发布版本引用的是逐类的版本号，
-        // 不是四类共用的一个（`ui.md` §4.3.2）。
+        // 不是四类共用的一个（`docs/ui.md` §4.3.2）。
         let c = 契约();
         let versions = AssetVersions::from([
             (AssetKind::Identity, 1),

@@ -6,7 +6,7 @@
 //! 放在领域层，是因为端口接口要提到它们
 //! （`vp_domain::ports` 里的 `SetupRepository` 与 `MaintenanceRepository`），
 //! 而端口属于领域层——具体怎么存是存储层的事
-//! （`kernel.md` §8.1 约束 3、约束 5）。
+//! （`docs/kernel.md` §8.1 约束 3、约束 5）。
 
 use serde::{Deserialize, Serialize};
 
@@ -59,7 +59,7 @@ pub struct RestoreResult {
 
 /// 实例的目录清单。
 ///
-/// `ui.md` §4.8「数据管理」要展示这六个位置：实例目录、数据库、
+/// `docs/ui.md` §4.8「数据管理」要展示这六个位置：实例目录、数据库、
 /// 文件资产、模型文件、日志与备份。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstancePaths {

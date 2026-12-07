@@ -1,6 +1,6 @@
 //! MiniMax 供应方适配器。
 //!
-//! 依据 `kernel.md` §8.1 约束 4：**Provider Adapter 不定义人格**。
+//! 依据 `docs/kernel.md` §8.1 约束 4：**Provider Adapter 不定义人格**。
 //! 人格与提示模板由调用方拼好，适配器只负责按给定参数生成内容。
 //!
 //! # 两种协议形状
@@ -39,7 +39,7 @@ pub const MINIMAX_PROVIDER_ID: &str = "minimax";
 /// 默认模型标识。
 ///
 /// 远程模型没有精确版本号，产物溯源里记的是供应方返回的模型标识
-/// 与调用时间（`kernel.md` §2.3.3）。
+/// 与调用时间（`docs/kernel.md` §2.3.3）。
 pub const MINIMAX_DEFAULT_MODEL_ID: &str = "MiniMax-M3.1-Flash";
 
 /// 请求超时。远程调用不能无限等。
@@ -93,7 +93,7 @@ impl MiniMaxProvider {
     /// 建一个供应方（Anthropic 兼容形状）。
     ///
     /// 端点与密钥都由调用方给：适配器不读环境变量，也不读钥匙串——
-    /// 「密钥从哪来」是组合根的事（`kernel.md` §8.1）。
+    /// 「密钥从哪来」是组合根的事（`docs/kernel.md` §8.1）。
     pub fn new(
         base_url: impl Into<String>,
         api_key: impl Into<String>,

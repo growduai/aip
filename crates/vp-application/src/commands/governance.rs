@@ -1,13 +1,13 @@
 //! 治理命令：反馈 → 提案 → 评测 → 审批 → 发布 → 回滚。
 //!
-//! 覆盖 `ui.md` §4.7 人格进化页，外加漂移检查与审计留痕。
+//! 覆盖 `docs/ui.md` §4.7 人格进化页，外加漂移检查与审计留痕。
 //!
 //! 业务规则在 `vp_application::services::governance`；这一层只做两件事：
 //! 把运行时结论翻成界面要的载荷，以及补上命令才关心的前提
 //! （反馈要指回它来自哪条回复、哪个作品，沉淀技能要读任务与步骤）。
 //!
 //! 依赖走仓储接口——具体实现由桌面壳这个组合根注入
-//! （`kernel.md` §8.1 约束 3）。
+//! （`docs/kernel.md` §8.1 约束 3）。
 
 use serde::Serialize;
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent, FeedbackSource};
@@ -32,7 +32,7 @@ use crate::services::task::{TaskService, TaskServiceError};
 
 /// 评测集版本。
 ///
-/// 评测结果要能说清用的是哪一版评测集（`ui.md` §4.7.5）。
+/// 评测结果要能说清用的是哪一版评测集（`docs/ui.md` §4.7.5）。
 const 评测集版本: &str = "suite-v1";
 
 /// 人格进化页的概览。
@@ -250,7 +250,7 @@ impl<'a> 治理命令<'a> {
     /// 发一条只带标识的事件。
     ///
     /// 发不出去不算失败：治理的结果已经落库了，
-    /// 事件只是让界面快一步知道（`kernel.md` §2.6.3）。
+    /// 事件只是让界面快一步知道（`docs/kernel.md` §2.6.3）。
     fn 发(&self, 名字: &'static str, id: &str) {
         if let Some(events) = self.events {
             events.发布(&标识事件(名字, id, &self.person_id));
@@ -303,12 +303,12 @@ impl<'a> 治理命令<'a> {
 
     /// 对一条数字人回复提交反馈。
     ///
-    /// `ui.md` §4.2.3：每条数字人回复支持有帮助、没有帮助、修改回答、
+    /// `docs/ui.md` §4.2.3：每条数字人回复支持有帮助、没有帮助、修改回答、
     /// 加入知识库、生成记忆与提交人格改进建议。这里管的是会产生反馈事件的那几个——
     /// 有帮助 / 没有帮助 / 修改回答 / 提交人格改进建议。
     ///
     /// 反馈要指回它来自哪条回复、哪次任务：不然它就只是一句话，没有出处
-    /// （`kernel.md` §2.4.2）。
+    /// （`docs/kernel.md` §2.4.2）。
     pub fn 提交回复反馈(
         &self,
         conversation_id: &str,
@@ -349,7 +349,7 @@ impl<'a> 治理命令<'a> {
 
     /// 提交对作品的编辑，产生一条反馈事件。
     ///
-    /// 依据 `ui.md` §5.6：作品抽屉支持「编辑并生成反馈」。
+    /// 依据 `docs/ui.md` §5.6：作品抽屉支持「编辑并生成反馈」。
     /// **编辑不改写原作品**：改写后的内容作为反馈证据留着，
     /// 原作品还在（与对话页「修改回答」同一条道理）。
     pub fn 提交作品反馈(
@@ -460,7 +460,7 @@ impl<'a> 治理命令<'a> {
         let 结果 = service.提交评测(proposal_id, &evaluation_id, 评测集版本)?;
         self.发(事件名::评测已完成, &evaluation_id);
         // 这次评测评的是人格候选，所以人格那条线也得说一声
-        // （`kernel.md` §14.1：变更提案要过人格评测才能发布）。
+        // （`docs/kernel.md` §14.1：变更提案要过人格评测才能发布）。
         self.发(事件名::人格评测已完成, &evaluation_id);
 
         Ok(EvaluationOutcome {
@@ -568,7 +568,7 @@ impl<'a> 治理命令<'a> {
     /// 从一次任务提出「这套做法可以沉淀成技能」的提案。
     ///
     /// **沉淀不自动入库**：提案要人去进化页批准，批准后才能发布
-    /// （`kernel.md` §4.6 的治理闭环）。
+    /// （`docs/kernel.md` §4.6 的治理闭环）。
     pub fn 提出技能提案(&self, task_id: &str) -> Result<ChangeProposal, 治理错误> {
         let service = self.service();
         let 详情 = TaskService::new(self.tasks).detail(task_id)?;

@@ -8,7 +8,7 @@
 - 遇到报错时，能在故障排查表里找到对应条目。
 
 本文只讲**怎么把界面跑起来和调起来**。产品做什么、架构怎么分层，看
-`kernel.md`（领域 SSOT）与 `ui.md`（界面 SSOT），本文不重复。
+`docs/kernel.md`（领域 SSOT）与 `docs/ui.md`（界面 SSOT），本文不重复。
 
 ---
 
@@ -386,7 +386,7 @@ chmod 600 ~/.config/v-people/credentials.toml
 
 ### 密钥放钥匙串里（更稳妥）
 
-`v-people-single-machine-architecture-v1.2.md` §11 首选的是系统钥匙串：
+`docs/v-people-single-machine-architecture-v1.2.md` §11 首选的是系统钥匙串：
 密钥不落在普通文件里。macOS 自带 `security` 命令行，不用装东西：
 
 ```bash
@@ -634,16 +634,16 @@ npm run typecheck     # tsc --noEmit
 
 ### 5.4 契约测试的特殊依赖
 
-`src/test-support/uiDoc.ts` 会**从当前目录向上找同时含有 `kernel.md` 和
-`ui.md` 的目录**，把它当作仓库根，然后解析 `ui.md` 的导航表与布局表。
+`src/test-support/uiDoc.ts` 会**从当前目录向上找同时含有 `docs/kernel.md` 和
+`docs/ui.md` 的目录**，把它当作仓库根，然后解析 `docs/ui.md` 的导航表与布局表。
 
 这意味着：
 
 - 这些测试**必须在仓库内跑**（从 `apps/desktop` 跑是正常的）；
-- **不能把 `kernel.md` / `ui.md` 挪走**，否则契约测试会直接抛
-  「从 … 向上未找到含 kernel.md 与 ui.md 的仓库根目录」；
-- 改了 `ui.md` 的导航表或布局表，契约测试会失败——这是**故意的**，
-  界面必须跟 `ui.md` 逐字对齐。
+- **不能把 `docs/kernel.md` / `docs/ui.md` 挪走**，否则契约测试会直接抛
+  「从 … 向上未找到含 docs/kernel.md 与 docs/ui.md 的仓库根目录」；
+- 改了 `docs/ui.md` 的导航表或布局表，契约测试会失败——这是**故意的**，
+  界面必须跟 `docs/ui.md` 逐字对齐。
 
 ---
 
@@ -811,7 +811,7 @@ Rust 侧有测试断言「**契约文件里列的命令 == 已注册的命令**�
 `settings::list_instance_paths`。
 
 **目录权限是 700（仅本人可访问）。** 里面是知识、记忆、产物与备份——
-别人能读就等于数据泄露（`v-people-single-machine-architecture-v1.2.md` §11）。
+别人能读就等于数据泄露（`docs/v-people-single-machine-architecture-v1.2.md` §11）。
 应用启动时会自己收紧；手工改过权限的话，下次启动会改回来。
 
 ### 7.2 直接查数据库
@@ -842,7 +842,7 @@ sqlite3 "$env:APPDATA\cn.growduai.vpeople\data\vpeople.sqlite" `
   `data/backups/<备份标识>.zip`：数据库的一致快照、资产目录、配置目录。
   数据库用 `VACUUM INTO` 造快照——应用跑在 WAL 模式，
   直接拷 `.sqlite` 会丢掉还在 WAL 里的写入。
-- **包的结构**（`v-people-single-machine-architecture-v1.2.md` §10.1）：
+- **包的结构**（`docs/v-people-single-machine-architecture-v1.2.md` §10.1）：
 
   ```text
   vpeople-backup.zip
@@ -926,7 +926,7 @@ cargo clippy --workspace --all-targets
 python tools/check-docs-consistency.py --cross
 ```
 
-第 4 步很重要：改了 `kernel.md` / `ui.md` / `README.md` / schema 之后，
+第 4 步很重要：改了 `docs/kernel.md` / `docs/ui.md` / `README.md` / schema 之后，
 它会检查表清单是否逐名对齐、章节引用是否指向真实章节、界面契约是否齐全。
 **改文档不改实现会被它挡下来，改实现不改文档也会。**
 
@@ -975,9 +975,9 @@ Rust 版本太旧，见 §2.2。真实下限是 **1.90**。
 你在**浏览器预览模式**下（`npm run dev`）打开了数据页。这是预期行为，
 不是 bug——见 §4.1。要真实数据就开 `npm run desktop:dev`。
 
-### 改了 `ui.md` 的导航表，契约测试失败
+### 改了 `docs/ui.md` 的导航表，契约测试失败
 
-故意的。界面必须与 `ui.md` 逐字对齐，见 §5.4。
+故意的。界面必须与 `docs/ui.md` 逐字对齐，见 §5.4。
 
 ### 改了 Rust 命令名，前端报「命令不存在」
 
@@ -1003,7 +1003,7 @@ Rust 版本太旧，见 §2.2。真实下限是 **1.90**。
 ### 启动时报「实例目录已被另一个 v-people 实例占用」
 
 **这是设计，不是 bug。** 一个数据目录同一时间只允许一个实例打开
-（`v-people-single-machine-architecture-v1.2.md` §5.2）。第二个实例拿不到
+（`docs/v-people-single-machine-architecture-v1.2.md` §5.2）。第二个实例拿不到
 `data/instance.lock` 上的文件锁，就会带着目录路径退出。
 
 先确认是不是上一个实例没退干净（任务管理器里还有 `v-people` 进程就把它
@@ -1054,11 +1054,11 @@ v-people 启动失败：数据库迁移失败（版本 3）：duplicate column n
 | 首次启动向导 | **已实现**，只在真正空白的实例上出现（§7.5） | — |
 
 P6 的完整交付清单（安装包签名、备份恢复、升级机制、日志与诊断、实例锁、
-用户文档）见 `kernel.md` §13.7 与
-`v-people-single-machine-architecture-v1.2.md` §12。
+用户文档）见 `docs/kernel.md` §13.7 与
+`docs/v-people-single-machine-architecture-v1.2.md` §12。
 
 > **Windows 桌面安装包还没产出**：本轮的目标平台是 Windows 与 Linux
-> （macOS 不在范围，见 `v-people-single-machine-architecture-v1.2.md` §13）。
+> （macOS 不在范围，见 `docs/v-people-single-machine-architecture-v1.2.md` §13）。
 > Linux 的 `.deb` 流水线每次都打（§3.3），Windows 的 NSIS 包还没打过。
 > V1.0 其余 16 项已逐项核验，方式与证据见 §12.8 与 README 的「V1.0 交付清单验收」。
 
@@ -1151,7 +1151,7 @@ $ cargo build --workspace
 - 顶栏实例状态是 **「运行中」**，而不是浏览器预览模式下的「未连接」
   —— 说明 `get_instance_info` 命令真的被后端应答了；
 - 「备份」「帮助」两个按钮都能点：「备份」建备份，「帮助」打开用户手册；
-- 左侧八项导航齐全，与 `ui.md` §2.2 一致。
+- 左侧八项导航齐全，与 `docs/ui.md` §2.2 一致。
 
 人格页（后端有真实数据时）：
 
@@ -1195,7 +1195,7 @@ skills: [('knowledge-qa', '知识问答'), ('tech-article', '技术文章写作'
 让技能链路开箱就能跑。改过的内置技能不会被下次启动覆盖回去。
 
 **36 张表**、schema 版本 1、首个数字人 `v-people-ffe3f942`
-——与 `migrations/001_initial.sql` 和 `kernel.md` §6.1 的表清单一致。
+——与 `migrations/001_initial.sql` 和 `docs/kernel.md` §6.1 的表清单一致。
 
 **首次启动会走一遍向导**（三步：这是什么 → 起名 → 完成）。向导走完后，
 数据库的 `app_meta` 里会多一条 `setup_completed`：
@@ -1251,7 +1251,7 @@ app_meta: [('instance_id', '...'), ('person_id', 'v-people-...'),
 
 ### 12.8 V1.0 交付清单逐项核验
 
-V1.0 的 17 项交付（`v-people-single-machine-architecture-v1.2.md` §13）
+V1.0 的 17 项交付（`docs/v-people-single-machine-architecture-v1.2.md` §13）
 在 2026-11-28 逐项核验过一遍，方式如下。
 
 **怎么核的。** 不是靠人回忆清单勾过没有，是让机器查：
@@ -1288,8 +1288,8 @@ Windows 的 NSIS 包还没在 CI 里打过——打包配置
 
 | 文档 | 作用 |
 |---|---|
-| `kernel.md` | 领域 SSOT：人格契约、任务状态机、数据表、架构约束 |
-| `ui.md` | 界面 SSOT：一级导航、页面布局、视觉规范 |
-| `v-people-single-machine-architecture-v1.2.md` | 产品约束：单机部署、数据目录、隐私 |
+| `docs/kernel.md` | 领域 SSOT：人格契约、任务状态机、数据表、架构约束 |
+| `docs/ui.md` | 界面 SSOT：一级导航、页面布局、视觉规范 |
+| `docs/v-people-single-machine-architecture-v1.2.md` | 产品约束：单机部署、数据目录、隐私 |
 | `docs/design-alignment-v1.0.md` | 跨文档裁定记录（C-01~C-20） |
 | `README.md` | 里程碑进度与各模块能力清单 |

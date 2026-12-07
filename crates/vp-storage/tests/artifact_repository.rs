@@ -2,7 +2,7 @@
 //!
 //! 覆盖 P3-C6：产物落库与溯源链路。
 //! P3 的验收要求产物能追溯模型、人格、知识、Skill 和模板版本
-//! （`kernel.md` §13.4），这些环节都要能原样读回来才算数。
+//! （`docs/kernel.md` §13.4），这些环节都要能原样读回来才算数。
 
 use chrono::Utc;
 use vp_domain::artifact::{Artifact, KnowledgeClaimRef, Modality, Provenance};

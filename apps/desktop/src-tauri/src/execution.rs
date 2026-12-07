@@ -1,6 +1,6 @@
 //! 执行环境的装配。
 //!
-//! 组合根是唯一同时依赖编排层与具体存储的地方（`kernel.md` §8.1）：
+//! 组合根是唯一同时依赖编排层与具体存储的地方（`docs/kernel.md` §8.1）：
 //! 编排层只认仓储接口，具体实现由这里注入。
 //!
 //! 一次执行要同时用到任务、产物、会话、知识与人格仓储，
@@ -44,7 +44,7 @@ pub(crate) struct 执行仓储<'a> {
     pub settings: MutexGuard<'a, OwnedSettingsRepository>,
     /// 向量仓储：检索的向量那路要用。
     pub embeddings: MutexGuard<'a, OwnedEmbeddingRepository>,
-    /// 审计仓储：执行通道的每次调用都要留痕（`kernel.md` §2.9.1）。
+    /// 审计仓储：执行通道的每次调用都要留痕（`docs/kernel.md` §2.9.1）。
     pub audits: MutexGuard<'a, OwnedAuditRepository>,
 }
 
@@ -95,7 +95,7 @@ pub(crate) fn 锁执行仓储(state: &AppState) -> Result<执行仓储<'_>, Stri
 
 /// 建一个绑定在这批仓储上的人格运行时。
 ///
-/// 人格上下文的唯一入口就是人格运行时（`kernel.md` §4.1）：
+/// 人格上下文的唯一入口就是人格运行时（`docs/kernel.md` §4.1）：
 /// 执行链路想拿人格，只能经过它。
 pub(crate) fn 人格运行时<'a>(仓储: &'a 执行仓储<'a>) -> PersonaRuntime<'a> {
     PersonaRuntime::new(&*仓储.persona)
@@ -123,7 +123,7 @@ pub(crate) fn 组装环境<'a>(
         user_tools: Some(&*仓储.user_tools),
         assets_dir: state.assets_dir.clone(),
         // 事件发布口挂上：任务跑到第几步，界面得看得见
-        // （`kernel.md` §9.2）。
+        // （`docs/kernel.md` §9.2）。
         events: Some(&*state.events),
     }
 }

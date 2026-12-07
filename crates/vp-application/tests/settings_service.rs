@@ -1,6 +1,6 @@
 //! 设置服务的集成测试。
 //!
-//! 覆盖 `ui.md` §4.8 的设置页与 `kernel.md` §2.7.4 的核验分层：
+//! 覆盖 `docs/ui.md` §4.8 的设置页与 `docs/kernel.md` §2.7.4 的核验分层：
 //! 这一层把「用户配了什么」变成「系统怎么用」。
 //!
 //! 两条硬规则守在这一层：
@@ -8,7 +8,7 @@
 //! - L2 语义核验默认关闭
 //!
 //! 应用层只经由仓储接口访问数据，不直接依赖数据库驱动
-//! （`kernel.md` §8.1 约束 5）。
+//! （`docs/kernel.md` §8.1 约束 5）。
 
 use vp_application::services::settings::{SettingsService, SettingsServiceError};
 use vp_domain::ports::PersonRepository;

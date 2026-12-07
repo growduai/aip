@@ -1,7 +1,7 @@
 //! 执行环境：跑一次任务需要的全部依赖。
 //!
 //! 编排层通过接口协作，不直接依赖具体存储实现
-//! （`kernel.md` §8.1 约束 3）。依赖由桌面壳这个组合根注入。
+//! （`docs/kernel.md` §8.1 约束 3）。依赖由桌面壳这个组合根注入。
 
 use std::path::PathBuf;
 
@@ -59,7 +59,7 @@ pub struct ExecutionEnv<'a> {
     ///
     /// 真实供应方（MiniMax）只出文本，图像/语音/视频还是本地适配器。
     /// 分成两个供应方，产物溯源里的「用了哪个供应方」才不是假的
-    /// （`kernel.md` §2.3.3）。
+    /// （`docs/kernel.md` §2.3.3）。
     pub provider: &'a dyn ModelAdapter,
     /// 文本模态的模型供应方。
     ///
@@ -76,12 +76,12 @@ pub struct ExecutionEnv<'a> {
     /// 用户工具仓储：用户自己加的那些工具。
     ///
     /// **用户工具也是执行通道**：它们要注册进运行时，
-    /// 技能的工作流才调得到（`kernel.md` §2.9.1）。
+    /// 技能的工作流才调得到（`docs/kernel.md` §2.9.1）。
     pub user_tools: Option<&'a dyn UserToolRepository>,
     /// 产物落盘的资产目录。
     pub assets_dir: PathBuf,
     /// 事件发布口：任务跑到哪儿了，界面得看得见
-    /// （`kernel.md` §9.2）。没挂上就没有事件——
+    /// （`docs/kernel.md` §9.2）。没挂上就没有事件——
     /// 但那只是界面少了个提示，不影响任务本身。
     pub events: Option<&'a dyn 事件发布器>,
 }
@@ -105,7 +105,7 @@ impl ExecutionEnv<'_> {
     /// 这次执行用到的工具与版本。
     ///
     /// 填进执行上下文的 `tool_versions`——「本次用了哪个工具的哪一版」
-    /// 得答得上来（`kernel.md` §2.3.3 同一路要求）。
+    /// 得答得上来（`docs/kernel.md` §2.3.3 同一路要求）。
     ///
     /// 没挂工具注册表就答不上来：宁可空着，也不要编一个版本号。
     pub fn 工具版本(&self, 计划: &TaskPlan) -> Vec<ToolVersionRef> {

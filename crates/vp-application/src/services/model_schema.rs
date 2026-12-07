@@ -28,7 +28,7 @@ pub struct 模型形状 {
 
 /// aim 的形状规则文件：`<aim仓>/rules/model-schema.json`。
 ///
-/// **入口路径是缝的一部分**（`kernel.md` §2.12.6）：引擎挪了入口，
+/// **入口路径是缝的一部分**（`docs/kernel.md` §2.12.6）：引擎挪了入口，
 /// 平台这边什么都不会红——所以收在这里。
 pub fn 规则文件(aim仓: &Path) -> PathBuf {
     aim仓.join("rules").join("model-schema.json")

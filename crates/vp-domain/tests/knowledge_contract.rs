@@ -1,6 +1,6 @@
 //! 知识领域模型的契约测试。
 //!
-//! 依据 `kernel.md` §2.7：知识条目有七态生命周期，核验分四层，
+//! 依据 `docs/kernel.md` §2.7：知识条目有七态生命周期，核验分四层，
 //! 前两层必开、后两层按需，且有三条硬约束。
 
 use vp_domain::knowledge::{
@@ -254,6 +254,6 @@ fn 逐层记录可以拼成核验摘要() {
     assert_eq!(
         vp_domain::knowledge::summary_of(&records),
         "L0:pass,L1:pass,L2:skip",
-        "核验摘要的格式见 kernel.md §2.7.5"
+        "核验摘要的格式见 docs/kernel.md §2.7.5"
     );
 }

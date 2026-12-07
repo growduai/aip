@@ -1,6 +1,6 @@
 //! 备份与恢复命令。
 //!
-//! 依据 `v-people-single-machine-architecture-v1.2.md` §12 的 P6：
+//! 依据 `docs/v-people-single-machine-architecture-v1.2.md` §12 的 P6：
 //! 「可以完整备份并恢复到另一台机器」「应用升级不破坏用户数据」。
 //!
 //! **恢复要重启之后才生效**：应用开着数据库的时候把它换掉，
@@ -71,7 +71,7 @@ impl<'a> 备份命令<'a> {
     /// 把本次启动应用的恢复结果摆成前端要的形状。
     ///
     /// 恢复发生在启动时，界面上得说一声——尤其是**缺文件**的时候
-    /// （`v-people-single-machine-architecture-v1.2.md` §10.2 第 6 步）。
+    /// （`docs/v-people-single-machine-architecture-v1.2.md` §10.2 第 6 步）。
     pub fn 本次恢复结果(结果: Option<&RestoreResult>) -> Option<RestoreResultDto> {
         结果.map(|结果| RestoreResultDto {
             backup_id: 结果.backup_id.clone(),

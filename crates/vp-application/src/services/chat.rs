@@ -1,6 +1,6 @@
 //! 对话编排服务。
 //!
-//! 依据 `kernel.md` §5.1 与 `ui.md` §4.2：对话页是多轮会话，
+//! 依据 `docs/kernel.md` §5.1 与 `docs/ui.md` §4.2：对话页是多轮会话，
 //! 每条数字人回复要能显示引用来源。
 //!
 //! 一次发送会：记下用户消息 → 建任务并冻结执行上下文 → 跑智能体 →
@@ -88,7 +88,7 @@ impl<'a> ChatService<'a> {
     /// 挂上审计仓储。
     ///
     /// 挂上之后，执行通道的每次调用（成了败了）都留一条 `audit_events`
-    /// （`kernel.md` §2.9.1）。
+    /// （`docs/kernel.md` §2.9.1）。
     pub fn with_audit(mut self, audits: &'a dyn AuditRepository) -> Self {
         self.audits = Some(audits);
         self
@@ -179,7 +179,7 @@ impl<'a> ChatService<'a> {
         task.set_input(content);
         self.env.tasks.save_task(&task)?;
         // 任务建好了就说一声：界面上立刻能看到它，
-        // 不用等跑完才出现（`kernel.md` §9.2）。
+        // 不用等跑完才出现（`docs/kernel.md` §9.2）。
         if let Some(events) = self.env.events {
             events.发布(&任务事件(
                 事件名::任务已创建,
@@ -242,7 +242,7 @@ impl<'a> ChatService<'a> {
 
     /// 恢复一个对话任务：接着上次没做完的地方跑。
     ///
-    /// 依据 `kernel.md` §2.6.3：应用崩在中间时，任务要能接着跑，
+    /// 依据 `docs/kernel.md` §2.6.3：应用崩在中间时，任务要能接着跑，
     /// 而不是从头再来一遍——做过的步骤复用，没做完的接着做。
     ///
     /// **已经答过的不再答一遍**：这次任务已经有数字人回复了，
@@ -376,7 +376,7 @@ impl<'a> ChatService<'a> {
         // 工具按注册表来：停用的工具不注册——「停用」得是真的停用。
         let mut runtime = vp_agent_runtime::AgentRuntime::new(self.env.persona, self.env.tasks, &planner);
         // 事件发布口挂上：任务跑到第几步，界面得看得见
-        // （`kernel.md` §9.2）。没挂上就没有事件，
+        // （`docs/kernel.md` §9.2）。没挂上就没有事件，
         // 但任务本身照样跑完。
         if let Some(events) = self.env.events {
             runtime = runtime.with_events(events);
@@ -399,7 +399,7 @@ impl<'a> ChatService<'a> {
             )));
         }
         // **用户自己加的工具也注册进来**：它们是执行通道，
-        // 一样过五道闸（`kernel.md` §2.9.1）。
+        // 一样过五道闸（`docs/kernel.md` §2.9.1）。
         for 工具 in self.env.用户工具() {
             runtime = runtime.with_tool(Box::new(用户工具执行器(
                 vp_executor_runtime::user::用户工具通道::new(&工具),
@@ -477,7 +477,7 @@ impl<'a> ChatService<'a> {
                 })
                 .collect(),
             memory_context: 记忆.iter().map(|条目| 条目.content.clone()).collect(),
-            // 对话页没有「选执行上下文」这回事（`ui.md` §4.2），范围就是不限。
+            // 对话页没有「选执行上下文」这回事（`docs/ui.md` §4.2），范围就是不限。
             knowledge_scope: Vec::new(),
             skill_versions: 技能
                 .as_ref()

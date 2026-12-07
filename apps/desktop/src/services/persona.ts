@@ -5,7 +5,7 @@ import contract from '../../contract/persona.json';
 /**
  * 人格契约。
  *
- * 字段名沿用 `kernel.md` §2.1.1 权威示例的 snake_case，
+ * 字段名沿用 `docs/kernel.md` §2.1.1 权威示例的 snake_case，
  * 与后端序列化结果逐字对应——两边不能各写一套。
  */
 export interface PersonaContract {
@@ -61,7 +61,7 @@ export type AssetKind = 'identity' | 'tone' | 'stance' | 'taste';
 /**
  * 四类资产各自的版本号。
  *
- * 四类资产独立版本化（`ui.md` §4.3.2）：语气改到第 3 版时，
+ * 四类资产独立版本化（`docs/ui.md` §4.3.2）：语气改到第 3 版时，
  * 身份的版本号还是它自己的那一版，不会跟着动。
  */
 export type AssetVersions = Record<AssetKind, number>;

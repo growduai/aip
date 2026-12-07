@@ -1,6 +1,6 @@
 //! 供应方选择：文本模态用真供应方还是本地 mock。
 //!
-//! 依据 `kernel.md` §8.1：**组合根决定用哪个供应方**。
+//! 依据 `docs/kernel.md` §8.1：**组合根决定用哪个供应方**。
 //!
 //! **密钥只从环境变量读。** 设置里的 `api_key_ref` 存的是引用
 //! （`env:VAR`），不是密钥本身——明文密钥进 `config` 会被校验挡下
@@ -417,7 +417,7 @@ pub fn 解析密钥(引用: &str, 环境: &环境取值) -> Option<String> {
 /// macOS 用系统自带的 `security` 命令行，不引依赖；其他平台
 /// 没有对应实现 → 返回 `None`。
 ///
-/// 参照 `v-people-single-machine-architecture-v1.2.md` §11：API Key 用
+/// 参照 `docs/v-people-single-machine-architecture-v1.2.md` §11：API Key 用
 /// 系统钥匙串这样的安全凭据设施，不落在普通文件里。
 #[cfg(target_os = "macos")]
 fn 钥匙串密钥(引用: &str) -> Option<String> {

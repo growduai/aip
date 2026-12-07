@@ -244,7 +244,7 @@ describe('对话页面', () => {
 
   it('数字人的回复按 Markdown 渲染', async () => {
     // 回复是技术文章：代码块与标题原样摊开才是能读的样子
-    // （`ui.md` §4.2.3「Markdown 渲染」「代码块」）。
+    // （`docs/ui.md` §4.2.3「Markdown 渲染」「代码块」）。
     messagesMock.mockResolvedValue([
       消息(),
       消息({

@@ -1,6 +1,6 @@
 //! 记忆分类。
 //!
-//! 依据 `kernel.md` §2.2.2：记忆按用途与来源分六类。
+//! 依据 `docs/kernel.md` §2.2.2：记忆按用途与来源分六类。
 
 use serde::{Deserialize, Serialize};
 

@@ -21,7 +21,7 @@ import type {
 /**
  * 作品抽屉：覆盖在当前页面之上的右侧面板。
  *
- * 依据 `ui.md` §5.6：
+ * 依据 `docs/ui.md` §5.6：
  *
  * - 最近作品网格，支持按类型与时间筛选。
  * - 点击作品进入预览：正文 / 播放 / 导出。
@@ -147,7 +147,7 @@ export function ArtifactDrawer() {
    * 发到微信公众号的草稿箱。
    *
    * **先确认再发**：往外面的系统写东西是有副作用的动作，
-   * 人得点头（`kernel.md` §2.9.1）。批准是一次性的——发过这一篇，
+   * 人得点头（`docs/kernel.md` §2.9.1）。批准是一次性的——发过这一篇，
    * 不等于以后都能发。
    */
   async function 发到公众号(artifactId: string) {
@@ -236,7 +236,7 @@ export function ArtifactDrawer() {
 
             {内容?.text ? (
               // 正文是稿子：母稿是 Markdown 写的，按 Markdown 摊开
-              // （`ui.md` §5.6「正文 / 播放 / 导出」）。
+              // （`docs/ui.md` §5.6「正文 / 播放 / 导出」）。
               // **只认 Markdown 那一类**：JSON 之类的正文原样摊平，
               // 当成 Markdown 排会把结构显示乱了。
               内容.mime_type === 'text/markdown' ? (

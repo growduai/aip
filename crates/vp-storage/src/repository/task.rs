@@ -36,7 +36,7 @@ impl<'a> SqliteTaskRepository<'a> {
     /// 这个人的执行上下文登记：任务标识 →（技能版本，工具版本）。
     ///
     /// **JSON 列在 Rust 侧解析**，不用 SQL 的 JSON 函数——存储层至今
-    /// 没有一处依赖 SQLite 的 JSON 扩展，这条惯例不动（`kernel.md` §7.2）。
+    /// 没有一处依赖 SQLite 的 JSON 扩展，这条惯例不动（`docs/kernel.md` §7.2）。
     fn 上下文登记(&self, person_id: &str) -> Result<上下文登记表, RepositoryError> {
         let mut stmt = self
             .conn

@@ -1,6 +1,6 @@
 //! 设置命令：模型供应方、模型档案、能力配置与实例目录清单。
 //!
-//! 依据 `ui.md` §4.8 的设置页：模型配置、本地模型、语音配置、
+//! 依据 `docs/ui.md` §4.8 的设置页：模型配置、本地模型、语音配置、
 //! 知识核验设置、隐私设置与数据管理。
 //!
 //! 配置的规则在 `vp_application::services::settings`（服务层）；
@@ -17,7 +17,7 @@ pub use crate::services::settings::本地模型状态;
 
 /// 供应方配置详情：只给非密信息。
 ///
-/// **凭据不出这道门**（`kernel.md` §11.2、`AGENTS.md` §5.4）：
+/// **凭据不出这道门**（`docs/kernel.md` §11.2、`AGENTS.md` §5.4）：
 /// 密钥引用本身也不带出去，只给「配了没有」这个布尔——
 /// 钥匙串里那把钥匙叫什么，界面用不着知道。
 #[derive(Debug, Clone, Serialize)]
@@ -83,7 +83,7 @@ impl<'a> 设置命令<'a> {
     /// 读一个模型供应方的配置详情。
     ///
     /// **只给非密信息**：密钥引用本身不出去，只给「配了没有」——
-    /// 钥匙串里那把钥匙叫什么，界面用不着知道（`kernel.md` §11.2）。
+    /// 钥匙串里那把钥匙叫什么，界面用不着知道（`docs/kernel.md` §11.2）。
     pub fn 供应方详情(&self, provider_id: &str) -> Result<ProviderConfigDetail, String> {
         let 配置 = self
             .settings
@@ -182,7 +182,7 @@ impl<'a> 设置命令<'a> {
     ///
     /// **档案由这一层建**：界面只报「选了哪个模型」，
     /// 档案归哪个供应方、标识怎么拼，规矩在服务层
-    /// （`kernel.md` §2.13.4）。
+    /// （`docs/kernel.md` §2.13.4）。
     pub fn 选用本地模型(&self, 模型: &str) -> Result<ModelProfile, String> {
         self.service().选用本地模型(模型).map_err(to_string)
     }

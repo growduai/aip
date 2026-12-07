@@ -1,6 +1,6 @@
 //! 备份与恢复的集成测试。
 //!
-//! 依据 `v-people-single-machine-architecture-v1.2.md` §10：
+//! 依据 `docs/v-people-single-machine-architecture-v1.2.md` §10：
 //! 备份包是一个 zip（`manifest.json` + `database/` + `assets/` +
 //! `config/` + `checksums.sha256`），恢复要先校验再摊开。
 //!

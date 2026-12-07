@@ -6,7 +6,7 @@ import contract from '../../contract/evolution.json';
  * 人格进化的前端契约。
  *
  * 字段名与后端序列化结果逐字对应——两边不能各写一套。
- * 枚举值取自 `contract/evolution.json`，与 `kernel.md` §2.4.1、§2.4.2
+ * 枚举值取自 `contract/evolution.json`，与 `docs/kernel.md` §2.4.1、§2.4.2
  * 的定义一致。
  */
 
@@ -208,7 +208,7 @@ export async function submitAnswerFeedback(
 /**
  * 对一个作品提交编辑，产生一条反馈事件。
  *
- * 依据 `ui.md` §5.6：作品抽屉支持「编辑并生成反馈」。
+ * 依据 `docs/ui.md` §5.6：作品抽屉支持「编辑并生成反馈」。
  * 编辑不改写原作品——改写后的内容作为反馈证据留着。
  */
 export async function submitArtifactFeedback(

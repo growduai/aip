@@ -34,7 +34,7 @@ pub fn 内容单元路径(作品目录: &Path) -> PathBuf {
 /// 身份契约：`<作品目录>/model.json`。
 ///
 /// **平台写它、aiv 的 `AIM_MODEL` 指它、两边读的都是这一份**。
-/// 契约的形状见 `kernel.md` §2.11 与 §2.12.6。
+/// 契约的形状见 `docs/kernel.md` §2.11 与 §2.12.6。
 pub fn 身份契约路径(作品目录: &Path) -> PathBuf {
     作品目录.join("model.json")
 }

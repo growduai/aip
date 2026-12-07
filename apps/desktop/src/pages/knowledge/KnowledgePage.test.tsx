@@ -149,7 +149,7 @@ describe('知识页面', () => {
     render(<KnowledgePage />);
     await userEvent.click(await screen.findByRole('button', { name: '核验记录' }));
 
-    // 逐层展示：哪一层做了什么、结论是什么（`ui.md` §4.4.3）。
+    // 逐层展示：哪一层做了什么、结论是什么（`docs/ui.md` §4.4.3）。
     expect(await screen.findByText('L0 确定性核验：通过')).toBeInTheDocument();
     expect(screen.getByText('L1 结构核验：通过')).toBeInTheDocument();
     expect(screen.getByText('L3 人工复核：不适用')).toBeInTheDocument();
@@ -170,7 +170,7 @@ describe('知识页面', () => {
 
   it('展开后显示每层的说明、核验人与核验时间', async () => {
     // 「为什么没过」要答得上来：判据逐条结果、谁核的、什么时候核的
-    // 都在明细里（`kernel.md` §2.7.5）。
+    // 都在明细里（`docs/kernel.md` §2.7.5）。
     fetchItemsMock.mockResolvedValue([
       条目({
         verification_details: [

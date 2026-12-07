@@ -33,7 +33,7 @@ use crate::services::skeleton_shape::{核骨架形状, 读骨架形状};
 /// 成片通道的时限。
 ///
 /// **渲染那几步是最慢的**：一条片子跑几分钟是常事。
-/// 上限由人定（`kernel.md` §2.9.1），通道自己不往外放宽。
+/// 上限由人定（`docs/kernel.md` §2.9.1），通道自己不往外放宽。
 const 时限: Duration = Duration::from_secs(30 * 60);
 
 /// 平台与 aiv 的那两条缝。
@@ -61,7 +61,7 @@ pub fn aiv环境(作品目录: &Path) -> Vec<(&'static str, PathBuf)> {
 /// **工作目录一律是它**：`python -m pyv.cli` 要那个 cwd
 /// （`pyv` 包在那儿），而且 `pyv/__init__.py` 会自己把契约层挂进 `sys.path`。
 ///
-/// **参数形状是缝的一部分**（`kernel.md` §2.12.6）：工作目录写错、
+/// **参数形状是缝的一部分**（`docs/kernel.md` §2.12.6）：工作目录写错、
 /// 模块名改了，平台这边什么都不会红——所以收在这里，
 /// 跨仓契约用例也调它。
 pub fn aiv流水线(aiv仓: &Path) -> PathBuf {
@@ -976,7 +976,7 @@ tier: full
 
     #[test]
     fn 通道的声明要跟契约对上() {
-        // `kernel.md` §2.9.1 的通道清单：权限 `write` + `execute`、
+        // `docs/kernel.md` §2.9.1 的通道清单：权限 `write` + `execute`、
         // 不需人工确认、30 分钟。
         let 目录 = tempfile::tempdir().unwrap();
         let 引擎 = 造引擎();

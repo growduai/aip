@@ -4,7 +4,7 @@
 //!
 //! 向导是**实例级**的事：该不该引导、标记完成、给数字人起名。
 //! 规则在 `vp_application::commands::setup`；具体怎么存由
-//! `SetupRepository` 的实现负责（`kernel.md` §8.1 约束 3）。
+//! `SetupRepository` 的实现负责（`docs/kernel.md` §8.1 约束 3）。
 
 use serde::Serialize;
 use vp_domain::ports::SetupRepository;

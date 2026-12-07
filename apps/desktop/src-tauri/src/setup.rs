@@ -1,6 +1,6 @@
 //! 首次启动向导命令：Tauri 适配层。
 //!
-//! 规则在 `vp_application::commands::setup`（`kernel.md` §9）。
+//! 规则在 `vp_application::commands::setup`（`docs/kernel.md` §9）。
 //! 这一层只做三件事：取状态、装配依赖、转发。
 
 use tauri::State;

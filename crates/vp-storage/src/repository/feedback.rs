@@ -1,7 +1,7 @@
 //! 反馈事件仓储的 SQLite 实现。
 //!
 //! 反馈是人格进化的入口：先落成事件，再按分类决定归谁管
-//! （`kernel.md` §2.4.2、§2.4.3）。
+//! （`docs/kernel.md` §2.4.2、§2.4.3）。
 
 use rusqlite::Connection;
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent};

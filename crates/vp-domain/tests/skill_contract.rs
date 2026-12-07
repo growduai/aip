@@ -1,6 +1,6 @@
 //! 技能注册与版本的契约测试。
 //!
-//! 对应 `kernel.md` §13.4：P3 交付技能注册，
+//! 对应 `docs/kernel.md` §13.4：P3 交付技能注册，
 //! 产物要能追溯实际使用的 Skill 版本。
 
 use vp_domain::skill::{Skill, SkillError, SkillVersion, SkillVersionError};

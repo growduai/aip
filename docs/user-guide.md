@@ -8,7 +8,7 @@
 |---|---|
 | 适用版本 | v-people 0.1.0（应用标识 `cn.growduai.vpeople`） |
 | 平台 | Windows、Linux（macOS 不在本轮范围） |
-| 文档地位 | 用户操作说明；功能契约以 `kernel.md` 与 `ui.md` 为准 |
+| 文档地位 | 用户操作说明；功能契约以 `docs/kernel.md` 与 `docs/ui.md` 为准 |
 | 在哪看 | **随应用打包**：顶栏「帮助」打开的就是这份 |
 | 更新日期 | 2026-12-02 |
 
@@ -170,7 +170,7 @@ Windows 与 Linux 用的是上面两条路：环境变量或凭据文件。
 | aid 仓 | 图文编译（校验母稿树、产出内容单元与图文件） | `https://github.com/growduai/aid.git`（私有，要令牌） |
 | aiv 仓 | 出片流水线（骨架 → 配音 → 分镜 → 渲染 → 合成） | `https://github.com/growduai/aiv.git`（私有，要令牌） |
 
-**拉哪一版**：产品核对过的那一版——提交号钉在 `kernel.md` §2.12.3 的表里。
+**拉哪一版**：产品核对过的那一版——提交号钉在 `docs/kernel.md` §2.12.3 的表里。
 装完不用自己记那个号：体检会拿你手上那一版跟它比，
 对不上就报「提醒」，并把**该去哪儿拿那一版**一起写出来
 （地址是「去哪儿拿」，提交号是「拿哪一版」，两样缺一样就没法照着做）。
@@ -319,7 +319,7 @@ curl http://127.0.0.1:11434/v1/models
 ## 3.2.1 看一个技能跑过哪些任务
 
 在主界面点左栏的一个技能，右栏的技能详情里有一块「**用它跑过的任务**」——
-这个技能被登记过哪些任务、每次用的是哪一版（`kernel.md` §7.6）。
+这个技能被登记过哪些任务、每次用的是哪一版（`docs/kernel.md` §7.6）。
 
 一个都没有就写「没有任务登记过这个技能」；查不出来就写出错——
 不会拿一个空列表冒充「没跑过」。
@@ -530,6 +530,6 @@ CARGO_PROFILE_DEV_DEBUG=0 cargo run -p v-people-desktop --example vpeople_live
 |---|---|
 | [`ui-debugging-guide.md`](ui-debugging-guide.md) | 开发与调试：环境准备、启动、打包、排障 |
 | [`contributing.md`](contributing.md) | 参与贡献：规矩、流程、自检清单 |
-| `kernel.md` | 领域 SSOT：人格契约、任务状态机、数据表、架构约束 |
-| `ui.md` | 界面 SSOT：一级导航、页面布局、视觉规范 |
-| `v-people-single-machine-architecture-v1.2.md` | 产品约束：单机部署、数据目录、隐私 |
+| `docs/kernel.md` | 领域 SSOT：人格契约、任务状态机、数据表、架构约束 |
+| `docs/ui.md` | 界面 SSOT：一级导航、页面布局、视觉规范 |
+| `docs/v-people-single-machine-architecture-v1.2.md` | 产品约束：单机部署、数据目录、隐私 |

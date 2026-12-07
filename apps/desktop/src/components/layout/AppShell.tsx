@@ -12,9 +12,9 @@ import { TopBar } from './TopBar';
 /**
  * 应用外壳：左侧一级导航 + 顶部导航栏 + 中央工作区 + 底部实例状态。
  *
- * 布局依据 `ui.md` §2.1 与 §2.3。
+ * 布局依据 `docs/ui.md` §2.1 与 §2.3。
  *
- * 作品抽屉是全局面板（`ui.md` §5.6），所以 provider 放在外壳里：
+ * 作品抽屉是全局面板（`docs/ui.md` §5.6），所以 provider 放在外壳里：
  * 顶栏的入口与各页面的「我的作品」共用同一份抽屉状态。
  */
 export function AppShell({ children }: { children: ReactNode }) {

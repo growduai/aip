@@ -99,14 +99,14 @@ const TIME_OPTIONS: { value: TimeFilter; label: string }[] = [
 /**
  * 创作工坊页面。
  *
- * 布局依据 `ui.md` §4.6：上方能力卡片，中间创作任务，底部我的作品。
+ * 布局依据 `docs/ui.md` §4.6：上方能力卡片，中间创作任务，底部我的作品。
  * 任务管理按 §4.6.4：查看详情、暂停、继续、取消、重试、删除任务记录。
  *
  * 产出有两条路：
  *
  * - 只勾了文本模态 → 走创作任务流（可暂停、重试、恢复）。
  * - 勾了文本以外的模态 → 走多模态表达，一次产出多种模态，
- *   它们共享同一份内容中间层（`kernel.md` §13.6）。
+ *   它们共享同一份内容中间层（`docs/kernel.md` §13.6）。
  */
 export function StudioPage() {
   const { openDrawer } = useArtifactDrawer();
@@ -134,7 +134,7 @@ export function StudioPage() {
   const [plans, setPlans] = useState<RecoveryPlan[]>([]);
   const [modalityFilter, setModalityFilter] = useState<Modality | 'all'>('all');
   const [timeFilter, setTimeFilter] = useState<TimeFilter>('all');
-  // 执行上下文（`ui.md` §4.6.3）：用户能看见并调整的那几项。
+  // 执行上下文（`docs/ui.md` §4.6.3）：用户能看见并调整的那几项。
   const [versions, setVersions] = useState<PersonaVersion[]>([]);
   const [knowledgeTypes, setKnowledgeTypes] = useState<string[]>([]);
   const [profiles, setProfiles] = useState<ModelProfile[]>([]);
@@ -165,7 +165,7 @@ export function StudioPage() {
     })();
   }, [刷新]);
 
-  // 任务在后台跑的时候，进程靠事件说（`kernel.md` §9.2）。
+  // 任务在后台跑的时候，进程靠事件说（`docs/kernel.md` §9.2）。
   // 事件只说明「有动静了」，所以收到事件就重新读一遍列表——
   // 拿事件里的字段当事实会读到过期状态。
   const 收到任务事件 = useCallback(() => {
@@ -254,7 +254,7 @@ export function StudioPage() {
    *
    * **存的是新一版**：版本号 +1、校验和重算，旧版本留在清单里。
    * 存完用**后端存进去的那份**把输入框填回来——界面显示的必须是
-   * 真存进去的，不是本地那份输入（`kernel.md` §2.11）。
+   * 真存进去的，不是本地那份输入（`docs/kernel.md` §2.11）。
    */
   async function 保存声音() {
     setNotice('');
@@ -306,7 +306,7 @@ export function StudioPage() {
    * 恢复一个任务并接着跑。
    *
    * 恢复不是简单地改状态：得按任务步骤的幂等性决定是继续、重试，
-   * 还是这一步得人来处理（`kernel.md` §2.6.3）。所以走后台的
+   * 还是这一步得人来处理（`docs/kernel.md` §2.6.3）。所以走后台的
    * 恢复命令，不自己拍板。
    */
   async function 恢复(taskId: string) {
@@ -741,7 +741,7 @@ export function StudioPage() {
  * 把恢复决策翻译成一句人话。
  *
  * 恢复的依据是 SQLite 里的任务状态，决策按步骤幂等性给
- * （`kernel.md` §2.6.3）：下一步继续、重试这一步，
+ * （`docs/kernel.md` §2.6.3）：下一步继续、重试这一步，
  * 或者这一步不能自动重跑、要人来处理。
  */
 function 恢复说明(plan: RecoveryPlan): string {
@@ -778,7 +778,7 @@ function 解析范围(原文: string): string[] {
  * **读不出数字就报出来，不当没填**：填了「abc」却当成没填，
  * 保存出来的东西跟用户想的不一样。范围不在这里判——
  * 那是领域层的事，前端自己判一遍就多一处口径
- * （`kernel.md` §2.11）。
+ * （`docs/kernel.md` §2.11）。
  */
 function 解析数字(原文: string): number | null {
   const 文本 = 原文.trim();

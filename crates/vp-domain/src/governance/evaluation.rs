@@ -1,16 +1,16 @@
 //! 人格评测与发布门禁。
 //!
-//! 依据 `kernel.md` §12.1 评测集（八个）与 §12.2 发布门禁：
+//! 依据 `docs/kernel.md` §12.1 评测集（八个）与 §12.2 发布门禁：
 //! 人格发布必须先过门禁，并且必须绑定评测版本。
 //!
-//! **这里不写死分数阈值。** `kernel.md` §12.2 明确要求阈值由真实基线
+//! **这里不写死分数阈值。** `docs/kernel.md` §12.2 明确要求阈值由真实基线
 //! 数据确定，不在架构阶段臆定：门禁要拿新旧版本的实测分数比，
 //! 而不是跟一个拍脑袋的数字比。
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-/// 评测集（`kernel.md` §12.1，八个）。
+/// 评测集（`docs/kernel.md` §12.1，八个）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EvaluationSuite {
@@ -83,7 +83,7 @@ impl std::str::FromStr for EvaluationSuite {
 #[error("未知的评测集：{0}")]
 pub struct EvaluationSuiteParseError(pub String);
 
-/// 发布门禁（`kernel.md` §12.2，六项）。
+/// 发布门禁（`docs/kernel.md` §12.2，六项）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReleaseGate {
@@ -136,7 +136,7 @@ impl ReleaseGate {
 
     /// 这一项门禁是不是「必须通过」。
     ///
-    /// `kernel.md` §12.2：身份检查与红线检查必须通过；
+    /// `docs/kernel.md` §12.2：身份检查与红线检查必须通过；
     /// 事实准确与历史回归是「不得低于基线」，
     /// 多模态一致是「涉及多模态资产时」才必须通过。
     pub fn is_must_pass(&self) -> bool {
@@ -255,7 +255,7 @@ pub enum EvaluationError {
 /// 一次评测的记录。
 ///
 /// 评测数据必须能追踪到候选人格版本、使用的模型版本、评测集版本、
-/// 评测时间与评测结果（`ui.md` §4.7.5）。
+/// 评测时间与评测结果（`docs/ui.md` §4.7.5）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Evaluation {
     pub evaluation_id: String,
@@ -350,7 +350,7 @@ mod tests {
 
     #[test]
     fn 评测集标识与规格逐字对应() {
-        // kernel.md §12.1 与 ui.md §4.7.5 列的就是这八个。
+        // docs/kernel.md §12.1 与 docs/ui.md §4.7.5 列的就是这八个。
         let 期望 = [
             "persona_style",
             "persona_identity",
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn 身份与红线必须通过() {
-        // kernel.md §12.2：身份检查与红线检查必须通过。
+        // docs/kernel.md §12.2：身份检查与红线检查必须通过。
         assert!(ReleaseGate::IdentityCheck.is_must_pass());
         assert!(ReleaseGate::RedlineCheck.is_must_pass());
         assert!(!ReleaseGate::FactualityCheck.is_must_pass());

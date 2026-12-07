@@ -1,9 +1,9 @@
 //! 记忆状态机。
 //!
-//! 依据 `ui.md` §3.4：记忆状态是 `candidate`（待确认）/ `confirmed`（已确认）/
+//! 依据 `docs/ui.md` §3.4：记忆状态是 `candidate`（待确认）/ `confirmed`（已确认）/
 //! `superseded`（已被合并）/ `expired`（已失效）。
 //!
-//! 关键约束（`kernel.md` §2.2.5）：记忆的自动提取允许，自动写入必须经人工确认，
+//! 关键约束（`docs/kernel.md` §2.2.5）：记忆的自动提取允许，自动写入必须经人工确认，
 //! 所以只有 `candidate → confirmed` 这一条路能写进长期记忆，且必须带确认人。
 
 use serde::{Deserialize, Serialize};

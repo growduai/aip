@@ -1,9 +1,9 @@
 //! L2 语义核验的端口。
 //!
-//! 依据 `kernel.md` §2.7.4：L2 由模型判别「抽取出来的正文是否忠实于来源正文」。
+//! 依据 `docs/kernel.md` §2.7.4：L2 由模型判别「抽取出来的正文是否忠实于来源正文」。
 //!
 //! **领域层只定契约，不定供应方**：判别器是一个端口，
-//! 具体用哪个模型、要不要发往远程，由应用层注入（`kernel.md` §8.1 约束 2）。
+//! 具体用哪个模型、要不要发往远程，由应用层注入（`docs/kernel.md` §8.1 约束 2）。
 //! 领域层不许知道 MiniMax、OpenAI 兼容服务或本机 mock 的存在。
 
 use crate::knowledge::verification::SemanticOutcome;
@@ -11,7 +11,7 @@ use crate::knowledge::verification::SemanticOutcome;
 /// 语义判别的请求。
 ///
 /// **只带这一条要判的东西**：条目正文与它的来源正文。
-/// 不带别的条目、不带记忆、不带历史对话（`kernel.md` §11.2）。
+/// 不带别的条目、不带记忆、不带历史对话（`docs/kernel.md` §11.2）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct 语义判别请求 {
     /// 要入库的条目正文（清洗之后的样子）。

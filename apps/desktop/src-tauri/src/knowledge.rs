@@ -1,6 +1,6 @@
 //! 知识命令：Tauri 适配层。
 //!
-//! 业务规则在 `vp_application::commands::knowledge`（`kernel.md` §9）。
+//! 业务规则在 `vp_application::commands::knowledge`（`docs/kernel.md` §9）。
 //! 这一层只做三件事：取状态、装配依赖、转发。
 //!
 //! `*_of(&AppState)` 是给测试用的入口：Tauri 的 `State` 没有公开构造方式，
@@ -159,7 +159,7 @@ pub fn reindex_knowledge_of(state: &AppState) -> Result<(), String> {
 /// 没有重排器也没关系：没重排的检索照样能用，只是顺序还是融合后的名次。
 ///
 /// **语义判别器与能力配置仓储也挂上**：L2 的开关在这两处读
-/// （`kernel.md` §2.7.4）。挂上判别器不等于启用——
+/// （`docs/kernel.md` §2.7.4）。挂上判别器不等于启用——
 /// 还要看设置里的开关与用户这次的勾选。
 fn 造知识命令<'a>(仓储: &'a Repos<'a>, state: &'a AppState) -> 知识命令<'a> {
     let 命令 = 知识命令::new(

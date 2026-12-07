@@ -1,6 +1,6 @@
 //! 用户自定义工具：用户自己加的一个 HTTP 工具。
 //!
-//! 依据 `kernel.md` §2.9.1：用户自定义工具**也是执行通道**——
+//! 依据 `docs/kernel.md` §2.9.1：用户自定义工具**也是执行通道**——
 //! 它走出这个进程，一样过五道闸（权限、配额、人工确认、超时、审计）。
 //!
 //! **形态只有一个：HTTP**（方法 + 地址 + 超时）。别的形态本轮不做——
@@ -8,7 +8,7 @@
 //!
 //! **密钥不进这里**：要鉴权填**密钥引用**（`env:名字`），
 //! 密钥本身从环境变量读。密钥不进数据库、不进日志、不进错误信息
-//! （`kernel.md` §5.4）。
+//! （`docs/kernel.md` §5.4）。
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -16,13 +16,13 @@ use serde::{Deserialize, Serialize};
 /// 用户工具的时限上限（秒）。
 ///
 /// **跟执行器的时限上限一样**：用户能填的时限不许超过它。
-/// 时限上限是「由人定」的那一档（`kernel.md` §2.9.1）。
+/// 时限上限是「由人定」的那一档（`docs/kernel.md` §2.9.1）。
 pub const 用户工具时限上限: i64 = 30;
 
 /// 用户工具能用的 HTTP 方法。
 ///
 /// **只读的方法与写的方法分开**：只读不改外面的世界，
-/// 写方法有外部副作用——有外部副作用就得有人点头（`kernel.md` §2.9.1）。
+/// 写方法有外部副作用——有外部副作用就得有人点头（`docs/kernel.md` §2.9.1）。
 pub const 用户工具方法: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 /// 只读的方法：调了不改外面的东西。
@@ -51,7 +51,7 @@ pub struct UserTool {
     /// 密钥引用，例如 `env:MY_API_TOKEN`。空 = 不带凭据。
     ///
     /// **这里存的是引用不是密钥**：密钥本身从环境变量读，
-    /// 不进数据库（`kernel.md` §5.4）。
+    /// 不进数据库（`docs/kernel.md` §5.4）。
     pub secret_ref: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -130,7 +130,7 @@ impl UserTool {
     /// 这个方法是不是只读的。
     ///
     /// **只读的不触发人工确认闸**：调了不改外面的世界。
-    /// 写方法有外部副作用——要有人点头（`kernel.md` §2.9.1）。
+    /// 写方法有外部副作用——要有人点头（`docs/kernel.md` §2.9.1）。
     pub fn 是只读(&self) -> bool {
         只读方法.contains(&self.method.as_str())
     }
@@ -147,7 +147,7 @@ impl UserTool {
 ///
 /// **只认 `env:变量名` 这一种**：引用是「哪个变量」。
 /// 长得像密钥的东西一律拒了——分不清引用与密钥时，
-/// 宁可让用户填引用，也不要把密钥写进数据库（`kernel.md` §5.4）。
+/// 宁可让用户填引用，也不要把密钥写进数据库（`docs/kernel.md` §5.4）。
 fn 检查密钥引用(引用: &str) -> Result<(), UserToolError> {
     let Some(变量名) = 引用.strip_prefix(密钥引用前缀) else {
         return Err(UserToolError::BadSecretRef(引用.to_string()));

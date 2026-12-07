@@ -2,7 +2,7 @@
 //!
 //! 这一张表存「怎么调」：方法、地址、时限与密钥**引用**。
 //! 工具本身（名字、说明、权限、配额）在 `tools` 表里——
-//! 权限闸与配额闸查的是注册表（`kernel.md` §2.9.1）。
+//! 权限闸与配额闸查的是注册表（`docs/kernel.md` §2.9.1）。
 
 use rusqlite::Connection;
 use vp_domain::ports::{RepositoryError, UserToolRepository};

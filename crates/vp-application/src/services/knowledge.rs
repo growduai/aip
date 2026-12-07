@@ -1,9 +1,9 @@
 //! 知识编排服务。
 //!
 //! 应用层通过仓储接口协调知识的导入、检索与治理，
-//! 并**不直接依赖具体存储实现**（`kernel.md` §8.1 约束 3）。
+//! 并**不直接依赖具体存储实现**（`docs/kernel.md` §8.1 约束 3）。
 //!
-//! **语义核验（L2）的开关在这一层读**（`kernel.md` §2.7.4）：
+//! **语义核验（L2）的开关在这一层读**（`docs/kernel.md` §2.7.4）：
 //! 开关写在设置里，判别器由组合根注入，
 //! 「这次要不要跑、能不能跑」由这里裁决。
 
@@ -84,7 +84,7 @@ pub struct DocumentImportRequest {
     ///
     /// **`None` 是「跟随全局默认」**：全局开关关着就这次也不做。
     /// 界面上的勾选框默认跟着全局走，用户改了才是这一批的显式选择
-    /// （`ui.md` §4.8）。
+    /// （`docs/ui.md` §4.8）。
     pub 启用语义核验: Option<bool>,
 }
 
@@ -109,7 +109,7 @@ pub struct KnowledgeService<'a> {
     embedding: Option<&'a dyn EmbeddingAdapter>,
     /// 重排器。没挂上就没有精排，顺序还是融合后的名次。
     rerank: Option<&'a dyn RerankAdapter>,
-    /// 语义判别器。没挂上就没有 L2——L2 默认关闭（`kernel.md` §2.7.4）。
+    /// 语义判别器。没挂上就没有 L2——L2 默认关闭（`docs/kernel.md` §2.7.4）。
     judge: Option<&'a dyn 语义判别器>,
     /// 能力配置仓储：读 L2 开关与隐私开关。
     ///
@@ -275,7 +275,7 @@ impl<'a> KnowledgeService<'a> {
     /// 允不允许把知识内容发往远程。
     ///
     /// **两个开关都要开**：一个是「允许远程调用」，一个是「允许发送知识片段」。
-    /// 少开一个都不发——L2 发的就是知识正文（`kernel.md` §11.2）。
+    /// 少开一个都不发——L2 发的就是知识正文（`docs/kernel.md` §11.2）。
     fn 允许发往远程(&self) -> Result<bool, KnowledgeError> {
         Ok(self.开关(CAPABILITY_PRIVACY, SWITCH_ALLOW_REMOTE_CALLS)?
             && self.开关(CAPABILITY_PRIVACY, SWITCH_ALLOW_KNOWLEDGE_CHUNKS)?)

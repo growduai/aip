@@ -1,6 +1,6 @@
 //! 人格加载策略。
 //!
-//! `kernel.md` §2.1.3 要求「按任务和模态选择性加载」，并明确禁止
+//! `docs/kernel.md` §2.1.3 要求「按任务和模态选择性加载」，并明确禁止
 //! 「把所有人格资产无差别拼接成一个无限增长的 Prompt」。
 //! 文档规定了原则，没有规定任务类型到字段的具体映射，
 //! 因此这里把映射显式化为**可覆盖的策略**，而不是散落在代码里的隐式判断。
@@ -12,7 +12,7 @@ use vp_domain::persona::ContractField;
 /// 恒定层：任何任务都必须在场的字段。
 ///
 /// 身份回答「我是谁」，红线与禁止性约束回答「绝不能做什么」——
-/// 它们不随任务或主题变化而省略（`kernel.md` §2.1.3）。
+/// 它们不随任务或主题变化而省略（`docs/kernel.md` §2.1.3）。
 pub const ALWAYS_LOADED: &[ContractField] = &[
     ContractField::IdentityDisplayName,
     ContractField::IdentityPositioning,

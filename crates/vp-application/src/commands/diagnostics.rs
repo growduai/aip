@@ -1,6 +1,6 @@
 //! 诊断与日志命令。
 //!
-//! 依据 `v-people-single-machine-architecture-v1.2.md` §12 的 P6：
+//! 依据 `docs/v-people-single-machine-architecture-v1.2.md` §12 的 P6：
 //! 「用户可以查看和管理所有本地数据」——出了事要能查。
 //!
 //! 诊断是**只读**的：它给人看现状，不给人改数据。

@@ -1,6 +1,6 @@
 //! 人格运行时。
 //!
-//! 依据 `kernel.md` §4.1：人格运行时负责契约加载、版本解析、约束生成、
+//! 依据 `docs/kernel.md` §4.1：人格运行时负责契约加载、版本解析、约束生成、
 //! 属性优先级处理、一致性检查与版本快照；**不负责**知识检索、记忆提取、
 //! 直接调用模型与自动发布人格。
 
@@ -51,7 +51,7 @@ pub enum PersonaError {
 /// 人格运行时。
 ///
 /// 只依赖 `vp_domain::ports` 的仓储接口，不接触具体存储实现
-/// （`kernel.md` §8.1 约束 3）。
+/// （`docs/kernel.md` §8.1 约束 3）。
 pub struct PersonaRuntime<'a> {
     repo: &'a dyn PersonaRepository,
     policy: PersonaLoadPolicy,
@@ -87,7 +87,7 @@ impl<'a> PersonaRuntime<'a> {
     /// 加载指定人格版本。
     ///
     /// 任务可以显式指定版本：执行期间锁定该版本，
-    /// 人格后续如何变化都不影响这次任务（`kernel.md` §7.3）。
+    /// 人格后续如何变化都不影响这次任务（`docs/kernel.md` §7.3）。
     pub fn load_release(
         &self,
         release_id: &str,
@@ -102,7 +102,7 @@ impl<'a> PersonaRuntime<'a> {
 
     /// 检查产出是否违反人格约束。
     ///
-    /// 依据 `kernel.md` §2.1.3 第 6 条：人格运行时要对执行结果
+    /// 依据 `docs/kernel.md` §2.1.3 第 6 条：人格运行时要对执行结果
     /// 做一致性检查——这一步以前只写在文档里，运行时没人真的调它。
     ///
     /// 机械能判定的只有禁语：红线与安全约束是自然语言原则，

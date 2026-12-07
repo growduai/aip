@@ -1,6 +1,6 @@
 //! 实例锁：同一个数据目录只能被一个应用进程打开。
 //!
-//! 依据 `v-people-single-machine-architecture-v1.2.md` §5.2：
+//! 依据 `docs/v-people-single-machine-architecture-v1.2.md` §5.2：
 //! 「每个目录可由一个独立应用进程打开。应用应使用实例锁，
 //! 防止同一数据目录被多个进程以不安全方式同时操作。」
 //!

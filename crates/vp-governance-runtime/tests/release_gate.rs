@@ -1,7 +1,7 @@
 //! 治理运行时的集成测试：候选人格构建与发布门禁。
 //!
-//! 依据 `kernel.md` §2.4.3 人格演化流程、§2.4.4 人格发布规则、
-//! §12.2 发布门禁；`ui.md` §4.7.6 漂移越界阻断自动发布。
+//! 依据 `docs/kernel.md` §2.4.3 人格演化流程、§2.4.4 人格发布规则、
+//! §12.2 发布门禁；`docs/ui.md` §4.7.6 漂移越界阻断自动发布。
 
 use std::collections::BTreeMap;
 
@@ -284,7 +284,7 @@ fn 事实准确低于基线时不通过() {
 
 #[test]
 fn 没有基线分数就不放行() {
-    // kernel.md §12.2：事实准确要「不得低于基线」。
+    // docs/kernel.md §12.2：事实准确要「不得低于基线」。
     // 没有基线就证明不了，这一项就不能算通过。
     let mut 提案 = 提案("tone.preferences", ProposalOperation::Append, "x");
     提案.submit().unwrap();

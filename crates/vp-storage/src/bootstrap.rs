@@ -1,6 +1,6 @@
 //! 实例初始化。
 //!
-//! 依据 `kernel.md` §11 与 `v-people-single-machine-architecture-v1.2.md` §5：
+//! 依据 `docs/kernel.md` §11 与 `docs/v-people-single-machine-architecture-v1.2.md` §5：
 //! 一个应用实例对应一个独立的数据目录，目录结构、数据库与首个数字人
 //! 在启动时自动就绪。
 
@@ -25,7 +25,7 @@ const ASSET_DIRECTORIES: &[&str] = &[
     "artifacts",
 ];
 
-/// 数据目录（`kernel.md` §11）。
+/// 数据目录（`docs/kernel.md` §11）。
 ///
 /// `works` 是平台自己的作品根：母稿树、导出的身份契约、期节目录都在里面。
 pub const WORKS_DIRECTORY: &str = "works";
@@ -70,7 +70,7 @@ pub fn ensure_instance(root: &Path, display_name: &str) -> Result<InstanceInfo, 
     let db_path = database_path(root);
     let conn = open_database(&db_path)?;
     // 迁移失败要给恢复路径：数据在事务里回滚了，原库是好的，
-    // 但用户得知道怎么回去（`v-people-single-machine-architecture-v1.2.md` §10.3）。
+    // 但用户得知道怎么回去（`docs/v-people-single-machine-architecture-v1.2.md` §10.3）。
     apply_migrations(&conn).map_err(|错误| 加上恢复指引(root, 错误))?;
     let schema_version = current_schema_version(&conn)?;
 
@@ -118,7 +118,7 @@ fn 加上恢复指引(root: &Path, 错误: StorageError) -> StorageError {
 
 /// 把实例目录的权限收紧到只有本人可访问。
 ///
-/// `v-people-single-machine-architecture-v1.2.md` §11：本地数据目录默认
+/// `docs/v-people-single-machine-architecture-v1.2.md` §11：本地数据目录默认
 /// 仅当前操作系统用户可访问。里面是知识、记忆、产物与备份——
 /// 别人能读就等于数据泄露。
 ///

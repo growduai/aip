@@ -1,11 +1,11 @@
 //! 引擎命令：引擎配置的读写与体检。
 //!
-//! 依据 `ui.md` §4.8 的设置页「引擎」分组与 `kernel.md` §2.12
+//! 依据 `docs/ui.md` §4.8 的设置页「引擎」分组与 `docs/kernel.md` §2.12
 //! 「引擎的获取与体检」：三个引擎仓在平台外面，路径靠界面配置与
 //! 环境变量两档解析，体检逐项给真实结论。
 //!
 //! **体检要真的跑**：探针、目录、版本都得有实际执行的结果，
-//! 不许拿静态文案冒充（`kernel.md` §9.1）。
+//! 不许拿静态文案冒充（`docs/kernel.md` §9.1）。
 
 use crate::services::engine::{引擎服务, 引擎状态, 引擎配置, 环境读取};
 use vp_domain::ports::SettingsRepository;
@@ -42,7 +42,7 @@ impl<'a> 引擎命令<'a> {
 
     /// 读当前生效的路径状态。
     ///
-    /// **界面配置优先，环境变量兜底**（`kernel.md` §2.12）。
+    /// **界面配置优先，环境变量兜底**（`docs/kernel.md` §2.12）。
     pub fn 状态(&self) -> Result<引擎状态, String> {
         let 配置 = self.service().读配置().map_err(to_string)?;
         Ok(self.service().状态(&配置, self.环境))

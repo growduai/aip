@@ -5,15 +5,15 @@ import contract from '../../contract/events.json';
 /**
  * 事件订阅。
  *
- * 依据 `kernel.md` §9.2：长任务不能依赖一次 Command 同步返回结果，
+ * 依据 `docs/kernel.md` §9.2：长任务不能依赖一次 Command 同步返回结果，
  * 命令立刻返回，过程靠事件说。
  *
- * **事件只负责通知**（`kernel.md` §2.6.3）：界面拿到事件去刷新，
+ * **事件只负责通知**（`docs/kernel.md` §2.6.3）：界面拿到事件去刷新，
  * 真正说了算的仍然是 SQLite 里的状态。所以消费事件要能容忍
  * 重复、漏掉与乱序——拿事件当提示，不当事实。
  */
 
-/** 事件名（SSOT：`kernel.md` §9.2）。 */
+/** 事件名（SSOT：`docs/kernel.md` §9.2）。 */
 export type 事件名 = (typeof contract.events)[number];
 
 /** 任务事件载荷。 */
@@ -66,7 +66,7 @@ export async function 订阅事件<T = unknown>(
  *
  * 一次订阅拿全部任务事件：界面上的任务卡片靠这个刷新。
  * 回调按事件名分别处理，别指望顺序——
- * 事件可能重复、也可能乱序（`kernel.md` §9.2）。
+ * 事件可能重复、也可能乱序（`docs/kernel.md` §9.2）。
  */
 export async function 订阅任务事件(
   回调: (名字: 事件名, 载荷: 任务事件载荷) => void,

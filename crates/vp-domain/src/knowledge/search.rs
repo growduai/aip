@@ -1,6 +1,6 @@
 //! 知识检索的条件与命中。
 //!
-//! 依据 `kernel.md` §2.7.6：第一阶段检索用 SQLite FTS5、元数据过滤、
+//! 依据 `docs/kernel.md` §2.7.6：第一阶段检索用 SQLite FTS5、元数据过滤、
 //! 关键词匹配与来源追踪。
 
 use serde::{Deserialize, Serialize};

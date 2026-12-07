@@ -41,7 +41,7 @@ export interface MultimodalRun {
 /**
  * 创建一个创作任务。
  *
- * `options` 是用户选好的执行上下文（`ui.md` §4.6.3）：
+ * `options` 是用户选好的执行上下文（`docs/ui.md` §4.6.3）：
  * 人格版本、知识范围、记忆范围、模型档案。
  * 选项跟着任务走，隔一会儿才跑或者重试时用的还是同一份选择。
  */
@@ -80,7 +80,7 @@ export async function listIdentityAssets(): Promise<IdentityAsset[]> {
  * 保存一份声音资产。
  *
  * **存的是新一版**：版本号 +1、校验和重算，旧版本留在清单里
- * （`kernel.md` §2.11）。
+ * （`docs/kernel.md` §2.11）。
  *
  * `pitch` / `speed` 传 `null` = 不调，用引擎的默认；
  * 超出范围（音调 -12～12、语速 0.5～2.0）后端会拒，
@@ -130,7 +130,7 @@ export async function fetchArtifact(artifactId: string): Promise<ArtifactDetail>
  * 读出一个产物的内容。
  *
  * 文本类产物给正文，二进制类产物给 base64——
- * 界面要能预览正文、播放音频、显示图片（`ui.md` §5.6）。
+ * 界面要能预览正文、播放音频、显示图片（`docs/ui.md` §5.6）。
  */
 export async function readArtifactContent(
   artifactId: string,

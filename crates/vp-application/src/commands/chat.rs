@@ -1,6 +1,6 @@
 //! 对话命令：把前端意图翻译成编排层调用。
 //!
-//! 依据 `ui.md` §4.2：对话页是多轮会话，每条数字人回复要能显示引用来源。
+//! 依据 `docs/ui.md` §4.2：对话页是多轮会话，每条数字人回复要能显示引用来源。
 //!
 //! 对话相关的 JSON 字段沿用领域模型的 snake_case，
 //! 与 `vp_domain::conversation` 的序列化结果逐字对应。
@@ -36,15 +36,15 @@ pub struct ChatTurn {
 ///
 /// 依赖一次带齐：一次发送要走完「记用户消息 → 建任务并冻结执行上下文 →
 /// 跑智能体 → 记数字人回复」这一整条链路，人格、知识、技能、记忆与审计
-/// 都要在（`kernel.md` §5.1）。执行环境由组合根装配好再交进来——
-/// 这一层不碰具体存储实现（`kernel.md` §8.1 约束 3）。
+/// 都要在（`docs/kernel.md` §5.1）。执行环境由组合根装配好再交进来——
+/// 这一层不碰具体存储实现（`docs/kernel.md` §8.1 约束 3）。
 pub struct 对话命令<'a> {
     env: &'a ExecutionEnv<'a>,
     /// 技能仓储：挑技能要用。
     skills: &'a dyn SkillRepository,
     /// 记忆仓储：检索长期记忆要用。
     memory: &'a dyn MemoryRepository,
-    /// 审计仓储：执行通道的每次调用都要留痕（`kernel.md` §2.9.1）。
+    /// 审计仓储：执行通道的每次调用都要留痕（`docs/kernel.md` §2.9.1）。
     audits: &'a dyn AuditRepository,
     /// 当前数字人。
     person_id: String,

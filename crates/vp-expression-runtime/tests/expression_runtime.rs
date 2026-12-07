@@ -1,6 +1,6 @@
 //! 表达运行时的行为测试。
 //!
-//! 依据 `kernel.md` §4.5：表达运行时负责调用 Provider 生成内容、
+//! 依据 `docs/kernel.md` §4.5：表达运行时负责调用 Provider 生成内容、
 //! 产物落盘到本地资产目录、记录 Artifact 与 Provenance，
 //! 并在产物生成后做身份一致性检查。
 

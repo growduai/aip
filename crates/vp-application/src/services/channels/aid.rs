@@ -47,7 +47,7 @@ impl 图文编译通道 {
 
 /// aid 的闸门脚本：`<aid仓>/tools/validate-tree.py`。
 ///
-/// **入口路径是缝的一部分**（`kernel.md` §2.12.6）：引擎挪了入口，
+/// **入口路径是缝的一部分**（`docs/kernel.md` §2.12.6）：引擎挪了入口，
 /// 平台这边什么都不会红——所以收在这里，跨仓契约用例也调它。
 pub fn 闸门脚本(aid仓: &Path) -> PathBuf {
     aid仓.join("tools").join("validate-tree.py")
@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn 通道的声明要跟契约对上() {
-        // `kernel.md` §2.9.1 的通道清单：权限 `write`、不需人工确认、5 分钟。
+        // `docs/kernel.md` §2.9.1 的通道清单：权限 `write`、不需人工确认、5 分钟。
         let 目录 = tempfile::tempdir().unwrap();
         let 通道 = 图文编译通道::new(
             引擎路径 {

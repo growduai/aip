@@ -7,7 +7,7 @@
 | 属性 | 内容 |
 |---|---|
 | 适用版本 | v-people 0.1.0 |
-| 文档地位 | 贡献流程说明；架构契约以 `kernel.md` 为准 |
+| 文档地位 | 贡献流程说明；架构契约以 `docs/kernel.md` 为准 |
 | 更新日期 | 2026-12-03 |
 
 ---
@@ -18,23 +18,28 @@
 
 | 顺序 | 文档 | 读它是为了知道 |
 |---|---|---|
-| 1 | [`kernel.md`](../kernel.md) | **领域 SSOT**：人格契约、任务状态机、数据表、模块依赖原则。它定义「是什么」 |
-| 2 | [`ui.md`](../ui.md) | **界面 SSOT**：一级导航、页面布局、视觉规范。它定义「长什么样」 |
-| 3 | [`v-people-single-machine-architecture-v1.2.md`](../v-people-single-machine-architecture-v1.2.md) | 产品约束：单机部署、数据目录、隐私边界、交付清单 |
+| 1 | [`docs/kernel.md`](kernel.md) | **领域 SSOT**：人格契约、任务状态机、数据表、模块依赖原则。它定义「是什么」 |
+| 2 | [`docs/ui.md`](ui.md) | **界面 SSOT**：一级导航、页面布局、视觉规范。它定义「长什么样」 |
+| 3 | [`docs/v-people-single-machine-architecture-v1.2.md`](v-people-single-machine-architecture-v1.2.md) | 产品约束：单机部署、数据目录、隐私边界、交付清单 |
 | 4 | [`docs/design-alignment-v1.0.md`](design-alignment-v1.0.md) | 跨文档裁定记录 C-01~C-20 与待决项 D-1~D-5。**两边文档打架时看这里** |
 | 5 | [`docs/superpowers/specs/`](superpowers/specs/) | 设计与落地文档：每条设计决定为什么这么定、落地到什么程度 |
 
-**冲突时谁说了算**：`kernel.md` §1 说得很清楚——本文与其他文档冲突时以本文为准；
-界面问题以 `ui.md` 为准。落地文档（`docs/superpowers/specs/`）是**过程记录**，
+**冲突时谁说了算**：`docs/kernel.md` §1 说得很清楚——本文与其他文档冲突时以本文为准；
+界面问题以 `docs/ui.md` 为准。落地文档（`docs/superpowers/specs/`）是**过程记录**，
 它与 SSOT 冲突时以 SSOT 为准。
 
 **让 AI 助手来改代码的**，看 [`../AGENTS.md`](../AGENTS.md)——
 它是本文的压缩版，另加了几条只在机器上才暴露的坑（守卫要用 `python3.11` 跑、
 本机没装 Rust 工具链等）。
 
+**新文档放 `docs/` 下**：根目录是别人打开仓库第一眼看到的地方，
+规范、架构稿、裁定记录混在那儿，读的人得自己分辨哪份是 SSOT、哪份是历史稿。
+根目录只留 `README.md`、`AGENTS.md`、`CLAUDE.md` 三个入口，其余文档一律在 `docs/` 下。
+守卫第 108 组盯着这件事。
+
 ## 1.1 模块依赖原则
 
-`kernel.md` §8.1 的七条约束是硬边界，改代码前先记住：
+`docs/kernel.md` §8.1 的七条约束是硬边界，改代码前先记住：
 
 ```text
 UI → Application → Domain + Runtime → Infrastructure
@@ -84,11 +89,11 @@ npm --prefix apps/desktop run tauri:dev
 
 这是本仓库最重要的一条规矩。
 
-**改了 `kernel.md` / `ui.md` / schema，就要有对应的实现；改了实现，就要有对应的规范。**
+**改了 `docs/kernel.md` / `docs/ui.md` / schema，就要有对应的实现；改了实现，就要有对应的规范。**
 文档一致性守卫（`tools/check-docs-consistency.py`）会两头都查：
 
-- 表清单与 `kernel.md` §6.1 逐名一致
-- 界面契约（导航表、布局表）与 `ui.md` 逐字一致
+- 表清单与 `docs/kernel.md` §6.1 逐名一致
+- 界面契约（导航表、布局表）与 `docs/ui.md` 逐字一致
 - README 的里程碑描述与实际落地一致
 
 **「文档先写、实现后补」分两条提交**——只要其中一条还在树上，守卫就会红。
@@ -228,7 +233,7 @@ python3.11 tools/test_check_docs_consistency.py
 **clippy 必须是 0 警告**——仓库没有 `#[allow]` 压警告的惯例。
 
 **守卫报错先读它给的提示**：它大多会写清楚「缺什么」「多了什么」，
-比如「SQL 表清单与 kernel.md §6.1 逐名一致」。
+比如「SQL 表清单与 docs/kernel.md §6.1 逐名一致」。
 
 ## 5.1 改了守卫判据之后
 
@@ -304,10 +309,10 @@ git commit -C <原提交>        # 保留原提交信息
 
 | 要做的事 | 从哪儿开始 |
 |---|---|
-| 改界面 | `ui.md` 对应小节 → `apps/desktop/src/pages/<页面>/` → 守卫 `check-docs-consistency.py` 里那一条 |
-| 加一个后端能力 | `kernel.md` 的领域模型 → `crates/vp-domain/src/` → 应用层 `services/` → 桌面命令 `apps/desktop/src-tauri/src/` → 前端契约 `apps/desktop/contract/` → 前端 service → 页面 |
-| 加一个执行通道 | `crates/vp-executor-runtime/src/`（照 `wechat.rs` 的样子）→ 注册表条目 → `kernel.md` §2.9.1 |
-| 改数据表 | 加迁移 `migrations/00X_*.sql` → `crates/vp-storage/src/sqlite/migrate.rs` 登记 → `kernel.md` §6.1 表清单 + 字段说明 → `v-people-single-machine-architecture-v1.2.md` §6.2 → 守卫的表数 |
+| 改界面 | `docs/ui.md` 对应小节 → `apps/desktop/src/pages/<页面>/` → 守卫 `check-docs-consistency.py` 里那一条 |
+| 加一个后端能力 | `docs/kernel.md` 的领域模型 → `crates/vp-domain/src/` → 应用层 `services/` → 桌面命令 `apps/desktop/src-tauri/src/` → 前端契约 `apps/desktop/contract/` → 前端 service → 页面 |
+| 加一个执行通道 | `crates/vp-executor-runtime/src/`（照 `wechat.rs` 的样子）→ 注册表条目 → `docs/kernel.md` §2.9.1 |
+| 改数据表 | 加迁移 `migrations/00X_*.sql` → `crates/vp-storage/src/sqlite/migrate.rs` 登记 → `docs/kernel.md` §6.1 表清单 + 字段说明 → `docs/v-people-single-machine-architecture-v1.2.md` §6.2 → 守卫的表数 |
 | 修一个假承诺 | 先写一条守卫判据证明它现在是红的 → 再修实现 → 反向验证判据能抓得住 |
 
 **最后一类最值钱**：这个仓库刚做完一轮「UI 与后台一致性」审计，
@@ -319,7 +324,7 @@ git commit -C <原提交>        # 保留原提交信息
 # 8. 一页速查
 
 ```text
-改之前   读 kernel.md → ui.md → 落地文档
+改之前   读 docs/kernel.md → docs/ui.md → 落地文档
 分层     Domain 不依赖 UI；Runtime 走接口；UI 不碰 SQLite
 规范     规范 + 守卫 + 实现，同批落地
 判据     注入缺陷，验证它真的红
@@ -338,6 +343,6 @@ git commit -C <原提交>        # 保留原提交信息
 |---|---|
 | [`user-guide.md`](user-guide.md) | 用户手册：安装、配置、使用、隐私、备份、故障排查 |
 | [`ui-debugging-guide.md`](ui-debugging-guide.md) | 开发调试：环境准备、启动、打包、查数据、排障 |
-| [`../kernel.md`](../kernel.md) | 领域 SSOT |
-| [`../ui.md`](../ui.md) | 界面 SSOT |
+| [`docs/kernel.md`](kernel.md) | 领域 SSOT |
+| [`docs/ui.md`](ui.md) | 界面 SSOT |
 | [`design-alignment-v1.0.md`](design-alignment-v1.0.md) | 跨文档裁定记录 |

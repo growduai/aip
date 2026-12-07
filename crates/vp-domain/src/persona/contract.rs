@@ -13,8 +13,8 @@ pub const SUPPORTED_SCHEMA_VERSION: &str = "1.0";
 /// 四类资产各自的版本号。
 ///
 /// 四类资产独立版本化：改动一类资产不牵动其他类别的版本号，
-/// 因此版本号不能是四类共用一个（`ui.md` §4.3.2、
-/// `kernel.md` §2.1.1）。
+/// 因此版本号不能是四类共用一个（`docs/ui.md` §4.3.2、
+/// `docs/kernel.md` §2.1.1）。
 pub type AssetVersions = std::collections::BTreeMap<AssetKind, i64>;
 
 /// 契约校验失败的原因。
@@ -108,7 +108,7 @@ pub struct Taste {
 /// 人格契约。
 ///
 /// 声明式资产，不直接等同于 Prompt；必须经 Persona Runtime 编译后
-/// 才进入具体任务上下文（`kernel.md` §2.1.1）。
+/// 才进入具体任务上下文（`docs/kernel.md` §2.1.1）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersonaContract {
     pub schema_version: String,
@@ -122,7 +122,7 @@ pub struct PersonaContract {
 /// 单类人格资产。
 ///
 /// 四类资产各自独立版本化，发布版本按类别引用具体版本，
-/// 因此必须能单独读出其中一类（`kernel.md` §2.1.1）。
+/// 因此必须能单独读出其中一类（`docs/kernel.md` §2.1.1）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum PersonaAsset {
@@ -235,7 +235,7 @@ impl PersonaContract {
     /// 取出某一类资产。
     ///
     /// 四类资产各自独立版本化，逐类取用是常态：发布版本按类别
-    /// 引用具体版本（`kernel.md` §2.1.1）。
+    /// 引用具体版本（`docs/kernel.md` §2.1.1）。
     pub fn asset(&self, kind: AssetKind) -> PersonaAsset {
         match kind {
             AssetKind::Identity => PersonaAsset::Identity(self.identity.clone()),

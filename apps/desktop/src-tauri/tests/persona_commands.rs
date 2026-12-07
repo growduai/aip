@@ -287,7 +287,7 @@ fn 契约文件里的命令与注册的命令一一对应() {
 
 #[test]
 fn 人格契约的字段名与权威示例一致() {
-    // kernel.md §2.1.1 的契约示例用 snake_case 字段名。
+    // docs/kernel.md §2.1.1 的契约示例用 snake_case 字段名。
     // 前端按同一套名字解析，两边不能各写一套。
     let root = tempfile::tempdir().expect("创建临时目录");
     let state = 状态(root.path());

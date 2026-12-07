@@ -1,10 +1,10 @@
 //! 执行器命令：Tauri 适配层。
 //!
-//! 业务规则在 `vp_application::commands::executor`（`kernel.md` §9）。
+//! 业务规则在 `vp_application::commands::executor`（`docs/kernel.md` §9）。
 //! 这一层只做三件事：取状态、装配依赖、转发。
 //!
 //! **凭据在桌面层读**（凭据文件、钥匙串）：命令层不碰文件，
-//! 密钥也不进数据库、不进日志（`kernel.md` §11）。
+//! 密钥也不进数据库、不进日志（`docs/kernel.md` §11）。
 
 use tauri::State;
 use vp_application::commands::executor::{执行器命令, 发布命令, 微信发布凭据};
@@ -96,7 +96,7 @@ pub fn publish_to_wechat_of(state: &AppState, artifact_id: &str) -> Result<Strin
 ///
 /// **只解析这一个仓**：发布要的是 aid 仓（微信的限额声明在那儿），
 /// 犯不着把 aiv 与解释器也一起要齐。
-/// **界面配置优先，环境变量兜底**（`kernel.md` §2.12.1）。
+/// **界面配置优先，环境变量兜底**（`docs/kernel.md` §2.12.1）。
 fn 解析aid仓(state: &AppState) -> Result<std::path::PathBuf, String> {
     let 仓储 = state
         .settings

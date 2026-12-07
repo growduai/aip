@@ -1,6 +1,6 @@
 //! 会话与消息的契约测试。
 //!
-//! 对应 `ui.md` §4.2：对话页是多轮会话，回答要能显示引用来源。
+//! 对应 `docs/ui.md` §4.2：对话页是多轮会话，回答要能显示引用来源。
 
 use vp_domain::artifact::KnowledgeClaimRef;
 use vp_domain::conversation::{

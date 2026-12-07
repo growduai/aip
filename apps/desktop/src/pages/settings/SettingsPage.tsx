@@ -67,13 +67,13 @@ import type {
 /**
  * 设置页。
  *
- * 依据 `ui.md` §4.8：实例与能力配置。
+ * 依据 `docs/ui.md` §4.8：实例与能力配置。
  * 页面分成三块（`pageLayouts.ts` 里的区域）：
  * 实例配置、模型与能力配置、隐私配置。
  *
  * **L2 语义核验默认关闭**，开它要先确认——默认开启会在用户
  * 不知情时把本地资料发往远程，并产生不可预期的调用费用
- * （`kernel.md` §2.7.4）。L0 与 L1 是必开层，界面上直接不给开关。
+ * （`docs/kernel.md` §2.7.4）。L0 与 L1 是必开层，界面上直接不给开关。
  */
 
 /** 能力名：知识核验。 */
@@ -153,7 +153,7 @@ export function SettingsPage() {
    * 每个工具的配额余量。
    *
    * **数字是后端从审计表数出来的**：不是界面上记的——
-   * 界面上记的数会跟真实调用次数漂（`kernel.md` §9.1）。
+   * 界面上记的数会跟真实调用次数漂（`docs/kernel.md` §9.1）。
    */
   const [配额余量缓存, set配额余量缓存] = useState<Record<string, ToolQuotaUsage>>({});
   /**
@@ -211,7 +211,7 @@ export function SettingsPage() {
    * 本机服务上的模型清单。
    *
    * **后端真的发请求读出来的**：发不出去就报错，
-   * 不会拿一个空数组冒充「服务上就这些模型」（`kernel.md` §9.1）。
+   * 不会拿一个空数组冒充「服务上就这些模型」（`docs/kernel.md` §9.1）。
    */
   const [本地模型清单, set本地模型清单] = useState<string[]>([]);
   /** 本地模型的状态：探活的结果。没点过就是空。 */
@@ -280,7 +280,7 @@ export function SettingsPage() {
    * 读每个工具的配额余量。
    *
    * **数不出来就不显示**：宁可少说一句，也不拿一个猜的数填上去
-   * （`kernel.md` §9.1）。
+   * （`docs/kernel.md` §9.1）。
    */
   async function 刷新配额余量(工具列表: Tool[]) {
     const 余量: Record<string, ToolQuotaUsage> = {};
@@ -335,7 +335,7 @@ export function SettingsPage() {
    * 存本地模型地址。
    *
    * **只存地址**：本机推理服务默认没有密钥，这一栏没有密钥可填
-   * （`kernel.md` §5.4）。
+   * （`docs/kernel.md` §5.4）。
    */
   async function 保存本地地址() {
     await 执行(() => saveLocalModelEndpoint(本地地址.trim()), '本地模型地址已保存');
@@ -345,7 +345,7 @@ export function SettingsPage() {
    * 读本机服务上的模型清单。
    *
    * **后端是真的发请求**：发不出去就报错，
-   * 不拿一个空清单冒充「服务上就这些模型」（`kernel.md` §9.1）。
+   * 不拿一个空清单冒充「服务上就这些模型」（`docs/kernel.md` §9.1）。
    */
   async function 读本地模型清单() {
     setNotice('');
@@ -376,7 +376,7 @@ export function SettingsPage() {
    * 选用本机服务上的一个模型。
    *
    * **存成模型档案**：本地供应方要知道跑哪个模型，
-   * 靠的就是这份档案——没存档案它就不启用（`kernel.md` §11.2）。
+   * 靠的就是这份档案——没存档案它就不启用（`docs/kernel.md` §11.2）。
    *
    * **档案由后端建**：这里只报「选了哪个模型」。
    */
@@ -410,7 +410,7 @@ export function SettingsPage() {
       display_name: 新供应方显示名.trim(),
       kind: 新供应方种类,
       endpoint: 新供应方地址.trim() === '' ? null : 新供应方地址.trim(),
-      // 密钥只存钥匙串的引用：明文密钥不进这里（`kernel.md` §6.1）。
+      // 密钥只存钥匙串的引用：明文密钥不进这里（`docs/kernel.md` §6.1）。
       api_key_ref: 新供应方密钥引用.trim() === '' ? null : 新供应方密钥引用.trim(),
       enabled: true,
       config: {},
@@ -491,7 +491,7 @@ export function SettingsPage() {
    * 保存一个用户自定义工具。
    *
    * **密钥填引用**：填的是「哪个环境变量」，不是密钥本身——
-   * 密钥进数据库就等于把它抄了一份到别处（`kernel.md` §5.4）。
+   * 密钥进数据库就等于把它抄了一份到别处（`docs/kernel.md` §5.4）。
    */
   async function 保存用户工具() {
     const 标识 = 用户工具表单.标识.trim();
@@ -909,7 +909,7 @@ export function SettingsPage() {
             ))}
           </ul>
           <p className="settings-note">
-            音色、语速与音调归表达资产管（<code>kernel.md</code> §2.11），
+            音色、语速与音调归表达资产管（<code>docs/kernel.md</code> §2.11），
             <strong>改它们的地方在创作工坊页的「声音」那一栏</strong>
             ——这儿管的是供应方与模型档案，不是这些参数。
           </p>
@@ -1384,7 +1384,7 @@ export function SettingsPage() {
                 允许远程模型调用
               </label>
               <span className="settings-switch-hint">
-                关着就不往外发；本机优先（<code>kernel.md</code> §11.2）
+                关着就不往外发；本机优先（<code>docs/kernel.md</code> §11.2）
               </span>
             </li>
             <li>
@@ -1439,7 +1439,7 @@ export function SettingsPage() {
 /**
  * 这个工具是不是执行通道。
  *
- * 执行通道会**走出这个进程**去拿外面的东西（`kernel.md` §2.9.1）——
+ * 执行通道会**走出这个进程**去拿外面的东西（`docs/kernel.md` §2.9.1）——
  * 用户得一眼看出它和只读本地知识库不是一回事。
  */
 function 是执行通道(权限: string): boolean {
@@ -1469,7 +1469,7 @@ function 窗口初值(工具: Tool | undefined): string {
  * 配额说明：把后端给的数字说出来。
  *
  * **数不出来就不说数字**：没有余量数据就只说配了什么，
- * 不拿一个猜的「还剩 N 次」填上去（`kernel.md` §9.1）。
+ * 不拿一个猜的「还剩 N 次」填上去（`docs/kernel.md` §9.1）。
  */
 function 配额说明(工具: Tool, 余量: ToolQuotaUsage | undefined): string {
   if (工具.quota_limit === null || 工具.quota_window_seconds === null) {

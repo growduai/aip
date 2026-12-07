@@ -4,12 +4,12 @@
 |---|---|
 | 文档类型 | 设计提案（**未实施**，不代表现行界面） |
 | 日期 | 2026-11-30 |
-| 范围 | 桌面端界面（`apps/desktop`）与相关规范（`ui.md`、`kernel.md`） |
-| 关联 | `ui.md`（界面 SSOT）、`kernel.md`（领域 SSOT）、`docs/design-alignment-v1.0.md`（裁定记录） |
+| 范围 | 桌面端界面（`apps/desktop`）与相关规范（`docs/ui.md`、`docs/kernel.md`） |
+| 关联 | `docs/ui.md`（界面 SSOT）、`docs/kernel.md`（领域 SSOT）、`docs/design-alignment-v1.0.md`（裁定记录） |
 | 资产 | `assets/2026-11-30-ui-v1-current-vs-thin.html`、`assets/2026-11-30-ui-v4-empowerment-main.html`、`assets/2026-11-30-ui-v5-backend-mapping.html` |
 
-> **状态说明**：本文是**提案**。现行界面仍以 `ui.md` §2.2 / §2.3 为准，尚未按本文改动。
-> 本文与 `ui.md` 冲突之处，以 `ui.md` 为准，直到本设计被批准并回写规范。
+> **状态说明**：本文是**提案**。现行界面仍以 `docs/ui.md` §2.2 / §2.3 为准，尚未按本文改动。
+> 本文与 `docs/ui.md` 冲突之处，以 `docs/ui.md` 为准，直到本设计被批准并回写规范。
 
 ---
 
@@ -17,7 +17,7 @@
 
 ## 1.1 现状的问题不是「页面多」，是**没有主线**
 
-界面把后端的子系统原样摊开了：`ui.md` §2.2 定的是 8 个一级导航，§4 逐页规定了每页要展示什么。落地后：
+界面把后端的子系统原样摊开了：`docs/ui.md` §2.2 定的是 8 个一级导航，§4 逐页规定了每页要展示什么。落地后：
 
 | 页面 | 常驻内容 | 密度问题 |
 |---|---|---|
@@ -28,7 +28,7 @@
 | 记忆 | 记忆列表 + 治理设置 + 冲突候选 | 低频的治理设置与高频的列表同屏 |
 | 创作工坊 | 能力卡片 + 执行上下文 + 本次产出 + 多模态产出 + 身份资产 + 任务 + 待恢复 | 7 个区域，产出与任务对不上号 |
 | 人格进化 | 评测趋势 + 漂移 + 提案 + 新建提案表单 + 反馈 | 5 个区域，性质完全不同的信息挤在一起 |
-| 设置 | 诊断 + 路径 + 备份 + 2 张表单 + 本地模型 + 语音 + 技能管理 | 8 组，`ui.md` §4.8 单章 562 行 |
+| 设置 | 诊断 + 路径 + 备份 + 2 张表单 + 本地模型 + 语音 + 技能管理 | 8 组，`docs/ui.md` §4.8 单章 562 行 |
 
 实测佐证：在本机跑通第一次真实对话之前，必须先走完「人格页 → 4 个 tab → 填 5 个字段 → 保存草稿 → 发布新版本」，否则对话直接报「数字人 X 还没有生效的人格版本」。
 
@@ -36,7 +36,7 @@
 
 产品的主线是**赋能**：给这个数字人一件任务（浏览总结新闻 / 学习源码 / 写文章 / 发布），它去做，做完把做法**固化成技能**，技能越攒越多，人格也越磨越准 —— 最后长成一个「有性格、有本事」的完整数字人。
 
-界面却完全没体现这条线：技能被降级成「创作工坊的能力卡片 + 设置页技能管理」，`ui.md` §2.2 明写「技能不在一级导航中」。
+界面却完全没体现这条线：技能被降级成「创作工坊的能力卡片 + 设置页技能管理」，`docs/ui.md` §2.2 明写「技能不在一级导航中」。
 
 ---
 
@@ -93,14 +93,14 @@
 | 技能版本号 | `skill_versions`（`version` / `workflow` / `enabled`） | 现成 —— `workflow` 就是「这套做法分几步、每步调什么工具」 |
 | 右侧「本次用了什么」 | `task_contexts` 一行：`persona_release_id` / `knowledge_snapshot_id` / `memory_selection` / `skill_versions` / `prompt_template_version` / `provider_id` / `model_id` / `tool_versions` | 现成 —— 这一行就是「本次」的完整定义 |
 | 对话里的多步执行 | `task_steps`（`name` / `status` / `payload` / `output` / `error`）；12 态状态机含 `WaitingTool` → `Reviewing` | 现成 |
-| 「派个活」 | Agent Runtime：理解任务 / 规划 / 工具调用 / 多步骤执行 / 上下文管理（`kernel.md` §4.2） | 现成 |
+| 「派个活」 | Agent Runtime：理解任务 / 规划 / 工具调用 / 多步骤执行 / 上下文管理（`docs/kernel.md` §4.2） | 现成 |
 | 产出（文章/摘要） | `artifacts`（`modality` / `path` / `sha256` / `content_ir_id`）+ Expression Runtime | 现成 |
-| 顶栏「它是谁」 | `kernel.md` §10.2 Digital Human Status | 规范里本来就有 |
-| 右侧「本次」 | `kernel.md` §10.2 Active Context | 规范里本来就有 |
-| 「进行中的任务」 | `kernel.md` §10.2 Task Center | 规范里本来就有 |
+| 顶栏「它是谁」 | `docs/kernel.md` §10.2 Digital Human Status | 规范里本来就有 |
+| 右侧「本次」 | `docs/kernel.md` §10.2 Active Context | 规范里本来就有 |
+| 「进行中的任务」 | `docs/kernel.md` §10.2 Task Center | 规范里本来就有 |
 | 人格/知识/记忆只读面板 | 三个 Runtime + 对应表 | 数据全在，只是呈现变薄 |
 | 「固化为技能」 | Governance Runtime：提案 → 评测 → 审批 → 发布；`ReleaseKind` 已含 `Skill = "skill"`（与 DB 检查约束逐字对应） | **机制现成，路径没人走过**：`change_proposals` 表 0 行，`ReleaseKind::Skill` 从未被使用 |
-| 「发布」动作 | 权限模型：最小权限、工具调用必过权限检查、「发布、支付、删除等外部副作用不能由普通文本生成直接触发」（`kernel.md` §11） | 设计一致，但**没有发布执行器** |
+| 「发布」动作 | 权限模型：最小权限、工具调用必过权限检查、「发布、支付、删除等外部副作用不能由普通文本生成直接触发」（`docs/kernel.md` §11） | 设计一致，但**没有发布执行器** |
 | 技能里的工具 | **无 `tools` 表**：工具只在 `task_contexts.tool_versions` 里存 JSON 快照 | **要补** —— 技能 workflow 引用的工具无处声明权限与配额 |
 | 技能发布门禁 | 8 个评测集：`persona_style` / `persona_identity` / `persona_stance` / `redline` / `factuality` / `provenance` / `multimodal` / `regression` | **要补规则** —— 全是人格与通用维度，没有技能专属评测集 |
 
@@ -127,12 +127,12 @@
 
 | # | 文件 | 现状 | 要改成 |
 |---|---|---|---|
-| 1 | `kernel.md` §10.1、`ui.md` §2.2 / §2.3 | 「共 8 页。技能管理不设独立页面（归入 Studio 能力卡片与 Settings 分组）」 | 技能在主界面可见；Studio / Settings 里的技能管理退为详情 |
-| 2 | `kernel.md` §4.6（Governance Runtime） | 没有「任务产出 → 技能提议 → 审批 → 技能版本」这条路径 | 补该路径，并写明它与「人格提案」共用流程、只是 `scope` 不同 |
-| 3 | `kernel.md` §12.1、`ui.md` §4.7.5（评测集） | 8 个评测集全面向人格与通用维度 | 明确技能版本发布的门禁：复用 `factuality` + `provenance`，另加一条工作流可执行性检查 |
-| 4 | `kernel.md` §6.1（表清单）、`ui.md` §4.8 | 没有工具注册表，工具只在上下文里存 JSON 快照 | 补 `tools` / `tool_versions` 表，让技能 workflow 引用的工具有地方声明权限、配额与超时 |
+| 1 | `docs/kernel.md` §10.1、`docs/ui.md` §2.2 / §2.3 | 「共 8 页。技能管理不设独立页面（归入 Studio 能力卡片与 Settings 分组）」 | 技能在主界面可见；Studio / Settings 里的技能管理退为详情 |
+| 2 | `docs/kernel.md` §4.6（Governance Runtime） | 没有「任务产出 → 技能提议 → 审批 → 技能版本」这条路径 | 补该路径，并写明它与「人格提案」共用流程、只是 `scope` 不同 |
+| 3 | `docs/kernel.md` §12.1、`docs/ui.md` §4.7.5（评测集） | 8 个评测集全面向人格与通用维度 | 明确技能版本发布的门禁：复用 `factuality` + `provenance`，另加一条工作流可执行性检查 |
+| 4 | `docs/kernel.md` §6.1（表清单）、`docs/ui.md` §4.8 | 没有工具注册表，工具只在上下文里存 JSON 快照 | 补 `tools` / `tool_versions` 表，让技能 workflow 引用的工具有地方声明权限、配额与超时 |
 
-连带影响：`tools/check-docs-consistency.py` 里 6 处 UI 契约断言要改口径（`EXPECTED_NAV_PAGES`、顶栏七项、§5.6 作品抽屉、§4.6.3 执行上下文可见、§4.1 首页五要素、§4.8 设置模块清单）；`apps/desktop/src/test-support/uiDoc.ts` 逐字比对 `ui.md` §2.2/§2.3 与 `navigation.ts` / `pageLayouts.ts`，规范表格改了，实现必须同步。
+连带影响：`tools/check-docs-consistency.py` 里 6 处 UI 契约断言要改口径（`EXPECTED_NAV_PAGES`、顶栏七项、§5.6 作品抽屉、§4.6.3 执行上下文可见、§4.1 首页五要素、§4.8 设置模块清单）；`apps/desktop/src/test-support/uiDoc.ts` 逐字比对 `docs/ui.md` §2.2/§2.3 与 `navigation.ts` / `pageLayouts.ts`，规范表格改了，实现必须同步。
 
 ---
 
@@ -140,7 +140,7 @@
 
 | 阶段 | 内容 | 依赖 |
 |---|---|---|
-| A | 界面重排：主界面 + 单一输入框 + 只读面板；8 页降为面板 | 只改前端与 `ui.md`，不依赖新后端 |
+| A | 界面重排：主界面 + 单一输入框 + 只读面板；8 页降为面板 | 只改前端与 `docs/ui.md`，不依赖新后端 |
 | B | 技能主线：左侧技能列表、技能详情（输入输出契约 / 权限 / workflow / 版本历史） | 依赖 A 的框架 |
 | C | 沉淀链路：`task_steps` → 技能提议 → 审批 → `ReleaseKind::Skill` 发布 | 依赖 B；需补 §6 的第 2、3 条 |
 | D | 工具注册表 + 发布执行器 | 需补 §6 的第 4 条；「浏览网页」「发布到渠道」要逐个接渠道，另开一轮 |
@@ -149,7 +149,7 @@
 
 # 8. 验收
 
-- **前端**：`npm run typecheck`、`npm test`（vitest）全绿；`navigation.ts` / `pageLayouts.ts` 与 `ui.md` §2.2 / §2.3 逐字一致（`uiDoc.ts` 契约测试）。
+- **前端**：`npm run typecheck`、`npm test`（vitest）全绿；`navigation.ts` / `pageLayouts.ts` 与 `docs/ui.md` §2.2 / §2.3 逐字一致（`uiDoc.ts` 契约测试）。
 - **后端**：`cargo test --workspace` 全绿；新增沉淀链路要有对应回归测试。
 - **守卫**：`python tools/check-docs-consistency.py --cross` 全绿。
 - **人眼**：任意页面到「发出一条真实消息」不超过 3 次点击；任一明细 1 次点击可达；主界面同时可见元素不超过 15 个。
@@ -160,7 +160,7 @@
 
 | 风险 | 取舍 |
 |---|---|
-| 规范与实现强耦合，改一边另一边必红 | 文档先行：先改 `ui.md` / `kernel.md` 与守卫，再改实现；不分两批做 |
+| 规范与实现强耦合，改一边另一边必红 | 文档先行：先改 `docs/ui.md` / `docs/kernel.md` 与守卫，再改实现；不分两批做 |
 | 只读面板牺牲了直接编辑 | 换来界面清爽；编辑走对话框或「在对话里说」，多一次转换，但符合「改动靠说」的主线 |
 | 自动沉淀会长出无用的技能 | 沉淀必须走提议 + 人工审批，不做全自动 |
 | 「发布」等外部动作没有执行器 | 阶段 D 之前，界面上不出现可点的发布入口，避免「看着能用其实不能」 |

@@ -5,7 +5,7 @@
 //! 留不下「谁在什么时候删的」。
 //!
 //! 应用层只经由仓储接口访问数据，不直接依赖数据库驱动
-//! （`kernel.md` §8.1 约束 5）。
+//! （`docs/kernel.md` §8.1 约束 5）。
 
 use chrono::Utc;
 use vp_application::commands::memory::{ProposeMemoryRequest, 记忆命令};

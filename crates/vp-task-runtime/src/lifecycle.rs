@@ -1,10 +1,10 @@
 //! 任务生命周期。
 //!
-//! 依据 `kernel.md` §4.7：任务运行时负责创建与调度任务、维护 12 态状态机、
+//! 依据 `docs/kernel.md` §4.7：任务运行时负责创建与调度任务、维护 12 态状态机、
 //! 管理步骤、任务持久化、取消、暂停与重试。
 //!
 //! 每次状态变化都要立刻落库：任务执行状态必须持久化，
-//! 不能只依赖 Rust Worker 的内存状态（`kernel.md` §2.6.3）。
+//! 不能只依赖 Rust Worker 的内存状态（`docs/kernel.md` §2.6.3）。
 
 use vp_domain::ports::{RepositoryError, TaskRepository};
 use vp_domain::task::{Task, TaskError, TaskStatus, TaskStep, TaskStepError, TaskTransitionError};
@@ -81,7 +81,7 @@ impl<'a> TaskRuntime<'a> {
 
     /// 校验不通过：任务被判为不合法，直接结束。
     ///
-    /// 终态，不再归档（`kernel.md` §2.6.1）。
+    /// 终态，不再归档（`docs/kernel.md` §2.6.1）。
     pub fn 校验不通过(&self, task: &mut Task) -> Result<(), TaskRuntimeError> {
         self.advance(task, TaskStatus::Rejected)
     }
@@ -115,7 +115,7 @@ impl<'a> TaskRuntime<'a> {
 
     /// 归档：完成或取消的任务收进归档。
     ///
-    /// `rejected` 是终态，不进归档（`kernel.md` §2.6.1）。
+    /// `rejected` 是终态，不进归档（`docs/kernel.md` §2.6.1）。
     pub fn 归档(&self, task: &mut Task) -> Result<(), TaskRuntimeError> {
         self.advance(task, TaskStatus::Archived)
     }

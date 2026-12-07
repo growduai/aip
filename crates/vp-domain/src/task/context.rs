@@ -1,6 +1,6 @@
 //! 执行上下文快照。
 //!
-//! 依据 `kernel.md` §7.3：任务启动时必须固定人格版本、知识快照、实际使用的
+//! 依据 `docs/kernel.md` §7.3：任务启动时必须固定人格版本、知识快照、实际使用的
 //! 记忆条目、模型与工具版本，使长时间任务的结果可解释。
 
 use chrono::{DateTime, Utc};
@@ -95,7 +95,7 @@ pub struct TaskContextSnapshot {
     #[serde(default)]
     pub tool_versions: Vec<ToolVersionRef>,
     pub privacy_policy_version: String,
-    /// 内容中间表示标识。P5 之前保持为空（`kernel.md` §2.10）。
+    /// 内容中间表示标识。P5 之前保持为空（`docs/kernel.md` §2.10）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_ir_id: Option<String>,
     pub created_at: DateTime<Utc>,

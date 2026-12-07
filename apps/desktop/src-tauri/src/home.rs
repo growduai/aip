@@ -1,6 +1,6 @@
 //! 首页命令：Tauri 适配层。
 //!
-//! 汇总的规则在 `vp_application::commands::home`（`kernel.md` §9）。
+//! 汇总的规则在 `vp_application::commands::home`（`docs/kernel.md` §9）。
 //! 这一层只做三件事：取状态、装配依赖、转发。
 
 use tauri::State;

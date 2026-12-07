@@ -1,7 +1,7 @@
 //! schema 迁移执行器。
 //!
 //! 迁移版本记录在 `app_meta` 的 `schema_version` 键中，与应用版本独立管理
-//! （`v-people-single-machine-architecture-v1.2.md` §10.3）。
+//! （`docs/v-people-single-machine-architecture-v1.2.md` §10.3）。
 
 use rusqlite::Connection;
 
@@ -104,7 +104,7 @@ pub fn apply_migrations(conn: &Connection) -> Result<Vec<i64>, StorageError> {
 /// 按给定的迁移清单执行迁移。
 ///
 /// 拆出来是为了能测「迁移失败」这条路径：内置清单里的迁移都是好的，
-/// 测不出失败时到底发生了什么（`v-people-single-machine-architecture-v1.2.md`
+/// 测不出失败时到底发生了什么（`docs/v-people-single-machine-architecture-v1.2.md`
 /// §10.3 要求迁移失败时保留原数据库）。
 pub fn apply_migration_list(
     conn: &Connection,

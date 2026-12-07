@@ -1,7 +1,7 @@
 //! v-people 桌面端壳。
 //!
 //! 这里是组合根：装配具体存储、运行时与应用服务，并把它们暴露给前端。
-//! `kernel.md` §8.1 的依赖约束不禁止组合根同时依赖编排层与存储层——
+//! `docs/kernel.md` §8.1 的依赖约束不禁止组合根同时依赖编排层与存储层——
 //! 它禁止的是**编排层或运行时**依赖具体存储实现。
 
 pub mod backup;
@@ -64,13 +64,13 @@ pub struct AppState {
     /// 本次启动应用的恢复结果。
     ///
     /// 没有恢复过就是空。恢复过就有——**包括缺失的文件**：
-    /// 「恢复成功但数据不全」得让人知道（`v-people-single-machine-architecture-v1.2.md`
+    /// 「恢复成功但数据不全」得让人知道（`docs/v-people-single-machine-architecture-v1.2.md`
     /// §10.2 第 6 步：加载数字人并显示恢复结果）。
     pub 恢复结果: Option<vp_domain::instance::RestoreResult>,
     /// 实例锁：保证同一个数据目录只有一个进程在用。
     ///
     /// 持锁期间这个状态是活的；状态被丢弃时锁随之释放
-    /// （`v-people-single-machine-architecture-v1.2.md` §5.2）。
+    /// （`docs/v-people-single-machine-architecture-v1.2.md` §5.2）。
     pub instance_lock: InstanceLock,
     /// 数字人主体仓储。
     ///
@@ -112,7 +112,7 @@ pub struct AppState {
     /// 模型供应方。
     ///
     /// P3 用本地 mock 供应方：它不联网、不花钱、结果可复现，
-    /// 让整条任务链路能在这台机器上跑通（`kernel.md` §13.4）。
+    /// 让整条任务链路能在这台机器上跑通（`docs/kernel.md` §13.4）。
     ///
     /// 它负责图像、语音、视频这些模态——真实供应方只出文本。
     pub provider: MockProvider,
@@ -124,7 +124,7 @@ pub struct AppState {
     ///
     /// 配了真实供应方（`provider::选文本供应方`）就用真的，
     /// 没配就还是本地 mock。分开两个供应方，产物溯源里的
-    /// 「用了哪个供应方」才不是假的（`kernel.md` §2.3.3）。
+    /// 「用了哪个供应方」才不是假的（`docs/kernel.md` §2.3.3）。
     ///
     /// **是 `Arc` 不是 `Box`**：创作的后台线程要自己一份
     /// （`ModelAdapter: Send + Sync`，`Arc` 也就 `Send + Sync`）。
@@ -132,7 +132,7 @@ pub struct AppState {
     /// 语义判别器：L2 语义核验由此才有得跑。
     ///
     /// **跟文本供应方同一个模型**：判别是模型活儿，
-    /// 换模型时两处一起换（`kernel.md` §2.7.4）。
+    /// 换模型时两处一起换（`docs/kernel.md` §2.7.4）。
     ///
     /// **挂上不等于启用**：还要看设置里的开关与用户这次的勾选。
     pub judge: Box<dyn vp_domain::knowledge::语义判别器>,
@@ -153,7 +153,7 @@ pub struct AppState {
     /// 身份资产仓储。
     ///
     /// 声音与视觉身份资产是文件，落在实例的资产目录里
-    /// （`kernel.md` §2.11）。它是无状态的，但读写要走同一把锁：
+    /// （`docs/kernel.md` §2.11）。它是无状态的，但读写要走同一把锁：
     /// 清单是整份覆盖写的。
     pub identity_assets: Mutex<FileIdentityAssetRepository>,
     /// 事件发布口：把编排层的过程说给界面听。
@@ -185,11 +185,11 @@ impl AppState {
     /// 初始化实例并装配全部仓储。
     ///
     /// 组合根只有这一个入口：实例目录、数据库、迁移与首个数字人
-    /// 都在这里一次备齐（`kernel.md` §11）。
+    /// 都在这里一次备齐（`docs/kernel.md` §11）。
     pub fn open(root: &Path, display_name: &str) -> Result<Self, StorageError> {
         // 先占住实例目录。必须赶在任何写操作之前——包括待恢复的
         // 备份与迁移：两个进程同时动同一个数据目录会互相踩
-        // （`v-people-single-machine-architecture-v1.2.md` §5.2）。
+        // （`docs/v-people-single-machine-architecture-v1.2.md` §5.2）。
         let instance_lock = vp_storage::instance_lock::acquire(root)?;
 
         // 待恢复的备份：上次点了恢复但还没重启，现在应用它。
@@ -198,7 +198,7 @@ impl AppState {
             .map_err(|错误| StorageError::InvalidData(错误.to_string()))?;
 
         // 升级前先备份：应用升级不能把用户数据搞坏
-        // （`v-people-single-machine-architecture-v1.2.md` §12）。
+        // （`docs/v-people-single-machine-architecture-v1.2.md` §12）。
         升级前备份(root)?;
 
         let instance = ensure_instance(root, display_name)?;
@@ -440,12 +440,12 @@ pub fn run() {
             creation::creation_identity_doctor,
         ])
         .setup(|app| {
-            // 一个应用实例对应一个独立的数据目录（kernel.md §11）。
+            // 一个应用实例对应一个独立的数据目录（docs/kernel.md §11）。
             let root = app.path().app_data_dir()?;
             let mut state = AppState::open(&root, DEFAULT_PERSON_NAME)
                 .map_err(|错误| format!("v-people 启动失败：{错误}"))?;
             // 上次没跑完的创作任务收尾成失败：应用被关掉时后台线程就没了，
-            // 任务不能永远停在「执行中」（`kernel.md` §2.6.3）。
+            // 任务不能永远停在「执行中」（`docs/kernel.md` §2.6.3）。
             // 收尾在句柄到手之后——它要往事件里报一句。
             {
                 let 任务仓储 = state

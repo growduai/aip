@@ -1,10 +1,10 @@
 //! 产物与溯源。
 //!
-//! 依据 `kernel.md` §7.4：溯源记录产物生成链路，
+//! 依据 `docs/kernel.md` §7.4：溯源记录产物生成链路，
 //! 目标是**可追溯和尽可能复现**，不承诺随机生成系统逐字确定性。
 //!
 //! P3 的验收要求产物能追溯模型、人格、知识、Skill 和模板版本
-//! （`kernel.md` §13.4）。这里把「追到了哪些环节」做成可查询的事实，
+//! （`docs/kernel.md` §13.4）。这里把「追到了哪些环节」做成可查询的事实，
 //! 而不是散落在各处的空字段。
 
 use chrono::{DateTime, Utc};
@@ -104,7 +104,7 @@ pub struct Artifact {
     pub size_bytes: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mime_type: Option<String>,
-    /// 内容中间表示标识。P5 之前保持为空（`kernel.md` §2.10）。
+    /// 内容中间表示标识。P5 之前保持为空（`docs/kernel.md` §2.10）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_ir_id: Option<String>,
     pub created_at: DateTime<Utc>,

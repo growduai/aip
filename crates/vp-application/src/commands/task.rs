@@ -1,8 +1,8 @@
 //! 任务命令：任务的查看与状态流转。
 //!
-//! 依据 `ui.md` §4.6.4：任务列表要能查看详情、暂停、继续、取消、重试、
+//! 依据 `docs/ui.md` §4.6.4：任务列表要能查看详情、暂停、继续、取消、重试、
 //! 删除任务记录；启动时还要能扫描出未完成的任务并给出恢复决策
-//! （`kernel.md` §2.6.3）。
+//! （`docs/kernel.md` §2.6.3）。
 //!
 //! 业务规则在 `vp_application::services::task`；
 //! 这一层只做两件事：装配依赖、把结果摆成前后端之间的词汇。
@@ -12,7 +12,7 @@
 //!
 //! **命令按依赖拆开**：任务列表与状态流转只碰任务仓储，任务详情还要
 //! 带上这个任务的产物——桌面壳那边锁一次仓储就是一次全局停顿
-//! （`kernel.md` §8.1 约束 3）。
+//! （`docs/kernel.md` §8.1 约束 3）。
 
 use serde::Serialize;
 use vp_domain::artifact::Artifact;
@@ -45,7 +45,7 @@ pub struct TaskDetail {
 
 /// 恢复决策。
 ///
-/// 任务恢复的依据是 SQLite 里的状态，不是事件（`kernel.md` §2.6.3）：
+/// 任务恢复的依据是 SQLite 里的状态，不是事件（`docs/kernel.md` §2.6.3）：
 /// 这里把运行时的决策翻译成前端能直接照着做的动作。
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -89,7 +89,7 @@ pub struct 任务命令<'a> {
     /// 当前数字人。
     person_id: String,
     /// 事件发布口：状态变了得说一声，界面上的任务卡片才跟得上
-    /// （`kernel.md` §9.2）。
+    /// （`docs/kernel.md` §9.2）。
     events: Option<&'a dyn 事件发布器>,
 }
 
@@ -112,7 +112,7 @@ impl<'a> 任务命令<'a> {
     /// 发一条任务事件。
     ///
     /// 发不出去不算失败：任务状态已经落库了，
-    /// 事件只是让界面快一步知道（`kernel.md` §2.6.3）。
+    /// 事件只是让界面快一步知道（`docs/kernel.md` §2.6.3）。
     fn 发(&self, 名字: &'static str, task: &Task) {
         if let Some(events) = self.events {
             events.发布(&任务事件(
@@ -141,7 +141,7 @@ impl<'a> 任务命令<'a> {
 
     /// 按技能查：这个技能跑过哪些任务。
     ///
-    /// 依据 `kernel.md` §7.6：技能出现在任务的执行上下文里，
+    /// 依据 `docs/kernel.md` §7.6：技能出现在任务的执行上下文里，
     /// 就算它跑过这个任务。查不到就是没登记过——不编。
     pub fn 按技能查任务(&self, skill_id: String) -> Result<Vec<任务命中>, String> {
         self.service()
@@ -151,7 +151,7 @@ impl<'a> 任务命令<'a> {
 
     /// 按工具查：这个工具出现在哪些任务里。
     ///
-    /// 依据 `kernel.md` §7.6：执行上下文登记过（计划用它），
+    /// 依据 `docs/kernel.md` §7.6：执行上下文登记过（计划用它），
     /// 或者某一步真的调过它（真的调了它），两个来源都算。
     pub fn 按工具查任务(&self, tool_id: String) -> Result<Vec<任务命中>, String> {
         self.service()
@@ -189,7 +189,7 @@ impl<'a> 任务命令<'a> {
 
     /// 删除任务记录。
     ///
-    /// 产物与消息只是解绑，不会被删掉（`ui.md` §4.6.4）。
+    /// 产物与消息只是解绑，不会被删掉（`docs/ui.md` §4.6.4）。
     pub fn 删除任务记录(&self, task_id: String) -> Result<(), String> {
         self.service().delete(&task_id).map_err(to_string)
     }
@@ -316,7 +316,7 @@ pub struct 恢复结果 {
 
 /// 恢复命令：按步骤幂等性决定怎么恢复，然后接着跑。
 ///
-/// 依据 `kernel.md` §2.6.3：应用异常退出后要能识别没做完的任务；
+/// 依据 `docs/kernel.md` §2.6.3：应用异常退出后要能识别没做完的任务；
 /// 恢复时必须根据任务步骤的**幂等性**决定是继续、重试还是要求人工处理，
 /// 不能盲目重复执行所有步骤。
 ///
@@ -330,7 +330,7 @@ pub struct 恢复命令<'a> {
     memory: &'a dyn MemoryRepository,
     /// 配置仓储：模型档案要用。
     settings: &'a dyn SettingsRepository,
-    /// 审计仓储：执行通道的每次调用都要留痕（`kernel.md` §2.9.1）。
+    /// 审计仓储：执行通道的每次调用都要留痕（`docs/kernel.md` §2.9.1）。
     audits: &'a dyn AuditRepository,
     /// 当前数字人。
     person_id: String,

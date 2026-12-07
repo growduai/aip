@@ -1,6 +1,6 @@
 //! 备份与恢复命令：Tauri 适配层。
 //!
-//! 规则在 `vp_application::commands::backup`（`kernel.md` §9）。
+//! 规则在 `vp_application::commands::backup`（`docs/kernel.md` §9）。
 //! 这一层只做三件事：取状态、装配依赖、转发。
 
 use tauri::State;
@@ -50,7 +50,7 @@ pub fn restore_backup_of(state: &AppState, backup_id: &str) -> Result<String, St
 /// 本次启动应用的恢复结果。
 ///
 /// 恢复发生在启动时，界面上得说一声——尤其是**缺文件**的时候
-/// （`v-people-single-machine-architecture-v1.2.md` §10.2 第 6 步）。
+/// （`docs/v-people-single-machine-architecture-v1.2.md` §10.2 第 6 步）。
 #[tauri::command]
 pub fn get_restore_result(
     state: State<'_, AppState>,

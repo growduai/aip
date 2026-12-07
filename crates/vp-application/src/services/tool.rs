@@ -39,7 +39,7 @@ pub enum ToolServiceError {
 /// 配额余量：这个工具在窗口里还剩几次。
 ///
 /// **「已发起」不是「已成功」**：额度花出去的是一次机会，
-/// 失败的那次也算数（`kernel.md` §2.9.1）。
+/// 失败的那次也算数（`docs/kernel.md` §2.9.1）。
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct 配额余量 {
     /// 工具标识。

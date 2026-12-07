@@ -123,7 +123,7 @@ fn 占位通道组() -> 通道组 {
 
 /// 作品目录：`<实例根>/data/works/`。
 ///
-/// **母稿树、身份契约、期目录都在这儿**（`kernel.md` §2.9.1）。
+/// **母稿树、身份契约、期目录都在这儿**（`docs/kernel.md` §2.9.1）。
 fn 作品目录(state: &AppState) -> PathBuf {
     state.instance.root.join("data").join("works")
 }
@@ -170,7 +170,7 @@ pub fn start_creation_task_with(
     // 写母稿是「这个人在写」——没有人格的母稿不是这个人的作品。
     let 人格上下文 = 装人格上下文(state, &person_id)?;
     let 人格提示 = 母稿人格提示(&人格上下文, &作品);
-    // 身份来源：跑成片之前要把它导成 `model.json`（`kernel.md` §2.9.1）。
+    // 身份来源：跑成片之前要把它导成 `model.json`（`docs/kernel.md` §2.9.1）。
     let 身份 = 装身份来源(state, &人格上下文)?;
 
     // 建任务：主线程的仓储就够（建任务只写一行任务记录）。
@@ -334,7 +334,7 @@ pub fn creation_identity_doctor_with(
     let 人格 = 装人格上下文(state, &state.instance.person_id)?;
     let 身份 = 装身份来源(state, &人格)?;
     // **同一个解释器**：体检用的与创作流用的是同一个
-    // （解析只有一处，`kernel.md` §2.12.1）。
+    // （解析只有一处，`docs/kernel.md` §2.12.1）。
     let 导出器 = 身份导出器::new(作品, aim仓).带解释器(解释器);
     // **体检前先导出**：体检的是**当前身份该有的样子**，
     // 不是上一次跑创作时留下的旧文件——那份文件可能早就过期了。
@@ -396,7 +396,7 @@ fn 装身份来源(state: &AppState, 人格: &PersonaRuntimeContext) -> Result<�
 
 /// 解析三个引擎仓的路径。
 ///
-/// **界面配置优先，环境变量兜底**（`kernel.md` §2.12）：用户在设置页
+/// **界面配置优先，环境变量兜底**（`docs/kernel.md` §2.12）：用户在设置页
 /// 手填的路径是他明确表达的意图；环境变量是给没有界面的人
 /// （CI、脚本）留的口子。
 ///
@@ -414,7 +414,7 @@ fn 解析引擎路径(state: &AppState) -> Result<引擎路径, String> {
     let 状态 = 命令.状态()?;
     // **四个路径一起解析**：三个仓与解释器。
     // 解释器少了就起不来——它跟仓一样是「从哪来」的问题
-    // （`kernel.md` §2.12.1）。
+    // （`docs/kernel.md` §2.12.1）。
     vp_application::services::engine::解析引擎(&状态)
 }
 
@@ -423,11 +423,11 @@ fn 解析引擎路径(state: &AppState) -> Result<引擎路径, String> {
 /// **三处来源，按优先级**：
 /// 1. 设置页里启用的 TTS 供应方的**密钥引用**（`env:VAR` /
 ///    `keychain:服务[:账号]`）——**桌面用户配的是引用，不是密钥本身**
-///    （`AGENTS.md` §5.4、`kernel.md` §6.1）；
+///    （`AGENTS.md` §5.4、`docs/kernel.md` §6.1）；
 /// 2. 环境变量 `MINIMAX_API_KEY`；
 /// 3. 凭据文件里的 `[minimax] api_key`。
 ///
-/// **适配器不读环境变量、不读钥匙串**（`kernel.md` §2.5.4）——
+/// **适配器不读环境变量、不读钥匙串**（`docs/kernel.md` §2.5.4）——
 /// 「密钥从哪来」是组合根的事，这里就是那个组合根。
 ///
 /// **读不到就是没配**：没配不是错，第 3 步会自己说「未配置音色」。

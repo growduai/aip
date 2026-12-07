@@ -1,6 +1,6 @@
 //! 模型适配器与本地 mock 供应方的行为测试。
 //!
-//! 依据 `kernel.md` §8.1 约束 4：Provider Adapter 不定义人格。
+//! 依据 `docs/kernel.md` §8.1 约束 4：Provider Adapter 不定义人格。
 //! 依据 §2.3.3：模型供应方、模型标识、模型版本与模型参数都要能记录下来。
 
 use std::collections::BTreeMap;

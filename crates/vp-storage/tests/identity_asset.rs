@@ -1,7 +1,7 @@
 //! 身份资产文件仓储的行为测试。
 //!
 //! 声音与视觉身份资产不进数据库：它们是文件，整份拷走就能带走，
-//! 授权信息也跟着一份资产走（`kernel.md` §13.6）。
+//! 授权信息也跟着一份资产走（`docs/kernel.md` §13.6）。
 
 use vp_domain::expression_asset::{
     AssetLicense, AssetParams, IdentityAsset, IdentityAssetKind, VisualParams, VoiceParams,

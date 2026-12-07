@@ -22,7 +22,7 @@ export interface MemoryItem {
   sensitivity: 'normal' | 'high';
 }
 
-/** 记忆类型（六类，`kernel.md` §2.2.2）。 */
+/** 记忆类型（六类，`docs/kernel.md` §2.2.2）。 */
 export type MemoryType =
   | 'preference'
   | 'experience'
@@ -31,7 +31,7 @@ export type MemoryType =
   | 'interaction'
   | 'reflection';
 
-/** 记忆状态（`ui.md` §3.4）。 */
+/** 记忆状态（`docs/ui.md` §3.4）。 */
 export type MemoryStatus = 'candidate' | 'confirmed' | 'superseded' | 'expired';
 
 /** 分类结果：`experience` 进记忆，`external_fact` 走知识库。 */
@@ -186,7 +186,7 @@ export async function fetchMemorySources(memoryId: string): Promise<MemorySource
 /**
  * 从一段会话提取记忆候选。
  *
- * 依据 `kernel.md` §2.2.5：自动提取只产出**待确认**候选，
+ * 依据 `docs/kernel.md` §2.2.5：自动提取只产出**待确认**候选，
  * 写入长期记忆仍然要人在记忆页上点「确认」。
  */
 export async function extractMemoryCandidates(

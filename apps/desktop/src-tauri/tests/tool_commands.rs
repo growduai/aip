@@ -1,6 +1,6 @@
 //! 桌面端工具注册表命令的集成测试。
 //!
-//! 覆盖 `ui.md` §4.8 的「工具」模块：首次启动有内置工具、启停会被记住。
+//! 覆盖 `docs/ui.md` §4.8 的「工具」模块：首次启动有内置工具、启停会被记住。
 
 use v_people_desktop_lib::tool::{
     delete_user_tool_of, get_user_tool_of, list_tool_versions_of, list_tools_of, list_user_tools_of,
@@ -245,7 +245,7 @@ fn 密钥只存引用不存密钥本身() {
     .expect("注册用户工具");
 
     // **界面与库里都只有引用**：密钥本身不进数据库、不进界面
-    // （`kernel.md` §5.4）。
+    // （`docs/kernel.md` §5.4）。
     assert_eq!(工具.secret_ref, Some("env:MY_API_TOKEN".to_string()));
     assert!(
         !工具.secret_ref.as_deref().unwrap_or("").contains("sk-"),

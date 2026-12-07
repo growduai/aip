@@ -1,7 +1,7 @@
 //! 身份资产保存服务的集成测试。
 //!
 //! 覆盖「保存就是存一版新的」：版本 +1、校验和重算、旧版本并存
-//! （`kernel.md` §2.11）。
+//! （`docs/kernel.md` §2.11）。
 
 use vp_application::services::asset::{AssetService, 保存声音资产入参};
 use vp_domain::expression_asset::{AssetParams, IdentityAssetKind};

@@ -23,7 +23,7 @@ import {
   type AssetVersions,
 } from '../../services/persona';
 
-/** 人格版本状态标签（`ui.md` §3.4）。 */
+/** 人格版本状态标签（`docs/ui.md` §3.4）。 */
 const STATUS_LABELS: Record<ReleaseStatus, string> = {
   draft: '草稿',
   released: '已发布',
@@ -106,8 +106,8 @@ function 保存后的说法(saved: PersonaVersion, 之前: Partial<AssetVersions
 /**
  * 人格页面。
  *
- * 布局依据 `ui.md` §4.3：左边人格定义（四类资产页签），右边人格预览；
- * 版本记录在两栏之下——`ui.md` §4.3.4 要求页面能查看历史版本、
+ * 布局依据 `docs/ui.md` §4.3：左边人格定义（四类资产页签），右边人格预览；
+ * 版本记录在两栏之下——`docs/ui.md` §4.3.4 要求页面能查看历史版本、
  * 比较差异与回滚。
  */
 export function PersonaPage() {

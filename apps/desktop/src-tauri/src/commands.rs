@@ -1,6 +1,6 @@
 //! 实例信息命令：Tauri 适配层。
 //!
-//! 业务规则在 `vp_application::commands::instance`（`kernel.md` §9）。
+//! 业务规则在 `vp_application::commands::instance`（`docs/kernel.md` §9）。
 
 use tauri::State;
 

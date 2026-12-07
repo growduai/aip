@@ -3,12 +3,12 @@ import type { PageId } from './navigation';
 /**
  * 页面布局定义。
  *
- * `layout` 是 `ui.md` §2.3 中央工作区表格里的原文，逐字照录；
+ * `layout` 是 `docs/ui.md` §2.3 中央工作区表格里的原文，逐字照录；
  * `regions` 是该布局在工作区里的实际区域，作为无障碍名称渲染。
  */
 export interface PageLayout {
   pageId: PageId;
-  /** `ui.md` §2.3 的布局描述。 */
+  /** `docs/ui.md` §2.3 的布局描述。 */
   layout: string;
   /** 页面上的一句话说明。 */
   description: string;

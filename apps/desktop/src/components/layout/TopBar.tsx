@@ -11,11 +11,11 @@ import { UserGuidePanel } from '../help/UserGuidePanel';
 /**
  * 顶部导航栏。
  *
- * 依据 `ui.md` §2.3：当前页面名称、页面描述或辅助信息、
+ * 依据 `docs/ui.md` §2.3：当前页面名称、页面描述或辅助信息、
  * 当前实例状态、全局设置入口、作品抽屉入口、备份入口、帮助入口。
  *
  * 备份入口做的是**一键备份**：建一份当前实例的备份
- * （`v-people-single-machine-architecture-v1.2.md` §10.1「提供 UI 一键备份」）。
+ * （`docs/v-people-single-machine-architecture-v1.2.md` §10.1「提供 UI 一键备份」）。
  * 更细的恢复操作在设置页。
  *
  * 帮助入口打开**随应用打包的用户手册**（`docs/user-guide.md`）——

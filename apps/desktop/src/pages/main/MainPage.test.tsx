@@ -297,7 +297,7 @@ describe('主界面', () => {
 
     expect(await screen.findByText('Growdu')).toBeInTheDocument();
     expect(screen.getByText('技术型数字人')).toBeInTheDocument();
-    // 知识条目数在「它是谁」与「关键数据」两处都要看得见（`ui.md` §4.1.3）。
+    // 知识条目数在「它是谁」与「关键数据」两处都要看得见（`docs/ui.md` §4.1.3）。
     expect(screen.getAllByText('12 条')).toHaveLength(2);
     expect(screen.getByText('7')).toBeInTheDocument();
     expect(screen.getByText('还没评过分')).toBeInTheDocument();
@@ -306,7 +306,7 @@ describe('主界面', () => {
   it('详情面板里能体检形象，报告原样显示', async () => {
     渲染主界面();
 
-    // 面板在详情面板这个区域里——**不新增区域**（`ui.md` §2.1 的区域数不变）。
+    // 面板在详情面板这个区域里——**不新增区域**（`docs/ui.md` §2.1 的区域数不变）。
     expect(screen.getByRole('region', { name: '详情面板' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '体检形象' })).toBeInTheDocument();
 

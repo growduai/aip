@@ -508,7 +508,7 @@ describe('设置页', () => {
 
     render(<SettingsPage />);
 
-    // 契约在设置页也要看得见（`ui.md` §4.8 的技能管理）。
+    // 契约在设置页也要看得见（`docs/ui.md` §4.8 的技能管理）。
     expect(await screen.findByText(/输入契约：\{"topic":"string"\}/)).toBeInTheDocument();
     expect(screen.getByText(/输出契约：\{"article":"string"\}/)).toBeInTheDocument();
   });
@@ -781,7 +781,7 @@ describe('工具注册表', () => {
 
     render(<SettingsPage />);
 
-    // 工具版本不能只活在库里——界面要看得见（`ui.md` §4.8 的工具）。
+    // 工具版本不能只活在库里——界面要看得见（`docs/ui.md` §4.8 的工具）。
     expect(await screen.findByText(/版本：1\.1\.0、1\.0\.0/)).toBeInTheDocument();
   });
 

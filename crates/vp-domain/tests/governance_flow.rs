@@ -3,7 +3,7 @@
 //! 单元测试管单个类型，这里管它们串起来之后的规矩：
 //! 反馈 → 提案 → 评测 → 发布，一步都不能错位。
 //!
-//! 依据 `kernel.md` §2.4.3 人格演化流程、§2.4.4 人格发布规则、
+//! 依据 `docs/kernel.md` §2.4.3 人格演化流程、§2.4.4 人格发布规则、
 //! §12.2 发布门禁。
 
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent, FeedbackOwner, FeedbackSource};
@@ -86,7 +86,7 @@ fn 反馈到提案到评测到发布能走通一整条链() {
 
 #[test]
 fn 会话临时要求走不到人格提案() {
-    // kernel.md §2.4.2：session_preference 永不进入人格提案。
+    // docs/kernel.md §2.4.2：session_preference 永不进入人格提案。
     let mut event = FeedbackEvent::new(
         "f-2",
         "v-people-growdu",

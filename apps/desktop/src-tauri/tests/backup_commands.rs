@@ -1,6 +1,6 @@
 //! 桌面端备份与恢复命令的集成测试。
 //!
-//! 依据 `v-people-single-machine-architecture-v1.2.md` §12 的 P6：
+//! 依据 `docs/v-people-single-machine-architecture-v1.2.md` §12 的 P6：
 //! 「可以完整备份并恢复到另一台机器」。
 
 mod common;

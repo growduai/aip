@@ -124,7 +124,7 @@ describe('人格页面', () => {
 
     const tabs = await screen.findAllByRole('tab');
     // 页签上带着这一类资产自己的版本号——四类资产独立版本化
-    // （`ui.md` §4.3.2）。
+    // （`docs/ui.md` §4.3.2）。
     expect(tabs.map((tab) => tab.textContent)).toEqual([
       '身份 v1',
       '语气 v2',
@@ -174,7 +174,7 @@ describe('人格页面', () => {
     });
 
     // 「当前人格版本」是 rel-001，「回滚目标」是上一版 rel-000——
-    // 两个标题不能指向同一个值（kernel.md §7.3）。
+    // 两个标题不能指向同一个值（docs/kernel.md §7.3）。
     const 回滚目标 = screen.getByText('回滚目标').nextElementSibling;
     expect(回滚目标?.textContent).toBe('rel-000');
     expect(回滚目标?.textContent).not.toBe('rel-001');
@@ -317,7 +317,7 @@ describe('人格页面', () => {
 
     render(<PersonaPage />);
 
-    // 「查看版本变更记录」要看得见谁批的、凭哪次评测（ui.md §4.3.4）。
+    // 「查看版本变更记录」要看得见谁批的、凭哪次评测（docs/ui.md §4.3.4）。
     expect(await screen.findByText(/审批人：human:owner/)).toBeInTheDocument();
     expect(screen.getByText(/评测记录：eval-001/)).toBeInTheDocument();
   });

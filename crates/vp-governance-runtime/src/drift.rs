@@ -1,6 +1,6 @@
 //! 人格漂移的三档判定。
 //!
-//! 依据 `ui.md` §4.7.6：以 Persona Anchor 为基准，
+//! 依据 `docs/ui.md` §4.7.6：以 Persona Anchor 为基准，
 //! 漂移检查结果以「正常 / 关注 / 越界」三档呈现，
 //! 「越界」时必须阻断自动发布路径。
 //!
@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use vp_domain::persona::PersonaContract;
 use vp_persona_runtime::anchor::{AnchorDrift, DriftReport, PersonaAnchor};
 
-/// 漂移档位（`ui.md` §4.7.6）。
+/// 漂移档位（`docs/ui.md` §4.7.6）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum 漂移档位 {
@@ -51,7 +51,7 @@ pub struct 漂移结论 {
     ///
     /// 只有「越界」阻断：身份被改、红线被删、安全约束被删、
     /// 核心立场被削弱或改写，都不能自动发布
-    /// （`ui.md` §4.7.6、`kernel.md` §2.1.2）。
+    /// （`docs/ui.md` §4.7.6、`docs/kernel.md` §2.1.2）。
     pub 阻断自动发布: bool,
     /// 身份是否被改动。
     pub 身份被改动: bool,
@@ -105,7 +105,7 @@ pub fn 评估漂移(报告: &DriftReport) -> 漂移结论 {
                 if removed.is_empty() {
                     // 只增不减：约束没有变弱，但核心立场确实变了。
                     // 立场一路加下去，往往是过度迎合平台指标或少量
-                    // 用户反馈的迹象（ui.md §4.7.6），所以要看一眼。
+                    // 用户反馈的迹象（docs/ui.md §4.7.6），所以要看一眼。
                     关注 = true;
                     明细.push(format!(
                         "核心立场 {field} 新增了条目：{}（可能是过度迎合的迹象）",

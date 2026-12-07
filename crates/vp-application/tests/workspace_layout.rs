@@ -1,6 +1,6 @@
 //! 架构布局守卫。
 //!
-//! 断言工作区结构与 crate 依赖方向符合 `kernel.md` §8 的规定。
+//! 断言工作区结构与 crate 依赖方向符合 `docs/kernel.md` §8 的规定。
 //!
 //! 这些约束不是风格偏好，而是「人格治理不被绕过」「UI 不碰存储」
 //! 「Runtime 走接口而不是具体实现」这三条安全属性的结构化表达。
@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-/// `kernel.md` §8 规定的 crates/ 目录下的 crate 全集。
+/// `docs/kernel.md` §8 规定的 crates/ 目录下的 crate 全集。
 const EXPECTED_CRATES: &[&str] = &[
     "vp-common",
     "vp-domain",
@@ -122,7 +122,7 @@ fn 工作区声明了十三个crate() {
 
     assert_eq!(
         declared, expected,
-        "workspace.members 与 kernel.md §8 的 crate 清单不一致"
+        "workspace.members 与 docs/kernel.md §8 的 crate 清单不一致"
     );
 }
 
@@ -150,7 +150,7 @@ fn 领域层不依赖界面与具体供应商() {
 
     assert!(
         !deps.contains("vp-provider"),
-        "vp-domain 不得直接依赖具体模型供应商（kernel.md §8.1 约束 2）"
+        "vp-domain 不得直接依赖具体模型供应商（docs/kernel.md §8.1 约束 2）"
     );
     assert!(
         !deps.contains("vp-storage"),
@@ -158,7 +158,7 @@ fn 领域层不依赖界面与具体供应商() {
     );
     assert!(
         !crate_deps("vp-domain").contains("tauri"),
-        "vp-domain 不得依赖界面框架（kernel.md §8.1 约束 1）"
+        "vp-domain 不得依赖界面框架（docs/kernel.md §8.1 约束 1）"
     );
 }
 
@@ -168,11 +168,11 @@ fn 运行时通过接口而非具体存储() {
         let deps = internal_deps(name);
         assert!(
             !deps.contains(STORAGE_CRATE),
-            "{name} 不得直接依赖 {STORAGE_CRATE}，必须通过 vp-domain 的仓储接口（kernel.md §8.1 约束 3）"
+            "{name} 不得直接依赖 {STORAGE_CRATE}，必须通过 vp-domain 的仓储接口（docs/kernel.md §8.1 约束 3）"
         );
         assert!(
             !crate_deps(name).contains("tauri"),
-            "{name} 不得依赖界面框架（kernel.md §8.1 约束 6）"
+            "{name} 不得依赖界面框架（docs/kernel.md §8.1 约束 6）"
         );
     }
 }
@@ -182,7 +182,7 @@ fn 供应商适配器不定义人格() {
     let deps = internal_deps("vp-provider");
     assert!(
         !deps.contains("vp-persona-runtime"),
-        "vp-provider 不得依赖人格运行时，Provider Adapter 不定义人格（kernel.md §8.1 约束 4）"
+        "vp-provider 不得依赖人格运行时，Provider Adapter 不定义人格（docs/kernel.md §8.1 约束 4）"
     );
     assert!(
         !deps.contains("vp-governance-runtime"),
@@ -200,7 +200,7 @@ fn 只有存储层可以直接依赖数据库驱动() {
         } else {
             assert!(
                 !touches_db,
-                "{name} 不得直接依赖数据库驱动；只有 {STORAGE_CRATE} 可以（kernel.md §8.1 约束 5）"
+                "{name} 不得直接依赖数据库驱动；只有 {STORAGE_CRATE} 可以（docs/kernel.md §8.1 约束 5）"
             );
         }
     }
@@ -220,7 +220,7 @@ fn 编排层不依赖界面与具体存储() {
     );
 }
 
-/// 必要的内部依赖：每条都对应 `kernel.md` 里一条不可省略的依赖关系。
+/// 必要的内部依赖：每条都对应 `docs/kernel.md` 里一条不可省略的依赖关系。
 /// 空骨架不满足本断言，因此本守卫在「只有壳没有接线」时是红的。
 const REQUIRED_INTERNAL_DEPS: &[(&str, &[&str])] = &[
     ("vp-domain", &["vp-common"]),
@@ -259,7 +259,7 @@ fn 必要的内部依赖齐备() {
 
 #[test]
 fn 人格运行时是智能体获取人格的唯一入口() {
-    // kernel.md §4.2：Agent Runtime 必须通过 Persona Runtime 获取人格上下文，
+    // docs/kernel.md §4.2：Agent Runtime 必须通过 Persona Runtime 获取人格上下文，
     // 不能自行构造另一套人格定义。
     let agent_deps = all_internal_deps("vp-agent-runtime");
     assert!(
@@ -293,7 +293,7 @@ fn 桌面壳是唯一的组合根() {
     );
     assert!(
         !deps.contains("rusqlite") && !deps.contains("sqlx"),
-        "桌面壳不得直接依赖数据库驱动，只能经由 vp-storage（kernel.md §8.1 约束 5）"
+        "桌面壳不得直接依赖数据库驱动，只能经由 vp-storage（docs/kernel.md §8.1 约束 5）"
     );
 
     // 其余 crate 都不得既依赖编排层又依赖具体存储，否则接缝会散落到多处。

@@ -1,6 +1,6 @@
 //! 知识条目、切片与来源结构。
 //!
-//! 依据 `kernel.md` §2.7.2 与 §2.7.5：知识条目要能回答「来自哪里、是否可信、
+//! 依据 `docs/kernel.md` §2.7.2 与 §2.7.5：知识条目要能回答「来自哪里、是否可信、
 //! 什么时候有效、处于生命周期哪一态」。
 
 use chrono::{DateTime, Utc};
@@ -14,7 +14,7 @@ use super::verification::{
 
 /// 知识条目的敏感级别。
 ///
-/// 依据 `kernel.md` §2.7.4：`sensitivity` 为高是触发 L3 人工裁决的规则之一。
+/// 依据 `docs/kernel.md` §2.7.4：`sensitivity` 为高是触发 L3 人工裁决的规则之一。
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -205,7 +205,7 @@ impl KnowledgeItem {
 
     /// 是否必须经过人工裁决。
     ///
-    /// 依据 `kernel.md` §2.7.4：`sensitivity` 为高是 L3 的规则化触发条件之一。
+    /// 依据 `docs/kernel.md` §2.7.4：`sensitivity` 为高是 L3 的规则化触发条件之一。
     pub fn requires_human_review(&self) -> bool {
         self.sensitivity == Sensitivity::High
     }

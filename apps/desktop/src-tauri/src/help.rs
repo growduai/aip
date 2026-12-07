@@ -1,6 +1,6 @@
 //! 用户手册命令：Tauri 适配层。
 //!
-//! 手册的读法在 `vp_application::commands::help`（`kernel.md` §9）。
+//! 手册的读法在 `vp_application::commands::help`（`docs/kernel.md` §9）。
 //! 这一层只做一件事：把资源目录的位置告诉命令层。
 
 use std::path::Path;

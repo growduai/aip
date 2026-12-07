@@ -1,6 +1,6 @@
 //! 治理运行时的集成测试：人格漂移的三档判定。
 //!
-//! 依据 `ui.md` §4.7.6 人格漂移检查：以 Persona Anchor 为基准，
+//! 依据 `docs/ui.md` §4.7.6 人格漂移检查：以 Persona Anchor 为基准，
 //! 结果以「正常 / 关注 / 越界」三档呈现，「越界」必须阻断自动发布。
 
 use vp_domain::persona::{Identity, PersonaContract, Stance, Taste, Tone};
@@ -135,7 +135,7 @@ fn 核心立场被删是越界() {
 #[test]
 fn 核心立场只增不减是关注不阻断自动发布() {
     // 立场不断新增，可能是过度迎合平台指标或少量用户反馈的迹象
-    // （ui.md §4.7.6）。它没有削弱约束，所以不越界，
+    // （docs/ui.md §4.7.6）。它没有削弱约束，所以不越界，
     // 但要让人看见。
     let 原件 = 契约();
     let 锚点 = vp_persona_runtime::anchor::PersonaAnchor::from_contract(&原件);

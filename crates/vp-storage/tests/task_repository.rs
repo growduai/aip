@@ -2,7 +2,7 @@
 //!
 //! 覆盖 P3-C5：任务步骤的存取，以及按状态扫描任务——
 //! 应用异常退出后，恢复流程靠的就是这个扫描
-//! （`kernel.md` §2.6.3）。
+//! （`docs/kernel.md` §2.6.3）。
 
 use chrono::Utc;
 use vp_domain::ports::{PersonRepository, TaskRepository, VPerson};

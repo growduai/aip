@@ -4,7 +4,7 @@
 //! 与 `vp_domain::knowledge` 的序列化结果逐字对应。
 //!
 //! 依赖走仓储接口——具体实现由桌面壳这个组合根注入
-//! （`kernel.md` §8.1 约束 3）。向量那路与重排器都是可选的：
+//! （`docs/kernel.md` §8.1 约束 3）。向量那路与重排器都是可选的：
 //! 没挂上就退回只有关键词的老路，检索照样能用。
 
 use std::path::{Path, PathBuf};
@@ -77,7 +77,7 @@ pub struct ImportKnowledgeRequest {
     /// 本次导入要不要做语义核验（L2）。
     ///
     /// **`None` 是「跟随全局默认」**：全局开关关着就这次也不做
-    /// （`ui.md` §4.8 的单独勾选项与全局开关解耦）。
+    /// （`docs/ui.md` §4.8 的单独勾选项与全局开关解耦）。
     #[serde(default)]
     pub enable_semantic_verification: Option<bool>,
 }
@@ -167,7 +167,7 @@ pub struct 知识命令<'a> {
     资产目录: PathBuf,
     /// 事件发布口：导入与重建索引都是长活，界面上得看得见它走到哪儿了。
     events: Option<&'a dyn 事件发布器>,
-    /// 语义判别器。没挂上就没有 L2（`kernel.md` §2.7.4）。
+    /// 语义判别器。没挂上就没有 L2（`docs/kernel.md` §2.7.4）。
     judge: Option<&'a dyn 语义判别器>,
     /// 能力配置仓储：读 L2 开关与隐私开关。
     settings: Option<&'a dyn SettingsRepository>,
@@ -218,7 +218,7 @@ impl<'a> 知识命令<'a> {
     /// 发一条只带标识的事件。
     ///
     /// 发不出去不算失败：导入结果已经落库了，
-    /// 事件只是让界面快一步知道（`kernel.md` §2.6.3）。
+    /// 事件只是让界面快一步知道（`docs/kernel.md` §2.6.3）。
     fn 发(&self, 名字: &'static str, id: &str) {
         if let Some(events) = self.events {
             events.发布(&标识事件(名字, id, &self.person_id));

@@ -923,7 +923,7 @@ mod tests {
 
     #[test]
     fn 通道的声明要跟契约对上() {
-        // `kernel.md` §2.9.1 的通道清单：权限 `write`、不需人工确认、5 分钟。
+        // `docs/kernel.md` §2.9.1 的通道清单：权限 `write`、不需人工确认、5 分钟。
         let (目录, _引擎, aid) = 现场();
         let 通道 = 写母稿通道::new(
             Arc::new(假模型(String::new())),

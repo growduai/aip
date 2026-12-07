@@ -204,7 +204,7 @@ describe('作品抽屉', () => {
 
   it('Markdown 母稿按 Markdown 摊开', async () => {
     // 母稿是 Markdown 写的：标题与代码块摊开才是能读的样子
-    // （`ui.md` §5.6「正文 / 播放 / 导出」）。
+    // （`docs/ui.md` §5.6「正文 / 播放 / 导出」）。
     contentMock.mockResolvedValue(
       内容({
         text: '## 逻辑解码怎么做\n\n先这样：\n\n```rust\nlet x = 1;\n```\n',

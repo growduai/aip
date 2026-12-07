@@ -1,6 +1,6 @@
 //! 桌面端治理命令的集成测试。
 //!
-//! 覆盖 `ui.md` §4.7 人格进化页要用到的闭环：
+//! 覆盖 `docs/ui.md` §4.7 人格进化页要用到的闭环：
 //! 反馈 → 提案 → 评测 → 审批 → 发布 → 回滚，每一步都要看得见。
 
 use v_people_desktop_lib::chat::{create_conversation_of, send_message_of};
@@ -341,7 +341,7 @@ fn 核心立场只增不减时漂移是关注档() {
     let state = 状态(root.path());
 
     // 立场只增不减：约束没被削弱，但核心立场确实变了——
-    // 这是过度迎合的迹象，要提示，不该阻断发布（ui.md §4.7.6）。
+    // 这是过度迎合的迹象，要提示，不该阻断发布（docs/ui.md §4.7.6）。
     create_governance_proposal_of(
         &state,
         "stance.values",

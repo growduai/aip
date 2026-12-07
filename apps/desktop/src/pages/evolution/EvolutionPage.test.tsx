@@ -137,7 +137,7 @@ describe('人格进化页面', () => {
     rollbackMock.mockResolvedValue({ release_id: 'rel-003' });
   });
 
-  it('三个区域都在（ui.md §4.7.2）', async () => {
+  it('三个区域都在（docs/ui.md §4.7.2）', async () => {
     render(<EvolutionPage />);
 
     expect(await screen.findByRole('region', { name: '评测概览' })).toBeInTheDocument();

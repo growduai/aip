@@ -3,7 +3,7 @@
 //! 覆盖 P5：一次表达产出多个模态，它们共享同一份内容中间层；
 //! 身份资产授权不过时不许出活。
 //! 应用层只经由仓储接口访问数据，不直接依赖数据库驱动
-//! （`kernel.md` §8.1 约束 5）。
+//! （`docs/kernel.md` §8.1 约束 5）。
 
 mod common;
 
@@ -596,7 +596,7 @@ fn 空要求不表达() {
 fn 表达会开任务并把内容中间层记进执行上下文() {
     // 多模态表达也是一个任务：产物挂在它下面，
     // 执行上下文里记着这次用的内容中间层——
-    // `content_ir_id` 不再是「预留」（`kernel.md` §7.3、§2.10）。
+    // `content_ir_id` 不再是「预留」（`docs/kernel.md` §7.3、§2.10）。
     let (dir, conn) = 实例!();
     let provider = MockProvider::new();
     let embeddings = vp_storage::repository::SqliteEmbeddingRepository::new(&conn);

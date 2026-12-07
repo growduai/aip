@@ -1,6 +1,6 @@
 //! SQLite 连接与迁移。
 //!
-//! 数据库原则见 `v-people-single-machine-architecture-v1.2.md` §6.1：
+//! 数据库原则见 `docs/v-people-single-machine-architecture-v1.2.md` §6.1：
 //! 启用外键约束、WAL 模式、schema migration 管理升级。
 
 pub mod migrate;
@@ -40,7 +40,7 @@ pub fn open_database(path: &Path) -> Result<Connection, StorageError> {
 /// 列出数据库中的用户表名（不含 SQLite 内部表、FTS 影子表与 FTS 虚拟表）。
 ///
 /// 全文索引用的是 FTS5 虚拟表，它在 `sqlite_master` 里也是 `type = 'table'，
-/// 但不是业务表——`kernel.md` §6.1 的「33 张核心表」指的是业务表，
+/// 但不是业务表——`docs/kernel.md` §6.1 的「33 张核心表」指的是业务表，
 /// 索引表另计在 `knowledge_indexes` 里。这里按建表语句把它排除。
 pub fn user_tables(conn: &Connection) -> std::collections::BTreeSet<String> {
     let mut stmt = match conn.prepare(

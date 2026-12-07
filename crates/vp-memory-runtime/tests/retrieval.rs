@@ -6,7 +6,7 @@
 //!
 //! 召回是**确定性**的：查询与记忆正文的二元组重合度。
 //! 本机的模型供应方是本地 mock 供应方，拿它判「这条记忆相不相关」
-//! 只会得到像模像样的假分数（`kernel.md` §13.5 的同一条道理）。
+//! 只会得到像模像样的假分数（`docs/kernel.md` §13.5 的同一条道理）。
 
 use vp_domain::memory::{MemoryItem, MemoryKind};
 use vp_memory_runtime::runtime::MemoryRuntime;

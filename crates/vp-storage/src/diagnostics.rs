@@ -1,6 +1,6 @@
 //! 日志与诊断。
 //!
-//! 依据 `v-people-single-machine-architecture-v1.2.md` §12 的 P6：
+//! 依据 `docs/v-people-single-machine-architecture-v1.2.md` §12 的 P6：
 //! 「用户可以查看和管理所有本地数据」。
 //!
 //! 日志落在实例自己的 `data/logs/` 里：出了事要能查，

@@ -1,6 +1,6 @@
 //! 知识分层核验。
 //!
-//! 依据 `kernel.md` §2.7.4：核验分四层（L0 确定性 → L1 结构 → L2 语义（可选）
+//! 依据 `docs/kernel.md` §2.7.4：核验分四层（L0 确定性 → L1 结构 → L2 语义（可选）
 //! → L3 人工），前两层必开，后两层按需，并有三条硬约束：
 //!
 //! 1. L2 无升级权——模型判别「一致」不能单独把条目判为 `active`。
@@ -8,7 +8,7 @@
 //! 3. L2 的隐私规则与创作同规（由调用方保证只发送当前条目与它的来源正文，
 //!    不发送整个知识库）。
 //!
-//! 结论记录可拼成 `kernel.md` §2.7.5 规定的 `verification_layers` 字符串，
+//! 结论记录可拼成 `docs/kernel.md` §2.7.5 规定的 `verification_layers` 字符串，
 //! 例如 `L0:pass,L1:pass,L2:skip,L3:n/a`。
 
 use chrono::{DateTime, Utc};
@@ -207,7 +207,7 @@ pub enum VerificationDecision {
 impl VerificationDecision {
     /// 处置动作对应的核验状态。
     ///
-    /// 依据 `ui.md` §3.4 的核验状态取值表。
+    /// 依据 `docs/ui.md` §3.4 的核验状态取值表。
     pub fn verification_status(&self) -> VerificationStatus {
         match self {
             VerificationDecision::Activate => VerificationStatus::Passed,
@@ -345,7 +345,7 @@ impl DeterministicChecks {
     /// 是不是全部判据都过了。
     ///
     /// **调用方要拿它决定要不要调模型**：L0 没通过就不该花那次模型调用
-    /// （`kernel.md` §2.7.4 硬约束 2）。
+    /// （`docs/kernel.md` §2.7.4 硬约束 2）。
     pub fn 全部通过(&self) -> bool {
         self.failures().is_empty()
     }
@@ -432,7 +432,7 @@ pub struct SemanticOutcome {
     pub confidence: Option<f64>,
     /// 模型给的理由。
     ///
-    /// **理由要一起留着**：`ui.md` §4.4.3 要展示「模型判定结论与理由」。
+    /// **理由要一起留着**：`docs/ui.md` §4.4.3 要展示「模型判定结论与理由」。
     /// 只留结论，界面上就只剩一个「通过」，看不出凭什么。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -481,7 +481,7 @@ pub struct VerificationOutcome {
 }
 
 impl VerificationOutcome {
-    /// 核验摘要，格式见 `kernel.md` §2.7.5。
+    /// 核验摘要，格式见 `docs/kernel.md` §2.7.5。
     pub fn summary(&self) -> String {
         summary_of(&self.layers)
     }
@@ -605,7 +605,7 @@ pub fn verify(
                     (LayerOutcome::Pending, "语义核验无法判定".to_string())
                 }
             };
-            // 理由跟结论一起记：界面上要能看到「凭什么」（`ui.md` §4.4.3）。
+            // 理由跟结论一起记：界面上要能看到「凭什么」（`docs/ui.md` §4.4.3）。
             let note = match outcome.reason.as_deref() {
                 Some(理由) if !理由.trim().is_empty() => format!("{note}：{理由}"),
                 _ => note,
@@ -620,7 +620,7 @@ pub fn verify(
         }
         语义核验结论::没跑成(原因) => {
             // 跑没成不算通过：用户要求了语义核验却没做成，
-            // 条目转人工复核，不悄悄放行（`kernel.md` §2.7.4 硬约束 1）。
+            // 条目转人工复核，不悄悄放行（`docs/kernel.md` §2.7.4 硬约束 1）。
             模型参与 = true;
             escalated = true;
             layers.push(
@@ -673,7 +673,7 @@ pub fn verify(
 
 /// 把逐层记录拼成核验摘要。
 ///
-/// 格式见 `kernel.md` §2.7.5，例如 `L0:pass,L1:pass,L2:skip,L3:n/a`。
+/// 格式见 `docs/kernel.md` §2.7.5，例如 `L0:pass,L1:pass,L2:skip,L3:n/a`。
 pub fn summary_of(records: &[VerificationRecord]) -> String {
     records
         .iter()

@@ -5,7 +5,7 @@ import contract from '../../contract/diagnostics.json';
 /**
  * 诊断报告。
  *
- * 依据 `v-people-single-machine-architecture-v1.2.md` §12 的 P6：
+ * 依据 `docs/v-people-single-machine-architecture-v1.2.md` §12 的 P6：
  * 用户可以查看和管理所有本地数据——出了事要能查。
  */
 export interface DiagnosticReport {

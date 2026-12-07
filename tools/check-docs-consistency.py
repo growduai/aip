@@ -2,7 +2,7 @@
 """v-people 文档一致性校验。
 
 文档仓库没有单元测试，但设计文档之间存在大量**跨文档契约**：
-同一个枚举在 kernel.md 和 ui.md 里必须同名同义，同一张表清单在两处必须逐名对齐，
+同一个枚举在 docs/kernel.md 和 docs/ui.md 里必须同名同义，同一张表清单在两处必须逐名对齐，
 章节交叉引用必须指向真实存在的章节。这些都是可以机器校验的，因此本脚本就是本仓库的测试。
 
 用法:
@@ -18,16 +18,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import posixpath
 import re
 import sys
 from pathlib import Path
 
 # ---------------------------------------------------------------- 文档清单
 
-KERNEL = "kernel.md"
-UI = "ui.md"
-SINGLE = "v-people-single-machine-architecture-v1.2.md"
-LEGACY = "v-people-architecture-v1.0.md"
+KERNEL = "docs/kernel.md"
+UI = "docs/ui.md"
+SINGLE = "docs/v-people-single-machine-architecture-v1.2.md"
 ALIGN = "docs/design-alignment-v1.0.md"
 README = "README.md"
 GUIDE = "docs/ui-debugging-guide.md"
@@ -473,13 +473,20 @@ def check_cross_document(files: dict[str, str], rep: Report) -> None:
         )
 
     print("\n[8] 跨文档章节引用")
+    # **为什么按裸文件名查表**：正文里写的是 `docs/kernel.md` §2.6.1，
+    # 抽出来的是 `kernel.md`。字典的键是路径，所以得有一张裸名 → 路径的对照表。
+    章节目标 = {
+        "kernel.md": KERNEL,
+        "ui.md": UI,
+        "v-people-single-machine-architecture-v1.2.md": SINGLE,
+    }
     for name, text in files.items():
         broken = []
         for m in re.finditer(
             r"(kernel\.md|ui\.md|v-people-single-machine-architecture-v1\.2\.md)`? §([0-9]+(?:\.[0-9]+)*)",
             text,
         ):
-            target = files.get(m.group(1))
+            target = files.get(章节目标.get(m.group(1), ""))
             if target and not re.search(
                 r"^#{1,4} " + re.escape(m.group(2)) + r"[ .]", target, re.M
             ):
@@ -495,16 +502,61 @@ def check_cross_document(files: dict[str, str], rep: Report) -> None:
     ]
     rep.check(not stale, "无旧文件名引用", f"{stale[:3]}")
 
-    print("\n[10] V1.0 降级横幅")
+
+
+def check_legacy_gone(root: Path, files: dict[str, str], rep: Report) -> None:
+    """旧稿 V1.0 删干净了，而且没人再链它。
+
+    **为什么要有这一组**：`v-people-architecture-v1.0.md` 整体作废，
+    只留历史参考价值。它留着，就得靠横幅提醒别人别看它——
+    而横幅是软的，有人不看。2026-12-07 删掉了它。
+
+    删掉之后有两处会烂：
+    - **文件还在**：有人从旧分支拉回来，或从别处拷一份进来。
+    - **还有链接指着它**：文档里那句「见 `v-people-architecture-v1.0.md` §4.2」
+      点进去是 404——按它找依据的人扑空。
+
+    **为什么盯全仓而不只是那六份文档**：指着它的多半是
+    `docs/design-alignment-v1.0.md` 这类历史留痕稿，
+    它们不在守卫读的清单里。
+    """
+    print("\n[10] 旧稿删干净了")
+
+    旧名 = "v-people-architecture-v1.0.md"
+    还在 = sorted(
+        p.relative_to(root).as_posix()
+        for p in root.rglob(旧名)
+        if ".git" not in p.parts and "target" not in p.parts
+    )
     rep.check(
-        "历史设计参考" in files[LEGACY] and "design-alignment-v1.0.md" in files[LEGACY],
-        "legacy: 含降级横幅并指向裁定文档",
+        not 还在,
+        "旧稿: 文件真的不在仓库里",
+        f"还在：{还在}——它整体作废了，留着就有人照着过期结论干活",
+    )
+
+    链接式 = re.compile(r"\]\(([^)]*)\)")
+    断链 = []
+    for p in sorted(root.glob("*.md")) + sorted(root.glob("docs/**/*.md")):
+        try:
+            文本 = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for m in 链接式.finditer(文本):
+            目标 = m.group(1)
+            if not 目标 or 目标.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            if 旧名 in 目标.split("#")[0]:
+                断链.append(f"{p.relative_to(root).as_posix()}: {目标}")
+    rep.check(
+        not 断链,
+        "旧稿: 没有任何文档还链着它",
+        f"{断链[:5]}——链过去是 404，按它找依据的人扑空",
     )
 
 
 def check_sql_schema(root: Path, files: dict[str, str], rep: Report) -> None:
-    """SQL schema 与 kernel.md §6.1 的表清单必须逐名一致。"""
-    print("\n[11] SQL schema 与 kernel.md 表清单一致")
+    """SQL schema 与 docs/kernel.md §6.1 的表清单必须逐名一致。"""
+    print("\n[11] SQL schema 与 docs/kernel.md 表清单一致")
     migrations_dir = root / "migrations"
     if not migrations_dir.is_dir():
         rep.check(False, "migrations/ 目录存在")
@@ -531,7 +583,7 @@ def check_sql_schema(root: Path, files: dict[str, str], rep: Report) -> None:
     extra = sql_tables - doc_tables
     rep.check(
         not missing and not extra,
-        "SQL 表清单与 kernel.md §6.1 逐名一致",
+        "SQL 表清单与 docs/kernel.md §6.1 逐名一致",
         f"缺 {sorted(missing)}；多 {sorted(extra)}",
     )
 
@@ -632,16 +684,16 @@ def check_multimodal_contract(files: dict[str, str], rep: Report) -> None:
 
 
 def check_multimodal_ui_contract(files: dict[str, str], rep: Report) -> None:
-    """P5 界面契约：顶栏与作品抽屉的要素必须在 ui.md 里写全。
+    """P5 界面契约：顶栏与作品抽屉的要素必须在 docs/ui.md 里写全。
 
-    这两条是 P5 新增的界面契约：实现按 ui.md 走，文档也得有同一套说法。
+    这两条是 P5 新增的界面契约：实现按 docs/ui.md 走，文档也得有同一套说法。
     守卫用字面量守，不从代码里取——生产代码一改，守卫跟着改就永远是绿的。
     """
     print("\n[13] P5 界面契约（顶栏与作品抽屉）")
     ui = files.get(UI, "")
     readme = files.get(README, "")
 
-    # ui.md §2.3 顶栏七项，缺一项界面上就少一处入口。
+    # docs/ui.md §2.3 顶栏七项，缺一项界面上就少一处入口。
     topbar_items = [
         "当前页面名称",
         "页面描述或辅助信息",
@@ -654,18 +706,18 @@ def check_multimodal_ui_contract(files: dict[str, str], rep: Report) -> None:
     missing_topbar = [item for item in topbar_items if item not in ui]
     rep.check(
         not missing_topbar,
-        f"ui.md: 顶栏要素齐全（{len(topbar_items)} 项）",
+        f"docs/ui.md: 顶栏要素齐全（{len(topbar_items)} 项）",
         f"缺 {missing_topbar}",
     )
 
     # 作品抽屉在 §5.6，不在 §5.5（§5.5 是错误状态）。
     rep.check(
         "## 5.6 作品抽屉" in ui,
-        "ui.md: 有作品抽屉一节",
+        "docs/ui.md: 有作品抽屉一节",
     )
     rep.check(
         "作品抽屉入口**（见 §5.6）" in ui,
-        "ui.md: 顶栏的作品抽屉入口指向 §5.6",
+        "docs/ui.md: 顶栏的作品抽屉入口指向 §5.6",
         "交叉引用指错了地方",
     )
 
@@ -679,18 +731,18 @@ def check_multimodal_ui_contract(files: dict[str, str], rep: Report) -> None:
     missing_drawer = [item for item in drawer_items if item not in ui]
     rep.check(
         not missing_drawer,
-        f"ui.md: 作品抽屉要素齐全（{len(drawer_items)} 项）",
+        f"docs/ui.md: 作品抽屉要素齐全（{len(drawer_items)} 项）",
         f"缺 {missing_drawer}",
     )
 
     # 创作工坊的「我的作品」要指到全局作品抽屉，且指向 §5.6 而不是 §5.5。
     rep.check(
         "点击进入全局作品抽屉（见 §5.6）" in ui,
-        "ui.md: 「我的作品」点击进入全局作品抽屉",
+        "docs/ui.md: 「我的作品」点击进入全局作品抽屉",
     )
     rep.check(
         "§5.5" not in ui,
-        "ui.md: 没有指向 §5.5 的引用",
+        "docs/ui.md: 没有指向 §5.5 的引用",
         "§5.5 是错误状态，作品抽屉在 §5.6",
     )
 
@@ -716,7 +768,7 @@ def check_capability_wiring_contract(files: dict[str, str], rep: Report) -> None
     kernel = files.get(KERNEL, "")
     readme = files.get(README, "")
 
-    # ui.md §4.8 的配置模块，缺一块界面上就少一块。
+    # docs/ui.md §4.8 的配置模块，缺一块界面上就少一块。
     settings_modules = [
         "模型配置",
         "本地模型",
@@ -727,12 +779,12 @@ def check_capability_wiring_contract(files: dict[str, str], rep: Report) -> None
         "隐私设置",
         "数据管理",
     ]
-    # 认标题而不是认词：ui.md 别的章节也会提到「技能管理」，
+    # 认标题而不是认词：docs/ui.md 别的章节也会提到「技能管理」，
     # 只认小节标题才是「设置页真的有这一块」。
     missing = [name for name in settings_modules if f"### {name}" not in ui]
     rep.check(
         not missing,
-        f"ui.md: 设置页配置模块齐全（{len(settings_modules)} 项）",
+        f"docs/ui.md: 设置页配置模块齐全（{len(settings_modules)} 项）",
         f"缺 {missing}",
     )
 
@@ -763,7 +815,7 @@ def check_capability_wiring_contract(files: dict[str, str], rep: Report) -> None
 def check_execution_options_contract(files: dict[str, str], rep: Report) -> None:
     """执行上下文契约：用户能调的四项与它们的口径必须在文档里写齐。
 
-    依据 `ui.md` §4.6.3：用户必须能看见并调整执行上下文。
+    依据 `docs/ui.md` §4.6.3：用户必须能看见并调整执行上下文。
     """
     print("\n[15] 执行上下文契约（用户可调的执行上下文）")
     kernel = files.get(KERNEL, "")
@@ -792,7 +844,7 @@ def check_execution_options_contract(files: dict[str, str], rep: Report) -> None
     # 界面侧的要求。
     rep.check(
         "用户必须能看见并调整执行上下文" in ui,
-        "ui.md: 要求用户能看见并调整执行上下文",
+        "docs/ui.md: 要求用户能看见并调整执行上下文",
     )
     rep.check(
         "## 7.4 执行上下文的可选部分" in kernel,
@@ -805,9 +857,9 @@ def check_execution_options_contract(files: dict[str, str], rep: Report) -> None
 
 
 def check_home_contract(files: dict[str, str], rep: Report) -> None:
-    """首页契约：工作台要展示的五样必须在 ui.md 里写全。
+    """首页契约：工作台要展示的五样必须在 docs/ui.md 里写全。
 
-    依据 `ui.md` §4.1：首页展示数字人身份、运行状态、关键数据、
+    依据 `docs/ui.md` §4.1：首页展示数字人身份、运行状态、关键数据、
     最近活动与常用功能入口。
     """
     print("\n[16] 首页契约（工作台要展示什么）")
@@ -823,12 +875,12 @@ def check_home_contract(files: dict[str, str], rep: Report) -> None:
     ]:
         rep.check(
             phrase in ui,
-            f"ui.md: 首页要求里有「{phrase}」",
+            f"docs/ui.md: 首页要求里有「{phrase}」",
         )
 
     rep.check(
         "# 4.1 主界面 Main" in ui,
-        "ui.md: 有主界面一节",
+        "docs/ui.md: 有主界面一节",
     )
     rep.check(
         "主界面工作台" in readme,
@@ -839,7 +891,7 @@ def check_home_contract(files: dict[str, str], rep: Report) -> None:
 def check_p6_contract(files: dict[str, str], rep: Report) -> None:
     """P6 契约：产品化那几件东西要在 kernel 与手册里写全。
 
-    依据 `kernel.md` §13.7 与 `v-people-single-machine-architecture-v1.2.md` §12。
+    依据 `docs/kernel.md` §13.7 与 `docs/v-people-single-machine-architecture-v1.2.md` §12。
     """
     print("\n[17] P6 契约（产品化的交付清单）")
     kernel = files.get(KERNEL, "")
@@ -865,7 +917,7 @@ def check_p6_contract(files: dict[str, str], rep: Report) -> None:
 def check_m7_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """M7 契约：单实例与首次启动向导要在 SSOT 与用户文档里写全。
 
-    依据 `kernel.md` §13.7 的 P6 交付、`v-people-single-machine-architecture-v1.2.md`
+    依据 `docs/kernel.md` §13.7 的 P6 交付、`docs/v-people-single-machine-architecture-v1.2.md`
     §5.2（实例锁）与 §13（交付清单），以及 `docs/design-alignment-v1.0.md` G-08。
 
     这一组检查还要把**文档与代码**钉在一起：文档里写的锁文件名，
@@ -920,7 +972,7 @@ def check_m7_contract(root: Path, files: dict[str, str], rep: Report) -> None:
 def check_upgrade_contract(files: dict[str, str], rep: Report) -> None:
     """P6 升级契约：迁移失败要有恢复路径，恢复前要查 schema 兼容性。
 
-    依据 `v-people-single-machine-architecture-v1.2.md` §10.2 第 2 步与
+    依据 `docs/v-people-single-machine-architecture-v1.2.md` §10.2 第 2 步与
     §10.3 的五条要求。V1.2 是这条要求的**出处**：它不能被悄悄删掉。
     """
     print("\n[19] P6 升级契约（迁移失败要有恢复路径）")
@@ -995,7 +1047,7 @@ def 内置技能目录(root: Path) -> tuple[str, str]:
 def check_builtin_skills_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """内置技能契约：新实例开箱就有能跑的技能。
 
-    依据 `v-people-single-machine-architecture-v1.2.md` §13 清单第 10 项
+    依据 `docs/v-people-single-machine-architecture-v1.2.md` §13 清单第 10 项
     「Agent Runtime 与至少两个可用 Skill」。
 
     清单项、光文档与代码要对得上：文档说有内置技能，代码里就得真种。
@@ -1169,7 +1221,7 @@ def 验收行(readme: str, 项: str) -> str | None:
 def check_v1_delivery_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """V1.0 交付清单：勾上的每一项，代码里都要真有实现。
 
-    依据 `v-people-single-machine-architecture-v1.2.md` §13 的清单。
+    依据 `docs/v-people-single-machine-architecture-v1.2.md` §13 的清单。
     两头都要查：
 
     - 勾上了 → 代码里必须有对应的东西，README 验收表里也要有这一行
@@ -1203,7 +1255,7 @@ def check_v1_delivery_contract(root: Path, files: dict[str, str], rep: Report) -
 def check_real_provider_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """真实供应方与向量检索：代码里真做了，文档里也写清了。
 
-    依据 `kernel.md` §2.7.6 的第二阶段（Embedding、向量检索、混合检索）
+    依据 `docs/kernel.md` §2.7.6 的第二阶段（Embedding、向量检索、混合检索）
     与 §13.3 的模型供应方能力。
 
     两头都要查：代码里得有适配器与向量仓储，文档里得写清楚怎么接、
@@ -1449,7 +1501,7 @@ def check_backup_package_contract(root: Path, files: dict[str, str], rep: Report
 def check_ops_hygiene_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """运维卫生：日志会轮转，实例目录只有本人能访问。
 
-    依据 `v-people-single-machine-architecture-v1.2.md` §11（目录权限）
+    依据 `docs/v-people-single-machine-architecture-v1.2.md` §11（目录权限）
     与 §12（本地结构化日志 + 日志轮转）。
     """
     print("\n[29] 运维卫生（日志轮转与目录权限）")
@@ -1506,7 +1558,7 @@ def check_keychain_contract(root: Path, files: dict[str, str], rep: Report) -> N
 def check_vector_retrieval_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """向量检索：两路口径一致、对话里也生效、模型名与维度是实测出来的。
 
-    依据 `v-people-single-machine-architecture-v1.2.md` §2.7.6 第二阶段
+    依据 `docs/v-people-single-machine-architecture-v1.2.md` §2.7.6 第二阶段
     （Embedding、向量检索、混合检索）。
     """
     print("\n[31] 向量检索（两路口径一致、对话里也生效）")
@@ -1561,7 +1613,7 @@ def check_vector_retrieval_contract(root: Path, files: dict[str, str], rep: Repo
 def check_rerank_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """重排：接进检索了、默认不开、坏了不致命。
 
-    依据 `kernel.md` §2.7.6 第二阶段的最后一项（Rerank）。
+    依据 `docs/kernel.md` §2.7.6 第二阶段的最后一项（Rerank）。
 
     盯三件事：
     - **MiniMax 没有重排端点**：文档得说清用的是对话模型，不能让人
@@ -1638,14 +1690,14 @@ def check_setup_persona_contract(root: Path, files: dict[str, str], rep: Report)
     else:
         rep.check(False, "代码: 存在 SetupWizard.tsx")
 
-    rep.check("## 4.9 首次启动向导" in ui, "ui.md: 有首次启动向导一节")
-    rep.check("发布人格版本" in ui, "ui.md: 写了向导要发布人格版本")
+    rep.check("## 4.9 首次启动向导" in ui, "docs/ui.md: 有首次启动向导一节")
+    rep.check("发布人格版本" in ui, "docs/ui.md: 写了向导要发布人格版本")
 
 
 def check_main_screen_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """主界面：枢纽、唯一输入框、详情页仍可编辑。
 
-    依据 `ui.md` §2.1–§2.3 与
+    依据 `docs/ui.md` §2.1–§2.3 与
     `docs/superpowers/specs/2026-11-30-ui-stage-a-prime-landing.md`。
 
     盯三件事：
@@ -1658,8 +1710,8 @@ def check_main_screen_contract(root: Path, files: dict[str, str], rep: Report) -
     print("\n[34] 主界面（枢纽、唯一输入框、详情页仍可编辑）")
     ui = files.get(UI, "")
 
-    rep.check("1 个主界面" in ui, "ui.md: 写明了主界面")
-    rep.check("6 个详情页" in ui, "ui.md: 写明了详情页")
+    rep.check("1 个主界面" in ui, "docs/ui.md: 写明了主界面")
+    rep.check("6 个详情页" in ui, "docs/ui.md: 写明了详情页")
 
     主界面 = root / "apps" / "desktop" / "src" / "pages" / "main" / "MainPage.tsx"
     if 主界面.exists():
@@ -1713,7 +1765,7 @@ def check_main_screen_contract(root: Path, files: dict[str, str], rep: Report) -
 def check_skill_precipitation_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """沉淀链路：任务做完 → 技能提案 → 审批 → 技能版本。
 
-    依据 `kernel.md` §4.6 与 `ui.md` §4.1.3、§4.7.4.1。
+    依据 `docs/kernel.md` §4.6 与 `docs/ui.md` §4.1.3、§4.7.4.1。
 
     盯三件事：
 
@@ -1787,14 +1839,14 @@ def check_skill_precipitation_contract(root: Path, files: dict[str, str], rep: R
         rep.check(False, "代码: 存在 apps/desktop/src/pages/evolution/EvolutionPage.tsx")
 
     # 文档：这条路径要写在规范里。
-    rep.check("固化为技能" in ui, "ui.md: 写了固化为技能")
-    rep.check("scope = skill" in kernel, "kernel.md: 写了技能提议这条路径")
+    rep.check("固化为技能" in ui, "docs/ui.md: 写了固化为技能")
+    rep.check("scope = skill" in kernel, "docs/kernel.md: 写了技能提议这条路径")
 
 
 def check_tool_catalog_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """内置工具目录：工作流里的工具得是真的存在。
 
-    依据 `kernel.md` §4.6 的技能发布检查。
+    依据 `docs/kernel.md` §4.6 的技能发布检查。
 
     盯四件事：
 
@@ -1852,14 +1904,14 @@ def check_tool_catalog_contract(root: Path, files: dict[str, str], rep: Report) 
         "代码: 有目录漂移测试守着",
     )
 
-    rep.check("内置工具目录" in kernel, "kernel.md: 写了内置工具目录")
-    rep.check("调用的工具存在" in ui, "ui.md: 写了发布要验工具存在")
+    rep.check("内置工具目录" in kernel, "docs/kernel.md: 写了内置工具目录")
+    rep.check("调用的工具存在" in ui, "docs/ui.md: 写了发布要验工具存在")
 
 
 def check_skill_detail_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """技能详情：左栏点一下，右栏就说得清这个技能的契约与版本历史。
 
-    依据 `ui.md` §4.1.3。
+    依据 `docs/ui.md` §4.1.3。
 
     盯三件事：
 
@@ -1888,14 +1940,14 @@ def check_skill_detail_contract(root: Path, files: dict[str, str], rep: Report) 
     else:
         rep.check(False, "代码: 存在 apps/desktop/src/pages/main/SkillDetail.tsx")
 
-    rep.check("详情面板·技能详情" in ui, "ui.md: 写了技能详情")
-    rep.check("输入契约" in ui and "版本历史" in ui, "ui.md: 写了契约与版本历史")
+    rep.check("详情面板·技能详情" in ui, "docs/ui.md: 写了技能详情")
+    rep.check("输入契约" in ui and "版本历史" in ui, "docs/ui.md: 写了契约与版本历史")
 
 
 def check_skill_default_disabled_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """沉淀出来的技能默认停用——不然它会静默接管正常对话。
 
-    依据 `kernel.md` §4.6 与 `ui.md` §4.1.3。
+    依据 `docs/kernel.md` §4.6 与 `docs/ui.md` §4.1.3。
 
     盯两件事：
 
@@ -1935,14 +1987,14 @@ def check_skill_default_disabled_contract(root: Path, files: dict[str, str], rep
     else:
         rep.check(False, "代码: 存在 apps/desktop/src/pages/main/SkillDetail.tsx")
 
-    rep.check("默认停用" in kernel, "kernel.md: 写了沉淀的技能默认停用")
-    rep.check("停用" in ui, "ui.md: 写了停用的技能怎么显示")
+    rep.check("默认停用" in kernel, "docs/kernel.md: 写了沉淀的技能默认停用")
+    rep.check("停用" in ui, "docs/ui.md: 写了停用的技能怎么显示")
 
 
 def check_tool_registry_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """工具注册表：工具是数据，执行上下文记得住用了哪一版。
 
-    依据 `kernel.md` §4.6 与 §6.1。
+    依据 `docs/kernel.md` §4.6 与 §6.1。
 
     盯四件事：
 
@@ -2009,14 +2061,14 @@ def check_tool_registry_contract(root: Path, files: dict[str, str], rep: Report)
     else:
         rep.check(False, "代码: 存在 crates/vp-application/src/services/chat.rs")
 
-    rep.check("| tools |" in kernel, "kernel.md: 表清单里有工具表")
-    rep.check("| tool_versions |" in kernel, "kernel.md: 表清单里有工具版本表")
+    rep.check("| tools |" in kernel, "docs/kernel.md: 表清单里有工具表")
+    rep.check("| tool_versions |" in kernel, "docs/kernel.md: 表清单里有工具版本表")
 
 
 def check_tool_settings_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """工具注册表在设置页看得见、也改得动。
 
-    依据 `ui.md` §4.8 的「工具」模块。
+    依据 `docs/ui.md` §4.8 的「工具」模块。
 
     注册表有了数据却没人看得见，等于没有——「最小权限」得让人
     能看见这个数字人能干什么、也能划掉不该干的。
@@ -2060,7 +2112,7 @@ def check_tool_settings_contract(root: Path, files: dict[str, str], rep: Report)
     else:
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/src/tool.rs")
 
-    rep.check("### 工具" in ui, "ui.md: §4.8 写了工具模块")
+    rep.check("### 工具" in ui, "docs/ui.md: §4.8 写了工具模块")
 
 
 def check_skill_pick_rule_contract(root: Path, files: dict[str, str], rep: Report) -> None:
@@ -2069,7 +2121,7 @@ def check_skill_pick_rule_contract(root: Path, files: dict[str, str], rep: Repor
     启用了却挑不中，等于没启用——用户刚启用的那个沉淀技能，
     不该被更早创建的内置技能压住。
 
-    依据 `ui.md` §4.8 的「技能管理」。
+    依据 `docs/ui.md` §4.8 的「技能管理」。
     """
     print("\n[41] 挑技能的规则（最近动过的先用）")
     ui = files.get(UI, "")
@@ -2100,7 +2152,7 @@ def check_skill_pick_rule_contract(root: Path, files: dict[str, str], rep: Repor
     else:
         rep.check(False, "代码: 存在 SettingsPage.tsx")
 
-    rep.check("最近动过的技能先用" in ui, "ui.md: 写了挑技能的规则")
+    rep.check("最近动过的技能先用" in ui, "docs/ui.md: 写了挑技能的规则")
 
 
 def check_skill_choice_contract(root: Path, files: dict[str, str], rep: Report) -> None:
@@ -2109,7 +2161,7 @@ def check_skill_choice_contract(root: Path, files: dict[str, str], rep: Report) 
     技能是主线，但技能一直是被**挑**出来的：用户点了哪个技能，
     也得能用那个——不然「它会什么」这条线只剩看的份。
 
-    依据 `ui.md` §4.1.3 的「详情面板·技能详情」。
+    依据 `docs/ui.md` §4.1.3 的「详情面板·技能详情」。
     """
     print("\n[42] 指定技能（点了哪个就用哪个）")
     ui = files.get(UI, "")
@@ -2147,7 +2199,7 @@ def check_skill_choice_contract(root: Path, files: dict[str, str], rep: Report) 
     else:
         rep.check(False, "代码: 存在 SkillDetail.tsx")
 
-    rep.check("用这个技能做下面的活儿" in ui, "ui.md: 写了能指定技能")
+    rep.check("用这个技能做下面的活儿" in ui, "docs/ui.md: 写了能指定技能")
 
 
 def check_empowerment_loop_contract(root: Path, files: dict[str, str], rep: Report) -> None:
@@ -2155,7 +2207,7 @@ def check_empowerment_loop_contract(root: Path, files: dict[str, str], rep: Repo
 
     单点都测过了，整链没测过——链子上哪一环断了，只有走一遍才知道。
 
-    依据 `ui.md` §4.1.3 与 §4.7.4.1。
+    依据 `docs/ui.md` §4.1.3 与 §4.7.4.1。
     """
     print("\n[43] 端到端测试（整条链走一遍）")
 
@@ -2185,7 +2237,7 @@ def check_empowerment_loop_contract(root: Path, files: dict[str, str], rep: Repo
 def check_main_truth_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """主界面不能说假话：入口要指对、列表要名副其实、评分要算对。
 
-    依据 `ui.md` §4.1.3、§4.1.4 与 §4.8。
+    依据 `docs/ui.md` §4.1.3、§4.1.4 与 §4.8。
 
     盯三件事：
 
@@ -2201,12 +2253,12 @@ def check_main_truth_contract(root: Path, files: dict[str, str], rep: Report) ->
     # —— 规范 ——
     rep.check(
         "跳到设置页的技能管理" in ui,
-        "ui.md: 「去编辑」指向技能管理，不指创作工坊",
+        "docs/ui.md: 「去编辑」指向技能管理，不指创作工坊",
         "技能管理在设置页；创作工坊里没有技能，指过去是死路",
     )
     rep.check(
         "最近若干次评测的通过率与趋势" in ui,
-        "ui.md: 成长评分写明是通过率与趋势",
+        "docs/ui.md: 成长评分写明是通过率与趋势",
     )
 
     # —— 主界面的实现 ——
@@ -2281,7 +2333,7 @@ def check_main_truth_contract(root: Path, files: dict[str, str], rep: Report) ->
 def check_rollback_target_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """回滚目标要显示上一生效版本，不是当前版本。
 
-    依据 `ui.md` §4.3.4 与 `kernel.md` §7.3。
+    依据 `docs/ui.md` §4.3.4 与 `docs/kernel.md` §7.3。
 
     「回滚目标」和「当前人格版本」是两个东西：前一个是回滚回去要落到
     哪一版，后者是现在这一版。显示成同一个值，等于「有明确回滚目标」
@@ -2293,14 +2345,14 @@ def check_rollback_target_contract(root: Path, files: dict[str, str], rep: Repor
 
     rep.check(
         "发布新版本时必须显示回滚目标" in ui,
-        "ui.md: 写了发布时要显示回滚目标",
+        "docs/ui.md: 写了发布时要显示回滚目标",
     )
     rep.check(
         "previous_release_id" in kernel,
-        "kernel.md: 回滚目标由 previous_release_id 提供",
+        "docs/kernel.md: 回滚目标由 previous_release_id 提供",
     )
 
-    # 人格详情是前后端之间的词汇，定义在命令层（`kernel.md` §9）。
+    # 人格详情是前后端之间的词汇，定义在命令层（`docs/kernel.md` §9）。
     人格路径 = root / "crates" / "vp-application" / "src" / "commands" / "persona.rs"
     if 人格路径.exists():
         内容 = 人格路径.read_text(encoding="utf-8")
@@ -2360,7 +2412,7 @@ def check_rollback_target_contract(root: Path, files: dict[str, str], rep: Repor
 def check_verification_layers_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """核验要逐层看，且没启用的层不能说成「通过」。
 
-    依据 `ui.md` §4.4.3 的「知识核验展示」。
+    依据 `docs/ui.md` §4.4.3 的「知识核验展示」。
 
     盯两件事：
 
@@ -2374,11 +2426,11 @@ def check_verification_layers_contract(root: Path, files: dict[str, str], rep: R
 
     rep.check(
         "未启用时显示「未启用」，不显示为通过" in ui,
-        "ui.md: 写明 L2 未启用时显示「未启用」",
+        "docs/ui.md: 写明 L2 未启用时显示「未启用」",
     )
     rep.check(
         "哪一层做了什么、结论是什么" in ui,
-        "ui.md: 写明核验要逐层展示",
+        "docs/ui.md: 写明核验要逐层展示",
     )
 
     知识页 = root / "apps" / "desktop" / "src" / "pages" / "knowledge" / "KnowledgePage.tsx"
@@ -2404,7 +2456,7 @@ def check_verification_layers_contract(root: Path, files: dict[str, str], rep: R
 def check_settings_skill_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """设置页的技能管理：契约看得见、版本进得去、指引不指错。
 
-    依据 `ui.md` §4.8 的「技能管理」。
+    依据 `docs/ui.md` §4.8 的「技能管理」。
 
     盯三件事：
 
@@ -2418,11 +2470,11 @@ def check_settings_skill_contract(root: Path, files: dict[str, str], rep: Report
 
     rep.check(
         "- 输入输出契约。" in ui,
-        "ui.md: 技能管理承诺了输入输出契约",
+        "docs/ui.md: 技能管理承诺了输入输出契约",
     )
     rep.check(
         "- 版本入口。" in ui,
-        "ui.md: 技能管理承诺了版本入口",
+        "docs/ui.md: 技能管理承诺了版本入口",
     )
 
     设置页 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
@@ -2478,7 +2530,7 @@ def check_settings_skill_contract(root: Path, files: dict[str, str], rep: Report
 def check_tool_version_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """工具版本要上界面：存储层有，命令层与界面也得有。
 
-    依据 `ui.md` §4.8 的「工具」与 `kernel.md` §6.1。
+    依据 `docs/ui.md` §4.8 的「工具」与 `docs/kernel.md` §6.1。
 
     工具版本这一路以前断在中间：表有、方法有、播种时也写了版本，
     但应用层没有查询服务、命令层没有命令、界面上一个字都没有——
@@ -2490,11 +2542,11 @@ def check_tool_version_contract(root: Path, files: dict[str, str], rep: Report) 
 
     rep.check(
         "### 工具" in ui,
-        "ui.md: §4.8 写了工具模块",
+        "docs/ui.md: §4.8 写了工具模块",
     )
     rep.check(
         "| tool_versions |" in kernel,
-        "kernel.md: 表清单里有工具版本表",
+        "docs/kernel.md: 表清单里有工具版本表",
     )
 
     应用工具 = root / "crates" / "vp-application" / "src" / "services" / "tool.rs"
@@ -2512,7 +2564,7 @@ def check_tool_version_contract(root: Path, files: dict[str, str], rep: Report) 
     else:
         rep.check(False, "代码: 存在 crates/vp-application/src/services/tool.rs")
 
-    # 工具视图与命令住在命令层；桌面壳只做转接（`kernel.md` §9）。
+    # 工具视图与命令住在命令层；桌面壳只做转接（`docs/kernel.md` §9）。
     工具路径 = root / "crates" / "vp-application" / "src" / "commands" / "tool.rs"
     if 工具路径.exists():
         内容 = 工具路径.read_text(encoding="utf-8")
@@ -2581,7 +2633,7 @@ def check_tool_version_contract(root: Path, files: dict[str, str], rep: Report) 
 def check_execution_versions_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """执行上下文里记着的版本，界面上要看得见。
 
-    依据 `ui.md` §4.1.3、§4.6.3、§4.8 与 `kernel.md` §7.3。
+    依据 `docs/ui.md` §4.1.3、§4.6.3、§4.8 与 `docs/kernel.md` §7.3。
 
     **执行上下文里的技能/工具版本，后端一直在写、API 一直在返回、
     前端类型一直定义着——但没有任何一个 `.tsx` 渲染过它们。**
@@ -2589,7 +2641,7 @@ def check_execution_versions_contract(root: Path, files: dict[str, str], rep: Re
 
     「执行记录」这一层有两截：「用了哪一版」与「它跑过哪些任务」。
     后一半是 2026-12-05 那一轮补上的——反查在 Rust 侧做，
-    口径写在 `kernel.md` §7.6，判据见 `check_task_lookup_contract`。
+    口径写在 `docs/kernel.md` §7.6，判据见 `check_task_lookup_contract`。
     """
     print("\n[49] 执行上下文（这次用了哪一版，看得见）")
     ui = files.get(UI, "")
@@ -2598,20 +2650,20 @@ def check_execution_versions_contract(root: Path, files: dict[str, str], rep: Re
     # —— 规范 ——
     rep.check(
         "这次用了这个技能的哪一版" in ui,
-        "ui.md: 写明技能的执行记录是「用了哪一版」",
+        "docs/ui.md: 写明技能的执行记录是「用了哪一版」",
     )
     rep.check(
         "这次用了这个工具的哪一版" in ui,
-        "ui.md: 写明工具的执行记录是「用了哪一版」",
+        "docs/ui.md: 写明工具的执行记录是「用了哪一版」",
     )
     rep.check(
         "「执行记录」有两层" in ui,
-        "ui.md: 说清执行记录有两层（用了哪一版 · 它跑过哪些任务）",
+        "docs/ui.md: 说清执行记录有两层（用了哪一版 · 它跑过哪些任务）",
         "口径变了：反查已经做得到，别再写「只到哪一版为止」",
     )
     rep.check(
         "无法按「某历史任务用了哪个知识快照」做索引查询" in kernel,
-        "kernel.md: 执行上下文独立成表的理由还在",
+        "docs/kernel.md: 执行上下文独立成表的理由还在",
     )
 
     # —— 界面 ——
@@ -2663,7 +2715,7 @@ def check_execution_versions_contract(root: Path, files: dict[str, str], rep: Re
 def check_memory_governance_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """记忆的来源、修改、合并都要有入口。
 
-    依据 `ui.md` §4.5.4。
+    依据 `docs/ui.md` §4.5.4。
 
     这三样后端早就有了：`list_memory_sources` 记着每条记忆的来源，
     `revise_memory` 能改内容，`merge_memory` 能把一条标成被另一条取代。
@@ -2676,20 +2728,20 @@ def check_memory_governance_contract(root: Path, files: dict[str, str], rep: Rep
     记忆治理节 = section_body(ui, "## 4.5.4 记忆治理", "# 4.6 ")
     rep.check(
         "- 来源。" in 记忆治理节,
-        "ui.md: 每条记忆要记来源",
+        "docs/ui.md: 每条记忆要记来源",
         "认的是 §4.5.4 这一节，不是全文——全文到处都有「来源」两个字",
     )
     rep.check(
         "- 修改记忆。" in 记忆治理节,
-        "ui.md: 记忆要能修改",
+        "docs/ui.md: 记忆要能修改",
     )
     rep.check(
         "- 合并记忆。" in 记忆治理节,
-        "ui.md: 记忆要能合并",
+        "docs/ui.md: 记忆要能合并",
     )
     rep.check(
         "- 查看来源。" in 记忆治理节,
-        "ui.md: 记忆要能查看来源",
+        "docs/ui.md: 记忆要能查看来源",
     )
 
     前端记忆 = root / "apps" / "desktop" / "src" / "services" / "memory.ts"
@@ -2738,7 +2790,7 @@ def check_memory_governance_contract(root: Path, files: dict[str, str], rep: Rep
 def check_evolution_governance_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """进化页：回滚、评测追踪、反馈来源都要在。
 
-    依据 `ui.md` §4.7.3、§4.7.4、§4.7.5。
+    依据 `docs/ui.md` §4.7.3、§4.7.4、§4.7.5。
 
     这几样后端都有：`rollback_governance_release` 能回滚、
     `list_governance_evaluations` 能列评测、
@@ -2753,25 +2805,25 @@ def check_evolution_governance_contract(root: Path, files: dict[str, str], rep: 
     反馈节 = section_body(ui, "## 4.7.4 反馈来源与反馈分类", "## 4.7.5 ")
     rep.check(
         "- 人格评测结果。" in 反馈节,
-        "ui.md: 反馈来源里有人格评测结果",
+        "docs/ui.md: 反馈来源里有人格评测结果",
     )
     rep.check(
         "- 平台内容反馈指标。" in 反馈节,
-        "ui.md: 反馈来源里有平台内容反馈指标",
+        "docs/ui.md: 反馈来源里有平台内容反馈指标",
     )
     rep.check(
         "- 数字人自省日志。" in 反馈节,
-        "ui.md: 反馈来源里有数字人自省日志",
+        "docs/ui.md: 反馈来源里有数字人自省日志",
     )
     rep.check(
         "来源在反馈录入处选择" in 反馈节,
-        "ui.md: 来源在反馈录入处选择",
+        "docs/ui.md: 来源在反馈录入处选择",
     )
 
     评测节 = section_body(ui, "## 4.7.5 ", "## 4.7.6 ")
     rep.check(
         "评测数据必须能够追踪到" in 评测节,
-        "ui.md: 评测数据要能追踪到",
+        "docs/ui.md: 评测数据要能追踪到",
     )
 
     进化页 = root / "apps" / "desktop" / "src" / "pages" / "evolution" / "EvolutionPage.tsx"
@@ -2802,7 +2854,7 @@ def check_evolution_governance_contract(root: Path, files: dict[str, str], rep: 
 def check_remaining_wiring_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """剩下三处接线：重新处理、超时配置、版本变更记录。
 
-    依据 `ui.md` §4.3.4、§4.4.3、§4.8.2。
+    依据 `docs/ui.md` §4.3.4、§4.4.3、§4.8.2。
 
     三样后端都有：`reindex_knowledge` 能重建索引与向量、
     模型档案有 `timeout_ms` 字段、发布版本有 `approved_by` 与
@@ -2814,25 +2866,25 @@ def check_remaining_wiring_contract(root: Path, files: dict[str, str], rep: Repo
     知识节 = section_body(ui, "## 4.4.3 ", "## 4.5 ")
     rep.check(
         "- 重新处理（" in 知识节,
-        "ui.md: 知识详情承诺了重新处理",
+        "docs/ui.md: 知识详情承诺了重新处理",
         "认的是带说明的那条——光有「- 重新处理」四字不算说清了",
     )
     rep.check(
         "全量重建索引与向量" in 知识节,
-        "ui.md: 说清重新处理当前是全量重建",
+        "docs/ui.md: 说清重新处理当前是全量重建",
         "实现是全量重建，规范不能写成单条重处理",
     )
 
     人格节 = section_body(ui, "## 4.3.4 人格版本管理", "## 4.3.5 ")
     rep.check(
         "- 查看版本变更记录。" in 人格节,
-        "ui.md: 人格版本管理承诺了查看版本变更记录",
+        "docs/ui.md: 人格版本管理承诺了查看版本变更记录",
     )
 
     设置节 = section_body(ui, "## 4.8.2 配置模块", "# 4.9")
     rep.check(
         "- 超时配置。" in 设置节,
-        "ui.md: 设置页承诺了超时配置",
+        "docs/ui.md: 设置页承诺了超时配置",
     )
 
     知识页 = root / "apps" / "desktop" / "src" / "pages" / "knowledge" / "KnowledgePage.tsx"
@@ -2881,7 +2933,7 @@ def check_remaining_wiring_contract(root: Path, files: dict[str, str], rep: Repo
 def check_product_positioning_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """产品定位是判据，不能被悄悄删掉或改成别的说法。
 
-    依据 `kernel.md` §1.1。
+    依据 `docs/kernel.md` §1.1。
 
     这条定位回答「该内置什么能力、交互为什么走自然语言、边界在哪」。
     没有它，下一个会话会重新推一遍「v-people 到底是什么」——而且很可能
@@ -2899,35 +2951,35 @@ def check_product_positioning_contract(root: Path, files: dict[str, str], rep: R
 
     rep.check(
         "## 1.1 产品定位" in kernel,
-        "kernel.md: §1.1 写了产品定位",
+        "docs/kernel.md: §1.1 写了产品定位",
     )
     rep.check(
         "优化与专精" in kernel,
-        "kernel.md: 写明是对通用助手的优化与专精",
+        "docs/kernel.md: 写明是对通用助手的优化与专精",
     )
     rep.check(
         "自然语言为主" in kernel,
-        "kernel.md: 写明以自然语言交互为主",
+        "docs/kernel.md: 写明以自然语言交互为主",
     )
     rep.check(
         "单实例、单数字人" in kernel,
-        "kernel.md: 写明边界是单实例单数字人",
+        "docs/kernel.md: 写明边界是单实例单数字人",
     )
     rep.check(
         "以「意图」为粒度" in kernel,
-        "kernel.md: 能力按意图暴露，不按 API 暴露",
+        "docs/kernel.md: 能力按意图暴露，不按 API 暴露",
     )
     rep.check(
         "通用性有两个来源" in kernel,
-        "kernel.md: 通用性两个来源都得成立",
+        "docs/kernel.md: 通用性两个来源都得成立",
     )
     rep.check(
         "专精的代价是深度不是广度" in kernel,
-        "kernel.md: 深度优先，不做多数字人协作",
+        "docs/kernel.md: 深度优先，不做多数字人协作",
     )
     rep.check(
         "**内置 ≠ 工具集合**" in kernel,
-        "kernel.md: 说清内置与工具集合的区别",
+        "docs/kernel.md: 说清内置与工具集合的区别",
         "不写清就与 §1.2「不是工具集合」读起来打架",
     )
 
@@ -2971,7 +3023,7 @@ def check_product_positioning_contract(root: Path, files: dict[str, str], rep: R
 def check_executor_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """执行器：对外做事的通道，四道闸不能少。
 
-    依据 `kernel.md` §2.9.1。
+    依据 `docs/kernel.md` §2.9.1。
 
     盯四件事：
 
@@ -2985,20 +3037,20 @@ def check_executor_contract(root: Path, files: dict[str, str], rep: Report) -> N
 
     rep.check(
         "### 2.9.1 执行器" in kernel,
-        "kernel.md: §2.9.1 写了执行器",
+        "docs/kernel.md: §2.9.1 写了执行器",
     )
     for 闸 in ("权限", "人工确认", "超时", "审计"):
         rep.check(
             f"| {闸} |" in kernel,
-            f"kernel.md: 执行器有「{闸}」这一道闸",
+            f"docs/kernel.md: 执行器有「{闸}」这一道闸",
         )
     rep.check(
         "审计永远要留" in kernel,
-        "kernel.md: 写明审计永远要留",
+        "docs/kernel.md: 写明审计永远要留",
     )
     rep.check(
         "权限从注册表来" in kernel,
-        "kernel.md: 写明权限从注册表来",
+        "docs/kernel.md: 写明权限从注册表来",
         "两处各写一套权限声明，必然漂移",
     )
 
@@ -3041,7 +3093,7 @@ def check_executor_contract(root: Path, files: dict[str, str], rep: Report) -> N
 def check_executor_gates_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """四道闸得真的在跑：权限、确认、超时、审计。
 
-    依据 `kernel.md` §2.9.1。
+    依据 `docs/kernel.md` §2.9.1。
 
     盯四件事：
 
@@ -3056,12 +3108,12 @@ def check_executor_gates_contract(root: Path, files: dict[str, str], rep: Report
 
     rep.check(
         "确认闸就绪前，声明了「需人工确认」的通道一律跑不了" in kernel,
-        "kernel.md: 写明确认闸就绪前不放行",
+        "docs/kernel.md: 写明确认闸就绪前不放行",
         "不许把「还没做确认界面」当成「可以先放过去」",
     )
     rep.check(
         "「能对外做事」" in kernel,
-        "kernel.md: 写明对外做事要单独授权",
+        "docs/kernel.md: 写明对外做事要单独授权",
     )
 
     # 发布通道在注册表里（权限闸查它），但不在内置工具目录里
@@ -3146,7 +3198,7 @@ def check_executor_gates_contract(root: Path, files: dict[str, str], rep: Report
 def check_executor_ui_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """执行通道在界面上要认得出来。
 
-    依据 `ui.md` §4.8 的「执行通道」。
+    依据 `docs/ui.md` §4.8 的「执行通道」。
 
     走出这个进程去拿外面的东西，和只读本地知识库不是一回事——
     用户得一眼看出来。这个标记不是装饰：它对应的是「这个动作会碰到
@@ -3157,15 +3209,15 @@ def check_executor_ui_contract(root: Path, files: dict[str, str], rep: Report) -
 
     rep.check(
         "### 执行通道" in ui,
-        "ui.md: §4.8 写了执行通道",
+        "docs/ui.md: §4.8 写了执行通道",
     )
     rep.check(
         "执行通道要一眼认出来" in ui,
-        "ui.md: 写明执行通道要标出来",
+        "docs/ui.md: 写明执行通道要标出来",
     )
     rep.check(
         "第一批是「浏览网页」与「公众号草稿箱」" in ui,
-        "ui.md: 写明第一批有哪些通道",
+        "docs/ui.md: 写明第一批有哪些通道",
         "不写清楚就成了「什么都有」——那是假的",
     )
 
@@ -3187,7 +3239,7 @@ def check_executor_ui_contract(root: Path, files: dict[str, str], rep: Report) -
 def check_wechat_publish_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """公众号发布这条链：通道、批准、入口都要在。
 
-    依据 `kernel.md` §2.9.1 与 §6.1。
+    依据 `docs/kernel.md` §2.9.1 与 §6.1。
 
     盯四件事：
 
@@ -3202,12 +3254,12 @@ def check_wechat_publish_contract(root: Path, files: dict[str, str], rep: Report
     表清单 = section_body(kernel, "## 6.1 核心实体", "## 6.2 核心实体关系")
     rep.check(
         "| executor_approvals |" in 表清单,
-        "kernel.md: 表清单里有执行批准表",
+        "docs/kernel.md: 表清单里有执行批准表",
         "认的是 §6.1 的清单块——字段说明里也会提到表名",
     )
     rep.check(
         "**批准是一次性的**" in kernel,
-        "kernel.md: 写明批准是一次性的",
+        "docs/kernel.md: 写明批准是一次性的",
         "批准「发这一篇」不等于「批准以后都发」",
     )
 
@@ -3304,7 +3356,7 @@ def check_wechat_publish_contract(root: Path, files: dict[str, str], rep: Report
 def check_user_guide_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """用户手册得真的在，而且覆盖 V1.2 要求的六项。
 
-    依据 `v-people-single-machine-architecture-v1.2.md` §2 的交付物清单。
+    依据 `docs/v-people-single-machine-architecture-v1.2.md` §2 的交付物清单。
 
     **这一条是治「假承诺」的**：交付物清单里「用户文档」勾着「已完成」，
     仓库里却没有面向用户的文档——只有开发调试指南。清单勾的是完成度，
@@ -3347,7 +3399,7 @@ def check_user_guide_contract(root: Path, files: dict[str, str], rep: Report) ->
 def check_contributing_guide_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """贡献手册得在，而且规矩不能丢。
 
-    依据本仓库的既有做法：`kernel.md` §8.1 的分层约束、
+    依据本仓库的既有做法：`docs/kernel.md` §8.1 的分层约束、
     `tools/check-docs-consistency.py` 的守卫惯例，以及「一条提交要能在
     干净检出上独立跑通」这条自定的规矩。
 
@@ -3374,7 +3426,7 @@ def check_contributing_guide_contract(root: Path, files: dict[str, str], rep: Re
                 "规矩不能悄悄消失——没了就会被人随便改到绿",
             )
         rep.check(
-            "kernel.md" in 内容 and "ui.md" in 内容,
+            "docs/kernel.md" in 内容 and "docs/ui.md" in 内容,
             "贡献手册: 指得着 SSOT",
         )
     else:
@@ -3435,7 +3487,7 @@ def 检测手册写法(内容: str) -> list[str]:
 def check_user_guide_packaging_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """用户手册得随应用打包，顶栏「帮助」得真能点开它。
 
-    依据 `ui.md` §2.3 的「帮助入口」与 `docs/user-guide.md` 这份交付物。
+    依据 `docs/ui.md` §2.3 的「帮助入口」与 `docs/user-guide.md` 这份交付物。
 
     **盯的是「手册真的跟着应用走」**：打包配置里有它、后端有命令读它、
     前端有服务与面板、顶栏那个按钮不是禁用态。少一环，手册就还是
@@ -3737,7 +3789,7 @@ def 取函数体按缩进(文本: str, 标记: str, 缩进: int) -> str:
 def check_memory_extraction_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """记忆自动提取：规范、规则、运行时、命令与界面都要接上。
 
-    依据 `kernel.md` §2.2.5 与 §2.2.6。
+    依据 `docs/kernel.md` §2.2.5 与 §2.2.6。
 
     「自动提取允许、自动写入必须人工确认」这条承诺最容易变成假话：
     规范里画着「识别潜在记忆 → 生成候选」的流程图，代码里却只有
@@ -3753,7 +3805,7 @@ def check_memory_extraction_contract(root: Path, files: dict[str, str], rep: Rep
     提取节 = section_body(kernel, "### 2.2.6 记忆候选提取规则", "## 2.3 ")
     rep.check(
         提取节 != "",
-        "kernel.md: §2.2.6 写清自动提取的规则与边界",
+        "docs/kernel.md: §2.2.6 写清自动提取的规则与边界",
         "规范里没有这一节，实现就没有对照的凭据",
     )
 
@@ -3773,7 +3825,7 @@ def check_memory_extraction_contract(root: Path, files: dict[str, str], rep: Rep
     for 名 in 规则名:
         rep.check(
             f"`{名}`" in 提取节,
-            f"kernel.md: §2.2.6 列出了规则 {名}",
+            f"docs/kernel.md: §2.2.6 列出了规则 {名}",
             "规则表缺一条：实现里认的句式与文档对不上",
         )
 
@@ -3888,7 +3940,7 @@ def check_memory_extraction_contract(root: Path, files: dict[str, str], rep: Rep
     治理节 = section_body(界面规范, "## 4.5.4 记忆治理", "# 4.6 ")
     rep.check(
         "- 从会话提取候选。" in 治理节,
-        "ui.md: 记忆页要能从会话提取候选",
+        "docs/ui.md: 记忆页要能从会话提取候选",
     )
 
 
@@ -4019,21 +4071,21 @@ def check_command_wiring_contract(root: Path, files: dict[str, str], rep: Report
             f"前端: services/{条['服务']} 用上了 {条['类型']}",
         )
 
-        # 七、规范（kernel.md）里点着这条命令。
+        # 七、规范（docs/kernel.md）里点着这条命令。
         rep.check(
             命令 in 命令分类节,
-            f"规范: kernel.md §9.1 列出了 {命令}",
+            f"规范: docs/kernel.md §9.1 列出了 {命令}",
         )
 
     # 记忆删除的口径：删的是状态，不是行；事件类型跟「标记失效」区分得开。
     记忆节 = section_body(kernel, "## 4.4 Memory Runtime", "## 4.5 ")
     rep.check(
         "记忆删除。" in 记忆节,
-        "规范: kernel.md §4.4 写了记忆删除这项职责",
+        "规范: docs/kernel.md §4.4 写了记忆删除这项职责",
     )
     rep.check(
         "`deleted`" in 记忆节 and "级联删除" in 记忆节,
-        "规范: kernel.md §4.4 写明删除不物理删行、事件记 deleted",
+        "规范: docs/kernel.md §4.4 写明删除不物理删行、事件记 deleted",
         "删除的口径说不清，实现与规范就对不上",
     )
 
@@ -4041,14 +4093,14 @@ def check_command_wiring_contract(root: Path, files: dict[str, str], rep: Report
     溯源节 = section_body(kernel, "## 7.5 产物溯源", "# 8. ")
     rep.check(
         "get_artifact" in 溯源节 and "溯源" in 溯源节,
-        "规范: kernel.md §7.5 写明读产物详情给本体、溯源与内容摘要",
+        "规范: docs/kernel.md §7.5 写明读产物详情给本体、溯源与内容摘要",
     )
 
     # 供应方详情：只给非密信息，凭据不出接口。
     凭据节 = section_body(kernel, "## 11.2 本地与远程推理边界", "# 12. ")
     rep.check(
         "get_provider_config" in 凭据节 and "非密" in 凭据节,
-        "规范: kernel.md §11.2 写明读供应方配置只给非密信息",
+        "规范: docs/kernel.md §11.2 写明读供应方配置只给非密信息",
     )
 
     设置命令层 = root / "crates" / "vp-application" / "src" / "commands" / "settings.rs"
@@ -4077,7 +4129,7 @@ def check_command_wiring_contract(root: Path, files: dict[str, str], rep: Report
 def check_events_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """事件机制：规范 ↔ 领域层 ↔ 契约 ↔ 前端，四段都得在，且每个都得真发过。
 
-    依据 `kernel.md` §9.2：长任务不能靠一次 Command 同步返回结果，
+    依据 `docs/kernel.md` §9.2：长任务不能靠一次 Command 同步返回结果，
     过程靠事件说。这条链有五段：规范里的事件名清单、领域层的事件名常量、
     桌面端的契约文件、前端的订阅服务，以及**真正发出事件的地方**。
 
@@ -4104,7 +4156,7 @@ def check_events_contract(root: Path, files: dict[str, str], rep: Report) -> Non
     规范事件 = sorted(set(re.findall(r"\b[a-z][a-z0-9]+(?:-[a-z0-9]+)+\b", 清单块)))
     rep.check(
         len(规范事件) == 21,
-        f"规范: kernel.md §9.2 列了 21 个事件名（实际 {len(规范事件)} 个）",
+        f"规范: docs/kernel.md §9.2 列了 21 个事件名（实际 {len(规范事件)} 个）",
         "事件名是 SSOT：数量变了，领域层与契约文件都要跟着变",
     )
 
@@ -4117,7 +4169,7 @@ def check_events_contract(root: Path, files: dict[str, str], rep: Report) -> Non
     领域事件 = sorted(常量名到值.values())
     rep.check(
         领域事件 == 规范事件,
-        "领域: vp-domain 的事件名清单与 kernel.md §9.2 一致",
+        "领域: vp-domain 的事件名清单与 docs/kernel.md §9.2 一致",
         f"领域有 {len(领域事件)} 个、规范有 {len(规范事件)} 个："
         + "、".join(sorted(set(领域事件) ^ set(规范事件))[:5]),
     )
@@ -4138,7 +4190,7 @@ def check_events_contract(root: Path, files: dict[str, str], rep: Report) -> Non
         rep.check(False, "契约: 存在 apps/desktop/contract/events.json")
     rep.check(
         sorted(契约事件) == 规范事件,
-        "契约: contract/events.json 的事件名与 kernel.md §9.2 一致",
+        "契约: contract/events.json 的事件名与 docs/kernel.md §9.2 一致",
         "前端按契约订事件，对不上就订了个不存在的名字",
     )
 
@@ -4169,7 +4221,7 @@ def check_events_contract(root: Path, files: dict[str, str], rep: Report) -> Non
     )
     rep.check(
         "事件只负责通知" in 事件节,
-        "规范: kernel.md §9.2 写明事件只负责通知",
+        "规范: docs/kernel.md §9.2 写明事件只负责通知",
     )
 
     # 六、每个事件都得有人真的发它。
@@ -4214,11 +4266,11 @@ def check_events_contract(root: Path, files: dict[str, str], rep: Report) -> Non
     for 决策 in ("finished", "resume", "retry", "needs_human"):
         rep.check(
             决策 in 恢复规范,
-            f"规范: kernel.md §2.6.3 写了 {决策} 这条恢复决策",
+            f"规范: docs/kernel.md §2.6.3 写了 {决策} 这条恢复决策",
         )
     rep.check(
         "幂等" in 恢复规范 and "pending" in 恢复规范,
-        "规范: kernel.md §2.6.3 写明重试要退回 pending 且退回是幂等的",
+        "规范: docs/kernel.md §2.6.3 写明重试要退回 pending 且退回是幂等的",
     )
 
     # 步骤退回：已经是 pending 的也要能再退一次。
@@ -4274,19 +4326,19 @@ def check_runtime_behavior_contract(root: Path, files: dict[str, str], rep: Repo
     人格机制节 = section_body(kernel, "### 2.1.3 人格运行机制", "## 2.2 ")
     rep.check(
         "禁语" in 人格机制节 and "最后一步" in 人格机制节,
-        "规范: kernel.md §2.1.3 写明查禁语、且只查最后一步",
+        "规范: docs/kernel.md §2.1.3 写明查禁语、且只查最后一步",
     )
 
     # 二、content_ir_id 不再是「预留」。
     快照节 = section_body(kernel, "## 7.3 执行上下文快照", "## 7.4 ")
     rep.check(
         "content_ir_id" in 快照节 and "预留" not in 快照节,
-        "规范: kernel.md §7.3 的 content_ir_id 不再是「预留」",
+        "规范: docs/kernel.md §7.3 的 content_ir_id 不再是「预留」",
         "多模态表达已经真的用它了，还写着预留，实现与规范就对不上",
     )
     rep.check(
         "单体模态留空" in 快照节,
-        "规范: kernel.md §7.3 写清单体模态这一栏留空",
+        "规范: docs/kernel.md §7.3 写清单体模态这一栏留空",
     )
     多模态文件 = root / "crates" / "vp-application" / "src" / "services" / "multimodal.rs"
     多模态内容 = 多模态文件.read_text(encoding="utf-8") if 多模态文件.exists() else ""
@@ -4306,7 +4358,7 @@ def check_runtime_behavior_contract(root: Path, files: dict[str, str], rep: Repo
     )
     rep.check(
         "多模态表达也是一个任务" in section_body(kernel, "## 5.2 创作执行流程", "## 5.3 "),
-        "规范: kernel.md §5.2 写明多模态表达也是一个任务",
+        "规范: docs/kernel.md §5.2 写明多模态表达也是一个任务",
     )
 
 
@@ -4317,7 +4369,7 @@ def main() -> int:
     args = ap.parse_args()
 
     root = Path(args.files).resolve()
-    wanted = [KERNEL, UI, SINGLE, LEGACY, ALIGN, README, GUIDE]
+    wanted = [KERNEL, UI, SINGLE, ALIGN, README, GUIDE]
     files: dict[str, str] = {}
     missing: list[str] = []
     for name in wanted:
@@ -4334,6 +4386,7 @@ def main() -> int:
     rep = Report()
     print(f"v-people 文档一致性校验 —— {root}")
     check_self_consistency(files, rep)
+    check_legacy_gone(root, files, rep)
     if args.cross:
         check_cross_document(files, rep)
         check_sql_schema(root, files, rep)
@@ -4433,6 +4486,7 @@ def main() -> int:
         check_subtitle_width_contract(root, files, rep)
         check_terminology_contract(root, files, rep)
         check_repo_position_contract(root, files, rep)
+        check_repo_root_layout_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -4441,7 +4495,7 @@ def main() -> int:
 def check_tts_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """语音合成适配器：密钥从组合根来、没配就说没配、替换不碰原稿。
 
-    依据 `kernel.md` §2.5.4（语音合成适配器的契约）。
+    依据 `docs/kernel.md` §2.5.4（语音合成适配器的契约）。
 
     盯四件事：
     - **密钥不进适配器**：适配器不读环境变量、不读钥匙串——「密钥从哪来」
@@ -4459,7 +4513,7 @@ def check_tts_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     # 规范：§2.5.4 得在，且得说清那四件事。
     rep.check(
         "### 2.5.4 语音合成适配器的契约" in kernel,
-        "规范: kernel.md 有 §2.5.4 语音合成适配器的契约",
+        "规范: docs/kernel.md 有 §2.5.4 语音合成适配器的契约",
     )
     契约 = section_body(kernel, "### 2.5.4 语音合成适配器的契约", "## 2.6 ")
     rep.check("密钥从组合根来" in 契约, "规范: §2.5.4 写了密钥从组合根来")
@@ -4632,13 +4686,13 @@ def check_skeleton_shape_contract(root: Path, files: dict[str, str], rep: Report
 # 「数字创作人」这一支的七个判据（Task 17）。
 #
 # **为什么这七个要盯**：创作这条流水线是**规范、代码、文档各写一份**的地方——
-# 通道清单在 `kernel.md` §2.9.1，工具目录在 `vp-domain`，工作流在
+# 通道清单在 `docs/kernel.md` §2.9.1，工具目录在 `vp-domain`，工作流在
 # `vp-application`，作品目录在四份文档与 `vp-storage`。任一处改了，
 # 别处不会响——而这条流水线一跑就是三步、每步都可能写坏东西。
 
 
 def check_creation_channels_contract(root: Path, files: dict[str, str], rep: Report) -> None:
-    """通道清单：`kernel.md` §2.9.1 里那三条通道，权限要写对。
+    """通道清单：`docs/kernel.md` §2.9.1 里那三条通道，权限要写对。
 
     **权限写错比通道写错更糟**：权限闸查的就是这张表，
     通道要 `execute` 而清单里只写 `write`，那条通道就永远跑不了。
@@ -4867,7 +4921,7 @@ def check_skill_seeding_order_contract(root: Path, files: dict[str, str], rep: R
 
 
 def check_creation_skill_workflow_contract(root: Path, files: dict[str, str], rep: Report) -> None:
-    """`kernel.md` §4.2 那张表与代码里的工作流，两边要一样。
+    """`docs/kernel.md` §4.2 那张表与代码里的工作流，两边要一样。
 
     **这张表和那段工作流各写各的**，改了一边另一边不会响——
     文档说成片那一步用的是 `aiv.render`，代码里换成别的，界面照旧跑，
@@ -4924,7 +4978,7 @@ def check_asset_protocol_contract(root: Path, files: dict[str, str], rep: Report
     正文 = section_body(files[KERNEL], "## 9.3 资产协议", "# 10. UI 架构调整建议")
     rep.check(
         正文.strip() != "",
-        "规范: kernel.md §9.3 写了资产协议这一节",
+        "规范: docs/kernel.md §9.3 写了资产协议这一节",
         "本地文件怎么交给前端播放，得有个说法",
     )
     rep.check(
@@ -5041,7 +5095,7 @@ def check_engine_contract(root: Path, files: dict[str, str], rep: Report) -> Non
     正文 = section_body(files[KERNEL], "## 2.12 引擎的获取与体检", "# 3. 核心设计架构")
     rep.check(
         len(正文) > 0,
-        "规范: kernel.md 有「引擎的获取与体检」一节",
+        "规范: docs/kernel.md 有「引擎的获取与体检」一节",
         "引擎在平台外面，路径怎么来、体检查什么，得写进领域 SSOT",
     )
     rep.check(
@@ -5106,12 +5160,12 @@ def check_engine_contract(root: Path, files: dict[str, str], rep: Report) -> Non
     界面 = files.get(UI, "")
     rep.check(
         "### 引擎" in 界面,
-        "界面: ui.md 设置页有「引擎」这一块",
+        "界面: docs/ui.md 设置页有「引擎」这一块",
         "引擎路径与体检的入口在设置页",
     )
     rep.check(
         "不在安装包里" in 界面,
-        "界面: ui.md 写明引擎不在安装包里",
+        "界面: docs/ui.md 写明引擎不在安装包里",
         "界面不许让人以为自带了引擎",
     )
 
@@ -5160,7 +5214,7 @@ def check_engine_contract(root: Path, files: dict[str, str], rep: Report) -> Non
 def check_voice_params_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """声音参数只有一个来源：音色标识、音调、语速、情绪。
 
-    依据 `kernel.md` §2.11（声音与视觉身份资产）与 §2.5.4（语音合成适配器）。
+    依据 `docs/kernel.md` §2.11（声音与视觉身份资产）与 §2.5.4（语音合成适配器）。
 
     盯四件事：
     - **语音参数有来源**：`voice.voice_id` / `pitch` / `speed` / `emotion`
@@ -5176,7 +5230,7 @@ def check_voice_params_contract(root: Path, files: dict[str, str], rep: Report) 
     正文 = section_body(files[KERNEL], "## 2.11 声音与视觉身份资产", "## 2.12")
     rep.check(
         len(正文) > 0,
-        "规范: kernel.md 有「声音与视觉身份资产」一节",
+        "规范: docs/kernel.md 有「声音与视觉身份资产」一节",
         "语音参数的字段与范围得写进领域 SSOT",
     )
     for 字段 in ["voice_id", "pitch", "speed", "emotion"]:
@@ -5299,7 +5353,7 @@ def check_voice_params_contract(root: Path, files: dict[str, str], rep: Report) 
 def check_voice_asset_save_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """声音资产的保存链路：存一版新的、校验和重算、界面上真有入口。
 
-    依据 `kernel.md` §2.11（声音与视觉身份资产）与 `ui.md` §4.8.2（语音配置）。
+    依据 `docs/kernel.md` §2.11（声音与视觉身份资产）与 `docs/ui.md` §4.8.2（语音配置）。
 
     盯四件事：
     - **版本号只有一个算法**：仓储报「现在最高是第几版」，
@@ -5506,12 +5560,12 @@ def check_voice_asset_save_contract(root: Path, files: dict[str, str], rep: Repo
     else:
         rep.check(False, "界面: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
 
-    # 规范（ui.md）也得说清入口在哪儿。
+    # 规范（docs/ui.md）也得说清入口在哪儿。
     界面规范 = files.get(UI, "")
     语音节 = section_body(界面规范, "### 语音配置", "### 引擎")
     rep.check(
         "创作工坊页的「声音」那一栏" in 语音节,
-        "规范: ui.md 语音配置写明入口在创作工坊页",
+        "规范: docs/ui.md 语音配置写明入口在创作工坊页",
         "入口在哪儿是规范的一部分，不是实现自己定的事",
     )
     # 创作工坊页那一节也得有这栏：两处规范说的是同一件事。
@@ -5520,17 +5574,17 @@ def check_voice_asset_save_contract(root: Path, files: dict[str, str], rep: Repo
     # 逐词搜等于没查——说的是哪一句才要紧。
     rep.check(
         "音色标识、音调、语速、情绪四个输入" in 工坊节,
-        "规范: ui.md 创作工坊页有声音那一栏的四个输入",
+        "规范: docs/ui.md 创作工坊页有声音那一栏的四个输入",
         "界面规范与设置页那处说的是同一件事",
     )
     rep.check(
         "加一个保存按钮" in 工坊节,
-        "规范: ui.md 创作工坊页有保存声音的按钮",
+        "规范: docs/ui.md 创作工坊页有保存声音的按钮",
         "有输入没有保存按钮，等于改不了",
     )
     rep.check(
         "保存是**存一版新的**" in 工坊节,
-        "规范: ui.md 写明保存是存一版新的",
+        "规范: docs/ui.md 写明保存是存一版新的",
         "覆写还是新开一版，界面得说准",
     )
 
@@ -5539,7 +5593,7 @@ def check_voice_asset_save_contract(root: Path, files: dict[str, str], rep: Repo
 def check_identity_export_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """身份契约的导出接线：跑成片之前先导出 `model.json`。
 
-    依据 `kernel.md` §2.9.1（跑成片之前先导出身份契约）与 §2.11（身份资产）。
+    依据 `docs/kernel.md` §2.9.1（跑成片之前先导出身份契约）与 §2.11（身份资产）。
 
     盯四件事：
     - **导出有生产调用方**：`身份导出器::导出` 以前在生产里没人调——
@@ -5780,7 +5834,7 @@ def check_identity_export_contract(root: Path, files: dict[str, str], rep: Repor
     体检节 = section_body(界面规范, "### 详情面板·形象体检", "### 详情面板·关键数据")
     rep.check(
         "体检前平台先把当前身份导成" in 体检节,
-        "规范: ui.md 形象体检写明体检前先导出",
+        "规范: docs/ui.md 形象体检写明体检前先导出",
         "体检的是当前身份该有的样子，不是上一次留下的旧文件",
     )
 
@@ -5788,7 +5842,7 @@ def check_identity_export_contract(root: Path, files: dict[str, str], rep: Repor
 def check_tool_quota(root: Path, files: dict[str, str], rep: Report) -> None:
     """工具配额：执行器上的第五道闸。
 
-    依据 `kernel.md` §2.9.1（配额是第五道闸）与 §6.1（`tools` 的配额字段）。
+    依据 `docs/kernel.md` §2.9.1（配额是第五道闸）与 §6.1（`tools` 的配额字段）。
 
     盯五件事：
     - **配额闸真的存在**：挂在执行器上，窗口内调过几次不能超过限额。
@@ -6093,12 +6147,12 @@ def check_tool_quota(root: Path, files: dict[str, str], rep: Report) -> None:
     工具节 = section_body(界面规范, "### 工具", "### 执行通道")
     rep.check(
         "执行通道能设配额" in 工具节,
-        "规范: ui.md 写明执行通道能设配额",
+        "规范: docs/ui.md 写明执行通道能设配额",
         "只给执行通道这个入口——内部工具不走执行器",
     )
     rep.check(
         "剩余次数是后端数出来的" in 工具节,
-        "规范: ui.md 写明剩余次数是后端数出来的",
+        "规范: docs/ui.md 写明剩余次数是后端数出来的",
         "界面不许说没后台依据的话（§9.1）",
     )
 
@@ -6126,7 +6180,7 @@ def check_tool_quota(root: Path, files: dict[str, str], rep: Report) -> None:
 def check_user_tools(root: Path, files: dict[str, str], rep: Report) -> None:
     """用户自定义工具：形态只有一个 HTTP，也是执行通道。
 
-    依据 `kernel.md` §2.9.1（用户自定义通道）与 §6.1（`user_tools` 表）。
+    依据 `docs/kernel.md` §2.9.1（用户自定义通道）与 §6.1（`user_tools` 表）。
 
     盯六件事：
     - **形态只有一个**：HTTP（方法 + 地址 + 超时），别的形态不做。
@@ -6175,7 +6229,7 @@ def check_user_tools(root: Path, files: dict[str, str], rep: Report) -> None:
     rep.check(
         "`secret_ref` 存的是引用，不是密钥" in 实体节,
         "规范: §6.1 写明 secret_ref 存的是引用",
-        "密钥不进数据库（kernel.md §5.4）",
+        "密钥不进数据库（docs/kernel.md §5.4）",
     )
 
     # 迁移：这一轮加了表，表数 34 → 35。
@@ -6483,16 +6537,16 @@ def check_user_tools(root: Path, files: dict[str, str], rep: Report) -> None:
     用户工具节 = section_body(界面规范, "### 用户自定义工具", "### 执行通道")
     rep.check(
         "密钥填引用，不填密钥本身" in 用户工具节,
-        "规范: ui.md 写明密钥填引用不填密钥本身",
+        "规范: docs/ui.md 写明密钥填引用不填密钥本身",
     )
     rep.check(
         "它也是执行通道" in 用户工具节,
-        "规范: ui.md 写明它也是执行通道",
+        "规范: docs/ui.md 写明它也是执行通道",
         "它不是「本地的一个小函数」",
     )
     rep.check(
         "只有 GET 能真跑起来" in 用户工具节,
-        "规范: ui.md 写明现在只有 GET 能真跑起来",
+        "规范: docs/ui.md 写明现在只有 GET 能真跑起来",
         "点头的界面还没有，不能让人以为写方法已经能用了",
     )
 
@@ -6546,7 +6600,7 @@ def check_user_tools(root: Path, files: dict[str, str], rep: Report) -> None:
 def check_local_model(root: Path, files: dict[str, str], rep: Report) -> None:
     """本地模型链路：不要密钥、本地优先、模型列表是真发请求。
 
-    依据 `kernel.md` §2.13 与 `ui.md` §4.8「本地模型」。
+    依据 `docs/kernel.md` §2.13 与 `docs/ui.md` §4.8「本地模型」。
 
     盯五件事：
     - **本地供应方不要密钥**：本机推理服务默认没有密钥。
@@ -6565,7 +6619,7 @@ def check_local_model(root: Path, files: dict[str, str], rep: Report) -> None:
     正文 = section_body(files[KERNEL], "## 2.13 本地模型链路", "# 3. 核心设计架构")
     rep.check(
         len(正文) > 0,
-        "规范: kernel.md 有「本地模型链路」一节",
+        "规范: docs/kernel.md 有「本地模型链路」一节",
         "本地供应方的规矩得写进领域 SSOT",
     )
     rep.check(
@@ -6848,23 +6902,23 @@ def check_local_model(root: Path, files: dict[str, str], rep: Report) -> None:
     本地节 = section_body(界面规范, "### 本地模型", "### 语音配置")
     rep.check(
         len(本地节) > 0,
-        "规范: ui.md 设置页有「本地模型」这一块",
+        "规范: docs/ui.md 设置页有「本地模型」这一块",
     )
     for 标记 in ("地址", "模型列表", "状态检查", "选用模型"):
-        rep.check(标记 in 本地节, f"规范: ui.md 写明本地模型有「{标记}」")
+        rep.check(标记 in 本地节, f"规范: docs/ui.md 写明本地模型有「{标记}」")
     rep.check(
         "没有密钥这一项" in 本地节,
-        "规范: ui.md 写明本地模型没有密钥这一项",
+        "规范: docs/ui.md 写明本地模型没有密钥这一项",
         "本机服务默认没有密钥",
     )
     rep.check(
         "不拿一个空列表冒充" in 本地节,
-        "规范: ui.md 写明发不出去就报错",
+        "规范: docs/ui.md 写明发不出去就报错",
         "拿一个空列表冒充「服务上就这些模型」就是假话",
     )
     rep.check(
         "档案由后端建" in 本地节,
-        "规范: ui.md 写明选模型时档案由后端建",
+        "规范: docs/ui.md 写明选模型时档案由后端建",
         "界面自己拼一份，拼歪了就是界面选的模型与后端跑的不是同一个",
     )
 
@@ -7027,7 +7081,7 @@ def check_setup_guide_and_status(root: Path, files: dict[str, str], rep: Report)
     rep.check(
         "按技能或工具查执行过的任务" not in readme,
         "README: 不再说按技能查执行过的任务没做",
-        "反查已经落地（`kernel.md` §7.6），还列在「未实施」里就是假话",
+        "反查已经落地（`docs/kernel.md` §7.6），还列在「未实施」里就是假话",
     )
 
     落地 = root / "docs" / "superpowers" / "specs" / "2026-12-01-ui-backend-consistency-fixes.md"
@@ -7060,10 +7114,10 @@ def check_setup_guide_and_status(root: Path, files: dict[str, str], rep: Report)
 def check_task_lookup_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """按技能/工具反查任务：规范 ↔ 端口 ↔ 存储 ↔ 命令 ↔ 壳 ↔ 契约 ↔ 前端 ↔ 界面。
 
-    依据 `kernel.md` §7.6 与 `ui.md` §4.1.3、§4.8。
+    依据 `docs/kernel.md` §7.6 与 `docs/ui.md` §4.1.3、§4.8。
 
-    **这一轮的契约变了**：以前 `ui.md` 写的是「执行上下文刻意不做这种索引，
-    这一层另开一轮再定」，`kernel.md` §7.2 的理由是「独立成表正是为了
+    **这一轮的契约变了**：以前 `docs/ui.md` 写的是「执行上下文刻意不做这种索引，
+    这一层另开一轮再定」，`docs/kernel.md` §7.2 的理由是「独立成表正是为了
     不依赖 SQLite JSON 的索引能力」。现在反查做得到，口径写在 §7.6，
     所以这一组判据盯的是新口径有没有真的落到代码里。
 
@@ -7077,7 +7131,7 @@ def check_task_lookup_contract(root: Path, files: dict[str, str], rep: Report) -
 
     # —— 一、规范 ——
     反查节 = section_body(kernel, "## 7.6 按技能/工具反查任务", "\n# 8. ")
-    rep.check(反查节 != "", "规范: kernel.md 写了 §7.6 反查任务的口径")
+    rep.check(反查节 != "", "规范: docs/kernel.md 写了 §7.6 反查任务的口径")
     rep.check(
         "按技能查" in 反查节 and "按工具查" in 反查节,
         "规范: §7.6 写了两条口径（按技能查、按工具查）",
@@ -7095,16 +7149,16 @@ def check_task_lookup_contract(root: Path, files: dict[str, str], rep: Report) -
     技能节 = section_body(ui, "### 详情面板·技能详情", "\n### 左栏·历史")
     rep.check(
         "用它跑过的任务" in 技能节,
-        "ui.md: 技能详情里有「用它跑过的任务」",
+        "docs/ui.md: 技能详情里有「用它跑过的任务」",
     )
     工具节 = section_body(ui, "### 工具", "\n### 用户自定义工具")
     rep.check(
         "看用过它的任务" in 工具节,
-        "ui.md: 工具那一块有「看用过它的任务」",
+        "docs/ui.md: 工具那一块有「看用过它的任务」",
     )
     rep.check(
         "执行上下文刻意不做这种索引" not in ui,
-        "ui.md: 旧口径「执行上下文刻意不做这种索引」已经作废",
+        "docs/ui.md: 旧口径「执行上下文刻意不做这种索引」已经作废",
         "口径改了，正文里的旧句子要一起改掉",
     )
 
@@ -7567,7 +7621,7 @@ def check_guard_tests_run_in_ci(root: Path, rep: Report) -> None:
 def check_persona_asset_version_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """四类资产独立保存与独立版本化：从规范到界面都得落地。
 
-    依据 `ui.md` §4.3.2 与 `kernel.md` §2.1.1 / §6.1 A 组。
+    依据 `docs/ui.md` §4.3.2 与 `docs/kernel.md` §2.1.1 / §6.1 A 组。
 
     这一项以前只写在规范里没做：版本号是四类共用一个全局的，
     改一句语气，身份、立场、审美的版本号也跟着顶上去——
@@ -7585,19 +7639,19 @@ def check_persona_asset_version_contract(root: Path, files: dict[str, str], rep:
     契约节 = section_body(kernel, "### 2.1.1 人格契约", "### 2.1.2")
     rep.check(
         "四类资产独立版本化" in 契约节,
-        "规范: kernel.md §2.1.1 写明四类资产独立版本化",
+        "规范: docs/kernel.md §2.1.1 写明四类资产独立版本化",
     )
 
     表节 = section_body(kernel, "### A. 实例和人格", "### B. 知识")
     rep.check(
         "版本粒度" in 表节 and "逐类" in 表节,
-        "规范: kernel.md §6.1 A 组写明版本粒度是逐类的",
+        "规范: docs/kernel.md §6.1 A 组写明版本粒度是逐类的",
     )
 
     界面节 = section_body(ui, "## 4.3.2 页面布局", "## 4.3.3")
     rep.check(
         "每类资产独立保存与独立版本化" in 界面节,
-        "规范: ui.md §4.3.2 写明每类资产独立保存与独立版本化",
+        "规范: docs/ui.md §4.3.2 写明每类资产独立保存与独立版本化",
     )
 
     rep.check(
@@ -7768,7 +7822,7 @@ def check_persona_asset_version_contract(root: Path, files: dict[str, str], rep:
 def check_markdown_body_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """稿子要看得见：回复与作品正文按 Markdown 渲染。
 
-    依据 `ui.md` §4.2.3、§4.6.5、§5.6。
+    依据 `docs/ui.md` §4.2.3、§4.6.5、§5.6。
 
     这一项以前是「有渲染器但没接上」：手册有 Markdown 渲染器，
     对话回复与作品正文却是原样摊着的字。而作品正文那一处更糟——
@@ -7785,30 +7839,30 @@ def check_markdown_body_contract(root: Path, files: dict[str, str], rep: Report)
     对话节 = section_body(ui, "## 4.2.3 核心功能", "## 4.2.4")
     rep.check(
         "只对数字人的回复生效" in 对话节,
-        "规范: ui.md §4.2.3 写明 Markdown 渲染只对数字人的回复生效",
+        "规范: docs/ui.md §4.2.3 写明 Markdown 渲染只对数字人的回复生效",
         "用户自己发的话原样显示——`**` 就是两个星号",
     )
     rep.check(
         "正文里的 HTML 只是文字" in 对话节,
-        "规范: ui.md §4.2.3 写明正文里的 HTML 只是文字",
+        "规范: docs/ui.md §4.2.3 写明正文里的 HTML 只是文字",
         "回复是模型写的，不是可信页面——`<script>` 不得变成标签",
     )
 
     作品节 = section_body(ui, "## 4.6.5 作品管理", "# 4.7 人格进化 Evolution")
     rep.check(
         "产出按 Markdown 显示" in 作品节,
-        "规范: ui.md §4.6.5 写明创作产出按 Markdown 显示",
+        "规范: docs/ui.md §4.6.5 写明创作产出按 Markdown 显示",
     )
 
     抽屉节 = section_body(ui, "## 5.6 作品抽屉", "# 6. UI 与系统架构的关系")
     rep.check(
         "正文要看得见" in 抽屉节,
-        "规范: ui.md §5.6 写明文章类产物在抽屉里直接摊开正文",
+        "规范: docs/ui.md §5.6 写明文章类产物在抽屉里直接摊开正文",
         "只给一个下载链接等于没给正文",
     )
     rep.check(
         "只有 Markdown 那一类按 Markdown 摊" in 抽屉节,
-        "规范: ui.md §5.6 写明只有 Markdown 那一类按 Markdown 摊",
+        "规范: docs/ui.md §5.6 写明只有 Markdown 那一类按 Markdown 摊",
         "JSON 之类的正文原样摊平——当成稿子排会把结构显示乱",
     )
 
@@ -7935,9 +7989,9 @@ def check_markdown_body_contract(root: Path, files: dict[str, str], rep: Report)
 def check_verification_detail_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """核验要说得清为什么：逐层明细落库，界面显示得出来。
 
-    依据 `kernel.md` §2.7.5、`ui.md` §知识核验展示。
+    依据 `docs/kernel.md` §2.7.5、`docs/ui.md` §知识核验展示。
 
-    这一项以前是「规范写了，实现没做」：`ui.md` 早就写着「校验项逐条结果」
+    这一项以前是「规范写了，实现没做」：`docs/ui.md` 早就写着「校验项逐条结果」
     与「复核人、复核时间」，可库里只有一串摘要
     （`L0:pass,L1:pass,L2:skip,L3:n/a`）——问「为什么这条没过」答不上来，
     人工裁决是谁裁的也没地方记。更糟的是裁决只改状态不改摘要，
@@ -7954,29 +8008,29 @@ def check_verification_detail_contract(root: Path, files: dict[str, str], rep: R
     核验节 = section_body(kernel, "### 2.7.5 知识条目完整字段", "### 2.7.6")
     rep.check(
         "verification_layer_records" in 核验节,
-        "规范: kernel.md §2.7.5 写明逐层明细表 verification_layer_records",
+        "规范: docs/kernel.md §2.7.5 写明逐层明细表 verification_layer_records",
         "摘要串答不了「为什么」——判据逐条结果得有个落点",
     )
     rep.check(
         "没跑过的层没有核验人" in 核验节,
-        "规范: kernel.md §2.7.5 写明没跑过的层没有核验人",
+        "规范: docs/kernel.md §2.7.5 写明没跑过的层没有核验人",
         "给它挂个核验人等于说「有人核过这一层」",
     )
     rep.check(
         "摘要与明细不许互相矛盾" in 核验节,
-        "规范: kernel.md §2.7.5 写明摘要与明细不许互相矛盾",
+        "规范: docs/kernel.md §2.7.5 写明摘要与明细不许互相矛盾",
         "裁决改了 L3，摘要里 L3 那一段必须跟着改",
     )
 
     展示节 = section_body(ui, "### 知识核验展示", "### 知识详情")
     rep.check(
         "数据来源是逐层明细" in 展示节,
-        "规范: ui.md 写明核验面板显示的是逐层明细",
+        "规范: docs/ui.md 写明核验面板显示的是逐层明细",
         "界面现编的话，用户看到的还是假数据",
     )
     rep.check(
         "没核过" in 展示节,
-        "规范: ui.md 写明没跑过的层显示「没核过」",
+        "规范: docs/ui.md 写明没跑过的层显示「没核过」",
         "显示「系统核验」是把没做的事说成做了",
     )
 
@@ -8120,9 +8174,9 @@ def check_verification_detail_contract(root: Path, files: dict[str, str], rep: R
 def check_semantic_verification_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """L2 语义核验要真跑得起来，不是文档里的一句设想。
 
-    依据 `kernel.md` §2.7.4、`ui.md` §4.4.3 与 §4.8。
+    依据 `docs/kernel.md` §2.7.4、`docs/ui.md` §4.4.3 与 §4.8。
 
-    这一项以前是「规范写了，实现没做」：`kernel.md` 早写着
+    这一项以前是「规范写了，实现没做」：`docs/kernel.md` 早写着
     「L2 只在 L0、L1 均通过后运行」「只发送当前条目与其原文」，
     可整条链路上没有一处构造过 `SemanticOutcome`——
     端口没有、调用点没有、开关没读、界面也没给勾选项。
@@ -8144,44 +8198,44 @@ def check_semantic_verification_contract(root: Path, files: dict[str, str], rep:
     核验节 = section_body(kernel, "### 2.7.4 知识核验分层", "### 2.7.5")
     rep.check(
         "L2 怎么跑起来" in 核验节,
-        "规范: kernel.md §2.7.4 写明 L2 怎么跑起来",
+        "规范: docs/kernel.md §2.7.4 写明 L2 怎么跑起来",
         "只写「L2 可选」不写怎么跑，实现就会一直缺一块",
     )
     rep.check(
         "只发送当前条目正文与它的来源正文" in 核验节,
-        "规范: kernel.md §2.7.4 写明 L2 只发当前条目与它的来源正文",
+        "规范: docs/kernel.md §2.7.4 写明 L2 只发当前条目与它的来源正文",
         "隐私边界写不清，实现就可能把整个知识库发出去",
     )
     rep.check(
         "一次导入判别一次" in 核验节,
-        "规范: kernel.md §2.7.4 写明判别的粒度是一次导入一次",
+        "规范: docs/kernel.md §2.7.4 写明判别的粒度是一次导入一次",
         "逐切片判既慢又贵，还会让同一段原文被反复发出去",
     )
     rep.check(
         "模型这一趟没成，不等于通过" in 核验节,
-        "规范: kernel.md §2.7.4 写明模型没跑成不算通过",
+        "规范: docs/kernel.md §2.7.4 写明模型没跑成不算通过",
         "拿一次没跑成的核验充数，条目就被悄悄放行了",
     )
     rep.check(
         "「跳过」与「未启用」不是一回事" in 核验节,
-        "规范: kernel.md §2.7.4 区分「跳过」与「未启用」",
+        "规范: docs/kernel.md §2.7.4 区分「跳过」与「未启用」",
         "两种都叫 skip，界面上就看不出发生了什么",
     )
 
     展示节 = section_body(ui, "### 知识核验展示", "### 知识详情")
     rep.check(
         "已跳过" in 展示节,
-        "规范: ui.md 写明 L2 启用了却没跑显示「已跳过」",
+        "规范: docs/ui.md 写明 L2 启用了却没跑显示「已跳过」",
         "说成「未启用」就是把一次没跑成的核验说成一次没做",
     )
     设置节 = section_body(ui, "### 知识核验设置", "### 隐私设置")
     rep.check(
         "本次导入启用语义核验" in 设置节,
-        "规范: ui.md 写明导入批次有单独的语义核验勾选项",
+        "规范: docs/ui.md 写明导入批次有单独的语义核验勾选项",
     )
     rep.check(
         "不会发送整个知识库" in 设置节,
-        "规范: ui.md 写明勾选项旁要说明不会发送整个知识库",
+        "规范: docs/ui.md 写明勾选项旁要说明不会发送整个知识库",
         "用户点了头也不知道发了什么",
     )
 
@@ -8430,8 +8484,8 @@ def check_semantic_verification_contract(root: Path, files: dict[str, str], rep:
 def check_platform_target_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """目标平台是 Windows 与 Linux：规范、清单、手册、CI 说的是同一件事。
 
-    依据 `v-people-single-machine-architecture-v1.2.md` §13（目标平台与交付清单）
-    与 `kernel.md` §13.7（P6 的交付）。
+    依据 `docs/v-people-single-machine-architecture-v1.2.md` §13（目标平台与交付清单）
+    与 `docs/kernel.md` §13.7（P6 的交付）。
 
     **为什么这条得盯死**：目标平台改过一次——原先定的是 macOS，
     改掉的理由是 macOS 的安装包要签名与公证，证书放不进仓库。
@@ -8441,7 +8495,7 @@ def check_platform_target_contract(root: Path, files: dict[str, str], rep: Repor
 
     盯四件事：
     - **清单里有两条**：Windows（NSIS）与 Linux（deb），macOS 那条没了。
-    - **规范说的是同一件事**：`ui.md` 的目标平台、`kernel.md` §13.7、
+    - **规范说的是同一件事**：`docs/ui.md` 的目标平台、`docs/kernel.md` §13.7、
       `README.md` 的边界、`AGENTS.md` 的里程碑表。
     - **手册教的是装得上的那套**：平台行、数据目录的三个路径、
       安装包从哪儿来。
@@ -8486,19 +8540,19 @@ def check_platform_target_contract(root: Path, files: dict[str, str], rep: Repor
     目标平台行 = [行 for 行 in ui.splitlines() if 行.startswith("| 目标平台 |")]
     rep.check(
         len(目标平台行) == 1 and "Windows" in 目标平台行[0] and "Linux" in 目标平台行[0],
-        "规范: ui.md 的目标平台写着 Windows 与 Linux",
+        "规范: docs/ui.md 的目标平台写着 Windows 与 Linux",
         f"实际：{目标平台行}",
     )
     rep.check(
         len(目标平台行) == 1 and "macOS 优先" not in 目标平台行[0],
-        "规范: ui.md 不再写「macOS 优先」",
+        "规范: docs/ui.md 不再写「macOS 优先」",
         "目标平台改了，这一行得跟着改",
     )
 
     kernel_p6 = section_body(kernel, "## 13.7 P6：产品化", "# 14. ")
     rep.check(
         "Windows（NSIS）与 Linux（deb）安装包" in kernel_p6,
-        "规范: kernel.md §13.7 写着两个平台的安装包",
+        "规范: docs/kernel.md §13.7 写着两个平台的安装包",
         "P6 的交付里只有「安装包」，没说打给谁",
     )
 
@@ -8656,7 +8710,7 @@ def 取_钉住的仓(源码: str) -> dict[str, tuple[str, str]]:
 def check_interpreter_single_source_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """解释器：只有一份解析结果，体检与创作跑的是同一个。
 
-    依据 `kernel.md` §2.12.1（路径从哪来）与 §2.9.1（执行器）。
+    依据 `docs/kernel.md` §2.12.1（路径从哪来）与 §2.9.1（执行器）。
 
     **为什么要有这一组**：解释器以前有两处读法——体检按
     「界面配置 → 环境变量 → 缺省」解析出来，
@@ -8809,7 +8863,7 @@ def check_interpreter_single_source_contract(root: Path, files: dict[str, str], 
     界面 = files.get(UI, "")
     rep.check(
         "同一个解释器" in 界面,
-        "界面: ui.md 写明这里配的解释器就是创作流用的那一个",
+        "界面: docs/ui.md 写明这里配的解释器就是创作流用的那一个",
         "界面不许说没后台依据的话——这句背后有解析只有一处的实现",
     )
 
@@ -8817,7 +8871,7 @@ def check_interpreter_single_source_contract(root: Path, files: dict[str, str], 
 def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """跨仓契约：平台与三个引擎仓的缝要对上**真的引擎**。
 
-    依据 `kernel.md` §2.12.6（跨仓契约）与 §2.12.3（版本钉住）。
+    依据 `docs/kernel.md` §2.12.6（跨仓契约）与 §2.12.3（版本钉住）。
 
     **为什么要有这一组**：跨仓的缝是文件与 CLI。引擎挪了入口、
     改了退出码、换了参数名，仓里的假通道与假引擎仓一律照旧绿——
@@ -8835,7 +8889,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
       是各自唯一的出处，通道与契约用例都从这里取。
       两处各拼一遍，改了一处另一处还在，缝就断在两处之间。
     - **版本钉住了**：三个仓各一个提交号，一个都不少；
-      **三处说的是同一个号**：代码里的常量、`kernel.md` 的表、
+      **三处说的是同一个号**：代码里的常量、`docs/kernel.md` 的表、
       流水线里 `git checkout` 的那个号。三处不一致，
       就有一处拿着没核对过的号当标准——那正是本节要防的事。
     """
@@ -8845,7 +8899,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
     rep.check(
         len(正文) > 0,
-        "规范: kernel.md 有「跨仓契约」一节",
+        "规范: docs/kernel.md 有「跨仓契约」一节",
         "缝会不会漂是领域事实，得写进领域 SSOT",
     )
 
@@ -9152,12 +9206,12 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         f"实际钉了：{sorted(钉住)}",
     )
 
-    # —— kernel.md 的表：钉的号与代码一致 ——
+    # —— docs/kernel.md 的表：钉的号与代码一致 ——
     表 = section_body(kernel, "### 2.12.3 版本钉住", "### 2.12.4")
     for 仓, (地址, 号) in 钉住.items():
         rep.check(
             f"| {仓} | `{地址}` | `{号}` |" in 表,
-            f"规范: kernel.md §2.12.3 的表里 {仓} 钉的地址与号与代码一致",
+            f"规范: docs/kernel.md §2.12.3 的表里 {仓} 钉的地址与号与代码一致",
             "规范与代码说的不是同一个号，就有一处拿着没核对过的号当标准",
         )
 
@@ -9219,7 +9273,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
 def check_work_layout_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """作品目录的布局只有一处：平台写的与引擎读的必须是同一个文件。
 
-    依据 `kernel.md` §2.12.6（跨仓契约）里的「作品目录的布局只有一处」。
+    依据 `docs/kernel.md` §2.12.6（跨仓契约）里的「作品目录的布局只有一处」。
 
     **为什么要有这一组**：`model.json` 曾在好几处各算一遍——
     导出器写它、aiv 的 `AIM_MODEL` 指它、创作服务读它、成片通道读它。
@@ -9242,7 +9296,7 @@ def check_work_layout_contract(root: Path, files: dict[str, str], rep: Report) -
     正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
     rep.check(
         "作品目录的布局只有一处" in 正文,
-        "规范: kernel.md §2.12.6 写了「作品目录的布局只有一处」",
+        "规范: docs/kernel.md §2.12.6 写了「作品目录的布局只有一处」",
         "布局只有一处是领域口径，得写进领域 SSOT",
     )
     for 函数 in ("母稿树路径", "内容单元路径", "身份契约路径", "期目录路径", "素材路径"):
@@ -9333,7 +9387,7 @@ def check_work_layout_contract(root: Path, files: dict[str, str], rep: Report) -
 def check_exit_code_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """退出码口径各有一份：平台按各自那份说话，不把码原样甩给用户。
 
-    依据 `kernel.md` §2.12.6（跨仓契约）里的「退出码口径各有一份」。
+    依据 `docs/kernel.md` §2.12.6（跨仓契约）里的「退出码口径各有一份」。
 
     **为什么要有这一组**：同一个「2」在几个引擎里是几件事——
     aid 的「2」是「东西还没准备好」，aim 的「2」是「契约读不了」。
@@ -9357,7 +9411,7 @@ def check_exit_code_contract(root: Path, files: dict[str, str], rep: Report) -> 
     正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
     rep.check(
         "退出码口径各有一份" in 正文,
-        "规范: kernel.md §2.12.6 写了「退出码口径各有一份」",
+        "规范: docs/kernel.md §2.12.6 写了「退出码口径各有一份」",
         "退出码口径是领域口径，得写进领域 SSOT",
     )
     for 口径 in ("契约层", "缺前置条件", "做事失败", "契约读不了", "有硬约束违规"):
@@ -9450,7 +9504,7 @@ def check_exit_code_contract(root: Path, files: dict[str, str], rep: Report) -> 
 def check_docs_tree_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """母稿树的形状只有一处：读 aid 的规则文件，平台不自己写死。
 
-    依据 `kernel.md` §2.12.6（跨仓契约）里的「母稿树的形状只有一处」。
+    依据 `docs/kernel.md` §2.12.6（跨仓契约）里的「母稿树的形状只有一处」。
 
     **为什么要有这一组**：分类页叫什么、分类链的键叫什么、
     哪些名字是保留名——都是 aid 的规则（`rules/docs-tree.json`）。
@@ -9474,7 +9528,7 @@ def check_docs_tree_contract(root: Path, files: dict[str, str], rep: Report) -> 
     正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
     rep.check(
         "母稿树的形状只有一处" in 正文,
-        "规范: kernel.md §2.12.6 写了「母稿树的形状只有一处」",
+        "规范: docs/kernel.md §2.12.6 写了「母稿树的形状只有一处」",
         "母稿树的形状是跨仓口径，得写进领域 SSOT",
     )
     for 出处 in ("rules/docs-tree.json", "docs_tree.rs", "查撞名"):
@@ -9562,7 +9616,7 @@ def check_docs_tree_contract(root: Path, files: dict[str, str], rep: Report) -> 
 def check_tree_rules_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """母稿的字段口径只有一处：读 aid 的闸门判据，平台不自己写死。
 
-    依据 `kernel.md` §2.12.6（跨仓契约）里的「母稿的字段口径只有一处」。
+    依据 `docs/kernel.md` §2.12.6（跨仓契约）里的「母稿的字段口径只有一处」。
 
     **为什么要有这一组**：分类页要哪些字段、文章要哪些字段、
     分类页的标题要等于分类链里的第几项——都是 aid 的判据
@@ -9584,7 +9638,7 @@ def check_tree_rules_contract(root: Path, files: dict[str, str], rep: Report) ->
     正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
     rep.check(
         "母稿的字段口径只有一处" in 正文,
-        "规范: kernel.md §2.12.6 写了「母稿的字段口径只有一处」",
+        "规范: docs/kernel.md §2.12.6 写了「母稿的字段口径只有一处」",
         "母稿的字段口径是跨仓口径，得写进领域 SSOT",
     )
     for 出处 in ("rules/tree-rules.json", "tree_rules.rs", "核对两份规则"):
@@ -9678,7 +9732,7 @@ def check_tree_rules_contract(root: Path, files: dict[str, str], rep: Report) ->
 def check_wechat_limits_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """发到微信的限额只有一处：读 aid 声明的能力，平台不自己写死。
 
-    依据 `kernel.md` §2.12.6（跨仓契约）里的「发到微信的限额只有一处」。
+    依据 `docs/kernel.md` §2.12.6（跨仓契约）里的「发到微信的限额只有一处」。
 
     **为什么要有这一组**：微信的标题、正文、摘要各有多长——
     aid 把它声明成了**数据**（`platforms/wechat/capability.toml` 的
@@ -9703,7 +9757,7 @@ def check_wechat_limits_contract(root: Path, files: dict[str, str], rep: Report)
     正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
     rep.check(
         "发到微信的限额只有一处" in 正文,
-        "规范: kernel.md §2.12.6 写了「发到微信的限额只有一处」",
+        "规范: docs/kernel.md §2.12.6 写了「发到微信的限额只有一处」",
         "微信的限额是跨仓口径，得写进领域 SSOT",
     )
     for 出处 in (
@@ -9823,7 +9877,7 @@ def check_wechat_limits_contract(root: Path, files: dict[str, str], rep: Report)
 def check_content_contract_limits_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """母稿的字段上限只有一处：读 aid 声明的内容契约，平台不自己写死。
 
-    依据 `kernel.md` §2.12.6（跨仓契约）里的「母稿的字段上限只有一处」。
+    依据 `docs/kernel.md` §2.12.6（跨仓契约）里的「母稿的字段上限只有一处」。
 
     **为什么要有这一组**：标题与描述各能有多长，是 aid 的内容契约
     （`rules/content-contract.json`）。平台原先在写母稿通道里写死那两个数，
@@ -9847,7 +9901,7 @@ def check_content_contract_limits_contract(root: Path, files: dict[str, str], re
     正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
     rep.check(
         "母稿的字段上限只有一处" in 正文,
-        "规范: kernel.md §2.12.6 写了「母稿的字段上限只有一处」",
+        "规范: docs/kernel.md §2.12.6 写了「母稿的字段上限只有一处」",
         "母稿的字段上限是跨仓口径，得写进领域 SSOT",
     )
     for 出处 in ("rules/content-contract.json", "content_contract.rs", "读上限"):
@@ -9939,7 +9993,7 @@ def check_content_contract_limits_contract(root: Path, files: dict[str, str], re
 def check_episode_shape_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """期目录的产物名只有一处：读 aiv 声明的期目录形状，平台不自己写死。
 
-    依据 `kernel.md` §2.12.6（跨仓契约）里的「期目录的产物名只有一处」。
+    依据 `docs/kernel.md` §2.12.6（跨仓契约）里的「期目录的产物名只有一处」。
 
     **为什么要有这一组**：期目录里那些文件叫什么（口播稿、视觉契约、
     配音、分镜、骨架），是 aiv 的期目录形状
@@ -9965,7 +10019,7 @@ def check_episode_shape_contract(root: Path, files: dict[str, str], rep: Report)
     正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
     rep.check(
         "期目录的产物名只有一处" in 正文,
-        "规范: kernel.md §2.12.6 写了「期目录的产物名只有一处」",
+        "规范: docs/kernel.md §2.12.6 写了「期目录的产物名只有一处」",
         "期目录的产物名是跨仓口径，得写进领域 SSOT",
     )
     for 出处 in ("rules/episode-shape.json", "episode_shape.rs", "读期目录形状"):
@@ -10075,7 +10129,7 @@ def check_episode_shape_contract(root: Path, files: dict[str, str], rep: Report)
 def check_model_schema_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """model.json 的形状版本只有一处：读 aim 声明的版本号，平台不自己写死。
 
-    依据 `kernel.md` §2.12.6（跨仓契约）里的「model.json 的形状版本只有一处」。
+    依据 `docs/kernel.md` §2.12.6（跨仓契约）里的「model.json 的形状版本只有一处」。
 
     **为什么要有这一组**：`model.json` 里的 `schema` 是契约的版本号，
     而这个号**一直在涨**——aim 那边 2 加了 `look_spec` 与
@@ -10105,7 +10159,7 @@ def check_model_schema_contract(root: Path, files: dict[str, str], rep: Report) 
     正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
     rep.check(
         "model.json 的形状版本只有一处" in 正文,
-        "规范: kernel.md §2.12.6 写了「model.json 的形状版本只有一处」",
+        "规范: docs/kernel.md §2.12.6 写了「model.json 的形状版本只有一处」",
         "契约的版本号是跨仓口径，得写进领域 SSOT",
     )
     for 出处 in (
@@ -10226,7 +10280,7 @@ def check_model_schema_contract(root: Path, files: dict[str, str], rep: Report) 
 def check_tier_vocabulary_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """档位的词汇只有一处：读 aiv 声明的档位词汇，平台不自己抄一份。
 
-    依据 `kernel.md` §2.12.6（跨仓契约）里的「档位的词汇只有一处」。
+    依据 `docs/kernel.md` §2.12.6（跨仓契约）里的「档位的词汇只有一处」。
 
     **为什么要有这一组**：档位名是期坐标的第四层，
     平台把它当 `--tier` 递给 aiv。平台在领域层写死了一个档位名
@@ -10257,7 +10311,7 @@ def check_tier_vocabulary_contract(root: Path, files: dict[str, str], rep: Repor
     正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
     rep.check(
         "档位的词汇只有一处" in 正文,
-        "规范: kernel.md §2.12.6 写了「档位的词汇只有一处」",
+        "规范: docs/kernel.md §2.12.6 写了「档位的词汇只有一处」",
         "档位词汇是跨仓口径，得写进领域 SSOT",
     )
     for 出处 in (
@@ -10378,7 +10432,7 @@ def check_tier_vocabulary_contract(root: Path, files: dict[str, str], rep: Repor
 def check_skeleton_shape_vocabulary_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """骨架的形状只有一处：读 aiv 声明的角色与画面种类，平台不自己抄一份。
 
-    依据 `kernel.md` §2.12.6（跨仓契约）里的「骨架的形状只有一处」。
+    依据 `docs/kernel.md` §2.12.6（跨仓契约）里的「骨架的形状只有一处」。
 
     **为什么要有这一组**：母稿骨架里的角色（`role`）与画面种类
     （`visual.kind`）是**共享的词汇**——写骨架的人（平台的模型）与
@@ -10411,7 +10465,7 @@ def check_skeleton_shape_vocabulary_contract(root: Path, files: dict[str, str], 
     正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
     rep.check(
         "骨架的形状只有一处" in 正文,
-        "规范: kernel.md §2.12.6 写了「骨架的形状只有一处」",
+        "规范: docs/kernel.md §2.12.6 写了「骨架的形状只有一处」",
         "骨架的词汇是跨仓口径，得写进领域 SSOT",
     )
     for 出处 in (
@@ -10570,7 +10624,7 @@ def check_skeleton_shape_vocabulary_contract(root: Path, files: dict[str, str], 
 def check_subtitle_width_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """字幕的宽度上限只有一处：读 aiv 声明的那个数，平台不自己写死。
 
-    依据 `kernel.md` §2.12.6（跨仓契约）里的「字幕的宽度上限只有一处」。
+    依据 `docs/kernel.md` §2.12.6（跨仓契约）里的「字幕的宽度上限只有一处」。
 
     **为什么要有这一组**：母稿骨架的字幕**单行**能有多宽，
     是渲染那侧（aiv）的排版规矩——aiv 的 `pyv/timeline.py` 校验、
@@ -10596,7 +10650,7 @@ def check_subtitle_width_contract(root: Path, files: dict[str, str], rep: Report
     正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
     rep.check(
         "字幕的宽度上限只有一处" in 正文,
-        "规范: kernel.md §2.12.6 写了「字幕的宽度上限只有一处」",
+        "规范: docs/kernel.md §2.12.6 写了「字幕的宽度上限只有一处」",
         "字幕行宽上限是跨仓口径，得写进领域 SSOT",
     )
     for 出处 in (
@@ -10720,7 +10774,7 @@ def check_subtitle_width_contract(root: Path, files: dict[str, str], rep: Report
 def check_terminology_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """术语的词表只有一处：读 aid 声明的术语词表，平台不自己写死。
 
-    依据 `kernel.md` §2.12.6（跨仓契约）里的「术语的词表只有一处」。
+    依据 `docs/kernel.md` §2.12.6（跨仓契约）里的「术语的词表只有一处」。
 
     **为什么要有这一组**：标题、分类名与正文里的用词，是 aid 的
     **作者的术语纪律**（「要么用有公认定义的术语，要么用通用描述，不造词」），
@@ -10748,7 +10802,7 @@ def check_terminology_contract(root: Path, files: dict[str, str], rep: Report) -
     正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
     rep.check(
         "术语的词表只有一处" in 正文,
-        "规范: kernel.md §2.12.6 写了「术语的词表只有一处」",
+        "规范: docs/kernel.md §2.12.6 写了「术语的词表只有一处」",
         "用词的口径是跨仓口径，得写进领域 SSOT",
     )
     for 出处 in ("rules/terminology.json", "terminology.rs", "读词表"):
@@ -10905,7 +10959,7 @@ def check_terminology_contract(root: Path, files: dict[str, str], rep: Report) -
 def check_repo_position_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """本仓在链上的位置只有一处：位置、地址、提交号说的是同一件事。
 
-    依据 `kernel.md` §2.12（本仓在链上的位置）与 §2.12.3（版本钉住）。
+    依据 `docs/kernel.md` §2.12（本仓在链上的位置）与 §2.12.3（版本钉住）。
 
     **为什么要有这一组**：本仓与三个引擎仓的关系，有两半。
     一半是**位置**（本仓在母稿层，三个引擎仓在下游，缝只有文件与 CLI），
@@ -11034,6 +11088,138 @@ def check_repo_position_contract(root: Path, files: dict[str, str], rep: Report)
             "手册说「引擎不在安装包里，要另外装」却不说到哪儿拿——"
             "用户装不了，只会以为自己没找对地方",
         )
+
+
+def check_repo_root_layout_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """根目录只留入口文档：其余文档归到 `docs/` 下。
+
+    依据 `AGENTS.md` §2（权威文档：读错顺序会白干）与 `README.md` 的文档优先级表。
+
+    **为什么要有这一组**：根目录是别人打开仓库第一眼看到的地方。
+    规范、架构稿、裁定记录混在根目录里，读的人得自己分辨哪份是 SSOT、
+    哪份是历史稿——分错了就照着过期的那份干活。
+    **根目录只留三个入口**：`README.md`（这是什么）、`AGENTS.md` 与
+    `CLAUDE.md`（怎么干活）；其余文档一律在 `docs/` 下。
+
+    **为什么旧稿要删而不是留**：留着就得靠横幅提醒别人别看它，
+    而横幅是软的——有人不看。删了就没有这个坑。
+
+    盯五件事：
+    - **根目录的文档只有那三个**：多一份就有人不知道该读哪份。
+    - **根目录没有散落的图片**：视觉稿跟着 `docs/ui.md` 走。
+    - **SSOT 在 `docs/` 下**：两份领域规范与那份产品约束都在。
+    - **守卫自己的清单指向真文件**：常量写错路径，守卫就在读空气。
+    - **入口文档指向新位置**：`README.md` 与 `AGENTS.md` 的文档表
+      说的是新路径，不是搬走前的旧路径。
+    """
+    print("\n[108] 根目录只留入口文档")
+
+    # —— 根目录的文档只有那三个 ——
+    入口文档 = {"README.md", "AGENTS.md", "CLAUDE.md"}
+    根文档 = sorted(p.name for p in root.glob("*.md"))
+    rep.check(
+        set(根文档) == 入口文档,
+        "根目录: 只留 README.md、AGENTS.md、CLAUDE.md 三个入口",
+        f"根目录现在有：{根文档}",
+    )
+    for 多余 in set(根文档) - 入口文档:
+        rep.check(
+            False,
+            f"根目录: 没有 {多余}",
+            "文档归到 docs/ 下——根目录只留入口，"
+            "否则读的人得自己分辨哪份是 SSOT、哪份是旧稿",
+        )
+
+    # —— 根目录没有散落的图片 ——
+    根图片 = sorted(p.name for p in root.glob("*.png")) + sorted(
+        p.name for p in root.glob("*.jpg")
+    )
+    rep.check(
+        not 根图片,
+        "根目录: 没有散落的图片",
+        f"根目录现在有：{根图片}——视觉稿跟着 docs/ui.md 走",
+    )
+
+    # —— SSOT 在 docs/ 下 ——
+    for 相对, 为什么 in (
+        (KERNEL, "领域 SSOT"),
+        (UI, "界面 SSOT"),
+        (SINGLE, "产品约束"),
+        (ALIGN, "跨文档裁定记录"),
+    ):
+        rep.check(
+            (root / 相对).exists(),
+            f"docs/ 下有 {相对}（{为什么}）",
+            "搬家之后文件得在新地方——旧的路径读不到",
+        )
+    for 旧 in ("kernel.md", "ui.md", "v-people-architecture-v1.0.md", "image.png"):
+        rep.check(
+            not (root / 旧).exists(),
+            f"根目录: 没有 {旧}",
+            "旧稿要么搬到 docs/ 下，要么删掉——"
+            "留在根目录就有人照着过期的那份干活",
+        )
+
+    # —— 守卫自己的清单指向真文件 ——
+    for 名, 相对 in (("KERNEL", KERNEL), ("UI", UI), ("SINGLE", SINGLE), ("ALIGN", ALIGN)):
+        rep.check(
+            相对.startswith("docs/"),
+            f"守卫: {名} 指向 docs/ 下的路径",
+            f"{名} 现在指向 {相对}——搬家之后路径要跟着改",
+        )
+        rep.check(
+            (root / 相对).exists(),
+            f"守卫: {名} 指的那个文件真的在",
+            f"{名} 指向 {相对}，但那个文件不在——守卫在读空气",
+        )
+
+    # —— 入口文档指向新位置 ——
+    readme = files.get(README, "")
+    agents = (root / "AGENTS.md")
+    agents_text = agents.read_text(encoding="utf-8") if agents.exists() else ""
+    for 名, 文本 in ((README, readme), ("AGENTS.md", agents_text)):
+        for 相对 in (KERNEL, UI, SINGLE):
+            rep.check(
+                相对 in 文本,
+                f"文档: {名} 的文档表指向 {相对}",
+                "入口文档说的是搬走前的旧路径——"
+                "按它找文件的人会扑空",
+            )
+
+    # —— 搬家之后，文档里的相对链接还得指得到 ——
+    #
+    # **为什么盯这一条**：搬家改的是**相对路径**。文档从根目录挪到
+    # `docs/` 下，同一个 `](kernel.md)` 指向的东西就变了——
+    # 链接不会自己跟着挪，点过去是 404。
+    #
+    # **为什么按所在目录解析**：链接目标是相对于**写它的那份文件**的，
+    # 不是相对于仓库根。判据若按根算，`docs/kernel.md` 里的
+    # `](design-alignment-v1.0.md)` 会被算成 `docs/docs/…`，
+    # 一条好链接被判成断的。
+    链接式 = re.compile(r"\]\(([^)]*)\)")
+    断链 = []
+    for p in sorted(root.glob("*.md")) + sorted(root.glob("docs/**/*.md")):
+        try:
+            文本 = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        所在 = p.parent.relative_to(root).as_posix()
+        for m in 链接式.finditer(文本):
+            目标 = m.group(1)
+            if not 目标 or 目标.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            路径 = 目标.split("#")[0]
+            if not 路径:
+                continue
+            解析 = posixpath.normpath(posixpath.join(所在, 路径))
+            if not (root / 解析).exists():
+                断链.append(f"{p.relative_to(root).as_posix()}: {目标}")
+    rep.check(
+        not 断链,
+        "文档: 相对链接都指得到",
+        f"{断链[:5]}——搬家改了相对路径，链接不会自己跟着挪，"
+        "点过去是 404",
+    )
 
 
 if __name__ == "__main__":

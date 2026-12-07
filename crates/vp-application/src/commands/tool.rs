@@ -14,7 +14,7 @@ use crate::services::tool::{ToolService, ToolServiceError, 注册用户工具入
 ///
 /// **带版本号列表**：工具是数据，版本也是数据。界面上要能一眼看见
 /// 「这个工具现在有哪几版」——版本藏起来，「停用是真的停用」这种承诺
-/// 就没有着落（`kernel.md` §6.1）。
+/// 就没有着落（`docs/kernel.md` §6.1）。
 #[derive(Debug, Clone, Serialize)]
 pub struct ToolDto {
     /// 工具标识。工作流里引用的就是它。
@@ -53,7 +53,7 @@ pub struct UserToolDto {
     /// 密钥**引用**。空 = 不带凭据。
     ///
     /// **这里永远是引用**：密钥本身不进界面、不进数据库
-    /// （`kernel.md` §5.4）。
+    /// （`docs/kernel.md` §5.4）。
     pub secret_ref: Option<String>,
     /// 是不是只读的方法。
     ///

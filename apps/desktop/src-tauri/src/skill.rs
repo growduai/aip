@@ -1,6 +1,6 @@
 //! 技能命令：Tauri 适配层。
 //!
-//! 业务规则在 `vp_application::commands::skill`（`kernel.md` §9）。
+//! 业务规则在 `vp_application::commands::skill`（`docs/kernel.md` §9）。
 //! 这一层只做三件事：取状态、装配依赖、转发。
 //!
 //! 每个命令分两层：带 `#[tauri::command]` 的薄壳只负责取状态，

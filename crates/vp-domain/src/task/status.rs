@@ -1,6 +1,6 @@
 //! 任务生命周期状态机。
 //!
-//! 依据 `kernel.md` §2.6.1：状态是跨层共享契约，数据库枚举、Worker 逻辑、
+//! 依据 `docs/kernel.md` §2.6.1：状态是跨层共享契约，数据库枚举、Worker 逻辑、
 //! 前端状态标签、事件名必须一一对应。
 
 use chrono::{DateTime, Utc};
@@ -83,7 +83,7 @@ impl TaskStatus {
 
     /// 是否需要在启动时扫描恢复。
     ///
-    /// 依据 `kernel.md` §2.6.3：应用异常退出后要能识别尚未执行、
+    /// 依据 `docs/kernel.md` §2.6.3：应用异常退出后要能识别尚未执行、
     /// 正在执行但未完成、以及失败等待重试的任务。已结束的任务不参与恢复。
     pub fn is_recoverable(&self) -> bool {
         matches!(
@@ -101,7 +101,7 @@ impl TaskStatus {
 
     /// 允许的后继状态。
     ///
-    /// 依据 `kernel.md` §2.6.1 的状态图。
+    /// 依据 `docs/kernel.md` §2.6.1 的状态图。
     pub fn allowed_transitions(&self) -> &'static [TaskStatus] {
         use TaskStatus::*;
         match self {
@@ -174,7 +174,7 @@ pub struct Task {
     pub finished_at: Option<DateTime<Utc>>,
     /// 用户选好的执行上下文选项。
     ///
-    /// 依据 `ui.md` §4.6.3：用户必须能看见并调整执行上下文。
+    /// 依据 `docs/ui.md` §4.6.3：用户必须能看见并调整执行上下文。
     /// 选项跟着任务走，隔一会儿才跑或者重试时用的还是同一份选择。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_options: Option<crate::task::options::TaskExecutionOptions>,

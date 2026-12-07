@@ -1,6 +1,6 @@
 //! 创作命令：Tauri 适配层。
 //!
-//! 业务规则在 `vp_application::commands::studio`（`kernel.md` §9）。
+//! 业务规则在 `vp_application::commands::studio`（`docs/kernel.md` §9）。
 //! 这一层只做三件事：取状态、装配依赖、转发。
 //!
 //! 每个命令分两层：带 `#[tauri::command]` 的薄壳只负责取状态，
@@ -83,7 +83,7 @@ pub fn save_voice_asset(
 ///
 /// **存的是新一版**：版本号 +1、校验和重算，旧版本留在清单里。
 /// 音调、语速超范围的存不进去，报错原样透出去
-/// （`kernel.md` §2.11）。
+/// （`docs/kernel.md` §2.11）。
 pub fn save_voice_asset_of(
     state: &AppState,
     voice_id: String,
@@ -212,7 +212,7 @@ pub fn export_artifact(state: State<'_, AppState>, artifact_id: String) -> Resul
 /// 导出一个产物。
 ///
 /// 导出是**拷贝**：原件还在资产目录里，导出件另存一份。
-/// 产物是数字人的劳动成果，不能因为导出一次就少了一份（`kernel.md` §7.4）。
+/// 产物是数字人的劳动成果，不能因为导出一次就少了一份（`docs/kernel.md` §7.4）。
 pub fn export_artifact_of(state: &AppState, artifact_id: String) -> Result<String, String> {
     let 产物仓储 = state
         .artifacts

@@ -1,6 +1,6 @@
 //! 多模态表达服务。
 //!
-//! 依据 `kernel.md` §13.6：一次表达要能产出多种模态，
+//! 依据 `docs/kernel.md` §13.6：一次表达要能产出多种模态，
 //! 它们**共享同一人格版本与同一份内容中间层**（Content IR）。
 //! 共享不是嘴上说说：所有产物都记着同一个 `content_ir_id`，
 //! 而那份 IR 落在磁盘上，谁都能翻出来看。
@@ -68,7 +68,7 @@ pub enum MultimodalError {
 /// 多模态表达用的任务类型。
 ///
 /// 多模态表达也是一个任务：它有执行上下文，产物挂在它下面
-/// （`kernel.md` §7.3、§5.2）。
+/// （`docs/kernel.md` §7.3、§5.2）。
 pub const 多模态任务类型: &str = "multimodal";
 
 /// 一次多模态表达的要求。
@@ -125,7 +125,7 @@ impl<'a> MultimodalService<'a> {
     /// 它们各有各的出处，不会因为后一个失败就白做。
     ///
     /// **多模态表达也是一个任务**：它有自己的执行上下文快照，
-    /// 快照里记着这次用的内容中间层（`kernel.md` §7.3 的 `content_ir_id`
+    /// 快照里记着这次用的内容中间层（`docs/kernel.md` §7.3 的 `content_ir_id`
     /// 从「预留」变成真在用），产物挂在任务下面。
     pub fn express(
         &self,
@@ -158,7 +158,7 @@ impl<'a> MultimodalService<'a> {
         runtime.save_content_ir(&ir)?;
 
         // 执行上下文冻结：这次用的是哪一版人格、哪份知识快照、
-        // 哪一份内容中间层，都记下来（`kernel.md` §7.3）。
+        // 哪一份内容中间层，都记下来（`docs/kernel.md` §7.3）。
         self.存快照(&task, &ir, &人格.persona_release_id, &知识快照, request.modalities[0])?;
 
         let mut 产物 = Vec::new();
@@ -197,7 +197,7 @@ impl<'a> MultimodalService<'a> {
                 Err(错误) => {
                     // 有一个模态出不来，这次表达就不算做完：
                     // 任务记失败。已经产出的那些照样留着，
-                    // 它们各有各的出处（`kernel.md` §5.2）。
+                    // 它们各有各的出处（`docs/kernel.md` §5.2）。
                     task.record_error(错误.to_string());
                     self.标失败(&任务运行时, &mut task, &错误.to_string());
                     return Err(MultimodalError::Expression(错误));
@@ -208,7 +208,7 @@ impl<'a> MultimodalService<'a> {
             溯源.push(结局.provenance);
         }
 
-        // 跑完了：过一遍复核就算完（`kernel.md` §2.6.1 的 reviewing）。
+        // 跑完了：过一遍复核就算完（`docs/kernel.md` §2.6.1 的 reviewing）。
         任务运行时.提交复核(&mut task)?;
         任务运行时.复核通过(&mut task)?;
         self.发任务事件(事件名::任务已完成, &task);
@@ -244,7 +244,7 @@ impl<'a> MultimodalService<'a> {
 
     /// 把任务推到运行中。
     ///
-    /// 走的是状态机允许的路（`kernel.md` §2.6.1）：
+    /// 走的是状态机允许的路（`docs/kernel.md` §2.6.1）：
     /// 新建的任务要过一遍校验才能排队。
     fn 推到运行中(&self, 运行时: &TaskRuntime<'_>, task: &mut Task) -> Result<(), MultimodalError> {
         match task.status {
@@ -278,7 +278,7 @@ impl<'a> MultimodalService<'a> {
     /// 冻结这次表达的执行上下文。
     ///
     /// 快照里记着内容中间层：这次产出说的是哪一份语义，
-    /// 事后翻出来才说得清（`kernel.md` §7.3、§2.10）。
+    /// 事后翻出来才说得清（`docs/kernel.md` §7.3、§2.10）。
     fn 存快照(
         &self,
         task: &Task,
@@ -416,7 +416,7 @@ fn 适配器(模态: &Modality) -> Result<Box<dyn ModalityAdapter>, MultimodalEr
 /// 这一模态用哪个模型。
 ///
 /// 模型标识要来自供应方：调用方随口填一个，
-/// 产物溯源里的「用了哪个模型」就是假的（`kernel.md` §2.3.3）。
+/// 产物溯源里的「用了哪个模型」就是假的（`docs/kernel.md` §2.3.3）。
 fn 模型标识(provider: &dyn vp_provider::ModelAdapter, 模态: Modality) -> String {
     let 模型列表 = provider.models();
     模型列表
@@ -430,7 +430,7 @@ fn 模型标识(provider: &dyn vp_provider::ModelAdapter, 模态: Modality) -> S
 /// 挑出这一模态用的模型与它的版本。
 ///
 /// 记进执行上下文快照：这次产出是哪个模型做的，得答得上来
-/// （`kernel.md` §2.3.3）。
+/// （`docs/kernel.md` §2.3.3）。
 fn 模型标识与版本(provider: &dyn vp_provider::ModelAdapter, 模态: Modality) -> (String, Option<String>) {
     let 模型列表 = provider.models();
     let 模型 = 模型列表

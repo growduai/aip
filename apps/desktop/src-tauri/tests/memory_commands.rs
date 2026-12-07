@@ -223,7 +223,7 @@ fn 从会话提取记忆候选() {
 
     assert_eq!(候选.len(), 1);
     assert_eq!(候选[0].rule, "偏好陈述");
-    // 自动提取只落候选，不自动写进长期记忆（kernel.md §2.2.5）。
+    // 自动提取只落候选，不自动写进长期记忆（docs/kernel.md §2.2.5）。
     assert_eq!(候选[0].item.status, MemoryStatus::Candidate);
     assert_eq!(候选[0].item.confirmed_by, None);
 

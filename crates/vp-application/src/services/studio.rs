@@ -1,6 +1,6 @@
 //! 创作编排服务。
 //!
-//! 依据 `kernel.md` §5.2 与 `ui.md` §4.6：创作工坊把数字人的人格与知识
+//! 依据 `docs/kernel.md` §5.2 与 `docs/ui.md` §4.6：创作工坊把数字人的人格与知识
 //! 投影到具体表达形式，产物统一进 Artifacts，「我的作品」展示最近产物。
 
 use vp_agent_runtime::ExecutionRequest;
@@ -94,7 +94,7 @@ impl<'a> StudioService<'a> {
     /// 挂上审计仓储。
     ///
     /// 挂上之后，执行通道的每次调用（成了败了）都留一条 `audit_events`
-    /// （`kernel.md` §2.9.1）。
+    /// （`docs/kernel.md` §2.9.1）。
     pub fn with_audit(mut self, audits: &'a dyn AuditRepository) -> Self {
         self.audits = Some(audits);
         self
@@ -129,7 +129,7 @@ impl<'a> StudioService<'a> {
 
     /// 建一个创作任务。任务先落库，界面上立刻能看到它。
     ///
-    /// `options` 是用户选好的执行上下文（`ui.md` §4.6.3）：
+    /// `options` 是用户选好的执行上下文（`docs/ui.md` §4.6.3）：
     /// 人格版本、知识范围、记忆范围、模型档案。
     /// 选项跟着任务走，隔一会儿才跑或者重试时用的还是同一份选择。
     pub fn create_task(
@@ -152,7 +152,7 @@ impl<'a> StudioService<'a> {
         task.execution_options = options;
         self.env.tasks.save_task(&task)?;
         // 任务建好了就说一声：界面上立刻能看到它，
-        // 不用等跑完才出现（`kernel.md` §9.2）。
+        // 不用等跑完才出现（`docs/kernel.md` §9.2）。
         if let Some(events) = self.env.events {
             events.发布(&任务事件(
                 事件名::任务已创建,
@@ -183,7 +183,7 @@ impl<'a> StudioService<'a> {
         // 工具按注册表来：停用的工具不注册——「停用」得是真的停用。
         let mut runtime = vp_agent_runtime::AgentRuntime::new(self.env.persona, self.env.tasks, &planner);
         // 事件发布口挂上：创作任务是长活，界面得看得见它走到哪儿了
-        // （`kernel.md` §9.2）。
+        // （`docs/kernel.md` §9.2）。
         if let Some(events) = self.env.events {
             runtime = runtime.with_events(events);
         }
@@ -203,7 +203,7 @@ impl<'a> StudioService<'a> {
             )));
         }
         // **用户自己加的工具也注册进来**：它们是执行通道，
-        // 一样过五道闸（`kernel.md` §2.9.1）。
+        // 一样过五道闸（`docs/kernel.md` §2.9.1）。
         for 工具 in self.env.用户工具() {
             runtime = runtime.with_tool(Box::new(用户工具执行器(
                 vp_executor_runtime::user::用户工具通道::new(&工具),
@@ -251,7 +251,7 @@ impl<'a> StudioService<'a> {
             .env
             .freeze_knowledge_snapshot(&task.person_id, &new_id("ks"))?;
 
-        // 用户选好的执行上下文（`ui.md` §4.6.3）：跟着任务走，重试时还是同一份。
+        // 用户选好的执行上下文（`docs/ui.md` §4.6.3）：跟着任务走，重试时还是同一份。
         let 选项 = task.execution_options.clone();
 
         // 检索记忆：按创作要求找相关的长期记忆，范围由用户选的记忆类型定。

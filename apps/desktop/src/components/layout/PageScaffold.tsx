@@ -5,7 +5,7 @@ import { PAGE_LAYOUTS } from '../../app/pageLayouts';
  * 页面骨架。
  *
  * 标题取自导航定义，说明与区域取自页面布局定义，
- * 保证八个页面的结构一致，且与 `ui.md` §2.2、§2.3 同源。
+ * 保证八个页面的结构一致，且与 `docs/ui.md` §2.2、§2.3 同源。
  */
 export function PageScaffold({ pageId }: { pageId: PageId }) {
   const nav = NAVIGATION.find((item) => item.pageId === pageId);

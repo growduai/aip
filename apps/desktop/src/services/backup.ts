@@ -5,7 +5,7 @@ import contract from '../../contract/backup.json';
 /**
  * 一份备份的说明。
  *
- * 依据 `v-people-single-machine-architecture-v1.2.md` §12 的 P6：
+ * 依据 `docs/v-people-single-machine-architecture-v1.2.md` §12 的 P6：
  * 可以完整备份并恢复到另一台机器。
  */
 export interface BackupInfo {

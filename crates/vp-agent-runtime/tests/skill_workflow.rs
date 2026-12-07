@@ -3,7 +3,7 @@
 //! 技能的工作流写着两件事：这个技能服务哪些任务类型，
 //! 以及每个任务类型下按什么顺序调哪些工具。
 //! 执行上下文固定的是技能**版本**，所以工作流跟着版本走
-//! （`kernel.md` §13.4）。
+//! （`docs/kernel.md` §13.4）。
 
 use vp_agent_runtime::plan::{SkillWorkflow, TaskPlan};
 

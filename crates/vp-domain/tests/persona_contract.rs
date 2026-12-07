@@ -90,7 +90,7 @@ fn 校验拒绝不支持的schema版本() {
 
 #[test]
 fn 每个字段的变更等级与裁定表一致() {
-    // kernel.md §2.1.2 的 canonical 变更等级表。
+    // docs/kernel.md §2.1.2 的 canonical 变更等级表。
     let expected: &[(ChangeLevel, &[ContractField])] = &[
         (
             ChangeLevel::L0Identity,
@@ -152,7 +152,7 @@ fn 每个字段的变更等级与裁定表一致() {
             assert_eq!(
                 field.change_level(),
                 *level,
-                "{field:?} 的变更等级与 kernel.md §2.1.2 不一致"
+                "{field:?} 的变更等级与 docs/kernel.md §2.1.2 不一致"
             );
             covered.push(*field);
         }
@@ -169,7 +169,7 @@ fn 每个字段的变更等级与裁定表一致() {
 
 #[test]
 fn 受众属于身份层() {
-    // ui.md §4.3.3：受众是身份字段，属于 L0 恒定层。
+    // docs/ui.md §4.3.3：受众是身份字段，属于 L0 恒定层。
     assert_eq!(
         ContractField::IdentityAudience.change_level(),
         ChangeLevel::L0Identity
@@ -248,7 +248,7 @@ fn 按等级可以筛出受该等级管辖的字段() {
 
 #[test]
 fn 变更等级可以回答是否允许自动发布() {
-    // kernel.md §2.1.2：L0、L1 禁止自动发布；L4 不走提案。
+    // docs/kernel.md §2.1.2：L0、L1 禁止自动发布；L4 不走提案。
     assert!(!ChangeLevel::L0Identity.allows_auto_publish());
     assert!(!ChangeLevel::L1Stance.allows_auto_publish());
     assert!(ChangeLevel::L2Character.allows_auto_publish());

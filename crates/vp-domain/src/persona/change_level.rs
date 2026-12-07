@@ -1,6 +1,6 @@
 //! 人格变更等级与可治理字段。
 //!
-//! 依据 `kernel.md` §2.1.2：人格的不同属性不能使用相同的修改策略，
+//! 依据 `docs/kernel.md` §2.1.2：人格的不同属性不能使用相同的修改策略，
 //! 变更等级轴为 L0–L4 五级，越靠上越慢变更。
 
 use serde::{Deserialize, Serialize};
@@ -44,7 +44,7 @@ impl ChangeLevel {
         }
     }
 
-    /// 等级的中文名（`ui.md` §4.3.3）。
+    /// 等级的中文名（`docs/ui.md` §4.3.3）。
     pub fn name(&self) -> &'static str {
         match self {
             ChangeLevel::L0Identity => "身份层",
@@ -66,7 +66,7 @@ impl ChangeLevel {
 
     /// 某个字段路径属于哪一级。
     ///
-    /// 路径写法与 `kernel.md` §2.1.2 的表一致：`identity.display_name`、
+    /// 路径写法与 `docs/kernel.md` §2.1.2 的表一致：`identity.display_name`、
     /// `stance.values`、`tone.style`、`taste.aesthetic`。
     /// 认不出来的路径返回 `None`：等级判不出来，就不该放行任何变更。
     pub fn of_target(target: &str) -> Option<ChangeLevel> {
@@ -90,7 +90,7 @@ impl ChangeLevel {
 
     /// 该等级是否必须人工审批。
     ///
-    /// 身份层与立场层必须人工批准（`kernel.md` §2.1.2）。
+    /// 身份层与立场层必须人工批准（`docs/kernel.md` §2.1.2）。
     pub fn requires_human_approval(&self) -> bool {
         matches!(self, ChangeLevel::L0Identity | ChangeLevel::L1Stance)
     }
@@ -182,7 +182,7 @@ pub enum ContractField {
 impl ContractField {
     /// 按字段路径找到对应的可治理字段。
     ///
-    /// 路径写法与 `kernel.md` §2.1.2 的表一致：`identity.display_name`、
+    /// 路径写法与 `docs/kernel.md` §2.1.2 的表一致：`identity.display_name`、
     /// `stance.values`、`tone.style`、`taste.aesthetic`。
     /// 认不出来的路径返回 `None`：等级判不出来，就不该放行任何变更。
     ///
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn 等级中文名与界面一致() {
-        // ui.md §4.3.3 的措辞。
+        // docs/ui.md §4.3.3 的措辞。
         assert_eq!(ChangeLevel::L0Identity.name(), "身份层");
         assert_eq!(ChangeLevel::L1Stance.name(), "立场层");
         assert_eq!(ChangeLevel::L2Character.name(), "性格层");
@@ -337,7 +337,7 @@ mod tests {
 
     #[test]
     fn 身份与立场禁止自动发布() {
-        // kernel.md §2.1.2：L0 与 L1 的自动发布一律禁止。
+        // docs/kernel.md §2.1.2：L0 与 L1 的自动发布一律禁止。
         assert!(!ChangeLevel::L0Identity.allows_auto_publish());
         assert!(!ChangeLevel::L1Stance.allows_auto_publish());
         assert!(ChangeLevel::L2Character.allows_auto_publish());

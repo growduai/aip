@@ -1,10 +1,10 @@
 //! 记忆编排服务。
 //!
 //! 应用层通过仓储接口协调记忆的候选、确认与治理动作，
-//! 并**不直接依赖具体存储实现**（`kernel.md` §8.1 约束 3）。
+//! 并**不直接依赖具体存储实现**（`docs/kernel.md` §8.1 约束 3）。
 //!
 //! 候选与确认是两条分开的路：自动提取只产出待确认候选，
-//! 写入长期记忆必须由人工确认（`kernel.md` §2.2.5）。
+//! 写入长期记忆必须由人工确认（`docs/kernel.md` §2.2.5）。
 
 use vp_domain::conversation::Message;
 use vp_domain::memory::{MemoryEvent, MemoryFilter, MemoryItem, MemoryKind, MemorySource};
@@ -133,7 +133,7 @@ impl<'a> MemoryService<'a> {
 
     /// 从一段会话里提取记忆候选。
     ///
-    /// 依据 `kernel.md` §2.2.5：自动提取只产出待确认候选，
+    /// 依据 `docs/kernel.md` §2.2.5：自动提取只产出待确认候选，
     /// 进长期记忆仍然要人工确认。
     pub fn 从消息提取(
         &self,

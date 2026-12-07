@@ -68,7 +68,7 @@ pub struct 身份标识 {
 
 /// 声音契约：音色与念法。
 ///
-/// **每一项的来源**（`kernel.md` §2.11）：
+/// **每一项的来源**（`docs/kernel.md` §2.11）：
 /// - `voice_id` / `pitch` / `speed` / `emotion`：**声音资产**
 ///   （`expression_asset::VoiceParams`）——以前这四项根本没有来源；
 /// - `voice_name`：声音资产的音色描述；

@@ -63,7 +63,7 @@ pub struct 骨架形状 {
 
 /// aiv 的骨架形状规则文件：`<aiv仓>/rules/skeleton-shape.json`。
 ///
-/// **入口路径是缝的一部分**（`kernel.md` §2.12.6）：引擎挪了入口，
+/// **入口路径是缝的一部分**（`docs/kernel.md` §2.12.6）：引擎挪了入口，
 /// 平台这边什么都不会红——所以收在这里。
 pub fn 规则文件(aiv仓: &Path) -> PathBuf {
     aiv仓.join("rules").join("skeleton-shape.json")

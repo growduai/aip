@@ -5,7 +5,7 @@
 //! 怎么说话、怎么好看」——音色、语速、主色、构图。
 //!
 //! 资产是**可版本化**的：同一套身份可以有多个版本，产物要记着
-//! 自己用的是哪一版（`kernel.md` §13.6 验收：可追溯声音/视觉资产版本）。
+//! 自己用的是哪一版（`docs/kernel.md` §13.6 验收：可追溯声音/视觉资产版本）。
 //!
 //! 资产还带着**授权信息**（所有者、授权证明、使用期限、可用模态、
 //! 禁止范围）。这不是摆设：授权过期、超出可用模态、命中禁止范围，
@@ -21,7 +21,7 @@ use crate::artifact::Modality;
 ///
 /// 叫「身份资产类型」而不是「资产类型」：人格那边已经有一个
 /// `AssetKind`（Identity / Tone / Stance / Taste），两个同名枚举
-/// 在同一层里迟早撞车（`kernel.md` §13.6）。
+/// 在同一层里迟早撞车（`docs/kernel.md` §13.6）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IdentityAssetKind {
@@ -154,7 +154,7 @@ impl AssetLicense {
 /// **这是 MiniMax 的口径**（`t2a_v2` 的 `voice_setting.pitch`），
 /// 不是平台自定的审美标准。写进领域层是为了让**界面、导出器与适配器
 /// 拿同一把尺子**——三处各写一个数，早晚会对不上
-/// （`kernel.md` §2.11）。
+/// （`docs/kernel.md` §2.11）。
 pub const 音调下限: f64 = -12.0;
 
 /// 音调的上限：`12`。
@@ -169,7 +169,7 @@ pub const 语速上限: f64 = 2.0;
 /// 声音参数。
 ///
 /// **语音参数只有一个来源**：音色标识、音调、语速、情绪都在这里，
-/// 导出成契约时原样进 `voice`（`kernel.md` §2.11）。
+/// 导出成契约时原样进 `voice`（`docs/kernel.md` §2.11）。
 /// 以前这四项**根本没有来源**——契约里那几个字段是空的，
 /// 成片那一步就卡住。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -382,7 +382,7 @@ impl IdentityAsset {
 /// 参数的校验和：sha256 十六进制。
 ///
 /// 摘要算法放在 `vp_common` 里：写入侧和读取侧必须用同一份实现，
-/// 各写一遍早晚会对不上（`kernel.md` §2.3.3）。
+/// 各写一遍早晚会对不上（`docs/kernel.md` §2.3.3）。
 fn 校验和(params: &AssetParams) -> String {
     let 文本 = serde_json::to_string(params).unwrap_or_default();
     vp_common::文本摘要(&文本)

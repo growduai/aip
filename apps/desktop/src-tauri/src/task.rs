@@ -1,6 +1,6 @@
 //! 任务命令：Tauri 适配层。
 //!
-//! 业务规则在 `vp_application::commands::task`（`kernel.md` §9）。
+//! 业务规则在 `vp_application::commands::task`（`docs/kernel.md` §9）。
 //! 这一层只做三件事：取状态、装配依赖、转发。
 //!
 //! 每个命令分两层：带 `#[tauri::command]` 的薄壳只负责取状态，
@@ -40,7 +40,7 @@ pub fn list_tasks_of(
 
 /// 按技能查：这个技能跑过哪些任务。
 ///
-/// 依据 `kernel.md` §7.6：技能出现在任务的执行上下文里就算跑过。
+/// 依据 `docs/kernel.md` §7.6：技能出现在任务的执行上下文里就算跑过。
 #[tauri::command]
 pub fn list_tasks_by_skill(
     state: State<'_, AppState>,
@@ -61,7 +61,7 @@ pub fn list_tasks_by_skill_of(
 
 /// 按工具查：这个工具出现在哪些任务里。
 ///
-/// 依据 `kernel.md` §7.6：执行上下文登记过，或者某一步真的调过它。
+/// 依据 `docs/kernel.md` §7.6：执行上下文登记过，或者某一步真的调过它。
 #[tauri::command]
 pub fn list_tasks_by_tool(
     state: State<'_, AppState>,
@@ -152,7 +152,7 @@ pub fn retry_task_of(state: &AppState, task_id: String) -> Result<Task, String> 
 
 /// 删除任务记录。
 ///
-/// 产物与消息只是解绑，不会被删掉（`ui.md` §4.6.4）。
+/// 产物与消息只是解绑，不会被删掉（`docs/ui.md` §4.6.4）。
 #[tauri::command]
 pub fn delete_task(state: State<'_, AppState>, task_id: String) -> Result<(), String> {
     delete_task_of(&state, task_id)
@@ -180,7 +180,7 @@ pub fn recover_tasks_of(state: &AppState) -> Result<Vec<RecoveryPlan>, String> {
 
 /// 恢复一个任务：按步骤幂等性决定怎么恢复，然后接着跑。
 ///
-/// 依据 `kernel.md` §2.6.3：应用异常退出后要能识别没做完的任务；
+/// 依据 `docs/kernel.md` §2.6.3：应用异常退出后要能识别没做完的任务；
 /// 恢复时按任务步骤的幂等性决定是继续、重试还是要求人工处理，
 /// 不能盲目重复执行所有步骤。
 #[tauri::command]

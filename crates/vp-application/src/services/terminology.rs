@@ -98,7 +98,7 @@ pub struct 词表 {
 
 /// aid 的术语词表规则文件：`<aid仓>/rules/terminology.json`。
 ///
-/// **入口路径是缝的一部分**（`kernel.md` §2.12.6）：引擎挪了入口，
+/// **入口路径是缝的一部分**（`docs/kernel.md` §2.12.6）：引擎挪了入口，
 /// 平台这边什么都不会红——所以收在这里。
 pub fn 词表文件(aid仓: &Path) -> PathBuf {
     aid仓.join("rules").join("terminology.json")

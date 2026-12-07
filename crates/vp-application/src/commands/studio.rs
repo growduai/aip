@@ -1,6 +1,6 @@
 //! 创作命令：把前端意图翻译成编排层调用。
 //!
-//! 依据 `ui.md` §4.6：创作工坊把数字人的人格与知识投影到具体表达形式，
+//! 依据 `docs/ui.md` §4.6：创作工坊把数字人的人格与知识投影到具体表达形式，
 //! 产物统一进 Artifacts，「我的作品」展示最近产物。
 //!
 //! 业务规则在 `vp_application::services::studio` 与 `services::multimodal`；
@@ -11,7 +11,7 @@
 //!
 //! **命令按依赖拆开**：一个命令只拿它要用的仓储——
 //! 桌面壳那边锁一次仓储就是一次全局停顿，为了列身份资产去锁住
-//! 十几把锁不划算（`kernel.md` §8.1 约束 3）。
+//! 十几把锁不划算（`docs/kernel.md` §8.1 约束 3）。
 
 use std::path::Path;
 
@@ -59,7 +59,7 @@ pub struct MultimodalRun {
 /// 产物的内容。
 ///
 /// 文本类产物给正文，二进制类产物给 base64——
-/// 界面要能预览正文、播放音频、显示图片（`ui.md` §5.6）。
+/// 界面要能预览正文、播放音频、显示图片（`docs/ui.md` §5.6）。
 #[derive(Debug, Clone, Serialize)]
 pub struct ArtifactContent {
     /// 产物标识。
@@ -101,7 +101,7 @@ pub struct ArtifactSummary {
 
 /// 产物详情：产物本体 + 溯源 + 内容摘要。
 ///
-/// **溯源单列**：产物溯源是 `kernel.md` §7.5 的硬要求，
+/// **溯源单列**：产物溯源是 `docs/kernel.md` §7.5 的硬要求，
 /// 详情页不带着它，用户就看不出这作品是谁、凭哪一版人格做出来的。
 #[derive(Debug, Clone, Serialize)]
 pub struct ArtifactDetail {
@@ -116,8 +116,8 @@ pub struct ArtifactDetail {
 /// 创作命令：建任务、跑任务、看作品与溯源。
 ///
 /// 依赖一次带齐：创作要读人格、知识与记忆，还要落产物与留痕
-/// （`kernel.md` §5.2）。执行环境由组合根装配好再交进来——
-/// 这一层不碰具体存储实现（`kernel.md` §8.1 约束 3）。
+/// （`docs/kernel.md` §5.2）。执行环境由组合根装配好再交进来——
+/// 这一层不碰具体存储实现（`docs/kernel.md` §8.1 约束 3）。
 pub struct 创作命令<'a> {
     env: &'a ExecutionEnv<'a>,
     /// 技能仓储：挑技能要用。
@@ -126,7 +126,7 @@ pub struct 创作命令<'a> {
     memory: &'a dyn MemoryRepository,
     /// 配置仓储：模型档案要用。
     settings: &'a dyn SettingsRepository,
-    /// 审计仓储：执行通道的每次调用都要留痕（`kernel.md` §2.9.1）。
+    /// 审计仓储：执行通道的每次调用都要留痕（`docs/kernel.md` §2.9.1）。
     audits: &'a dyn AuditRepository,
     /// 当前数字人。
     person_id: String,
@@ -165,7 +165,7 @@ impl<'a> 创作命令<'a> {
     ///
     /// 任务先落库，界面上立刻能看到它；跑起来是另一次调用。
     ///
-    /// `options` 是用户选好的执行上下文（`ui.md` §4.6.3）：
+    /// `options` 是用户选好的执行上下文（`docs/ui.md` §4.6.3）：
     /// 人格版本、知识范围、记忆范围、模型档案。
     /// 选项跟着任务走，隔一会儿才跑或者重试时用的还是同一份选择。
     pub fn 创建任务(
@@ -184,7 +184,7 @@ impl<'a> 创作命令<'a> {
         let 结局 = self.service().run(&task_id).map_err(to_string)?;
 
         // 产物生成了就说一声：作品抽屉不用轮询就知道有新东西
-        // （`kernel.md` §9.2）。
+        // （`docs/kernel.md` §9.2）。
         for 产物 in &结局.artifacts {
             self.发产物事件(产物);
         }
@@ -240,7 +240,7 @@ impl<'a> 表达命令<'a> {
     /// 一次多模态表达。
     ///
     /// 一次调用产出多个模态，它们共享同一份内容中间层
-    /// （`kernel.md` §13.6）。
+    /// （`docs/kernel.md` §13.6）。
     pub fn 多模态表达(
         &self,
         input: String,
@@ -260,7 +260,7 @@ impl<'a> 表达命令<'a> {
             .map_err(to_string)?;
 
         // 产物生成了就说一声：作品抽屉不用轮询就知道有新东西
-        // （`kernel.md` §9.2）。
+        // （`docs/kernel.md` §9.2）。
         for 产物 in &结局.artifacts {
             if let Some(events) = self.env.events {
                 events.发布(&标识事件(事件名::产物已创建, &产物.artifact_id, &self.person_id));
@@ -304,7 +304,7 @@ impl<'a> 身份资产命令<'a> {
     /// 列出身份资产。
     ///
     /// 声音与视觉资产带着授权信息：界面上要让人看得见
-    /// 「这个声音是谁的、还能用到什么时候」（`kernel.md` §2.11）。
+    /// 「这个声音是谁的、还能用到什么时候」（`docs/kernel.md` §2.11）。
     pub fn 列出身份资产(&self) -> Result<Vec<IdentityAsset>, String> {
         self.identity_assets.list_assets(None).map_err(to_string)
     }
@@ -312,7 +312,7 @@ impl<'a> 身份资产命令<'a> {
     /// 保存一份声音资产。
     ///
     /// **存的是新一版**：版本号 +1、校验和重算，旧版本留在清单里
-    /// （`kernel.md` §2.11）。
+    /// （`docs/kernel.md` §2.11）。
     ///
     /// 音调、语速超范围的**存不进去**——报错由领域层给出，
     /// 这一层不另写一套范围。
@@ -373,7 +373,7 @@ impl<'a> 产物命令<'a> {
             .clone()
             .unwrap_or_else(|| "application/octet-stream".to_string());
         // 文本类产物给正文，二进制类产物给 base64：
-        // 界面要能显示正文、播音频、看图片（`ui.md` §5.6）。
+        // 界面要能显示正文、播音频、看图片（`docs/ui.md` §5.6）。
         let 是文本 = mime_type.starts_with("text/") || mime_type == "application/json";
 
         Ok(ArtifactContent {
@@ -390,7 +390,7 @@ impl<'a> 产物命令<'a> {
     /// 导出一个产物。
     ///
     /// 导出是**拷贝**：原件还在资产目录里，导出件另存一份。
-    /// 产物是数字人的劳动成果，不能因为导出一次就少了一份（`kernel.md` §7.4）。
+    /// 产物是数字人的劳动成果，不能因为导出一次就少了一份（`docs/kernel.md` §7.4）。
     pub fn 导出产物(&self, artifact_id: String, 导出目录: &Path) -> Result<String, String> {
         let 产物 = self
             .artifacts

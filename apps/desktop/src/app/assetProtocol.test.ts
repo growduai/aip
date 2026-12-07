@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
  * 放不出来——而界面上一片空白还不报错，最难查。
  *
  * scope 得覆盖产物目录：产物落在 `data/assets/` 与 `data/works/`
- * 下面（`kernel.md` §11 的实例目录）。
+ * 下面（`docs/kernel.md` §11 的实例目录）。
  */
 
 interface 桌面配置 {

@@ -1,17 +1,17 @@
 //! 表达运行时：模态适配、产物落盘、溯源记录。
 //!
-//! 依据 `kernel.md` §4.5：表达运行时负责选择模态适配器、把执行上下文投影为
+//! 依据 `docs/kernel.md` §4.5：表达运行时负责选择模态适配器、把执行上下文投影为
 //! 具体模态的输入、调用 Provider 生成内容、产物落盘到本地资产目录、
 //! 记录 Artifact 与 Provenance，并在产物生成后做身份一致性检查。
 //!
 //! **表达运行时不定义人格**，只消费调用方给的（已冻结的）执行上下文。
 //! 它只依赖 `vp_domain::ports` 里的仓储接口，不依赖具体存储实现
-//! （`kernel.md` §8.1 约束 3）。
+//! （`docs/kernel.md` §8.1 约束 3）。
 //!
 //! P5 起多模态表达多了一层：**内容中间层**（Content IR）。
 //! 所有模态吃的是同一份 IR，只是投出的说法不同——
 //! 这样「文章、口播、视频说的是同一件事」才是结构上的保证，
-//! 而不是靠人记得别写岔（`kernel.md` §2.10）。
+//! 而不是靠人记得别写岔（`docs/kernel.md` §2.10）。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -48,7 +48,7 @@ pub enum ExpressionError {
 
 /// 这次表达用的身份资产。
 ///
-/// 声音与视觉身份资产是可版本化的载体（`kernel.md` §13.6）：
+/// 声音与视觉身份资产是可版本化的载体（`docs/kernel.md` §13.6）：
 /// 同一套数字人在不同模态里怎么说话、怎么好看，由它们决定。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AssetBundle {
@@ -89,7 +89,7 @@ pub struct RenderContext<'a> {
 
 /// 一次表达请求。
 ///
-/// 这里的字段就是被冻结的执行上下文（`kernel.md` §2.3.3）：
+/// 这里的字段就是被冻结的执行上下文（`docs/kernel.md` §2.3.3）：
 /// 人格版本、知识快照、技能版本、提示模板版本、模型标识都要带上，
 /// 它们会原样进溯源。
 #[derive(Debug, Clone, PartialEq)]
@@ -99,7 +99,7 @@ pub struct ExpressionRequest {
     /// 期望使用的模型供应方。
     ///
     /// 必须与运行时绑定的供应方一致：冻结执行上下文时供应方是要记下来的
-    /// 一环（`kernel.md` §2.3.3），对不上说明调用方与运行时不是一套配置。
+    /// 一环（`docs/kernel.md` §2.3.3），对不上说明调用方与运行时不是一套配置。
     pub provider_id: String,
     /// 产出这个产物的任务。
     pub task_id: Option<String>,
@@ -397,7 +397,7 @@ impl<'a> ExpressionRuntime<'a> {
     ///    要记下来的一环，对不上说明调用方与运行时不是一套配置。
     /// 2. 溯源必须自洽：人格版本、模型供应方、模型标识、提示模板版本
     ///    都要固定在溯源里。缺任何一项，说明这次执行没有冻结住上下文，
-    ///    产物不该被记下来（`kernel.md` §2.3.3）。
+    ///    产物不该被记下来（`docs/kernel.md` §2.3.3）。
     fn 检查身份(
         &self,
         request: &ExpressionRequest,

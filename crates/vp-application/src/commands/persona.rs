@@ -1,10 +1,10 @@
 //! 人格命令：人格的读取、编辑、发布、回滚与版本比较。
 //!
-//! 人格相关的 JSON 字段沿用 `kernel.md` §2.1.1 的 snake_case，
+//! 人格相关的 JSON 字段沿用 `docs/kernel.md` §2.1.1 的 snake_case，
 //! 与人格契约的权威示例一致。
 //!
 //! 依赖走仓储接口——具体实现由桌面壳这个组合根注入
-//! （`kernel.md` §8.1 约束 3）。
+//! （`docs/kernel.md` §8.1 约束 3）。
 
 use serde::Serialize;
 use vp_domain::persona::{AssetVersions, PersonaContract, PersonaRelease, ReleaseStatus};
@@ -26,7 +26,7 @@ pub struct PersonaDetail {
     pub active_release_id: Option<String>,
     /// 回滚目标：上一生效版本。还没有上一版时为空。
     ///
-    /// `kernel.md` §7.3 说「回滚目标由 `persona_releases.previous_release_id`
+    /// `docs/kernel.md` §7.3 说「回滚目标由 `persona_releases.previous_release_id`
     /// 提供，保证『有明确回滚目标』不是空话」——界面上那一栏得显示它，
     /// 不能拿当前版本顶替。
     pub previous_release_id: Option<String>,
@@ -34,7 +34,7 @@ pub struct PersonaDetail {
     /// 四类资产各自的版本号。
     ///
     /// 四类资产独立版本化，界面上要能看见「语气现在第几版」，
-    /// 不能只给一个笼统的人格版本号（`ui.md` §4.3.2）。
+    /// 不能只给一个笼统的人格版本号（`docs/ui.md` §4.3.2）。
     pub asset_versions: AssetVersions,
     /// 人格契约全量。
     pub contract: PersonaContract,
@@ -47,7 +47,7 @@ pub struct PersonaDetail {
 /// 人格命令。
 ///
 /// 只拿它要用的两个仓储——每次执行要同时锁住十几把锁的仓储不适合
-/// 放在这里（`kernel.md` §8.1：运行时通过接口访问存储）。
+/// 放在这里（`docs/kernel.md` §8.1：运行时通过接口访问存储）。
 pub struct 人格命令<'a> {
     persona: &'a dyn PersonaRepository,
     tasks: &'a dyn TaskRepository,

@@ -16,7 +16,7 @@ describe('页面布局', () => {
     expect(layoutIds).toEqual(navIds);
   });
 
-  it('布局描述与 ui.md §2.3 逐字一致', () => {
+  it('布局描述与 docs/ui.md §2.3 逐字一致', () => {
     const doc = parseUiLayoutTable(readUiDoc());
 
     for (const layout of PAGE_LAYOUTS) {
@@ -25,7 +25,7 @@ describe('页面布局', () => {
 
       expect(
         doc.get(nav!.label),
-        `ui.md §2.3 缺少「${nav!.label}」的布局描述`,
+        `docs/ui.md §2.3 缺少「${nav!.label}」的布局描述`,
       ).toBe(layout.layout);
     }
   });
@@ -57,14 +57,14 @@ describe('页面布局', () => {
         ).toBeInTheDocument();
       }
 
-      // ui.md 用 “ + ” 枚举的区域，必须逐个出现在页面上。
+      // docs/ui.md 用 “ + ” 枚举的区域，必须逐个出现在页面上。
       // 未用 “ + ” 枚举的单元格（如「双列卡片布局」「分组配置表单」）是布局描述而非区域名。
       const documented = doc.get(nav.label) ?? '';
       if (documented.includes(' + ')) {
         for (const part of documented.split(' + ').map((item) => item.trim())) {
           expect(
             screen.getByRole('region', { name: part }),
-            `ui.md §2.3 要求页面 ${nav.label} 提供区域「${part}」`,
+            `docs/ui.md §2.3 要求页面 ${nav.label} 提供区域「${part}」`,
           ).toBeInTheDocument();
         }
       }

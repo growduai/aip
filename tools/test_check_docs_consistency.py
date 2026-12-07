@@ -34,10 +34,9 @@ from pathlib import Path
 
 # 守卫要读的文档（跟守卫自己的 `main()` 里那份清单一致）。
 文档清单 = [
-    "kernel.md",
-    "ui.md",
-    "v-people-single-machine-architecture-v1.2.md",
-    "v-people-architecture-v1.0.md",
+    "docs/kernel.md",
+    "docs/ui.md",
+    "docs/v-people-single-machine-architecture-v1.2.md",
     "docs/design-alignment-v1.0.md",
     "README.md",
     "docs/ui-debugging-guide.md",
@@ -355,7 +354,7 @@ class 反查契约检查(守卫夹具):
     def 造完整仓库(self) -> dict[str, str]:
         """造一个八段齐全的假仓库。"""
         return {
-            "kernel.md": (
+            "docs/kernel.md": (
                 "# 领域规范\n\n"
                 "## 7.6 按技能/工具反查任务\n\n"
                 "- 按技能查：执行上下文登记过它就算。\n"
@@ -363,7 +362,7 @@ class 反查契约检查(守卫夹具):
                 "- JSON 列在 Rust 侧用 serde 解析。\n\n"
                 "# 8. 别的\n"
             ),
-            "ui.md": (
+            "docs/ui.md": (
                 "# 界面规范\n\n"
                 "### 详情面板·技能详情\n\n"
                 "有一块「用它跑过的任务」。\n\n"
@@ -626,7 +625,7 @@ class 反查契约检查(守卫夹具):
     def test_旧口径那句回来会红(self) -> None:
         """口径改了，正文里的旧句子也得跟着改。"""
         文件 = self.造完整仓库()
-        文件["ui.md"] = 文件["ui.md"].replace(
+        文件["docs/ui.md"] = 文件["docs/ui.md"].replace(
             "### 详情面板·技能详情",
             "执行上下文刻意不做这种索引，本轮不假装有。\n\n### 详情面板·技能详情",
         )
@@ -635,7 +634,7 @@ class 反查契约检查(守卫夹具):
 
     def test_规范里少了步骤这个来源会红(self) -> None:
         文件 = self.造完整仓库()
-        文件["kernel.md"] = 文件["kernel.md"].replace("task_steps.tool", "步骤")
+        文件["docs/kernel.md"] = 文件["docs/kernel.md"].replace("task_steps.tool", "步骤")
         报告, 输出 = self.跑反查(文件)
         self.assertTrue(报告.failures, "规范少写一个来源，守卫必须报红")
 
@@ -649,8 +648,8 @@ class 人格版本契约检查(守卫夹具):
     """
 
     需要文件 = [
-        "kernel.md",
-        "ui.md",
+        "docs/kernel.md",
+        "docs/ui.md",
         "README.md",
         "migrations/001_initial.sql",
         "crates/vp-domain/src/persona/contract.rs",
@@ -693,7 +692,7 @@ class 人格版本契约检查(守卫夹具):
     def test_规范里那句话删了会红(self) -> None:
         self.造真仓库()
         self.改文件(
-            "kernel.md",
+            "docs/kernel.md",
             "**四类资产独立版本化：**",
             "**四类资产统一版本化：**",
         )
@@ -801,7 +800,7 @@ class 稿子看得见(守卫夹具):
     """
 
     需要文件 = [
-        "ui.md",
+        "docs/ui.md",
         "README.md",
         "docs/user-guide.md",
         "apps/desktop/src/app/markdown.tsx",
@@ -840,7 +839,7 @@ class 稿子看得见(守卫夹具):
     def test_规范里那句话删了会红(self) -> None:
         self.造真仓库()
         self.改文件(
-            "ui.md",
+            "docs/ui.md",
             "**只对数字人的回复生效**：",
             "**对所有消息都生效**：",
         )
@@ -860,7 +859,7 @@ class 稿子看得见(守卫夹具):
     def test_抽屉不再说正文要看得见会红(self) -> None:
         self.造真仓库()
         self.改文件(
-            "ui.md",
+            "docs/ui.md",
             "**正文要看得见**：",
             "**正文随缘**：",
         )
@@ -870,7 +869,7 @@ class 稿子看得见(守卫夹具):
     def test_规范不再说产出按_Markdown_显示会红(self) -> None:
         self.造真仓库()
         self.改文件(
-            "ui.md",
+            "docs/ui.md",
             "**产出按 Markdown 显示**：",
             "**产出原样显示**：",
         )
@@ -881,7 +880,7 @@ class 稿子看得见(守卫夹具):
         # 回复是模型写的，不是可信页面——HTML 变成标签就是漏洞。
         self.造真仓库()
         self.改文件(
-            "ui.md",
+            "docs/ui.md",
             "**正文里的 HTML 只是文字**：",
             "**正文里的 HTML 照样渲染**：",
         )
@@ -891,7 +890,7 @@ class 稿子看得见(守卫夹具):
     def test_规范不再说只对_Markdown_摊会红(self) -> None:
         self.造真仓库()
         self.改文件(
-            "ui.md",
+            "docs/ui.md",
             "**只有 Markdown 那一类按 Markdown 摊**：",
             "**什么类型都按 Markdown 摊**：",
         )
@@ -1020,12 +1019,14 @@ class 表数断言(守卫夹具):
         """拿真仓库的迁移与规范当底，只把用例文件换成造的。
 
         **为什么不全手写**：第 11 组还判「SQL 建表数量」与
-        「SQL 表清单与 kernel.md §6.1 逐名一致」——手写的假迁移配手写的
-        假 kernel.md，两边对得上也只是自说自话。真仓库的迁移与规范
+        「SQL 表清单与 docs/kernel.md §6.1 逐名一致」——手写的假迁移配手写的
+        假 docs/kernel.md，两边对得上也只是自说自话。真仓库的迁移与规范
         才能保证这条判据的其余部分真的是绿的，红的只剩注入的那一处。
         """
-        for 相对 in ("kernel.md",):
-            (self.根 / 相对).write_text(
+        for 相对 in ("docs/kernel.md",):
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text(
                 (仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8"
             )
         迁移目录 = self.根 / "migrations"
@@ -1090,8 +1091,8 @@ class 核验明细落库(守卫夹具):
     """
 
     需要文件 = [
-        "kernel.md",
-        "ui.md",
+        "docs/kernel.md",
+        "docs/ui.md",
         "docs/user-guide.md",
         "migrations/010_verification_layer_records.sql",
         "crates/vp-storage/src/sqlite/migrate.rs",
@@ -1142,7 +1143,7 @@ class 核验明细落库(守卫夹具):
     def test_规范不再说没跑过的层没有核验人会红(self) -> None:
         self.造真仓库()
         self.改文件(
-            "kernel.md",
+            "docs/kernel.md",
             "**没跑过的层没有核验人。**",
             "**没跑过的层也算核验人。**",
         )
@@ -1152,7 +1153,7 @@ class 核验明细落库(守卫夹具):
     def test_规范不再说摘要与明细不许矛盾会红(self) -> None:
         self.造真仓库()
         self.改文件(
-            "kernel.md",
+            "docs/kernel.md",
             "**摘要与明细不许互相矛盾。**",
             "**摘要与明细各说各的。**",
         )
@@ -1162,7 +1163,7 @@ class 核验明细落库(守卫夹具):
     def test_规范里那张表名删了会红(self) -> None:
         self.造真仓库()
         self.改文件(
-            "kernel.md",
+            "docs/kernel.md",
             "`verification_layer_records`",
             "`verification_records`",
         )
@@ -1270,8 +1271,8 @@ class 语义核验路径(守卫夹具):
     """
 
     需要文件 = [
-        "kernel.md",
-        "ui.md",
+        "docs/kernel.md",
+        "docs/ui.md",
         "crates/vp-domain/src/knowledge/semantic.rs",
         "crates/vp-knowledge-runtime/src/runtime.rs",
         "crates/vp-provider/src/nature.rs",
@@ -1319,14 +1320,14 @@ class 语义核验路径(守卫夹具):
 
     def test_规范不再说L2怎么跑会红(self) -> None:
         self.造真仓库()
-        self.改文件("kernel.md", "**L2 怎么跑起来：**", "**L2 的事以后再说：**")
+        self.改文件("docs/kernel.md", "**L2 怎么跑起来：**", "**L2 的事以后再说：**")
         报告, 输出 = self.跑这一组()
         self.assertTrue(报告.failures, "规范不写 L2 怎么跑，守卫必须报红")
 
     def test_规范不再说跳过与未启用是两回事会红(self) -> None:
         self.造真仓库()
         self.改文件(
-            "kernel.md",
+            "docs/kernel.md",
             "**「跳过」与「未启用」不是一回事。**",
             "**「跳过」就是「未启用」。**",
         )
@@ -1336,7 +1337,7 @@ class 语义核验路径(守卫夹具):
     def test_规范不再说模型没跑成不算通过会红(self) -> None:
         self.造真仓库()
         self.改文件(
-            "kernel.md",
+            "docs/kernel.md",
             "**模型这一趟没成，不等于通过。**",
             "**模型这一趟没成，也算通过。**",
         )
@@ -1506,9 +1507,9 @@ class 目标平台(守卫夹具):
         那一处之外，其余判据真的是绿的。
         """
         for 相对 in (
-            "kernel.md",
-            "ui.md",
-            "v-people-single-machine-architecture-v1.2.md",
+            "docs/kernel.md",
+            "docs/ui.md",
+            "docs/v-people-single-machine-architecture-v1.2.md",
             "README.md",
             "AGENTS.md",
             "docs/user-guide.md",
@@ -1538,7 +1539,7 @@ class 目标平台(守卫夹具):
     def test_清单里留着macOS那条会红(self) -> None:
         self.造仓库()
         self.改(
-            "v-people-single-machine-architecture-v1.2.md",
+            "docs/v-people-single-machine-architecture-v1.2.md",
             "- [x] Linux 桌面安装包（deb）",
             "- [x] Linux 桌面安装包（deb）\n- [ ] macOS 桌面安装包（首发平台）",
         )
@@ -1549,7 +1550,7 @@ class 目标平台(守卫夹具):
     def test_清单少一个平台会红(self) -> None:
         self.造仓库()
         self.改(
-            "v-people-single-machine-architecture-v1.2.md",
+            "docs/v-people-single-machine-architecture-v1.2.md",
             "- [x] Windows 桌面安装包（NSIS）\n",
             "",
         )
@@ -1559,12 +1560,12 @@ class 目标平台(守卫夹具):
     def test_ui_md写回macOS优先会红(self) -> None:
         self.造仓库()
         self.改(
-            "ui.md",
+            "docs/ui.md",
             "| 目标平台 | Windows 与 Linux（macOS 不在本轮范围） |",
             "| 目标平台 | macOS 优先，兼容 Windows、Linux |",
         )
         报告, 输出 = self.跑这一组()
-        self.assertTrue(报告.failures, "ui.md 的目标平台改回去了，守卫必须报红")
+        self.assertTrue(报告.failures, "docs/ui.md 的目标平台改回去了，守卫必须报红")
         self.assertIn("目标平台", 输出, "报红时要说清是目标平台那行")
 
     def test_手册的平台行漏掉Linux会红(self) -> None:
@@ -1653,14 +1654,14 @@ class 跨仓契约(守卫夹具):
     等用户装完应用才发现那条流水线跑不通。
 
     这组判据盯的是**三处说的是同一个号**：代码里的常量、
-    `kernel.md` 的表、流水线里 `git checkout` 的那个号。
+    `docs/kernel.md` 的表、流水线里 `git checkout` 的那个号。
     三处不一致，就有一处拿着没核对过的号当标准。
 
     注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "docs/ci.md",
         ".github/workflows/ci.yml",
         "crates/vp-application/src/services/engine.rs",
@@ -1701,14 +1702,14 @@ class 跨仓契约(守卫夹具):
 
     def test_规范里没有跨仓契约这一节会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "### 2.12.6 跨仓契约：缝要对着真的引擎核", "### 2.12.6 别的标题")
+        self.改("docs/kernel.md", "### 2.12.6 跨仓契约：缝要对着真的引擎核", "### 2.12.6 别的标题")
         报告, 输出 = self.跑这一组()
         self.assertTrue(报告.failures, "规范里没有这一节，守卫必须报红")
 
     def test_规范里少写一条用例会红(self) -> None:
         self.造仓库()
         self.改(
-            "kernel.md",
+            "docs/kernel.md",
             "| `aiv能从骨架派生出口播稿` |",
             "| 别的用例 |",
         )
@@ -1717,7 +1718,7 @@ class 跨仓契约(守卫夹具):
 
     def test_规范里没写不许跳过会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "`VP_ENGINE_CONTRACT=必须`", "随便什么")
+        self.改("docs/kernel.md", "`VP_ENGINE_CONTRACT=必须`", "随便什么")
         报告, 输出 = self.跑这一组()
         self.assertTrue(报告.failures, "没写「流水线里不许跳过」，守卫必须报红")
 
@@ -1756,7 +1757,7 @@ class 跨仓契约(守卫夹具):
     def test_规范里的号与代码不一致会红(self) -> None:
         self.造仓库()
         self.改(
-            "kernel.md",
+            "docs/kernel.md",
             "| aid | `https://github.com/growduai/aid.git` | "
             "`b3a66c5e41d80c303f206386c48530a9b21f2214` |",
             "| aid | `https://github.com/growduai/aid.git` | "
@@ -1815,7 +1816,7 @@ class 跨仓契约(守卫夹具):
     def test_规范里少写那条人格体检用例会红(self) -> None:
         self.造仓库()
         self.改(
-            "kernel.md",
+            "docs/kernel.md",
             "| `aiv能体检平台派生的口播稿` |",
             "| 别的用例 |",
         )
@@ -1904,7 +1905,7 @@ class 跨仓契约(守卫夹具):
 
     def test_规范里不说形状只有一处会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "aiv流水线", "那个流水线")
+        self.改("docs/kernel.md", "aiv流水线", "那个流水线")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 aiv流水线", 报告)
 
@@ -1958,14 +1959,14 @@ class 跨仓契约(守卫夹具):
 
     def test_规范里不说aid的形状会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "编译参数", "编译参")
+        self.改("docs/kernel.md", "编译参数", "编译参")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 编译参数", 报告)
 
     def test_规范里少写那条参数探针会红(self) -> None:
         self.造仓库()
         self.改(
-            "kernel.md",
+            "docs/kernel.md",
             "| `aiv的每条子命令都认平台给的参数` |",
             "| 别的用例 |",
         )
@@ -2012,7 +2013,7 @@ class 跨仓契约(守卫夹具):
 
     def test_规范里不说入口路径只有一处会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "体检脚本", "体检入口")
+        self.改("docs/kernel.md", "体检脚本", "体检入口")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 体检脚本", 报告)
 
@@ -2084,7 +2085,7 @@ class 跨仓契约(守卫夹具):
     def test_规范里少写那条退出码用例会红(self) -> None:
         self.造仓库()
         self.改(
-            "kernel.md",
+            "docs/kernel.md",
             "`aid的闸门用契约层那套退出码`",
             "`别的用例`",
         )
@@ -2118,7 +2119,7 @@ class 作品目录布局(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "crates/vp-application/src/services/layout.rs",
         "crates/vp-application/src/services/mod.rs",
         "crates/vp-application/src/services/creation.rs",
@@ -2172,14 +2173,14 @@ class 作品目录布局(守卫夹具):
 
     def test_规范里不说布局只有一处会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "作品目录的布局只有一处", "布局要统一")
+        self.改("docs/kernel.md", "作品目录的布局只有一处", "布局要统一")
         报告, _ = self.跑这一组()
-        self.断言红("规范: kernel.md §2.12.6 写了「作品目录的布局只有一处」", 报告)
+        self.断言红("规范: docs/kernel.md §2.12.6 写了「作品目录的布局只有一处」", 报告)
 
     def test_规范里少写一个布局函数会红(self) -> None:
         """规范没点名那几个函数，守卫盯的就不是同一件事。"""
         self.造仓库()
-        self.改("kernel.md", "身份契约路径", "身份契约位置")
+        self.改("docs/kernel.md", "身份契约路径", "身份契约位置")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 身份契约路径", 报告)
 
@@ -2268,7 +2269,7 @@ class 退出码口径(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "crates/vp-application/src/services/exit_code.rs",
         "crates/vp-application/src/services/mod.rs",
         "crates/vp-application/src/services/channels/mod.rs",
@@ -2314,13 +2315,13 @@ class 退出码口径(守卫夹具):
 
     def test_规范里不说退出码口径会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "退出码口径各有一份", "退出码要说清楚")
+        self.改("docs/kernel.md", "退出码口径各有一份", "退出码要说清楚")
         报告, _ = self.跑这一组()
-        self.断言红("规范: kernel.md §2.12.6 写了「退出码口径各有一份」", 报告)
+        self.断言红("规范: docs/kernel.md §2.12.6 写了「退出码口径各有一份」", 报告)
 
     def test_规范里少写一份口径会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "有硬约束违规", "内容不合格")
+        self.改("docs/kernel.md", "有硬约束违规", "内容不合格")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 有硬约束违规", 报告)
 
@@ -2401,7 +2402,7 @@ class 母稿树形状(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "crates/vp-application/src/services/docs_tree.rs",
         "crates/vp-application/src/services/mod.rs",
         "crates/vp-application/src/services/channels/draft.rs",
@@ -2448,14 +2449,14 @@ class 母稿树形状(守卫夹具):
 
     def test_规范里不说形状只有一处会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "母稿树的形状只有一处", "母稿树要统一")
+        self.改("docs/kernel.md", "母稿树的形状只有一处", "母稿树要统一")
         报告, _ = self.跑这一组()
-        self.断言红("规范: kernel.md §2.12.6 写了「母稿树的形状只有一处」", 报告)
+        self.断言红("规范: docs/kernel.md §2.12.6 写了「母稿树的形状只有一处」", 报告)
 
     def test_规范里少写一处出处会红(self) -> None:
         """规范没点名那几处出处，守卫盯的就不是同一件事。"""
         self.造仓库()
-        self.改("kernel.md", "查撞名", "撞名检查")
+        self.改("docs/kernel.md", "查撞名", "撞名检查")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 查撞名", 报告)
 
@@ -2549,7 +2550,7 @@ class 母稿字段口径(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "crates/vp-application/src/services/tree_rules.rs",
         "crates/vp-application/src/services/mod.rs",
         "crates/vp-application/src/services/channels/draft.rs",
@@ -2595,14 +2596,14 @@ class 母稿字段口径(守卫夹具):
 
     def test_规范里不说字段口径只有一处会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "母稿的字段口径只有一处", "母稿的字段口径要统一")
+        self.改("docs/kernel.md", "母稿的字段口径只有一处", "母稿的字段口径要统一")
         报告, _ = self.跑这一组()
-        self.断言红("规范: kernel.md §2.12.6 写了「母稿的字段口径只有一处」", 报告)
+        self.断言红("规范: docs/kernel.md §2.12.6 写了「母稿的字段口径只有一处」", 报告)
 
     def test_规范里少写一处出处会红(self) -> None:
         """规范没点名那几处出处，守卫盯的就不是同一件事。"""
         self.造仓库()
-        self.改("kernel.md", "核对两份规则", "对一下规则")
+        self.改("docs/kernel.md", "核对两份规则", "对一下规则")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 核对两份规则", 报告)
 
@@ -2788,8 +2789,8 @@ class 解释器只有一份(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
-        "ui.md",
+        "docs/kernel.md",
+        "docs/ui.md",
         "docs/user-guide.md",
         "crates/vp-application/src/services/channels/mod.rs",
         "crates/vp-application/src/services/channels/aid.rs",
@@ -2835,25 +2836,25 @@ class 解释器只有一份(守卫夹具):
 
     def test_规范里不说只有一份会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "解析结果只有一份", "解析结果怎么说都行")
+        self.改("docs/kernel.md", "解析结果只有一份", "解析结果怎么说都行")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.1 写明解析结果只有一份", 报告)
 
     def test_规范里不说第三档按平台会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "Windows 上那个固定路径不存在", "固定路径哪台机器都有")
+        self.改("docs/kernel.md", "Windows 上那个固定路径不存在", "固定路径哪台机器都有")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.1 写明第三档按平台（Windows 上从 PATH 里探）", 报告)
 
     def test_规范里不说没配要指路会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "没配解释器就报错并指路", "没配解释器就算了")
+        self.改("docs/kernel.md", "没配解释器就报错并指路", "没配解释器就算了")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.1 写明没配解释器要报错并指路", 报告)
 
     def test_执行器那节不说只有一份会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "解释器只有一份解析结果", "解释器随便怎么读")
+        self.改("docs/kernel.md", "解释器只有一份解析结果", "解释器随便怎么读")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.9.1 写明解释器只有一份解析结果", 报告)
 
@@ -2989,9 +2990,9 @@ class 解释器只有一份(守卫夹具):
 
     def test_界面不说同一个解释器会红(self) -> None:
         self.造仓库()
-        self.改("ui.md", "同一个解释器", "各用各的")
+        self.改("docs/ui.md", "同一个解释器", "各用各的")
         报告, _ = self.跑这一组()
-        self.断言红("界面: ui.md 写明这里配的解释器就是创作流用的那一个", 报告)
+        self.断言红("界面: docs/ui.md 写明这里配的解释器就是创作流用的那一个", 报告)
 
 
 class 元测试(unittest.TestCase):
@@ -3041,7 +3042,7 @@ class 微信限额(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "crates/vp-application/src/services/channels/wechat.rs",
         "crates/vp-application/src/services/channels/mod.rs",
         "crates/vp-executor-runtime/src/wechat.rs",
@@ -3085,14 +3086,14 @@ class 微信限额(守卫夹具):
 
     def test_规范里不说限额只有一处会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "发到微信的限额只有一处", "发到微信的限额要统一")
+        self.改("docs/kernel.md", "发到微信的限额只有一处", "发到微信的限额要统一")
         报告, _ = self.跑这一组()
-        self.断言红("规范: kernel.md §2.12.6 写了「发到微信的限额只有一处」", 报告)
+        self.断言红("规范: docs/kernel.md §2.12.6 写了「发到微信的限额只有一处」", 报告)
 
     def test_规范里少写一处出处会红(self) -> None:
         """规范没点名那几处出处，守卫盯的就不是同一件事。"""
         self.造仓库()
-        self.改("kernel.md", "按限额核", "核一遍")
+        self.改("docs/kernel.md", "按限额核", "核一遍")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 按限额核", 报告)
 
@@ -3214,7 +3215,7 @@ class 母稿字段上限(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "crates/vp-application/src/services/content_contract.rs",
         "crates/vp-application/src/services/mod.rs",
         "crates/vp-application/src/services/channels/draft.rs",
@@ -3256,14 +3257,14 @@ class 母稿字段上限(守卫夹具):
 
     def test_规范里不说上限只有一处会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "母稿的字段上限只有一处", "母稿的字段上限要统一")
+        self.改("docs/kernel.md", "母稿的字段上限只有一处", "母稿的字段上限要统一")
         报告, _ = self.跑这一组()
-        self.断言红("规范: kernel.md §2.12.6 写了「母稿的字段上限只有一处」", 报告)
+        self.断言红("规范: docs/kernel.md §2.12.6 写了「母稿的字段上限只有一处」", 报告)
 
     def test_规范里少写一处出处会红(self) -> None:
         """规范没点名那几处出处，守卫盯的就不是同一件事。"""
         self.造仓库()
-        self.改("kernel.md", "读上限", "取上限")
+        self.改("docs/kernel.md", "读上限", "取上限")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 读上限", 报告)
 
@@ -3359,7 +3360,7 @@ class 期目录产物名(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "crates/vp-application/src/services/episode_shape.rs",
         "crates/vp-application/src/services/mod.rs",
         "crates/vp-application/src/services/channels/aiv.rs",
@@ -3402,14 +3403,14 @@ class 期目录产物名(守卫夹具):
 
     def test_规范里不说产物名只有一处会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "期目录的产物名只有一处", "期目录的产物名要统一")
+        self.改("docs/kernel.md", "期目录的产物名只有一处", "期目录的产物名要统一")
         报告, _ = self.跑这一组()
-        self.断言红("规范: kernel.md §2.12.6 写了「期目录的产物名只有一处」", 报告)
+        self.断言红("规范: docs/kernel.md §2.12.6 写了「期目录的产物名只有一处」", 报告)
 
     def test_规范里少写一处出处会红(self) -> None:
         """规范没点名那几处出处，守卫盯的就不是同一件事。"""
         self.造仓库()
-        self.改("kernel.md", "读期目录形状", "取期目录形状")
+        self.改("docs/kernel.md", "读期目录形状", "取期目录形状")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 读期目录形状", 报告)
 
@@ -3519,7 +3520,7 @@ class 模型形状版本(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "crates/vp-application/src/services/model_schema.rs",
         "crates/vp-application/src/services/mod.rs",
         "crates/vp-application/src/services/creation/identity_export.rs",
@@ -3563,14 +3564,14 @@ class 模型形状版本(守卫夹具):
 
     def test_规范里不说形状版本只有一处会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "model.json 的形状版本只有一处", "model.json 的版本号要统一")
+        self.改("docs/kernel.md", "model.json 的形状版本只有一处", "model.json 的版本号要统一")
         报告, _ = self.跑这一组()
-        self.断言红("规范: kernel.md §2.12.6 写了「model.json 的形状版本只有一处」", 报告)
+        self.断言红("规范: docs/kernel.md §2.12.6 写了「model.json 的形状版本只有一处」", 报告)
 
     def test_规范里少写一处出处会红(self) -> None:
         """规范没点名那几处出处，守卫盯的就不是同一件事。"""
         self.造仓库()
-        self.改("kernel.md", "读模型形状", "取模型形状")
+        self.改("docs/kernel.md", "读模型形状", "取模型形状")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 读模型形状", 报告)
 
@@ -3706,7 +3707,7 @@ class 档位词汇(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "crates/vp-application/src/services/episode_shape.rs",
         "crates/vp-application/src/services/mod.rs",
         "crates/vp-application/src/services/channels/aiv.rs",
@@ -3750,14 +3751,14 @@ class 档位词汇(守卫夹具):
 
     def test_规范里不说档位词汇只有一处会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "档位的词汇只有一处", "档位的词汇要统一")
+        self.改("docs/kernel.md", "档位的词汇只有一处", "档位的词汇要统一")
         报告, _ = self.跑这一组()
-        self.断言红("规范: kernel.md §2.12.6 写了「档位的词汇只有一处」", 报告)
+        self.断言红("规范: docs/kernel.md §2.12.6 写了「档位的词汇只有一处」", 报告)
 
     def test_规范里少写一处出处会红(self) -> None:
         """规范没点名那几处出处，守卫盯的就不是同一件事。"""
         self.造仓库()
-        self.改("kernel.md", "核档位", "核档")
+        self.改("docs/kernel.md", "核档位", "核档")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 核档位", 报告)
 
@@ -3883,7 +3884,7 @@ class 骨架形状(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "crates/vp-application/src/services/skeleton_shape.rs",
         "crates/vp-application/src/services/mod.rs",
         "crates/vp-application/src/services/channels/aiv.rs",
@@ -3928,14 +3929,14 @@ class 骨架形状(守卫夹具):
 
     def test_规范里不说骨架形状只有一处会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "骨架的形状只有一处", "骨架的形状要统一")
+        self.改("docs/kernel.md", "骨架的形状只有一处", "骨架的形状要统一")
         报告, _ = self.跑这一组()
-        self.断言红("规范: kernel.md §2.12.6 写了「骨架的形状只有一处」", 报告)
+        self.断言红("规范: docs/kernel.md §2.12.6 写了「骨架的形状只有一处」", 报告)
 
     def test_规范里少写一处出处会红(self) -> None:
         """规范没点名那几处出处，守卫盯的就不是同一件事。"""
         self.造仓库()
-        self.改("kernel.md", "核骨架形状", "核")
+        self.改("docs/kernel.md", "核骨架形状", "核")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 核骨架形状", 报告)
 
@@ -4087,7 +4088,7 @@ class 字幕宽度上限(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "crates/vp-application/src/services/skeleton_shape.rs",
         "crates/vp-application/src/services/creation/skeleton_writer.rs",
         "crates/vp-domain/src/creation/skeleton.rs",
@@ -4130,14 +4131,14 @@ class 字幕宽度上限(守卫夹具):
 
     def test_规范里不说字幕宽度上限只有一处会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "字幕的宽度上限只有一处", "字幕的宽度上限要统一")
+        self.改("docs/kernel.md", "字幕的宽度上限只有一处", "字幕的宽度上限要统一")
         报告, _ = self.跑这一组()
-        self.断言红("规范: kernel.md §2.12.6 写了「字幕的宽度上限只有一处」", 报告)
+        self.断言红("规范: docs/kernel.md §2.12.6 写了「字幕的宽度上限只有一处」", 报告)
 
     def test_规范里少写一处出处会红(self) -> None:
         """规范没点名那几处出处，守卫盯的就不是同一件事。"""
         self.造仓库()
-        self.改("kernel.md", "subtitle_max_width", "字幕上限")
+        self.改("docs/kernel.md", "subtitle_max_width", "字幕上限")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 subtitle_max_width", 报告)
 
@@ -4323,7 +4324,7 @@ class 术语词表(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "crates/vp-application/src/services/terminology.rs",
         "crates/vp-application/src/services/mod.rs",
         "crates/vp-application/src/services/channels/draft.rs",
@@ -4366,14 +4367,14 @@ class 术语词表(守卫夹具):
 
     def test_规范里不说术语词表只有一处会红(self) -> None:
         self.造仓库()
-        self.改("kernel.md", "术语的词表只有一处", "术语的词表要统一")
+        self.改("docs/kernel.md", "术语的词表只有一处", "术语的词表要统一")
         报告, _ = self.跑这一组()
-        self.断言红("规范: kernel.md §2.12.6 写了「术语的词表只有一处」", 报告)
+        self.断言红("规范: docs/kernel.md §2.12.6 写了「术语的词表只有一处」", 报告)
 
     def test_规范里少写一处出处会红(self) -> None:
         """规范没点名那几处出处，守卫盯的就不是同一件事。"""
         self.造仓库()
-        self.改("kernel.md", "rules/terminology.json", "别的规则文件")
+        self.改("docs/kernel.md", "rules/terminology.json", "别的规则文件")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 rules/terminology.json", 报告)
 
@@ -4509,7 +4510,7 @@ class 仓在链上的位置(守卫夹具):
     """
 
     文件清单 = (
-        "kernel.md",
+        "docs/kernel.md",
         "crates/vp-application/src/services/engine.rs",
         ".github/workflows/ci.yml",
         "docs/user-guide.md",
@@ -4552,35 +4553,35 @@ class 仓在链上的位置(守卫夹具):
     def test_规范里不说本仓在链上的位置会红(self) -> None:
         """位置只写在引擎仓的 REPOS.md 里，本仓这边就没人知道。"""
         self.造仓库()
-        self.改("kernel.md", "本仓在链上的位置", "本仓与引擎的关系")
+        self.改("docs/kernel.md", "本仓在链上的位置", "本仓与引擎的关系")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12 写了「本仓在链上的位置」", 报告)
 
     def test_规范里不说红只有一个方向会红(self) -> None:
         """本仓改了缝上的东西，引擎那边不会红——这一条得写明。"""
         self.造仓库()
-        self.改("kernel.md", "红只有一个方向", "红的方向")
+        self.改("docs/kernel.md", "红只有一个方向", "红的方向")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12 写了「红只有一个方向」", 报告)
 
     def test_规范里不指引擎那一侧的出处会红(self) -> None:
         """引擎那一侧怎么说话有它自己的出处，本仓不复制那份图。"""
         self.造仓库()
-        self.改("kernel.md", "REPOS.md", "别的文档")
+        self.改("docs/kernel.md", "REPOS.md", "别的文档")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12 写了「REPOS.md」", 报告)
 
     def test_规范里不说引擎那边的母稿层会红(self) -> None:
         """引擎那边也有一个母稿层（aik），本仓不用它——不说清就有人拿错图。"""
         self.造仓库()
-        self.改("kernel.md", "`aik` 仓", "另一个仓")
+        self.改("docs/kernel.md", "`aik` 仓", "另一个仓")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12 写了「`aik` 仓」", 报告)
 
     def test_规范里不写地址与提交号是一对会红(self) -> None:
         """换地址就是换了仓——只换一半，体检就核在不相干的东西上。"""
         self.造仓库()
-        self.改("kernel.md", "地址与提交号是一对", "地址和号")
+        self.改("docs/kernel.md", "地址与提交号是一对", "地址和号")
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.3 写了「地址与提交号是一对」", 报告)
 
@@ -4588,7 +4589,7 @@ class 仓在链上的位置(守卫夹具):
         """规范与代码说的不是同一个地址，就有一处拉错了仓。"""
         self.造仓库()
         self.改(
-            "kernel.md",
+            "docs/kernel.md",
             "https://github.com/growdu/aim.git",
             "https://github.com/growdu/aim-old.git",
         )
@@ -4644,6 +4645,322 @@ class 仓在链上的位置(守卫夹具):
         )
         报告, _ = self.跑这一组()
         self.断言红("文档: 用户手册写了 aim 的地址", 报告)
+
+
+class 章节引用命中(守卫夹具):
+    """第 8 组判据：跨文档的章节引用都指得到。
+
+    **为什么要有这一组**：文档之间靠「见 kernel.md §2.6.1」串起来。
+    引用的章节被改了名或删了，引用它的人扑空——而正文看着还是通的，
+    没人会去核那个 § 号还对不对。
+
+    **这一组曾经是空转的**：文档搬到 `docs/` 下之后，守卫按裸文件名
+    （`kernel.md`）去以路径为键的字典里查，查不到就**当这条引用没问题**。
+    判据还在跑，判的东西没了。
+
+    注入的每个缺陷都是「引用指到一个不存在的章节」。
+    """
+
+    def 造假仓库(self) -> Path:
+        """造一份能互相引用的假仓库。"""
+        文件 = {
+            "docs/kernel.md": (
+                "# 领域规范\n\n## 2.6.1 任务状态机\n\n十二个状态。\n\n"
+                "# 9. 别的\n\n## 9.1 有一节\n\n有这一节。\n"
+            ),
+            "docs/ui.md": "# 界面规范\n\n见 `docs/kernel.md` §2.6.1\n",
+            "docs/v-people-single-machine-architecture-v1.2.md": (
+                "# 单机约束\n\n见 `docs/kernel.md` §2.6.1\n"
+            ),
+            "docs/design-alignment-v1.0.md": (
+                "# 裁定记录\n\n见 `docs/kernel.md` §2.6.1\n"
+            ),
+            "README.md": "# 读我\n\n见 `docs/kernel.md` §2.6.1\n",
+            "docs/ui-debugging-guide.md": "# 调试手册\n\n见 `docs/kernel.md` §2.6.1\n",
+        }
+        return self.造仓库(文件)
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_cross_document")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_引用都指得到时必须绿(self) -> None:
+        """这一组只看「章节引用」那几条判据。
+
+        **为什么不看整份报告**：`check_cross_document` 一次跑十几组判据，
+        假仓库缺枚举、缺表清单，别组照样红——那是别的组的事，
+        跟这一组没关系。这里只盯自己那几条。
+        """
+        self.造假仓库()
+        报告, 输出 = self.跑这一组()
+        红的 = [f for f in 报告.failures if "章节引用均命中" in f]
+        self.assertEqual([], 红的, f"引用都指得到时不该报红：{输出}")
+
+    def test_引到不存在的章节会红(self) -> None:
+        """章节被改了名或删了，引用它的人扑空。"""
+        self.造假仓库()
+        self.改("docs/ui.md", "§2.6.1", "§9.9.9")
+        报告, _ = self.跑这一组()
+        self.断言红("docs/ui.md: 章节引用均命中", 报告)
+
+    def test_界面规范里的引用断了会红(self) -> None:
+        """另一份文档里的引用同样得命中有章节的那一份。"""
+        self.造假仓库()
+        self.改("docs/v-people-single-machine-architecture-v1.2.md", "§2.6.1", "§9.9.9")
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "docs/v-people-single-machine-architecture-v1.2.md: 章节引用均命中", 报告
+        )
+
+    def test_读我里的引用断了会红(self) -> None:
+        """README 也是入口文档，它的引用断了别人照样扑空。"""
+        self.造假仓库()
+        self.改("README.md", "§2.6.1", "§9.9.9")
+        报告, _ = self.跑这一组()
+        self.断言红("README.md: 章节引用均命中", 报告)
+
+
+class 旧稿删干净(守卫夹具):
+    """第 10 组判据：旧稿 V1.0 删干净了，而且没人再链它。
+
+    **为什么要有这一组**：`v-people-architecture-v1.0.md` 整体作废，
+    只留历史参考价值。它留着，就得靠横幅提醒别人别看它——
+    而横幅是软的，有人不看。2026-12-07 删掉了它。
+
+    删掉之后有两处会烂：文件被人从别处拷回来，
+    或者文档里还留着指向它的链接（点进去是 404）。
+
+    注入的每个缺陷都是「以为删干净了，其实没删干净」。
+    """
+
+    文件清单 = ("README.md",)
+
+    def 造仓库(self) -> Path:
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_legacy_gone")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_删干净了必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"删干净时不该报红：{输出}")
+
+    def test_旧稿还在仓库里会红(self) -> None:
+        """旧稿被拷回来了——有人照着过期结论干活。"""
+        self.造仓库()
+        (self.根 / "v-people-architecture-v1.0.md").write_text(
+            "# 旧架构\n", encoding="utf-8"
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("旧稿: 文件真的不在仓库里", 报告)
+
+    def test_旧稿躲在_docs_下会红(self) -> None:
+        """搬到 docs/ 下不等于删掉——读的人照样分不出它是不是 SSOT。"""
+        self.造仓库()
+        (self.根 / "docs").mkdir(parents=True, exist_ok=True)
+        (self.根 / "docs" / "v-people-architecture-v1.0.md").write_text(
+            "# 旧架构\n", encoding="utf-8"
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("旧稿: 文件真的不在仓库里", 报告)
+
+    def test_还有文档链着旧稿会红(self) -> None:
+        """链过去是 404——按它找依据的人扑空。"""
+        self.造仓库()
+        (self.根 / "README.md").write_text(
+            "# README\n\n见 [旧稿](v-people-architecture-v1.0.md) §4.2\n",
+            encoding="utf-8",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("旧稿: 没有任何文档还链着它", 报告)
+
+    def test_非_docs_下的文档链着旧稿也会红(self) -> None:
+        """指着它的多半是历史留痕稿，那些稿子不在守卫读的清单里。"""
+        self.造仓库()
+        (self.根 / "docs").mkdir(parents=True, exist_ok=True)
+        (self.根 / "docs" / "旧留痕.md").write_text(
+            "# 留痕\n\n见 [旧稿](v-people-architecture-v1.0.md)\n",
+            encoding="utf-8",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("旧稿: 没有任何文档还链着它", 报告)
+
+
+class 根目录布局(守卫夹具):
+    """第 108 组判据：根目录只留入口文档。
+
+    **为什么要有这一组**：根目录是别人打开仓库第一眼看到的地方。
+    规范、架构稿、裁定记录混在根目录里，读的人得自己分辨哪份是 SSOT、
+    哪份是历史稿——分错了就照着过期的那份干活。
+
+    **注入的每个缺陷都是「看起来还在原地」**：文件搬走了，
+    路径没跟着改，于是守卫读空气、入口文档指向扑空的地址——
+    这正是搬家最容易漏的地方。
+    """
+
+    文件清单 = (
+        "README.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "docs/kernel.md",
+        "docs/ui.md",
+        "docs/v-people-single-machine-architecture-v1.2.md",
+        "docs/design-alignment-v1.0.md",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据盯的是「文件在不在、路径对不对」，
+        手写的假文件只能验出「假文件按假判据对得上」，验不出真问题。
+
+        **为什么整棵 `docs/` 都搬过来**：这组判据里有「相对链接都指得到」，
+        链接的目标多半在 `docs/` 深处（`docs/ci.md`、`docs/contributing.md`）。
+        只搬那几份，被链接的那些文件不在，链接就成了断的——
+        **那不是缺陷，是假仓库没搬全**。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        for 源 in (仓库根 / "docs").rglob("*"):
+            if not 源.is_file():
+                continue
+            目标 = self.根 / 源.relative_to(仓库根)
+            目标.parent.mkdir(parents=True, exist_ok=True)
+            目标.write_bytes(源.read_bytes())
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_repo_root_layout_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_根目录多一份文档会红(self) -> None:
+        """根目录多一份规范，读的人就得自己分辨哪份是 SSOT。"""
+        self.造仓库()
+        (self.根 / "架构说明.md").write_text("# 架构说明\n", encoding="utf-8")
+        报告, _ = self.跑这一组()
+        self.断言红("根目录: 只留 README.md、AGENTS.md、CLAUDE.md 三个入口", 报告)
+
+    def test_根目录多一张图会红(self) -> None:
+        """视觉稿跟着 docs/ui.md 走，散在根目录的那张没人知道对应哪一版。"""
+        self.造仓库()
+        (self.根 / "image.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        报告, _ = self.跑这一组()
+        self.断言红("根目录: 没有散落的图片", 报告)
+
+    def test_旧稿还在根目录会红(self) -> None:
+        """旧稿留在根目录，就有人照着过期的那份干活。"""
+        self.造仓库()
+        (self.根 / "kernel.md").write_text("# 旧版领域规范\n", encoding="utf-8")
+        报告, _ = self.跑这一组()
+        self.断言红("根目录: 没有 kernel.md", 报告)
+
+    def test_领域规范不在_docs_下会红(self) -> None:
+        """规范搬走了却没落到 docs/ 下，守卫自己就在读空气。"""
+        self.造仓库()
+        (self.根 / "docs" / "kernel.md").unlink()
+        报告, _ = self.跑这一组()
+        self.断言红("docs/ 下有 docs/kernel.md（领域 SSOT）", 报告)
+
+    def test_守卫的常量指回根目录会红(self) -> None:
+        """守卫的清单还指着搬走前的路径，它检查的是空处。"""
+        self.造仓库()
+        self.守卫.KERNEL = "kernel.md"
+        报告, _ = self.跑这一组()
+        self.断言红("守卫: KERNEL 指向 docs/ 下的路径", 报告)
+
+    def test_守卫的常量指向不存在的文件会红(self) -> None:
+        """常量写对了前缀却指向一份没有的文件，守卫也在读空气。"""
+        self.造仓库()
+        self.守卫.KERNEL = "docs/没有这份规范.md"
+        报告, _ = self.跑这一组()
+        self.断言红("守卫: KERNEL 指的那个文件真的在", 报告)
+
+    def test_入口文档的表格说旧路径会红(self) -> None:
+        """README 的文档表说旧路径，按它找文件的人会扑空。"""
+        self.造仓库()
+        self.改("README.md", "docs/ui.md", "ui.md")
+        报告, _ = self.跑这一组()
+        self.断言红("文档: README.md 的文档表指向 docs/ui.md", 报告)
+
+    def test_助手说明的表格说旧路径会红(self) -> None:
+        """AGENTS.md 是助手读的第一份，它说旧路径就等于把助手带偏。"""
+        self.造仓库()
+        self.改("AGENTS.md", "docs/ui.md", "ui.md")
+        报告, _ = self.跑这一组()
+        self.断言红("文档: AGENTS.md 的文档表指向 docs/ui.md", 报告)
+
+    def test_相对链接断了会红(self) -> None:
+        """搬家改的是相对路径，链接不会自己跟着挪——点过去是 404。"""
+        self.造仓库()
+        self.改(
+            "docs/kernel.md",
+            "](design-alignment-v1.0.md)",
+            "](docs/design-alignment-v1.0.md)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("文档: 相对链接都指得到", 报告)
+
+    def test_链接按所在目录解析(self) -> None:
+        """`docs/kernel.md` 里的 `](design-alignment-v1.0.md)` 指的是
+        `docs/design-alignment-v1.0.md`——按仓库根算就会把它判成断的。
+
+        **为什么单列一条**：这条判据算错了方向，就会把**好**链接判成断的，
+        然后有人为了让守卫变绿，去把好链接改成坏链接。
+        """
+        self.造仓库()
+        (self.根 / "docs" / "kernel.md").write_text(
+            "# 领域规范\n\n见 [裁定](design-alignment-v1.0.md)\n", encoding="utf-8"
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertNotIn(
+            "文档: 相对链接都指得到", 报告.failures, f"好链接被判成断的：{输出}"
+        )
 
 
 if __name__ == "__main__":

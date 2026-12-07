@@ -1,6 +1,6 @@
 //! 记忆冲突识别的行为测试。
 //!
-//! 依据 `kernel.md` §4.4：Memory Runtime 的职责里有「冲突识别」。
+//! 依据 `docs/kernel.md` §4.4：Memory Runtime 的职责里有「冲突识别」。
 //! 系统只做确定性召回——找出互相矛盾的候选对，判定权归人。
 
 mod common;

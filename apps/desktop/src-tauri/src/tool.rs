@@ -1,6 +1,6 @@
 //! 工具注册表命令：Tauri 适配层。
 //!
-//! 业务规则在 `vp_application::commands::tool`（`kernel.md` §9）。
+//! 业务规则在 `vp_application::commands::tool`（`docs/kernel.md` §9）。
 
 use tauri::State;
 use vp_application::commands::tool::{UserToolDto, 工具命令};

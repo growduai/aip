@@ -1,6 +1,6 @@
 //! 智能体运行时的行为测试。
 //!
-//! 依据 `kernel.md` §4.2：智能体运行时负责任务规划、工具调用、
+//! 依据 `docs/kernel.md` §4.2：智能体运行时负责任务规划、工具调用、
 //! 多步骤执行、上下文管理与任务恢复。
 //! 依据 §2.6.3：每一步都要能落库，应用异常退出后能读回来。
 
@@ -359,7 +359,7 @@ fn 计划里的工具不存在时直接拒绝() {
     assert!(结果.is_err(), "工具不存在不能开工");
     let task = tasks.任务("t-001").expect("任务已经落库");
     // 校验不通过就是 `rejected`：停在 `validating` 不动的话，
-    // 恢复扫描会一直把它当成没做完的任务（`kernel.md` §2.6.1）。
+    // 恢复扫描会一直把它当成没做完的任务（`docs/kernel.md` §2.6.1）。
     assert_eq!(task.status, TaskStatus::Rejected);
 }
 
@@ -437,7 +437,7 @@ impl Tool<'_> for 禁语工具 {
 #[test]
 fn 产出出现禁语时任务不算完成() {
     // 人格一致性检查要真的生效：禁语是用户自己定的硬约束，
-    // 产出踩了就不能当作做完了（`kernel.md` §2.1.3 第 6 条）。
+    // 产出踩了就不能当作做完了（`docs/kernel.md` §2.1.3 第 6 条）。
     let persona_repo = 人格仓储();
     let persona = PersonaRuntime::new(&persona_repo);
     let tasks = 假任务仓储::new();

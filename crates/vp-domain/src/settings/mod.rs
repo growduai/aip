@@ -1,6 +1,6 @@
 //! 模型供应方配置、模型档案与能力配置的领域契约。
 //!
-//! 依据 `kernel.md` §6.1 的「F. 能力和配置」与 `ui.md` §4.8 的设置页：
+//! 依据 `docs/kernel.md` §6.1 的「F. 能力和配置」与 `docs/ui.md` §4.8 的设置页：
 //! 这一层描述用户配出来的「用什么模型、在哪儿跑、能做什么」。
 //!
 //! **密钥不落库**：`provider_configs` 只存系统钥匙串的引用
@@ -85,14 +85,14 @@ pub const SWITCH_SENSITIVE_FILTER: &str = "sensitive_filter";
 /// 这个开关键是不是恒开的核验分层。
 ///
 /// L0 与 L1 是必开层：关掉它们等于把「可溯源」和「结构完整」
-/// 这两道关口撤了（`kernel.md` §2.7.4）。
+/// 这两道关口撤了（`docs/kernel.md` §2.7.4）。
 pub fn 是恒开分层(键: &str) -> bool {
     matches!(键, SWITCH_L0_DETERMINISTIC | SWITCH_L1_STRUCTURAL)
 }
 
 /// 模型供应方的种类。
 ///
-/// `v-people-single-machine-architecture-v1.2.md` 附录列了六类服务：
+/// `docs/v-people-single-machine-architecture-v1.2.md` 附录列了六类服务：
 /// LLM、Embedding、ASR、TTS、图像与视频。
 ///
 /// 「本地」不是一类服务，而是部署位置——本机推理服务提供的也是 LLM，
@@ -241,7 +241,7 @@ impl ProviderConfig {
     /// 剔掉像密钥的项之后的附加配置。
     ///
     /// 明文密钥混进 `config` 会被 `校验` 挡下来，但仓储层可以被绕过
-    /// 直接写——往界面递配置时这一道门再挡一次（`kernel.md` §11.2）。
+    /// 直接写——往界面递配置时这一道门再挡一次（`docs/kernel.md` §11.2）。
     pub fn 非密配置(&self) -> BTreeMap<String, String> {
         self.config
             .iter()

@@ -1,7 +1,7 @@
 //! 治理运行时的集成测试：反馈分类与变更提案构建。
 //!
-//! 依据 `kernel.md` §2.4.2 反馈分类、§2.4.3 人格演化流程、
-//! `ui.md` §4.7.3 人格进化闭环与 §4.7.4 反馈来源与分类。
+//! 依据 `docs/kernel.md` §2.4.2 反馈分类、§2.4.3 人格演化流程、
+//! `docs/ui.md` §4.7.3 人格进化闭环与 §4.7.4 反馈来源与分类。
 
 use vp_domain::feedback::{FeedbackCategory, FeedbackEvent, FeedbackOwner, FeedbackSource};
 use vp_domain::governance::{ChangeProposal, ProposalOperation};

@@ -13,13 +13,13 @@ import {
 } from '../../services/knowledge';
 import { getCapabilityConfig } from '../../services/settings';
 
-/** 能力名：知识核验（`ui.md` §4.8）。 */
+/** 能力名：知识核验（`docs/ui.md` §4.8）。 */
 const 能力_知识核验 = 'knowledge_verification';
 
 /** 核验分层开关：语义核验（L0、L1 恒开，界面上不给开关）。 */
 const 开关_L2 = 'l2_semantic';
 
-/** 生命周期标签（`ui.md` §3.4）。 */
+/** 生命周期标签（`docs/ui.md` §3.4）。 */
 const LIFECYCLE_LABELS: Record<string, string> = {
   candidate: '待核验',
   validating: '核验中',
@@ -30,7 +30,7 @@ const LIFECYCLE_LABELS: Record<string, string> = {
   archived: '已归档',
 };
 
-/** 核验状态标签（`ui.md` §3.4）。 */
+/** 核验状态标签（`docs/ui.md` §3.4）。 */
 const VERIFICATION_LABELS: Record<string, string> = {
   unverified: '未核验',
   passed: '核验通过',
@@ -38,7 +38,7 @@ const VERIFICATION_LABELS: Record<string, string> = {
   rejected: '核验未通过',
 };
 
-/** 核验分层的名字（`ui.md` §4.4.3）。 */
+/** 核验分层的名字（`docs/ui.md` §4.4.3）。 */
 const LAYER_LABELS: Record<string, string> = {
   L0: 'L0 确定性核验',
   L1: 'L1 结构核验',
@@ -66,7 +66,7 @@ const OUTCOME_LABELS: Record<string, string> = {
  * **「未启用」与「已跳过」不是一回事**：启用了却没跑
  * （用户禁止发往远程、本机没配真实模型）要说「已跳过」，
  * 把一次没跑成说成一次没开，界面上就看不出发生了什么
- * （`kernel.md` §2.7.4）。
+ * （`docs/kernel.md` §2.7.4）。
  */
 function 层结论(一层: { outcome: string; note: string | null }): string {
   if (一层.outcome === 'skip' && !(一层.note ?? '').includes('未启用')) {
@@ -102,7 +102,7 @@ function 语义核验说明(核验: { layers: { layer: string; outcome: string; 
 /**
  * 把核验摘要串拆成逐层结论。
  *
- * 库里存的是摘要串（`kernel.md` §2.7.5 的
+ * 库里存的是摘要串（`docs/kernel.md` §2.7.5 的
  * `verification_layers`，形如 `L0:pass,L1:pass,L2:skip,L3:n/a`），
  * 它答的是「结论是什么」。
  *
@@ -152,7 +152,7 @@ function 核验人说法(verifier: string | null): string {
   return verifier;
 }
 
-/** 分类导航（`ui.md` §4.4.2）。 */
+/** 分类导航（`docs/ui.md` §4.4.2）。 */
 const CATEGORIES: { id: string; label: string; type?: string }[] = [
   { id: 'all', label: '全部知识' },
   { id: 'technical', label: '技术文档', type: '技术笔记' },
@@ -161,7 +161,7 @@ const CATEGORIES: { id: string; label: string; type?: string }[] = [
   { id: 'other', label: '其他' },
 ];
 
-/** 待复核分组（`ui.md` §4.4.3）。 */
+/** 待复核分组（`docs/ui.md` §4.4.3）。 */
 const REVIEW_GROUP = 'pending-review';
 
 function 摘要(text: string, length = 60): string {
@@ -186,10 +186,10 @@ async function 读取为Base64(file: File): Promise<string> {
 /**
  * 知识页面。
  *
- * 布局依据 `ui.md` §4.4：左边分类导航，右边搜索与知识条目列表。
+ * 布局依据 `docs/ui.md` §4.4：左边分类导航，右边搜索与知识条目列表。
  * 核验是分层的，条目上直接显示生命周期与核验状态标签，
  * 展开后能看到逐层结论；未启用语义核验时置信度显示「未核验」，
- * 不显示成数字（`ui.md` §4.4.3）。
+ * 不显示成数字（`docs/ui.md` §4.4.3）。
  */
 export function KnowledgePage() {
   const [items, setItems] = useState<KnowledgeItem[]>([]);
@@ -209,7 +209,7 @@ export function KnowledgePage() {
    *
    * **`undefined` 是「跟着全局开关走」**：用户没动过勾选框时，
    * 后端按设置里的开关决定；动了才是这一批的显式选择
-   * （`ui.md` §4.8：单独勾选项与全局默认开关解耦）。
+   * （`docs/ui.md` §4.8：单独勾选项与全局默认开关解耦）。
    */
   const [语义核验, set语义核验] = useState<boolean | undefined>(undefined);
   /** 设置里的全局开关：勾选框的初始状态。 */
@@ -457,7 +457,7 @@ export function KnowledgePage() {
                     <div className="knowledge-verification">
                       {item.verification_details.length > 0 ? (
                         // 有明细就显示明细：判据逐条结果、谁核的、什么时候核的
-                        // 都在这儿（`kernel.md` §2.7.5）。
+                        // 都在这儿（`docs/kernel.md` §2.7.5）。
                         <ul className="knowledge-verification-layers">
                           {item.verification_details.map((一层) => (
                             <li key={一层.layer}>

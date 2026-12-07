@@ -1,14 +1,14 @@
 //! SQLite schema 与迁移执行器的集成测试。
 //!
-//! 对应 `kernel.md` §6.1（36 张核心表）与 §6.2（ER 关系），
-//! 以及 `v-people-single-machine-architecture-v1.2.md` §6.1（数据库原则）。
+//! 对应 `docs/kernel.md` §6.1（36 张核心表）与 §6.2（ER 关系），
+//! 以及 `docs/v-people-single-machine-architecture-v1.2.md` §6.1（数据库原则）。
 
 use std::collections::BTreeSet;
 
 use vp_storage::sqlite::{
     migrations,apply_migrations, open_database, user_tables};
 
-/// kernel.md §6.1 规定的核心表全集，36 张。
+/// docs/kernel.md §6.1 规定的核心表全集，36 张。
 const EXPECTED_TABLES: &[&str] = &[
     // A. 实例和人格（5）
     "app_meta",

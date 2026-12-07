@@ -1,6 +1,6 @@
 //! Persona Anchor：人格漂移控制的基准。
 //!
-//! 依据 `kernel.md` §2.4.5：锚点保存数字人的核心身份和**不可自动修改**的原则，
+//! 依据 `docs/kernel.md` §2.4.5：锚点保存数字人的核心身份和**不可自动修改**的原则，
 //! 是人格漂移控制的基准。锚点内容为 Identity 全量与核心立场
 //! （`Stance.values` / `principles` / `safety_constraints`）。
 //!

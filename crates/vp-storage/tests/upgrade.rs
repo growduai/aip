@@ -1,6 +1,6 @@
 //! 升级与迁移失败时的恢复路径。
 //!
-//! 依据 `v-people-single-machine-architecture-v1.2.md` §10.3：
+//! 依据 `docs/v-people-single-machine-architecture-v1.2.md` §10.3：
 //! 「迁移失败时保留原数据库并提供恢复路径」。
 //!
 //! 两件事都要成立：数据是好的（回滚），以及用户知道下一步做什么。

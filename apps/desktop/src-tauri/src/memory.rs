@@ -1,6 +1,6 @@
 //! 记忆命令：Tauri 适配层。
 //!
-//! 业务规则在 `vp_application::commands::memory`（`kernel.md` §9）。
+//! 业务规则在 `vp_application::commands::memory`（`docs/kernel.md` §9）。
 //! 这一层只做三件事：取状态、装配依赖、转发。
 //!
 //! `*_of(&AppState)` 是给测试用的入口：Tauri 的 `State` 没有公开构造方式，
@@ -274,7 +274,7 @@ pub fn list_memory_sources_of(
 
 /// 从会话提取记忆候选。
 ///
-/// 依据 `kernel.md` §2.2.5：自动提取只产出**待确认**候选，
+/// 依据 `docs/kernel.md` §2.2.5：自动提取只产出**待确认**候选，
 /// 进长期记忆仍然要人在记忆页上点「确认」。
 #[tauri::command]
 pub fn extract_memory_candidates(

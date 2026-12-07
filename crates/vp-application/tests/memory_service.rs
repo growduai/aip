@@ -2,7 +2,7 @@
 //!
 //! 覆盖 P2-C5a：候选提取、人工确认与治理动作跑在真实 SQLite 上。
 //! 应用层只经由仓储接口访问数据，不直接依赖数据库驱动
-//! （`kernel.md` §8.1 约束 5）。
+//! （`docs/kernel.md` §8.1 约束 5）。
 
 use chrono::Utc;
 use vp_application::services::memory::{MemoryError, MemoryService};

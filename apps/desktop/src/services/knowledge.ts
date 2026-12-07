@@ -40,7 +40,7 @@ export interface KnowledgeItem {
   conflicts_with: string | null;
 }
 
-/** 知识生命周期状态（`ui.md` §3.4）。 */
+/** 知识生命周期状态（`docs/ui.md` §3.4）。 */
 export type KnowledgeLifecycle =
   | 'candidate'
   | 'validating'
@@ -50,7 +50,7 @@ export type KnowledgeLifecycle =
   | 'expired'
   | 'archived';
 
-/** 知识核验状态（`ui.md` §3.4）。 */
+/** 知识核验状态（`docs/ui.md` §3.4）。 */
 export type VerificationStatus = 'unverified' | 'passed' | 'flagged' | 'rejected';
 
 /** 敏感级别。 */
@@ -128,7 +128,7 @@ export interface ImportKnowledgeRequest {
    *
    * **`null` 是「跟随全局默认」**：设置里的开关关着就这次也不做。
    * 勾选框默认跟着全局走，用户改了才是这一批的显式选择
-   * （`ui.md` §4.8）。
+   * （`docs/ui.md` §4.8）。
    */
   enable_semantic_verification?: boolean | null;
 }

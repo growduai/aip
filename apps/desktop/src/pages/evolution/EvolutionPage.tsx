@@ -28,7 +28,7 @@ import {
   type ReleaseRecord,
 } from '../../services/evolution';
 
-/** 反馈来源标签（`ui.md` §4.7.4）。 */
+/** 反馈来源标签（`docs/ui.md` §4.7.4）。 */
 const SOURCE_LABELS: Record<FeedbackSource, string> = {
   answer_edit: '用户修改数字人回答',
   answer_rating: '用户评价回答',
@@ -39,7 +39,7 @@ const SOURCE_LABELS: Record<FeedbackSource, string> = {
   self_reflection: '数字人自省日志',
 };
 
-/** 提案状态标签（`ui.md` §4.7.2）。 */
+/** 提案状态标签（`docs/ui.md` §4.7.2）。 */
 const STATUS_LABELS: Record<ProposalStatus, string> = {
   draft: '草稿',
   pending_approval: '待评测',
@@ -49,7 +49,7 @@ const STATUS_LABELS: Record<ProposalStatus, string> = {
   rolled_back: '已回滚',
 };
 
-/** 反馈分类标签（`ui.md` §4.7.4）。 */
+/** 反馈分类标签（`docs/ui.md` §4.7.4）。 */
 const CATEGORY_LABELS: Record<FeedbackCategory, string> = {
   fact: '事实',
   technical: '技术',
@@ -69,7 +69,7 @@ const OPERATION_LABELS: Record<ProposalOperation, string> = {
   remove: '去掉一项',
 };
 
-/** 漂移档位标签（`ui.md` §4.7.6）。 */
+/** 漂移档位标签（`docs/ui.md` §4.7.6）。 */
 const TIER_LABELS: Record<DriftReport['tier'], string> = {
   normal: '正常',
   watch: '关注',
@@ -90,9 +90,9 @@ const TARGETS = [
 /**
  * 人格进化页面。
  *
- * 布局依据 `ui.md` §4.7.2：评测概览、漂移检查与变更提案三个区域，
+ * 布局依据 `docs/ui.md` §4.7.2：评测概览、漂移检查与变更提案三个区域，
  * 反馈单列一块——反馈是提案的来源，纠正分类也在这里
- * （`ui.md` §4.7.4）。
+ * （`docs/ui.md` §4.7.4）。
  */
 export function EvolutionPage() {
   const [overview, setOverview] = useState<GovernanceOverview | null>(null);
@@ -182,7 +182,7 @@ export function EvolutionPage() {
   /**
    * 记录一条反馈。
    *
-   * **来源在这里选**（`ui.md` §4.7.4）：来源是「从哪来的」，
+   * **来源在这里选**（`docs/ui.md` §4.7.4）：来源是「从哪来的」，
    * 分类是「归谁管」——后者由系统判定、在反馈详情里纠正，两者不混。
    */
   const 记录反馈 = () => {

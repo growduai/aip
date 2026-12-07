@@ -1,7 +1,7 @@
 //! 设置命令层的集成测试。
 //!
 //! 覆盖 `get_provider_config`：返回给前端的只有非密信息——
-//! 密钥引用本身不出去，只给「配了没有」（`kernel.md` §11.2）。
+//! 密钥引用本身不出去，只给「配了没有」（`docs/kernel.md` §11.2）。
 
 use vp_application::commands::settings::设置命令;
 use vp_domain::ports::SettingsRepository;

@@ -21,7 +21,7 @@ pub enum ToolError {
     /// 工具要等外部的东西回来：有人点头，或者外面系统给结果。
     ///
     /// **这不是失败**：任务得停在「等工具」上，等东西到了再接着跑
-    /// （`kernel.md` §2.6.1 的 `waiting_tool`）。
+    /// （`docs/kernel.md` §2.6.1 的 `waiting_tool`）。
     #[error("工具 {name} 要等外部确认或结果：{reason}")]
     NeedsApproval { name: String, reason: String },
 }
@@ -70,7 +70,7 @@ pub trait Tool<'a> {
     /// 幂等键：同样的输入重跑不会造成额外副作用。
     ///
     /// 有键的步骤可以在恢复时自动重跑，没有键的步骤要人工处理
-    /// （`kernel.md` §2.6.3）。
+    /// （`docs/kernel.md` §2.6.3）。
     fn idempotency_key(&self, input: &str) -> Option<String> {
         let _ = input;
         None

@@ -1,6 +1,6 @@
 //! 任务规划。
 //!
-//! 依据 `kernel.md` §4.2：智能体运行时负责任务规划。
+//! 依据 `docs/kernel.md` §4.2：智能体运行时负责任务规划。
 //! 计划是一串步骤，每一步指明要调哪个工具、输入是什么。
 //!
 //! 步骤输入里的占位符在**执行时**替换，不是规划时：
@@ -75,7 +75,7 @@ impl TaskPlan {
     ///
     /// 技能的工作流就是这次执行要走的步骤：
     /// 技能说清楚了要调哪些工具、按什么顺序调
-    /// （`kernel.md` §13.4 的「产物要能追溯实际使用的 Skill 版本」）。
+    /// （`docs/kernel.md` §13.4 的「产物要能追溯实际使用的 Skill 版本」）。
     pub fn from_workflow(workflow: &str) -> Result<TaskPlan, WorkflowError> {
         let 解析 = SkillWorkflow::parse(workflow)?;
         let mut 步骤 = Vec::new();

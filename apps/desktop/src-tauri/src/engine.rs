@@ -1,6 +1,6 @@
 //! 引擎命令：Tauri 适配层。
 //!
-//! 规则在 `vp_application::commands::engine`（`kernel.md` §9、
+//! 规则在 `vp_application::commands::engine`（`docs/kernel.md` §9、
 //! §2.12「引擎的获取与体检」）。这一层只做三件事：取状态、装配依赖、转发。
 //!
 //! 每个命令分两层：带 `#[tauri::command]` 的薄壳只负责取状态，
@@ -43,7 +43,7 @@ pub fn engine_save_config_of(state: &AppState, config: 引擎配置) -> Result<�
 
 /// 读当前生效的引擎路径状态。
 ///
-/// **界面配置优先，环境变量兜底**（`kernel.md` §2.12）。
+/// **界面配置优先，环境变量兜底**（`docs/kernel.md` §2.12）。
 #[tauri::command]
 pub fn engine_get_status(state: State<'_, AppState>) -> Result<引擎状态, String> {
     engine_get_status_of(&state)

@@ -1,6 +1,6 @@
 //! 桌面端诊断命令与升级前自动备份的集成测试。
 //!
-//! 依据 `v-people-single-machine-architecture-v1.2.md` §12 的 P6：
+//! 依据 `docs/v-people-single-machine-architecture-v1.2.md` §12 的 P6：
 //! 「用户可以查看和管理所有本地数据」「应用升级不破坏用户数据」。
 
 mod common;

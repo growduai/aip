@@ -7,10 +7,10 @@
 | 属性 | 内容 |
 |---|---|
 | 适用版本 | v-people 0.1.0 |
-| 文档地位 | **AI 助手作业说明**；架构契约以 `kernel.md` 为准，界面以 `ui.md` 为准 |
+| 文档地位 | **AI 助手作业说明**；架构契约以 `docs/kernel.md` 为准，界面以 `docs/ui.md` 为准 |
 | 更新日期 | 2026-12-03 |
 
-**先读这份，再读 [`kernel.md`](kernel.md) §8.1（模块依赖原则）与
+**先读这份，再读 [`docs/kernel.md`](docs/kernel.md) §8.1（模块依赖原则）与
 [`docs/contributing.md`](docs/contributing.md)。** 本文件不替代那两份。
 
 ---
@@ -21,7 +21,7 @@
 React/TypeScript 前端 + Rust workspace（14 个 crate）+ 本地 SQLite。
 
 它不是一个「多个模型托管」的工具，也不是「多数字人协作」的平台——
-按 `kernel.md` §1.1 的定位，它**是对通用 AI 编程助手的优化与专精**：
+按 `docs/kernel.md` §1.1 的定位，它**是对通用 AI 编程助手的优化与专精**：
 内置通用能力，通过自然语言与人交互，一个实例一个人。
 
 产品骨架只有三件事，代码里所有结构都为它服务：
@@ -61,19 +61,24 @@ React/TypeScript 前端 + Rust workspace（14 个 crate）+ 本地 SQLite。
 
 | 顺序 | 文档 | 读它是为了知道 |
 |---|---|---|
-| 1 | [`kernel.md`](kernel.md) | **领域 SSOT**：人格契约、任务 12 态、数据表、模块依赖原则。它定义「是什么」 |
-| 2 | [`ui.md`](ui.md) | **界面 SSOT**：一级导航、页面布局、视觉规范。它定义「长什么样」 |
-| 3 | [`v-people-single-machine-architecture-v1.2.md`](v-people-single-machine-architecture-v1.2.md) | 产品约束：单机部署、数据目录、隐私边界、交付清单 |
+| 1 | [`docs/kernel.md`](docs/kernel.md) | **领域 SSOT**：人格契约、任务 12 态、数据表、模块依赖原则。它定义「是什么」 |
+| 2 | [`docs/ui.md`](docs/ui.md) | **界面 SSOT**：一级导航、页面布局、视觉规范。它定义「长什么样」 |
+| 3 | [`docs/v-people-single-machine-architecture-v1.2.md`](docs/v-people-single-machine-architecture-v1.2.md) | 产品约束：单机部署、数据目录、隐私边界、交付清单 |
 | 4 | [`docs/design-alignment-v1.0.md`](docs/design-alignment-v1.0.md) | 跨文档裁定记录 C-01~C-20 与待决项 D-1~D-5。**两边文档打架时看这里** |
 | 5 | [`docs/superpowers/specs/`](docs/superpowers/specs/) | 设计与落地文档：每条设计决定为什么这么定、落地到什么程度 |
 
-**冲突时谁说了算**：`kernel.md` §1 说得很清楚——本文与其他文档冲突时以本文为准；
-界面问题以 `ui.md` 为准。`docs/superpowers/specs/` 是**过程记录**，
+**冲突时谁说了算**：`docs/kernel.md` §1 说得很清楚——本文与其他文档冲突时以本文为准；
+界面问题以 `docs/ui.md` 为准。`docs/superpowers/specs/` 是**过程记录**，
 它与 SSOT 冲突时以 SSOT 为准。
 
 **动手前先看落地文档**：要改的东西如果已经有设计文档，先读它——
 它写清楚了为什么这么设计、哪些是**刻意不做**的。
 改设计与文档相悖的实现，等于推翻前人的决定，得在提交里说清为什么。
+
+**文档住在 `docs/` 下，根目录只留入口**：根目录是别人打开仓库第一眼看到的地方，
+规范、架构稿、裁定记录混在那儿，读的人得自己分辨哪份是 SSOT、哪份是历史稿。
+新写文档放 `docs/` 下；根目录只留 `README.md`、`AGENTS.md`、`CLAUDE.md` 三个入口。
+守卫第 108 组盯着这件事。
 
 ---
 
@@ -83,7 +88,7 @@ React/TypeScript 前端 + Rust workspace（14 个 crate）+ 本地 SQLite。
 UI → Application → Domain + Runtime → Infrastructure
 ```
 
-`kernel.md` §8.1 的七条约束（逐字）：
+`docs/kernel.md` §8.1 的七条约束（逐字）：
 
 1. Domain 不依赖 UI。
 2. Domain 不直接依赖具体模型供应商。
@@ -95,7 +100,7 @@ UI → Application → Domain + Runtime → Infrastructure
 
 **守卫会逐条查这些**（`crates/vp-application/tests/workspace_layout.rs`）。
 依赖方向写反了，测试会红——**别去改守卫让它变绿**，那是把契约改了，
-得先改 `kernel.md` 并说清理由。
+得先改 `docs/kernel.md` 并说清理由。
 
 ## 3.1 加新能力的落点顺序
 
@@ -106,16 +111,16 @@ UI → Application → Domain + Runtime → Infrastructure
 桌面壳只是 Tauri 适配：薄壳取状态、装配依赖、转发；
 真正的逻辑在 `*_of(&AppState)` 里，可被测试直接调用。
 `crates/vp-application/tests/workspace_layout.rs` 会查依赖方向——
-命令层不许依赖具体存储实现（`kernel.md` §8.1 约束 3）。
+命令层不许依赖具体存储实现（`docs/kernel.md` §8.1 约束 3）。
 
 ## 3.2 常见任务从哪儿下手
 
 | 要做的事 | 从哪儿开始 |
 |---|---|
-| 改界面 | `ui.md` 对应小节 → `apps/desktop/src/pages/<页面>/` → 守卫 `check-docs-consistency.py` 里那一条 |
-| 加一个后端能力 | `kernel.md` 领域模型 → `crates/vp-domain/src/` → `vp-application/src/services/` → `vp-application/src/commands/` → `apps/desktop/src-tauri/src/`（只写适配） → `apps/desktop/contract/` → 前端 service → 页面 |
-| 加一个执行通道 | `crates/vp-executor-runtime/src/`（照 `wechat.rs` 的样子）→ 注册表条目 → `kernel.md` §2.9.1 |
-| 改数据表 | 加迁移 `migrations/00X_*.sql` → `crates/vp-storage/src/sqlite/migrate.rs` 登记 → `kernel.md` §6.1 表清单 + 字段说明 → `v-people-single-machine-architecture-v1.2.md` §6.2 → 守卫的表数 |
+| 改界面 | `docs/ui.md` 对应小节 → `apps/desktop/src/pages/<页面>/` → 守卫 `check-docs-consistency.py` 里那一条 |
+| 加一个后端能力 | `docs/kernel.md` 领域模型 → `crates/vp-domain/src/` → `vp-application/src/services/` → `vp-application/src/commands/` → `apps/desktop/src-tauri/src/`（只写适配） → `apps/desktop/contract/` → 前端 service → 页面 |
+| 加一个执行通道 | `crates/vp-executor-runtime/src/`（照 `wechat.rs` 的样子）→ 注册表条目 → `docs/kernel.md` §2.9.1 |
+| 改数据表 | 加迁移 `migrations/00X_*.sql` → `crates/vp-storage/src/sqlite/migrate.rs` 登记 → `docs/kernel.md` §6.1 表清单 + 字段说明 → `docs/v-people-single-machine-architecture-v1.2.md` §6.2 → 守卫的表数 |
 | 修一个假承诺 | 先写一条守卫判据证明它现在是红的 → 再修实现 → 反向验证判据能抓得住 |
 
 **最后这类最值钱**：这个仓库刚做完一轮「UI 与后台一致性」审计，
@@ -130,9 +135,9 @@ UI → Application → Domain + Runtime → Infrastructure
 | `crates/vp-common/src/lib.rs` | 有内容了：`内容摘要` / `文本摘要`（sha256）。通用**错误类型**仍然没有——各 crate 各自定义 `thiserror` 枚举 |
 | `crates/vp-application/src/commands/mod.rs` | **真的命令层**。命令与 DTO 都在这里（`chat.rs`、`task.rs`、`memory.rs`……），桌面壳只剩 Tauri 适配：取状态、装配依赖、转发 |
 | `crates/vp-application/src/workflows/mod.rs` | 有 `recovery.rs`：任务恢复工作流（扫描 + 执行 + 放回队列） |
-| `kernel.md` §9.2 的 21 个事件 | **全部实现**：领域层有事件名常量与载荷结构，壳用 Tauri `emit` 发出去，前端 `services/events.ts` 订阅、`hooks/useTaskEvents.ts` 在创作页用上。守卫 `check_events_contract` 逐个查「有没有地方真的发它」 |
+| `docs/kernel.md` §9.2 的 21 个事件 | **全部实现**：领域层有事件名常量与载荷结构，壳用 Tauri `emit` 发出去，前端 `services/events.ts` 订阅、`hooks/useTaskEvents.ts` 在创作页用上。守卫 `check_events_contract` 逐个查「有没有地方真的发它」 |
 | 12 态任务状态机 | 生产代码里 **11 态都在用**。`Archived` 有运行时接口（`TaskRuntime::归档`），但**没有自动归档流程**，也没有对应命令——要归档得自己调 |
-| `crates/vp-persona-runtime/src/anchor.rs` 的 `check_output` | **不再是死代码**：`PersonaRuntime::检查产出` 包一层，智能体运行时在**最后一步**的产出上调用，违反禁语就判任务失败（`kernel.md` §2.1.3 第 6 条） |
+| `crates/vp-persona-runtime/src/anchor.rs` 的 `check_output` | **不再是死代码**：`PersonaRuntime::检查产出` 包一层，智能体运行时在**最后一步**的产出上调用，违反禁语就判任务失败（`docs/kernel.md` §2.1.3 第 6 条） |
 | `crates/vp-agent-runtime/src/runtime.rs` 的 `content_ir_id` | **不再是恒 `None`**：多模态表达会把 IR 标识写进执行上下文快照。单体模态（对话、常规创作）没有共享中间层，留空是事实 |
 | `crates/vp-application/src/services/creation/` | **「数字创作人」这条流水线**：写母稿 → 图文编译 → 成片，三步固定。后台线程跑，任务与步骤落在库里，失败那一步能单独重跑（重跑是**追加行**） |
 | `crates/vp-domain/src/creation/` | 形象契约与**骨架判据**（`骨架::体检()` 是形状判据的唯一定义处，应用层只许调它，不许自己再实现一遍） |
@@ -140,7 +145,7 @@ UI → Application → Domain + Runtime → Infrastructure
 | `apps/desktop/src/pages/main/CreationFlow.tsx` | 创作流时间线：三步画在**对话流区域**里（不新增区域），失败那一步能单独重跑 |
 | `apps/desktop/src/components/panels/IdentityDoctorPanel.tsx` | 形象体检面板：**直接显示 `aim doctor` 的报告**，不另编一套体检口径 |
 | `apps/desktop/src/app/markdown.tsx` | `渲染正文` 是通用 Markdown 入口（解析 + 渲染），`渲染手册` 是它底下那层 |
-| `apps/desktop/src-tauri/Cargo.toml` | 桌面壳启了 `tauri` 的 `protocol-asset` 特性：**配置里开了资产协议，特性就得跟着开**，两边对不上桌面壳在编译期就编不过（`kernel.md` §9.3，守卫 `check_asset_protocol_contract` §74） |
+| `apps/desktop/src-tauri/Cargo.toml` | 桌面壳启了 `tauri` 的 `protocol-asset` 特性：**配置里开了资产协议，特性就得跟着开**，两边对不上桌面壳在编译期就编不过（`docs/kernel.md` §9.3，守卫 `check_asset_protocol_contract` §74） |
 
 还有一条**已知的边界**（不是 bug，是刻意留的）：
 
@@ -181,9 +186,9 @@ UI → Application → Domain + Runtime → Infrastructure
 
 **这是本仓库最重要的一条规矩。**
 
-改了 `kernel.md` / `ui.md` / schema，就要有对应的实现；
+改了 `docs/kernel.md` / `docs/ui.md` / schema，就要有对应的实现；
 改了实现，就要有对应的规范。文档一致性守卫
-（`tools/check-docs-consistency.py`，当前 **1771 项检查**）两头都查。
+（`tools/check-docs-consistency.py`，当前 **1789 项检查**）两头都查。
 
 **「文档先写、实现后补」分两条提交**——只要其中一条还在树上，守卫就会红。
 
@@ -306,7 +311,7 @@ python3.11 tools/test_check_docs_consistency.py
 **clippy 必须是 0 警告**——仓库没有 `#[allow]` 压警告的惯例。
 
 **守卫报错先读它给的提示**：它大多会写清楚「缺什么」「多了什么」，
-比如「SQL 表清单与 kernel.md §6.1 逐名一致」。
+比如「SQL 表清单与 docs/kernel.md §6.1 逐名一致」。
 
 ## 7.1 推出去之后
 
@@ -353,10 +358,10 @@ git commit -C <原提交>        # 保留原提交信息
 | **`node_modules` 没装** | `npm run test` 报找不到 vitest | 先 `cd apps/desktop && npm ci`（约 1–2 分钟，registry 可达） |
 | 装依赖会改 `package-lock.json` | `git status` 里冒出来 | `npm ci` 不会改它；若真改了，别带进提交 |
 | **引擎仓的脚本要额外的包** | 跑 aid 的 `validate-tree.py` 报 `ModuleNotFoundError: No module named 'yaml'`；跑 aiv 的 `pyv.cli` 报 `No module named 'numpy'`（`pyv/cli.py` 的 `main()` 开头就 `from pyv import bgm`） | 那两个包**装不进 `/home/dys/.local/bin/python3.11`**（uv 管的，装了报 externally managed）。用 `VP_PYTHON` 指到一个装好了的解释器——本机已备好 `~/.local/share/vp-engine-venv/bin/python`（3.11 + PyYAML + numpy）。**缺包时报错会带上引擎的 stderr**，看那句 `ModuleNotFoundError` 就知道缺哪个 |
-| **CI 上没有这台机器的路径** | 用例里写死 `/home/dys/.local/bin/python3.11` 这样的路径 → 流水线上一片 FAILED（真红过一次） | 用例里**找一个真实存在的解释器**（`VP_PYTHON` → 固定路径 → PATH 上的 `python3`，版本要 ≥ 3.7），一个都没有就**跳过并说一声**。规范见 `kernel.md` §2.9.1，守卫 `check_test_interpreter_contract`（§75） |
+| **CI 上没有这台机器的路径** | 用例里写死 `/home/dys/.local/bin/python3.11` 这样的路径 → 流水线上一片 FAILED（真红过一次） | 用例里**找一个真实存在的解释器**（`VP_PYTHON` → 固定路径 → PATH 上的 `python3`，版本要 ≥ 3.7），一个都没有就**跳过并说一声**。规范见 `docs/kernel.md` §2.9.1，守卫 `check_test_interpreter_contract`（§75） |
 | **CI 的 clippy 用 stable，抓得比 1.91 细** | 本机 `cargo +1.91.0 clippy` 报 0 警告，CI（stable = 1.100）却抓出 `unnecessary_sort_by` | 自检跟 CI 走同一个工具链：`cargo clippy --workspace --all-targets`（默认 stable 就是 CI 用的那个）。`+1.91.0` 只在要复现旧行为时用 |
 
-**已知的环境偏差**：`python3.11` 跑守卫是 **1771 项全通过**，
+**已知的环境偏差**：`python3.11` 跑守卫是 **1789 项全通过**，
 `npm run typecheck` 干净、`npm run test` **37 个测试文件 / 408 个用例全过**。
 
 ---
@@ -365,7 +370,7 @@ git commit -C <原提交>        # 保留原提交信息
 
 | 别做 | 为什么 |
 |---|---|
-| 改守卫让它变绿 | 守卫是契约的代码化。要改契约，先改 `kernel.md` / `ui.md`，再改守卫，并说清理由 |
+| 改守卫让它变绿 | 守卫是契约的代码化。要改契约，先改 `docs/kernel.md` / `docs/ui.md`，再改守卫，并说清理由 |
 | 顺手格式化整个文件 | 仓库不是 rustfmt 默认格式，全仓重排会让 diff 没法看 |
 | 用 `#[allow]` 压 clippy 警告 | 仓库没有这个惯例，警告要真修 |
 | 提交信息用 heredoc | 中文会变坏字符 |
@@ -395,7 +400,7 @@ git commit -C <原提交>        # 保留原提交信息
 # 10. 一页速查
 
 ```text
-读文档   kernel.md → ui.md → 落地文档（specs/）
+读文档   docs/kernel.md → docs/ui.md → 落地文档（specs/）
 分层     Domain 不依赖 UI；Runtime 走接口；UI 不碰 SQLite；业务在 commands/
 规范     规范 + 守卫 + 实现，同批落地
 判据     注入缺陷，验证它真的红
@@ -413,11 +418,11 @@ git commit -C <原提交>        # 保留原提交信息
 
 | 文档 | 角色 |
 |---|---|
-| [`kernel.md`](kernel.md) | 领域 SSOT |
-| [`ui.md`](ui.md) | 界面 SSOT |
+| [`docs/kernel.md`](docs/kernel.md) | 领域 SSOT |
+| [`docs/ui.md`](docs/ui.md) | 界面 SSOT |
 | [`README.md`](README.md) | 项目现状、V1.0 交付清单验收表、构建与测试命令 |
 | [`docs/contributing.md`](docs/contributing.md) | 贡献手册（人读版，规矩一致） |
 | [`docs/user-guide.md`](docs/user-guide.md) | 用户手册（随应用打包） |
 | [`docs/ui-debugging-guide.md`](docs/ui-debugging-guide.md) | 开发调试手册：环境准备、启动、打包、排障 |
 | [`docs/design-alignment-v1.0.md`](docs/design-alignment-v1.0.md) | 跨文档裁定记录 |
-| [`v-people-single-machine-architecture-v1.2.md`](v-people-single-machine-architecture-v1.2.md) | 产品约束：单机部署、数据目录、隐私 |
+| [`docs/v-people-single-machine-architecture-v1.2.md`](docs/v-people-single-machine-architecture-v1.2.md) | 产品约束：单机部署、数据目录、隐私 |

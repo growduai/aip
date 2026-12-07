@@ -33,7 +33,7 @@ fn 导入知识(state: &AppState) -> String {
             valid_until: None,
             needs_human: None,
             // 语义核验（L2）默认关着：`None` 是「跟随全局默认」
-            // （`kernel.md` §2.7.4）。
+            // （`docs/kernel.md` §2.7.4）。
             enable_semantic_verification: None,
         },
     )
@@ -154,7 +154,7 @@ fn 对不存在的会话发消息会报错() {
 
 #[test]
 fn 没有发布人格时发消息会报错() {
-    // 人格上下文只能经人格运行时拿（kernel.md §4.2）：
+    // 人格上下文只能经人格运行时拿（docs/kernel.md §4.2）：
     // 没有生效的人格版本，这一步就该失败，而不是悄悄用空白人格。
     let root = tempfile::tempdir().expect("创建临时目录");
     let state = common::无人格状态(root.path());

@@ -32,7 +32,7 @@ fn 导入请求() -> ImportKnowledgeRequest {
         valid_until: None,
         needs_human: None,
         // 语义核验（L2）默认关着：`None` 是「跟随全局默认」
-        // （`kernel.md` §2.7.4）。
+        // （`docs/kernel.md` §2.7.4）。
         enable_semantic_verification: None,
     }
 }
@@ -163,7 +163,7 @@ fn 文件请求(文件名: &str, 内容: &[u8]) -> ImportKnowledgeFileRequest {
         valid_until: None,
         needs_human: None,
         // 语义核验（L2）默认关着：`None` 是「跟随全局默认」
-        // （`kernel.md` §2.7.4）。
+        // （`docs/kernel.md` §2.7.4）。
         enable_semantic_verification: None,
     }
 }

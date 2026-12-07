@@ -20,7 +20,7 @@ import {
   type MemoryType,
 } from '../../services/memory';
 
-/** 记忆类型标签（`ui.md` §4.5.3）。 */
+/** 记忆类型标签（`docs/ui.md` §4.5.3）。 */
 const TYPE_LABELS: Record<MemoryType, string> = {
   preference: '用户偏好',
   experience: '经验',
@@ -30,7 +30,7 @@ const TYPE_LABELS: Record<MemoryType, string> = {
   reflection: '自省记录',
 };
 
-/** 记忆状态标签（`ui.md` §3.4）。 */
+/** 记忆状态标签（`docs/ui.md` §3.4）。 */
 const STATUS_LABELS: Record<string, string> = {
   candidate: '待确认',
   confirmed: '已确认',
@@ -62,9 +62,9 @@ function 冲突键(conflict: MemoryConflict): string {
 /**
  * 记忆页面。
  *
- * 布局依据 `ui.md` §4.5：左边长期记忆列表，右边记忆治理。
+ * 布局依据 `docs/ui.md` §4.5：左边长期记忆列表，右边记忆治理。
  * 待确认的候选带「确认」与「拒绝」——自动提取的记忆不经人工确认
- * 不会进入长期记忆（`kernel.md` §2.2.5）。
+ * 不会进入长期记忆（`docs/kernel.md` §2.2.5）。
  */
 export function MemoryPage() {
   const [items, setItems] = useState<MemoryItem[]>([]);
@@ -159,7 +159,7 @@ export function MemoryPage() {
    * 从选中的会话里提取记忆候选。
    *
    * 提取只产出候选：确认之前它们不在长期记忆里
-   * （`kernel.md` §2.2.5）。
+   * （`docs/kernel.md` §2.2.5）。
    */
   async function 提取候选() {
     if (选中的会话 === '') {

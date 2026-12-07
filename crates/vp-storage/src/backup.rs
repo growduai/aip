@@ -1,6 +1,6 @@
 //! 备份与恢复。
 //!
-//! 依据 `v-people-single-machine-architecture-v1.2.md` §10：
+//! 依据 `docs/v-people-single-machine-architecture-v1.2.md` §10：
 //! 备份包是一个 zip（`vpeople-backup.zip`），里面装着
 //! `manifest.json`、`database/vpeople.sqlite`、`assets/`、`config/`
 //! 与 `checksums.sha256`。
@@ -48,7 +48,7 @@ pub enum BackupError {
     /// 备份来自更新版本的 schema，当前应用读不了。
     ///
     /// 恢复进去当前应用也读不懂那份库，只能先升级应用
-    /// （`v-people-single-machine-architecture-v1.2.md` §10.2 第 2 步）。
+    /// （`docs/v-people-single-machine-architecture-v1.2.md` §10.2 第 2 步）。
     #[error("这个备份来自更新版本（schema v{backup_version}），当前应用只认到 v{app_version}；先升级应用再恢复")]
     IncompatibleSchema {
         /// 备份里的 schema 版本。
@@ -223,7 +223,7 @@ pub fn stage_restore(root: &Path, backup_id: &str) -> Result<(), BackupError> {
         .map_err(|错误| BackupError::InvalidManifest(format!("备份清单不合法：{错误}")))?;
 
     // schema 兼容：备份来自更新版本时，恢复进去当前应用也读不懂那份库
-    // （`v-people-single-machine-architecture-v1.2.md` §10.2 第 2 步）。
+    // （`docs/v-people-single-machine-architecture-v1.2.md` §10.2 第 2 步）。
     let 应用版本 = crate::sqlite::migrations()
         .last()
         .map(|迁移| 迁移.version)
@@ -339,7 +339,7 @@ pub fn apply_pending_restore(root: &Path) -> Result<Option<恢复结果>, Backup
 
 /// 检查恢复后库里的产物指向的文件是否都在。
 ///
-/// 依据 `v-people-single-machine-architecture-v1.2.md` §10.2 第 5 步。
+/// 依据 `docs/v-people-single-machine-architecture-v1.2.md` §10.2 第 5 步。
 pub fn 检查文件引用完整性(root: &Path) -> Result<Vec<String>, BackupError> {
     let 数据库 = root.join("data").join("vpeople.sqlite");
     if !数据库.exists() {

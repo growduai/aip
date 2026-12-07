@@ -20,7 +20,7 @@ pub enum StorageError {
     /// 迁移在事务里跑，失败会回滚——**原数据库是好的**。
     /// 但「数据没事」这句话用户看不到，他要知道下一步做什么：
     /// 升级前的那份备份在哪儿，怎么用它回去
-    /// （`v-people-single-machine-architecture-v1.2.md` §10.3）。
+    /// （`docs/v-people-single-machine-architecture-v1.2.md` §10.3）。
     #[error("数据库迁移失败（版本 {version}）：{source}。{recovery}")]
     MigrationFailed {
         version: i64,
@@ -39,7 +39,7 @@ pub enum StorageError {
     /// 实例目录已被另一个进程占用。
     ///
     /// 单机单实例的推论：同一个数据目录不能被两个应用实例同时打开
-    /// （`v-people-single-machine-architecture-v1.2.md` §5.2）。
+    /// （`docs/v-people-single-machine-architecture-v1.2.md` §5.2）。
     #[error("实例目录已被另一个 v-people 实例占用：{0}")]
     InstanceLocked(PathBuf),
 }

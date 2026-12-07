@@ -116,7 +116,7 @@ fn main() {
             valid_until: None,
             needs_human: None,
             // 语义核验（L2）默认关着：`None` 是「跟随全局默认」
-            // （`kernel.md` §2.7.4）。
+            // （`docs/kernel.md` §2.7.4）。
             enable_semantic_verification: None,
         },
     );

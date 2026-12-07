@@ -2,7 +2,7 @@
 //!
 //! 工具是编排层给智能体装的外部能力：知识检索、产物生成。
 //! 智能体运行时只认工具接口，不认具体实现
-//! （`kernel.md` §8.1 约束 3）。
+//! （`docs/kernel.md` §8.1 约束 3）。
 
 use std::path::PathBuf;
 
@@ -190,7 +190,7 @@ impl Tool<'_> for 生成工具<'_> {
 /// **通道是内置的**：用户自定义通道是「用户自定义工具」那一顺位的事。
 ///
 /// 权限查注册表（用户改过的地方）与调用方技能的权限；成败都留审计。
-/// 详见 `kernel.md` §2.9.1。
+/// 详见 `docs/kernel.md` §2.9.1。
 pub fn 浏览网页工具<'a>(
     注册表: Option<&'a dyn vp_domain::ports::ToolRepository>,
     技能: Option<&'a dyn vp_domain::ports::SkillRepository>,
@@ -215,7 +215,7 @@ pub fn 浏览网页工具<'a>(
 ///
 /// **一样过五道闸**：权限、配额、人工确认、超时、审计。
 /// 用户工具在注册表里留了一行——权限闸与配额闸查的就是它
-/// （`kernel.md` §2.9.1）。
+/// （`docs/kernel.md` §2.9.1）。
 pub fn 用户工具执行器<'a>(
     通道: vp_executor_runtime::user::用户工具通道,
     注册表: Option<&'a dyn vp_domain::ports::ToolRepository>,

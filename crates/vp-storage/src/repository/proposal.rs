@@ -1,7 +1,7 @@
 //! 变更提案仓储的 SQLite 实现。
 //!
 //! 提案是反馈到发布之间的中转站：反馈不能直接改已发布的人格，
-//! 只能先变成一条提案（`kernel.md` §2.4.3）。
+//! 只能先变成一条提案（`docs/kernel.md` §2.4.3）。
 
 use rusqlite::Connection;
 use vp_domain::governance::{ChangeProposal, ProposalOperation, ProposalRisk, ProposalStatus};

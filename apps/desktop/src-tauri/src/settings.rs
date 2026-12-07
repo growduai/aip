@@ -1,6 +1,6 @@
 //! 设置命令：Tauri 适配层。
 //!
-//! 规则在 `vp_application::commands::settings`（`kernel.md` §9）。
+//! 规则在 `vp_application::commands::settings`（`docs/kernel.md` §9）。
 //! 这一层只做三件事：取状态、装配依赖、转发。
 //!
 //! 每个命令分两层：带 `#[tauri::command]` 的薄壳只负责取状态，
@@ -59,7 +59,7 @@ pub fn save_provider_config_of(
 /// 读一个模型供应方的配置详情。
 ///
 /// **只给非密信息**：密钥引用本身不出去，只给「配了没有」
-/// （`kernel.md` §11.2）。
+/// （`docs/kernel.md` §11.2）。
 #[tauri::command]
 pub fn get_provider_config(
     state: State<'_, AppState>,
@@ -264,7 +264,7 @@ pub fn local_model_status_of(state: &AppState) -> Result<本地模型状态, Str
 ///
 /// **档案由后端建**：界面只报「选了哪个模型」，
 /// 档案归哪个供应方、标识怎么拼，规矩在命令层
-/// （`kernel.md` §2.13.4）。
+/// （`docs/kernel.md` §2.13.4）。
 #[tauri::command]
 pub fn local_model_select(
     state: State<'_, AppState>,

@@ -2,7 +2,7 @@
 //!
 //! 领域层定义接口，存储层提供实现（端口-适配器）。
 //! 这样运行时只依赖 `vp-domain` 的接口，不依赖具体存储
-//! （`kernel.md` §8.1 约束 3）。
+//! （`docs/kernel.md` §8.1 约束 3）。
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -197,7 +197,7 @@ pub trait TaskRepository {
 ///
 /// 产物和它的溯源是一一对应的：溯源没有产物就没有意义，
 /// 因此两者放在同一个接口里，由存储层保证「存溯源前产物已经在」，
-/// 避免留下一条追不到出处的溯源记录（`kernel.md` §7.4）。
+/// 避免留下一条追不到出处的溯源记录（`docs/kernel.md` §7.4）。
 pub trait ArtifactRepository {
     /// 保存产物。同一个 `artifact_id` 重复保存是覆盖写入。
     fn save_artifact(&self, artifact: &Artifact) -> Result<(), RepositoryError>;
@@ -228,7 +228,7 @@ pub trait ArtifactRepository {
 ///
 /// 声音与视觉身份资产是**文件**，不是数据库行：它们要能整份拷走、
 /// 整份校验，授权信息也跟着一份资产走
-/// （`kernel.md` §13.6、`docs/design-alignment-v1.0.md` 缺口 G-04）。
+/// （`docs/kernel.md` §13.6、`docs/design-alignment-v1.0.md` 缺口 G-04）。
 ///
 /// 资产可版本化：同一份身份可以有多个版本，用哪一版由执行上下文决定。
 pub trait IdentityAssetRepository {
@@ -266,7 +266,7 @@ pub trait IdentityAssetRepository {
 ///
 /// 技能描述「这个能力是什么」，技能版本描述「某次执行具体用了哪一版」。
 /// 执行上下文固定的是版本，因此版本要能单独取出来，
-/// 且「最新的可用版本」要能一眼看出来（`kernel.md` §13.4）。
+/// 且「最新的可用版本」要能一眼看出来（`docs/kernel.md` §13.4）。
 pub trait SkillRepository {
     /// 保存技能。同一个 `skill_id` 重复保存是覆盖写入。
     fn save_skill(&self, skill: &Skill) -> Result<(), RepositoryError>;
@@ -502,7 +502,7 @@ pub trait KnowledgeSearchRepository {
 /// 知识向量端口。
 ///
 /// 向量属于切片：检索时拿查询向量与这些向量比余弦相似度，
-/// 找出「说法不同、意思相近」的片段（`kernel.md` §2.7.3）。
+/// 找出「说法不同、意思相近」的片段（`docs/kernel.md` §2.7.3）。
 pub trait EmbeddingRepository {
     /// 保存一条切片的向量。同一个 `chunk_id` 重复保存是覆盖写入。
     fn save_embedding(&self, record: &EmbeddingRecord) -> Result<(), RepositoryError>;
@@ -528,7 +528,7 @@ pub trait EmbeddingRepository {
 /// 反馈事件端口。
 ///
 /// 反馈是人格进化的入口：先落成事件，再按分类决定归谁管
-/// （`kernel.md` §2.4.2）。
+/// （`docs/kernel.md` §2.4.2）。
 pub trait FeedbackRepository {
     /// 保存一条反馈事件。同一个 `event_id` 重复保存是覆盖写入。
     fn save_event(&self, event: &FeedbackEvent) -> Result<(), RepositoryError>;
@@ -586,7 +586,7 @@ pub trait AuditRepository {
 
     /// 数一数某个数字人在某段时间里对某个目标做过多少件事。
     ///
-    /// **配额从这里数**（`kernel.md` §2.9.1）：配额管的是「调了多少次」，
+    /// **配额从这里数**（`docs/kernel.md` §2.9.1）：配额管的是「调了多少次」，
     /// 不是「成功了几次」——成功失败都算，所以这里数的是**全部事件**，
     /// 不看明细里写的是成是败。
     ///
@@ -603,7 +603,7 @@ pub trait AuditRepository {
 /// 执行批准的仓储端口。
 ///
 /// 批准是**一次性**的：用掉就不能再用——「批准发这一篇」不等于
-/// 「批准以后都发」（`kernel.md` §2.9.1）。
+/// 「批准以后都发」（`docs/kernel.md` §2.9.1）。
 pub trait ApprovalRepository {
     /// 记一条批准。
     fn save_approval(&self, approval: &ExecutorApproval) -> Result<(), RepositoryError>;
@@ -626,7 +626,7 @@ pub trait ApprovalRepository {
 /// 发布记录端口。
 ///
 /// 发布记录是「发了哪一版、凭什么发的、回到哪一版」的留痕
-/// （`kernel.md` §2.4.4）。
+/// （`docs/kernel.md` §2.4.4）。
 pub trait ReleaseRepository {
     /// 保存一条发布记录。同一个 `release_id` 重复保存是覆盖写入。
     fn save_release(&self, record: &ReleaseRecord) -> Result<(), RepositoryError>;
@@ -642,7 +642,7 @@ pub trait ReleaseRepository {
 ///
 /// 向导是**实例级**的事：该不该引导、标记完成、改显示名。
 /// 它不是某个聚合的属性，因此单独一个端口，不塞进别的仓储里
-/// （`kernel.md` §8.1 约束 3）。
+/// （`docs/kernel.md` §8.1 约束 3）。
 pub trait SetupRepository {
     /// 读向导状态。纯读：不写库。
     fn setup_status(&self) -> Result<SetupStatus, RepositoryError>;

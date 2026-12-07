@@ -1,7 +1,7 @@
 //! 实例服务：跨运行时编排数字人主体。
 //!
 //! 应用层只依赖 `vp_domain::ports` 的接口，不接触具体存储实现
-//! （`kernel.md` §8.1 约束 3）。
+//! （`docs/kernel.md` §8.1 约束 3）。
 
 use vp_domain::ports::{PersonRepository, RepositoryError, VPerson};
 
