@@ -11,6 +11,14 @@
 //! 应用层读那份声明，与这一层对拍
 //! （`services/skeleton_shape.rs` 的 `核骨架形状`）——
 //! 对不上就在成片通道里当场停，别等 aiv 报「role 不认识」才红。
+//!
+//! **字幕单行的宽度上限不是这一层的事**：那是 **aiv 的事实**
+//! （aiv 仓 `rules/skeleton-shape.json` 的 `subtitle_max_width`——
+//! 字幕排不排得下由渲染那侧说了算）。这一层不写死那个数，
+//! 由调用方把它传进来（`体检` 与 `超宽字幕` 的参数）——
+//! 领域层不许读文件，而**写死一份就是第二份上限**：
+//! 平台照着旧的数写提示词，模型就写出排不下的字幕，
+//! 要到渲染那一步才炸，**那时配音的钱已经花了**。
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,9 +26,6 @@ use serde::{Deserialize, Serialize};
 use unicode_width::UnicodeWidthChar;
 
 use crate::creation::episode::期路径;
-
-/// 字幕单行的宽度上限。与 aiv 的 `pyv/timeline.py` 的 `MAX_SUBTITLE_LINE` 一致。
-pub const 字幕宽度上限: f64 = 14.0;
 
 /// 骨架：一篇母稿的讲法。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -341,7 +346,7 @@ impl 骨架 {
     /// 查的每一条都是 aiv 会炸的：
     /// id 空不空、id 重不重、
     /// 口播与字幕**都非空**、口播句数与字幕行数等不等、
-    /// `ref` 的 kind 对不对得上、字幕单行宽超不超 14。
+    /// `ref` 的 kind 对不对得上、字幕单行宽超不超上限。
     ///
     /// 另外加一条**平台自己的**规矩：**段至少一个**。
     /// aiv 不报这个（`pyv/derive.py` 对空的段落列表不炸，只派生出空口播稿），
@@ -354,7 +359,11 @@ impl 骨架 {
     /// 它们是枚举，反序列化时不认识的值直接读不了
     /// （跟 aiv 的 `parse_skeleton` 一个口径：
     /// role 拼错会让那一段在三档里同时消失，而页面上看不出少了东西）。
-    pub fn 体检(&self) -> Result<(), 骨架错误> {
+    ///
+    /// `字幕宽度上限` 是 **aiv 声明的那一个**（调用方从 aiv 的规则文件读来）：
+    /// 这一层不写死那个数——写死一份就是第二份上限，
+    /// 两份各改各的，平台就会放过去排不下的字幕。
+    pub fn 体检(&self, 字幕宽度上限: f64) -> Result<(), 骨架错误> {
         if self.segments.is_empty() {
             return Err(骨架错误::没有段);
         }
@@ -395,16 +404,18 @@ impl 骨架 {
                 }
             }
         }
-        if let Some((字幕, 宽)) = self.超宽字幕().into_iter().next() {
+        if let Some((字幕, 宽)) = self.超宽字幕(字幕宽度上限).into_iter().next() {
             return Err(骨架错误::超宽(字幕, 宽, 字幕宽度上限));
         }
         Ok(())
     }
 
-    /// 挑出宽度超过 14 的字幕。
+    /// 挑出宽度超过上限的字幕。
     ///
-    /// 判据是 `>`：宽 14.0 算过（aiv 的判据也是 `>`）。
-    pub fn 超宽字幕(&self) -> Vec<(String, f64)> {
+    /// 判据是 `>`：正好等于上限算过（aiv 的判据也是 `>`）。
+    ///
+    /// `字幕宽度上限` 是 **aiv 声明的那一个**（见 [`骨架::体检`]）。
+    pub fn 超宽字幕(&self, 字幕宽度上限: f64) -> Vec<(String, f64)> {
         let mut 超宽 = Vec::new();
         for 段 in &self.segments {
             for 字幕 in &段.subtitles {
@@ -465,6 +476,14 @@ fn 取反引号之间(原文: &str, 前缀: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 用例里用的字幕单行宽度上限。
+    ///
+    /// **这是夹具，不是第二份事实**：生产代码里那个数是
+    /// **aiv 声明的**（aiv 仓 `rules/skeleton-shape.json` 的
+    /// `subtitle_max_width`），由应用层读来传进 [`骨架::体检`]。
+    /// 这里写一个，是因为领域层不许读文件——用例得自己给一个数。
+    const 上限: f64 = 14.0;
 
     const 骨架文本: &str = r#"{
       "source": "docs/我的分类/一篇文章.md",
@@ -560,7 +579,7 @@ mod tests {
         );
         assert_ne!(文本, 骨架文本, "替换没生效：夹具跟替换串对不上");
         let 骨架 = 骨架::from_json(&文本).expect("解析");
-        assert!(骨架.体检().is_err(), "空口播要炸");
+        assert!(骨架.体检(上限).is_err(), "空口播要炸");
     }
 
     #[test]
@@ -570,7 +589,7 @@ mod tests {
             r#""subtitles": ["今天讲一个内核里的事", "第二行"]"#,
         );
         let 骨架 = 骨架::from_json(&文本).expect("解析");
-        assert!(骨架.体检().is_err(), "句数不等要炸");
+        assert!(骨架.体检(上限).is_err(), "句数不等要炸");
     }
 
     #[test]
@@ -578,7 +597,7 @@ mod tests {
         let 骨架 = 骨架::from_json(骨架文本).expect("解析");
         let mut 双份 = 骨架.clone();
         双份.segments.push(骨架.segments[0].clone());
-        assert!(双份.体检().is_err(), "重复 id 要炸");
+        assert!(双份.体检(上限).is_err(), "重复 id 要炸");
     }
 
     #[test]
@@ -591,21 +610,21 @@ mod tests {
         );
         assert_ne!(文本, 骨架文本, "替换没生效：夹具跟替换串对不上");
         let 骨架 = 骨架::from_json(&文本).expect("解析");
-        assert!(骨架.体检().is_err(), "没有 visual 要炸");
+        assert!(骨架.体检(上限).is_err(), "没有 visual 要炸");
     }
 
     #[test]
     fn 字幕超宽要挑出来() {
         // aiv 的规则：全角算 1、半角算 0.5，单行不超过 14。
         let 骨架 = 骨架::from_json(骨架文本).expect("解析");
-        let 超宽 = 骨架.超宽字幕();
+        let 超宽 = 骨架.超宽字幕(上限);
         // 夹具里这行字幕是「今天讲一个内核里的事」——10 个全角字，宽 10.0，不超 14。
         assert!(超宽.is_empty(), "这一行宽 10.0，不该超宽：{超宽:?}");
 
         let 文本 = 骨架文本.replace("今天讲一个内核里的事", "夹具不追求内容完整只追求格式对");
         let 骨架 = 骨架::from_json(&文本).expect("解析");
         // 替上去那行是 15 个全角字，宽 15.0 > 14，该被挑出来。
-        assert_eq!(骨架.超宽字幕().len(), 1, "宽 15.0 该被挑出来：{:?}", 骨架.超宽字幕());
+        assert_eq!(骨架.超宽字幕(上限).len(), 1, "宽 15.0 该被挑出来：{:?}", 骨架.超宽字幕(上限));
     }
 
     #[test]
@@ -650,7 +669,7 @@ mod tests {
         // 空骨架会派生出空口播稿，aiv 那边不报（derive 对空段落列表不炸），
         // 所以平台得在生成时就拦住。
         let 骨架 = 骨架::from_json(r#"{"segments":[]}"#).expect("解析");
-        let 错 = 骨架.体检().expect_err("一个段都没有不行");
+        let 错 = 骨架.体检(上限).expect_err("一个段都没有不行");
         assert!(错.to_string().contains("段"), "{err}", err = 错);
     }
 
@@ -696,7 +715,7 @@ mod tests {
         let 文本 = 骨架文本.replace(r#""id": "s01""#, r#""id": """#);
         assert_ne!(文本, 骨架文本, "替换没生效：夹具跟替换串对不上");
         let 骨架 = 骨架::from_json(&文本).expect("解析");
-        let 错 = 骨架.体检().expect_err("空 id 要炸");
+        let 错 = 骨架.体检(上限).expect_err("空 id 要炸");
         assert!(错.to_string().contains("没有 id"), "{错}");
     }
 
@@ -707,7 +726,7 @@ mod tests {
         let 文本 = 骨架文本.replace(r#""kind": "scene""#, r#""kind": "mermaid""#);
         assert_ne!(文本, 骨架文本, "替换没生效：夹具跟替换串对不上");
         let 骨架 = 骨架::from_json(&文本).expect("解析");
-        let 错 = 骨架.体检().expect_err("mermaid 段必须有 ref");
+        let 错 = 骨架.体检(上限).expect_err("mermaid 段必须有 ref");
         assert!(错.to_string().contains("ref"), "{错}");
     }
 
@@ -717,7 +736,7 @@ mod tests {
         let 文本 = 骨架文本.replace(r#""renderer": "pyv.generic.gen_scene", "#, "");
         assert_ne!(文本, 骨架文本, "替换没生效：夹具跟替换串对不上");
         let 骨架 = 骨架::from_json(&文本).expect("解析");
-        let 错 = 骨架.体检().expect_err("scene 段必须有 renderer");
+        let 错 = 骨架.体检(上限).expect_err("scene 段必须有 renderer");
         assert!(错.to_string().contains("renderer"), "{错}");
     }
 
@@ -726,7 +745,7 @@ mod tests {
         // 体检是最后一道关：超宽的字幕不许流到配音那一步。
         let 文本 = 骨架文本.replace("今天讲一个内核里的事", "夹具不追求内容完整只追求格式对");
         let 骨架 = 骨架::from_json(&文本).expect("解析");
-        let 错 = 骨架.体检().expect_err("宽 15.0 的字幕要拦住");
+        let 错 = 骨架.体检(上限).expect_err("宽 15.0 的字幕要拦住");
         assert!(错.to_string().contains("超过"), "{错}");
     }
 
@@ -786,7 +805,7 @@ mod tests {
         // 两边都空 → 句数相等（0 == 0）→ **不触发 `句数不等`**。
         // 少了这条检查，这样的段会静默过体检，一路走到配音之后才炸。
         let 骨架 = 造单段骨架("[]", "[]");
-        let 错 = 骨架.体检().expect_err("口播与字幕都空不行");
+        let 错 = 骨架.体检(上限).expect_err("口播与字幕都空不行");
         assert!(错.to_string().contains("没有口播"), "{错}");
         assert!(!错.to_string().contains("不一致"), "错路要分清：{错}");
     }
@@ -796,7 +815,7 @@ mod tests {
         // 句数不等（0 句 vs 1 行）会把「没口播」这一条顶替掉——
         // 所以要断言错里**不含**「不一致」。
         let 骨架 = 造单段骨架("[]", r#"["一行字幕"]"#);
-        let 错 = 骨架.体检().expect_err("口播空了不行");
+        let 错 = 骨架.体检(上限).expect_err("口播空了不行");
         assert!(错.to_string().contains("没有口播"), "{错}");
         assert!(!错.to_string().contains("不一致"), "错路要分清：{错}");
     }
@@ -804,7 +823,7 @@ mod tests {
     #[test]
     fn 口播不空字幕空要报错() {
         let 骨架 = 造单段骨架(r#"["一句口播"]"#, "[]");
-        let 错 = 骨架.体检().expect_err("字幕空了不行");
+        let 错 = 骨架.体检(上限).expect_err("字幕空了不行");
         assert!(错.to_string().contains("没有字幕"), "{错}");
         assert!(!错.to_string().contains("不一致"), "错路要分清：{错}");
     }
@@ -817,16 +836,16 @@ mod tests {
         // （而 aiv 那边是放行的），两边口径就反了。
         let 骨架 = 造单段骨架(r#"["一句口播。"]"#, r#"["一二三四五六七八九十甲乙丙丁"]"#);
         assert_eq!(显示宽度("一二三四五六七八九十甲乙丙丁"), 14.0);
-        assert!(骨架.超宽字幕().is_empty(), "正好 14.0 不该超宽：{:?}", 骨架.超宽字幕());
-        assert!(骨架.体检().is_ok(), "正好 14.0 要放行：{:?}", 骨架.体检());
+        assert!(骨架.超宽字幕(上限).is_empty(), "正好 14.0 不该超宽：{:?}", 骨架.超宽字幕(上限));
+        assert!(骨架.体检(上限).is_ok(), "正好 14.0 要放行：{:?}", 骨架.体检(上限));
     }
 
     #[test]
     fn 宽度14点5的字幕要挑出来() {
         let 骨架 = 造单段骨架(r#"["一句口播。"]"#, r#"["一二三四五六七八九十甲乙丙丁a"]"#);
         assert_eq!(显示宽度("一二三四五六七八九十甲乙丙丁a"), 14.5);
-        assert_eq!(骨架.超宽字幕().len(), 1, "14.5 该被挑出来：{:?}", 骨架.超宽字幕());
-        let 错 = 骨架.体检().expect_err("14.5 要拦住");
+        assert_eq!(骨架.超宽字幕(上限).len(), 1, "14.5 该被挑出来：{:?}", 骨架.超宽字幕(上限));
+        let 错 = 骨架.体检(上限).expect_err("14.5 要拦住");
         assert!(错.to_string().contains("超过"), "{错}");
     }
 
@@ -865,7 +884,7 @@ mod tests {
         // 界面上的「第 0 段没有 id」别扭——第 1 段。
         let mut 骨架 = 造单段骨架(r#"["一句口播。"]"#, r#"["一行字幕"]"#);
         骨架.segments[0].id = String::new();
-        let 错 = 骨架.体检().expect_err("空 id 要炸");
+        let 错 = 骨架.体检(上限).expect_err("空 id 要炸");
         assert!(错.to_string().contains("第 1 段没有 id"), "{错}");
     }
 }

@@ -4430,6 +4430,7 @@ def main() -> int:
         check_model_schema_contract(root, files, rep)
         check_tier_vocabulary_contract(root, files, rep)
         check_skeleton_shape_vocabulary_contract(root, files, rep)
+        check_subtitle_width_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -4605,7 +4606,7 @@ def check_skeleton_shape_contract(root: Path, files: dict[str, str], rep: Report
     if 应用.exists():
         内容 = 应用.read_text(encoding="utf-8")
         rep.check(
-            "骨架.体检()" in 内容,
+            "骨架.体检(" in 内容,
             "代码: 骨架生成器调的是领域层那份体检",
             "形状判据是领域的属性，两份判据以后一定会漂",
         )
@@ -10550,6 +10551,156 @@ def check_skeleton_shape_vocabulary_contract(root: Path, files: dict[str, str], 
     rep.check(
         "skeleton_shape.ROLES" in 用例内容,
         "代码: 用例真的跟 aiv 自己的骨架词汇对拍",
+        "用例里没有这一句，说明它跑的不是真 aiv——"
+        "拿替身冒充真引擎，缝断了也不会红",
+    )
+
+
+def check_subtitle_width_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """字幕的宽度上限只有一处：读 aiv 声明的那个数，平台不自己写死。
+
+    依据 `kernel.md` §2.12.6（跨仓契约）里的「字幕的宽度上限只有一处」。
+
+    **为什么要有这一组**：母稿骨架的字幕**单行**能有多宽，
+    是渲染那侧（aiv）的排版规矩——aiv 的 `pyv/timeline.py` 校验、
+    `pyv/subtitle.py` 切行，用的是同一个数。
+    平台以前在领域层写死一份（`vp_domain::creation::skeleton` 的
+    `字幕宽度上限`），于是**同一个数有三份**：aiv 两份、平台一份。
+    三份各改各的——平台照着旧的数写提示词，模型就写出排不下的字幕，
+    要到**渲染那一步**才炸，**而那时配音的钱已经花了**。
+
+    盯八件事：
+    - **规范说了**：§2.12.6 写着那件事与那几处出处。
+    - **读的是 aiv 仓里那一份**：读取器读 `subtitle_max_width`。
+    - **读得出来**：缺键、不是数、不是正数——一律报错。
+    - **别处不再自己写死**：生产代码里不许再有一个「宽度上限」的常量。
+    - **领域层不写死**：上限是**调用方给的参数**，不是领域层的事实。
+    - **提示词与体检用同一个数**：都从读来的那份形状来。
+    - **用例真的在**：那两条跨仓契约用例在 `engine_contract.rs` 里，
+      且真的跟 aiv 自己的代码对拍。
+    """
+    print("\n[105] 字幕的宽度上限只有一处")
+
+    kernel = files.get(KERNEL, "")
+    正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
+    rep.check(
+        "字幕的宽度上限只有一处" in 正文,
+        "规范: kernel.md §2.12.6 写了「字幕的宽度上限只有一处」",
+        "字幕行宽上限是跨仓口径，得写进领域 SSOT",
+    )
+    for 出处 in (
+        "rules/skeleton-shape.json",
+        "subtitle_max_width",
+        "读骨架形状",
+    ):
+        rep.check(
+            出处 in 正文,
+            f"规范: §2.12.6 写了 {出处}",
+            "规范没点名那几处出处，守卫盯的就不是同一件事",
+        )
+
+    # —— 读的是 aiv 仓里那一份 ——
+    读取相对 = "crates/vp-application/src/services/skeleton_shape.rs"
+    读取路径 = root / 读取相对
+    读取内容 = 读取路径.read_text(encoding="utf-8") if 读取路径.exists() else ""
+    生产读取 = 生产部分(读取内容)
+    rep.check(
+        '"subtitle_max_width"' in 生产读取,
+        f"代码: {读取相对} 里读的是 subtitle_max_width",
+        "规则文件的位置与键名都是缝的一部分——"
+        "引擎挪了位置或改了键名，平台这边什么都不会红",
+    )
+    rep.check(
+        "pub 字幕宽度上限" in 生产读取,
+        f"代码: {读取相对} 里有一份读来的字幕宽度上限",
+        "读来的那个数得有个地方放——不然读它干什么",
+    )
+
+    # —— 规则文件坏了要立刻知道 ——
+    # —— 读得出来：坏掉的规则文件要立刻报错 ——
+    # **只盯读上限那个函数**：整个文件里还留着别处的「缺键」字样
+    # （读词表那几处），盯着全文会以为这条判据还在管用，
+    # 实际上读上限的那处早被删了。
+    读上限片段 = ""
+    起 = 生产读取.find("fn 读上限(")
+    if 起 >= 0:
+        读上限片段 = 生产读取[起 : 生产读取.find("\n}\n", 起)]
+    for 片 in ("缺键", "不是一个数", "不是一个正数"):
+        rep.check(
+            片 in 读上限片段,
+            f"代码: {读取相对} 里说了「{片}」",
+            "规则文件坏了要立刻知道：缺上限就是没有上限，"
+            "什么都放行，字幕排不下要到渲染那一步才炸",
+        )
+
+    # —— 生产代码里不许再写死一个上限 ——
+    # **只扫生产代码**：测试里的夹具值是**故意的**（用例得自己给一个数），
+    # 不该被这条判据误伤。
+    违规: list[str] = []
+    for 路径 in sorted((root / "crates").rglob("*.rs")):
+        相对 = str(路径.relative_to(root))
+        if "tests" in 相对.split(os.sep):
+            continue
+        if 路径.stem.startswith("test"):
+            continue
+        for 号, 行 in enumerate(生产部分(路径.read_text(encoding="utf-8")).split("\n"), 1):
+            if re.search(r"const\s+\S*宽度\S*:\s*f64\s*=\s*[0-9]", 行):
+                违规.append(f"{相对}:{号} 行写着 {行.strip()}")
+    rep.check(
+        not 违规,
+        "代码: 生产代码里没有再自己写死字幕的宽度上限",
+        "字幕行宽上限只能从 aiv 声明的规则文件来——"
+        + ("；".join(违规[:5]) if 违规 else "别处又写死了一遍"),
+    )
+
+    # —— 领域层不写死那个数 ——
+    领域相对 = "crates/vp-domain/src/creation/skeleton.rs"
+    领域路径 = root / 领域相对
+    领域内容 = 生产部分(领域路径.read_text(encoding="utf-8")) if 领域路径.exists() else ""
+    rep.check(
+        "pub const 字幕宽度上限" not in 领域内容,
+        f"代码: {领域相对} 里没有写死字幕的宽度上限",
+        "那个数是 aiv 的事实——领域层写死一份就是第二份上限，"
+        "两份各改各的，平台就会放过去排不下的字幕",
+    )
+    rep.check(
+        re.search(r"pub fn 体检\(&self,\s*字幕宽度上限:\s*f64\)", 领域内容) is not None,
+        f"代码: {领域相对} 的体检把上限当参数收",
+        "领域层不许读文件——上限得由调用方从 aiv 的规则文件读来传进来",
+    )
+    领域模块文档 = "\n".join(
+        行 for 行 in 领域内容.split("\n") if 行.strip().startswith("//!")
+    )
+    rep.check(
+        "宽度上限不是这一层的事" in 领域模块文档 and "aiv 的事实" in 领域模块文档,
+        f"代码: {领域相对} 说清了那个数是哪一份的",
+        "两边各记一套，谁都不觉得自己该改",
+    )
+
+    # —— 提示词与体检用同一个数 ——
+    提示相对 = "crates/vp-application/src/services/creation/skeleton_writer.rs"
+    提示路径 = root / 提示相对
+    提示内容 = 生产部分(提示路径.read_text(encoding="utf-8")) if 提示路径.exists() else ""
+    rep.check(
+        "骨架.体检(形状.字幕宽度上限)" in 提示内容
+        and "整数文本(形状.字幕宽度上限)" in 提示内容,
+        f"代码: {提示相对} 里用的是读来的那个上限",
+        "提示词里的上限得从 aiv 的声明来——"
+        "写死一份，模型就照着旧上限写，字幕排不下",
+    )
+
+    # —— 用例真的在 ——
+    用例路径 = root / "crates" / "vp-application" / "tests" / "engine_contract.rs"
+    用例内容 = 用例路径.read_text(encoding="utf-8") if 用例路径.exists() else ""
+    for 名 in ("字幕的宽度上限照aiv声明的来", "aiv改了字幕的宽度上限平台跟着改"):
+        rep.check(
+            f"fn {名}()" in 用例内容,
+            f"代码: 用例文件里有「{名}」这条用例",
+            "规范里写的用例在代码里没有——文档说了不算",
+        )
+    rep.check(
+        "MAX_SUBTITLE_LINE" in 用例内容,
+        "代码: 用例真的跟 aiv 自己的行宽上限对拍",
         "用例里没有这一句，说明它跑的不是真 aiv——"
         "拿替身冒充真引擎，缝断了也不会红",
     )

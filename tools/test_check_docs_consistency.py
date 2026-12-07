@@ -4068,6 +4068,243 @@ class 骨架形状(守卫夹具):
         self.断言红("代码: 用例真的跟 aiv 自己的骨架词汇对拍", 报告)
 
 
+class 字幕宽度上限(守卫夹具):
+    """第 105 组判据：字幕的宽度上限只有一处。
+
+    **为什么要有这一组**：母稿骨架的字幕**单行**能有多宽，
+    是渲染那侧（aiv）的排版规矩——aiv 的 `pyv/timeline.py` 校验、
+    `pyv/subtitle.py` 切行，用的是同一个数。
+    平台以前在领域层写死一份（`vp_domain::creation::skeleton` 的
+    `字幕宽度上限`），于是**同一个数有三份**：aiv 两份、平台一份。
+
+    三份各改各的——平台照着旧的数写提示词，模型就写出排不下的字幕，
+    要到**渲染那一步**才炸，**而那时配音的钱已经花了**。
+
+    注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "crates/vp-application/src/services/skeleton_shape.rs",
+        "crates/vp-application/src/services/creation/skeleton_writer.rs",
+        "crates/vp-domain/src/creation/skeleton.rs",
+        "crates/vp-application/tests/engine_contract.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范与代码，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_subtitle_width_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说字幕宽度上限只有一处会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "字幕的宽度上限只有一处", "字幕的宽度上限要统一")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: kernel.md §2.12.6 写了「字幕的宽度上限只有一处」", 报告)
+
+    def test_规范里少写一处出处会红(self) -> None:
+        """规范没点名那几处出处，守卫盯的就不是同一件事。"""
+        self.造仓库()
+        self.改("kernel.md", "subtitle_max_width", "字幕上限")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 subtitle_max_width", 报告)
+
+    def test_读的不是那个键会红(self) -> None:
+        """键名也是缝的一部分——引擎改了键名，平台这边什么都不会红。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/skeleton_shape.rs",
+            '"subtitle_max_width"',
+            '"subtitle_max_width_v2"',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/skeleton_shape.rs 里读的是 subtitle_max_width",
+            报告,
+        )
+
+    def test_读来的上限没地方放会红(self) -> None:
+        """读来的那个数得有个地方放——不然读它干什么。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/skeleton_shape.rs",
+            "    pub 字幕宽度上限: f64,",
+            "    字幕宽度上限: f64,",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/skeleton_shape.rs 里有一份读来的字幕宽度上限",
+            报告,
+        )
+
+    def test_规则文件缺键不报错会红(self) -> None:
+        """缺上限就是没有上限：什么都放行，字幕排不下要到渲染那一步才炸。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/skeleton_shape.rs",
+            "{} 缺键：{键}（规则文件坏了要立刻知道，不能按半张表派活）",
+            "{} 没这个键：{键}（规则文件坏了要立刻知道，不能按半张表派活）",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/skeleton_shape.rs 里说了「缺键」",
+            报告,
+        )
+
+    def test_不是数也放过会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/skeleton_shape.rs",
+            "{} 的 {键} 不是一个数",
+            "{} 的 {键} 不是个数",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/skeleton_shape.rs 里说了「不是一个数」",
+            报告,
+        )
+
+    def test_不是正数也放过会红(self) -> None:
+        """零与负数等于「没有这条限制」——限制没了，超宽的字幕就放过去了。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/skeleton_shape.rs",
+            "{} 的 {键} 不是一个正数",
+            "{} 的 {键} 不是个正数",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/skeleton_shape.rs 里说了「不是一个正数」",
+            报告,
+        )
+
+    def test_生产代码里又写死一个上限会红(self) -> None:
+        """平台自己抄一份 = 又造一个漂移源。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/skeleton_writer.rs",
+            "    pub fn 体检(&self, 骨架: &骨架, 形状: &骨架形状) -> Result<(), 骨架生成错误> {",
+            "    pub fn 体检(&self, 骨架: &骨架, 形状: &骨架形状) -> Result<(), 骨架生成错误> {\n"
+            "        const 字幕宽度上限: f64 = 14.0;",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 生产代码里没有再自己写死字幕的宽度上限", 报告)
+
+    def test_领域层又写死上限会红(self) -> None:
+        """那个数是 aiv 的事实——领域层写死一份就是第二份上限。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/creation/skeleton.rs",
+            "    pub fn 体检(&self, 字幕宽度上限: f64) -> Result<(), 骨架错误> {",
+            "    /// 平台自己写死的那一份。\n"
+            "    pub const 字幕宽度上限: f64 = 14.0;\n"
+            "    pub fn 体检(&self, 字幕宽度上限: f64) -> Result<(), 骨架错误> {",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-domain/src/creation/skeleton.rs 里没有写死字幕的宽度上限",
+            报告,
+        )
+
+    def test_领域层不收那个参数会红(self) -> None:
+        """领域层不许读文件——上限得由调用方从 aiv 的规则文件读来传进来。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/creation/skeleton.rs",
+            "pub fn 体检(&self, 字幕宽度上限: f64)",
+            "pub fn 体检(&self)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-domain/src/creation/skeleton.rs 的体检把上限当参数收",
+            报告,
+        )
+
+    def test_领域层不说明处会红(self) -> None:
+        """领域层得说清那个数是哪一份的——否则两边各记一套。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/creation/skeleton.rs",
+            "字幕单行的宽度上限不是这一层的事",
+            "字幕单行的宽度上限是这一层的事",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-domain/src/creation/skeleton.rs 说清了那个数是哪一份的",
+            报告,
+        )
+
+    def test_提示词不接读来的上限会红(self) -> None:
+        """提示词里的上限写死一份，模型就照着旧上限写，字幕排不下。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/skeleton_writer.rs",
+            "骨架.体检(形状.字幕宽度上限)?;",
+            "骨架.体检(14.0)?;",
+        )
+        self.改(
+            "crates/vp-application/src/services/creation/skeleton_writer.rs",
+            "整数文本(形状.字幕宽度上限)",
+            "整数文本(14.0)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/creation/skeleton_writer.rs 里用的是读来的那个上限",
+            报告,
+        )
+
+    def test_用例不在会红(self) -> None:
+        """规范里写的用例在代码里没有——文档说了不算。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "fn 字幕的宽度上限照aiv声明的来()",
+            "fn 字幕的宽度上限照aiv声明的来2()",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例文件里有「字幕的宽度上限照aiv声明的来」这条用例", 报告)
+
+    def test_用例不跟aiv对拍会红(self) -> None:
+        """用例里没有这一句，说明它跑的不是真 aiv。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "MAX_SUBTITLE_LINE",
+            "MAX_SUBTITLE_WIDTH",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例真的跟 aiv 自己的行宽上限对拍", 报告)
+
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

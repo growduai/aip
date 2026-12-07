@@ -240,7 +240,7 @@ fn git仓的提交号读得出来() {
     let 环境 = 假环境 { 值: vec![] };
     let 根 = tempfile::tempdir().expect("建临时目录");
 
-    let 仓 = 造git仓(根.path(), "aiv", "f3d0fe5d653cd6655e0d120ec3c02dfb3a6ba6e1");
+    let 仓 = 造git仓(根.path(), "aiv", "6291a559684b1a9c2bc3fb9f5ab607dece537871");
     fs::create_dir_all(仓.join("video/pipeline/pyv")).expect("建入口目录");
     fs::write(仓.join("video/pipeline/pyv/cli.py"), "# 假的\n").expect("写入口");
 
@@ -254,7 +254,7 @@ fn git仓的提交号读得出来() {
     let 版本 = 找项(&报告, "aiv 版本");
     // aiv 是产品钉过版本的仓：提交号一样就该是通过。
     assert_eq!(版本.结论, "通过", "{}", 版本.详情);
-    assert!(版本.详情.contains("f3d0fe5"), "{}", 版本.详情);
+    assert!(版本.详情.contains("6291a55"), "{}", 版本.详情);
 }
 
 #[test]
@@ -278,7 +278,7 @@ fn 版本对不上是提醒不是不通过() {
     // **版本对不上不等于装坏了**：算成「不通过」会让人以为流水线跑不了。
     assert_eq!(版本.结论, "提醒");
     assert!(版本.详情.contains("895c044"), "{}", 版本.详情);
-    assert!(版本.详情.contains("f3d0fe5"), "{}", 版本.详情);
+    assert!(版本.详情.contains("6291a55"), "{}", 版本.详情);
 }
 
 #[test]

@@ -51,7 +51,7 @@ const 体检时限: Duration = Duration::from_secs(20);
 pub const 核对过的提交: &[(&str, &str)] = &[
     ("aim", "0699f5a251c0ab866eeb3dfaab890ef1bfcab489"),
     ("aid", "b3a66c5e41d80c303f206386c48530a9b21f2214"),
-    ("aiv", "f3d0fe5d653cd6655e0d120ec3c02dfb3a6ba6e1"),
+    ("aiv", "6291a559684b1a9c2bc3fb9f5ab607dece537871"),
 ];
 
 /// 四个路径各自的环境变量名。

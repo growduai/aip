@@ -43,6 +43,7 @@ use vp_application::services::exit_code::{aiv检查含义, aim体检含义, 契�
 use vp_application::services::creation::skeleton_writer::骨架生成器;
 use vp_domain::artifact::Modality;
 use vp_domain::creation::episode::{第一版档位, 期路径};
+use vp_domain::creation::skeleton::{骨架, 显示宽度};
 use vp_domain::expression_asset::{
     AssetLicense, AssetParams, IdentityAsset, IdentityAssetKind, VoiceParams,
 };
@@ -1831,6 +1832,159 @@ fn 取词表(表: &serde_json::Map<String, serde_json::Value>, 键: &str) -> Vec
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// 字幕的宽度上限照 aiv 声明的来——**平台不自己写死那个数**。
+#[test]
+fn 字幕的宽度上限照aiv声明的来() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    // 一、规则文件在 aiv 仓里（规则是数据：字幕行宽上限的唯一出处）。
+    let 规则 = 引擎.aiv.join("rules").join("skeleton-shape.json");
+    assert!(
+        规则.is_file(),
+        "aiv 仓里没有 rules/skeleton-shape.json：{}",
+        规则.display()
+    );
+
+    // 二、平台读到的那份 == aiv **代码**认的那份。
+    //     aiv 那边是 `pyv/timeline.py` 的 `MAX_SUBTITLE_LINE`——
+    //     跟 aiv 的代码对拍才证明「两边口径一致」：
+    //     只读同一份 JSON，只能证明平台读到了那个文件。
+    let 形状 = 读骨架形状(&引擎.aiv).expect("读得到 aiv 的骨架形状");
+    let aiv的 = 读aiv字幕宽度(&引擎).expect("跑 aiv 的模块二读字幕宽度");
+    assert_eq!(
+        形状.字幕宽度上限, aiv的,
+        "平台用的字幕行宽上限要与 aiv 代码里的一样（aiv 改了上限，平台跟着改）"
+    );
+
+    // 三、**宽度口径也要一样**：全角算 1、半角算 0.5。
+    //     口径不一样的话，同一行字平台算 14.0、aiv 算 15.0——
+    //     平台放过去的，aiv 那边排不下。
+    for 样本 in ["今天讲一个内核里的事", "行锁锁的是索引记录", "abc", "中a文b"] {
+        let aiv宽 = 读aiv显示宽度(&引擎, 样本).expect("跑 aiv 的 display_width");
+        assert!(
+            (aiv宽 - 显示宽度(样本)).abs() < 1e-9,
+            "同一行字平台算的宽与 aiv 不一样：「{样本}」平台 {}、aiv {}",
+            显示宽度(样本),
+            aiv宽
+        );
+    }
+}
+
+/// aiv 改了字幕的宽度上限，平台跟着改——**不是自己写死一份**。
+#[test]
+fn aiv改了字幕的宽度上限平台跟着改() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 假aiv = 抄真骨架规则(&引擎, 目录.path());
+
+    // 一、先照真声明来：上限就是 aiv 声明的那个数。
+    let 原来 = 读骨架形状(&假aiv).expect("读形状");
+    let 真上限 = 读骨架形状(&引擎.aiv).expect("读真形状").字幕宽度上限;
+    assert_eq!(
+        原来.字幕宽度上限, 真上限,
+        "平台读的上限要跟 aiv 声明的一样"
+    );
+
+    // 二、aiv 把上限改成 20（规则文件是数据，改它就是改声明）。
+    改规则(
+        &假aiv,
+        "skeleton-shape.json",
+        &format!("\"subtitle_max_width\": {}", 原来.字幕宽度上限 as i64),
+        "\"subtitle_max_width\": 20",
+    );
+    let 改后 = 读骨架形状(&假aiv).expect("读形状");
+    assert_eq!(
+        改后.字幕宽度上限, 20.0,
+        "平台读的是文件里的那个上限"
+    );
+
+    // 三、平台的**体检跟着走**：那行宽 15.0 的字幕，
+    //     按旧上限要拦，按新上限放行。
+    let 骨架 = 骨架::from_json(&宽骨架json()).expect("解析");
+    assert!(
+        骨架.超宽字幕(原来.字幕宽度上限).len() == 1,
+        "按旧上限该挑出那一行"
+    );
+    assert!(
+        骨架.超宽字幕(改后.字幕宽度上限).is_empty(),
+        "按新上限就该放行：{:?}",
+        骨架.超宽字幕(改后.字幕宽度上限)
+    );
+}
+
+/// 一行宽 15.0 的字幕（比 aiv 声明的上限宽一点）。
+///
+/// **15 个全角字**：`显示宽度` 的口径是全角算 1、半角算 0.5，
+/// 所以 15 个全角字宽 15.0。
+fn 宽骨架json() -> String {
+    serde_json::json!({
+        "segments": [
+            {
+                "id": "s01",
+                "role": "hook",
+                "narration": ["今天讲一个内核里的事。"],
+                "subtitles": ["一二三四五六七八九十甲乙丙丁戊"],
+                "visual": {"kind": "card", "params": {}},
+            },
+        ],
+    })
+    .to_string()
+}
+
+/// 跑 aiv 的模块二，读出**它**认的字幕行宽上限。
+///
+/// **跑的是 aiv 自己的代码**（`pyv.timeline`）——
+/// 只读同一份 JSON 只能证明「平台读到了那个文件」。
+fn 读aiv字幕宽度(引擎: &真引擎) -> Result<f64, String> {
+    let 模块二 = 引擎.aiv.join("video").join("pipeline");
+    let 脚本 = r#"
+from pyv.timeline import MAX_SUBTITLE_LINE
+print(MAX_SUBTITLE_LINE)
+"#;
+    let 结果 = 跑python(
+        &引擎.python,
+        &模块二,
+        &["-c", 脚本],
+        &[("PYTHONPATH", 模块二.as_path())],
+        时限,
+    )
+    .map_err(|错| format!("跑 aiv 的模块二：{错}"))?;
+    if 结果.退出码 != 0 {
+        return Err(format!("aiv 的模块二读字幕宽度失败：{}", 摊开(&结果)));
+    }
+    let 文本 = 结果.标准输出.trim().to_string();
+    文本
+        .parse::<f64>()
+        .map_err(|错| format!("aiv 的字幕宽度不是一个数（{文本}）：{错}"))
+}
+
+/// 跑 aiv 的 `display_width`：它算一行字有多宽。
+fn 读aiv显示宽度(引擎: &真引擎, 文本: &str) -> Result<f64, String> {
+    let 模块二 = 引擎.aiv.join("video").join("pipeline");
+    let 脚本 = format!(
+        "from pyv.timeline import display_width\nprint(display_width({:?}))\n",
+        文本
+    );
+    let 结果 = 跑python(
+        &引擎.python,
+        &模块二,
+        &["-c", &脚本],
+        &[("PYTHONPATH", 模块二.as_path())],
+        时限,
+    )
+    .map_err(|错| format!("跑 aiv 的 display_width：{错}"))?;
+    if 结果.退出码 != 0 {
+        return Err(format!("aiv 的 display_width 跑失败：{}", 摊开(&结果)));
+    }
+    let 文本 = 结果.标准输出.trim().to_string();
+    文本
+        .parse::<f64>()
+        .map_err(|错| format!("aiv 的宽度不是一个数（{文本}）：{错}"))
 }
 
 /// model.json 的形状版本照 aim 声明的来——**平台不自己写死那个号**。

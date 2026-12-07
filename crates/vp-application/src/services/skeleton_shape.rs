@@ -35,7 +35,7 @@ use vp_domain::creation::skeleton::{视觉类别, 角色};
 ///
 /// **三份词汇各是各的**：角色、画面种类、哪些种类要 `ref`。
 /// 少了哪一份，平台就会拿半张表去派活。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct 骨架形状 {
     /// 角色词汇：一共有哪几个角色（`role`）。
     pub 角色: Vec<String>,
@@ -43,6 +43,16 @@ pub struct 骨架形状 {
     pub 画面种类: Vec<String>,
     /// 要指到母稿块的那种画面：哪几种必须带 `ref`。
     pub 引用种类: Vec<String>,
+    /// 字幕**单行**的视觉宽度上限。
+    ///
+    /// **这是 aiv 的事实**：字幕排不排得下由渲染那侧说了算
+    /// （aiv 的 `pyv/timeline.py` 校验、`pyv/subtitle.py` 切行，
+    /// 都用规则文件里这个数）。平台自己写死一份，就是第二份上限——
+    /// 平台照着旧的数写提示词，模型就写出排不下的字幕，
+    /// 要到渲染那一步才炸，**那时配音的钱已经花了**。
+    ///
+    /// 口径与 aiv 一样：`display_width`——全角算 1、半角算 0.5。
+    pub 字幕宽度上限: f64,
     /// 有通用渲染器的画面种类 → 渲染器模块标识。
     ///
     /// **没有键的种类就没有通用渲染器**：那种画面得由写骨架的人
@@ -81,6 +91,7 @@ pub fn 读骨架形状(aiv仓: &Path) -> Result<骨架形状, String> {
     let 角色 = 读词表(对象, "roles", &路径)?;
     let 画面种类 = 读词表(对象, "visual_kinds", &路径)?;
     let 引用种类 = 读词表(对象, "ref_kinds", &路径)?;
+    let 字幕宽度上限 = 读上限(对象, "subtitle_max_width", &路径)?;
 
     // **要 `ref` 的种类得是画面种类**：一个不存在的种类要 `ref` 说不通。
     // 跟 aiv 的读取器同一口径（aiv 的 `publish/publishkit/skeleton_shape.py`）。
@@ -136,8 +147,42 @@ pub fn 读骨架形状(aiv仓: &Path) -> Result<骨架形状, String> {
         角色,
         画面种类,
         引用种类,
+        字幕宽度上限,
         通用渲染器,
     })
+}
+
+/// 读规则文件里的**一个上限**（正数）。
+///
+/// **跟 aiv 的读取器同一口径**（aiv 的 `publish/publishkit/skeleton_shape.py`
+/// 的 `_number`）：得是一个**正数**。
+/// 零与负数等于「没有这条限制」——限制没了，超宽的字幕就放过去了，
+/// 要到渲染那一步才排不下。
+fn 读上限(
+    对象: &serde_json::Map<String, serde_json::Value>,
+    键: &str,
+    路径: &Path,
+) -> Result<f64, String> {
+    let Some(值) = 对象.get(键) else {
+        return Err(format!(
+            "{} 缺键：{键}（规则文件坏了要立刻知道，不能按半张表派活）",
+            路径.display()
+        ));
+    };
+    // **布尔不算数**：`true` 在 JSON 里是个值，但不是上限。
+    let Some(数) = 值.as_f64() else {
+        return Err(format!(
+            "{} 的 {键} 不是一个数",
+            路径.display()
+        ));
+    };
+    if !数.is_finite() || 数 <= 0.0 {
+        return Err(format!(
+            "{} 的 {键} 不是一个正数",
+            路径.display()
+        ));
+    }
+    Ok(数)
 }
 
 /// 读规则文件里的**一份词表**。
@@ -259,6 +304,7 @@ pub(crate) mod 测试件 {
       "roles": ["hook", "mechanism", "evidence", "conclusion", "aside"],
       "visual_kinds": ["scene", "mermaid", "code", "table", "card"],
       "ref_kinds": ["mermaid", "code", "table"],
+      "subtitle_max_width": 14,
       "renderers": {
         "mermaid": "pyv.generic.gen_mermaid",
         "code": "pyv.generic.gen_code",
@@ -313,6 +359,36 @@ mod tests {
             写形状(目录.path(), 坏);
             let 错 = 读骨架形状(目录.path()).expect_err("缺键要报错");
             assert!(错.contains("缺键"), "{错}");
+        }
+    }
+
+    #[test]
+    fn 字幕上限缺了要报错() {
+        // **只缺上限那一个键**：别的键都在。
+        // 否则读取器会在别处先炸掉，把这一条盖过去——
+        // 那样的话「上限读不到就报错」就没人验了。
+        let 目录 = tempfile::tempdir().unwrap();
+        let 坏 = 形状表.replace("\"subtitle_max_width\": 14,", "");
+        assert_ne!(坏, 形状表, "替换没生效：夹具跟替换串对不上");
+        写形状(目录.path(), &坏);
+        let 错 = 读骨架形状(目录.path()).expect_err("缺上限要报错");
+        assert!(错.contains("缺键"), "{错}");
+    }
+
+    #[test]
+    fn 字幕上限不是正数要报错() {
+        // 零与负数等于「没有这条限制」——限制没了，超宽的字幕就放过去了。
+        let 目录 = tempfile::tempdir().unwrap();
+        for (坏值, 该说) in [
+            ("\"subtitle_max_width\": \"十四\",", "不是一个数"),
+            ("\"subtitle_max_width\": 0,", "不是一个正数"),
+            ("\"subtitle_max_width\": -1,", "不是一个正数"),
+        ] {
+            let 坏 = 形状表.replace("\"subtitle_max_width\": 14,", 坏值);
+            assert_ne!(坏, 形状表, "替换没生效：夹具跟替换串对不上");
+            写形状(目录.path(), &坏);
+            let 错 = 读骨架形状(目录.path()).expect_err("上限不合法要报错");
+            assert!(错.contains(该说), "该说「{该说}」，实际：{错}");
         }
     }
 
