@@ -38,6 +38,7 @@ use vp_application::services::creation::identity_export::{
 use vp_application::services::docs_tree::{形状文件, 读形状};
 use vp_application::services::episode_shape::{必需键 as 期目录必需键, 核档位, 读期目录形状};
 use vp_application::services::model_schema::读模型形状;
+use vp_application::services::skeleton_shape::{核骨架形状, 读骨架形状};
 use vp_application::services::exit_code::{aiv检查含义, aim体检含义, 契约层含义};
 use vp_application::services::creation::skeleton_writer::骨架生成器;
 use vp_domain::artifact::Modality;
@@ -616,7 +617,12 @@ fn 摆真aiv现场(引擎: &真引擎) -> 真aiv现场 {
     // 骨架：平台生成 → 落盘 → 交给 aiv。
     let 生成器 = 骨架生成器::new(Arc::new(假模型(骨架json())));
     let 母稿 = std::fs::read_to_string(作品目录.join(&doc)).expect("读母稿");
-    let 骨架 = 生成器.生成(&母稿, &doc, &期).expect("生成骨架");
+    // 骨架的形状：aiv 声明的那一份（规则文件 `rules/skeleton-shape.json`）。
+    let 骨架形状 = 读骨架形状(&引擎.aiv).expect("读 aiv 的骨架形状");
+    核骨架形状(&骨架形状).expect("平台与 aiv 的骨架形状要对得上");
+    let 骨架 = 生成器
+        .生成(&母稿, &doc, &期, &骨架形状)
+        .expect("生成骨架");
     let 文档目录 = 作品目录.join("episodes").join(期.文档目录());
     // **骨架路径由写盘那一步给**：落在哪由平台说了算，
     // 文件名由 **aiv 的规则文件**给（平台不自己写死那个名字）。
@@ -1695,6 +1701,136 @@ print(json.dumps(list(shape.TIERS), ensure_ascii=False))
                 .ok_or_else(|| "aiv 的档位词汇里有不是字符串的".to_string())
         })
         .collect()
+}
+
+/// 骨架的形状照 aiv 声明的来——**平台不自己抄一份角色与画面种类**。
+#[test]
+fn 骨架的形状照aiv声明的来() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    // 一、规则文件在 aiv 仓里（规则是数据：骨架词汇的唯一出处）。
+    let 规则 = 引擎.aiv.join("rules").join("skeleton-shape.json");
+    assert!(
+        规则.is_file(),
+        "aiv 仓里没有 rules/skeleton-shape.json：{}",
+        规则.display()
+    );
+
+    // 二、平台读到的那份 = aiv 契约层认的那份（**跟 aiv 自己的代码对拍**）。
+    //     aiv 那边是 `publishkit.skeleton_shape`——两边各抄一份就会漂。
+    let 形状 = 读骨架形状(&引擎.aiv).expect("读得到 aiv 的骨架形状");
+    let aiv的 = 读aiv骨架形状(&引擎).expect("跑 aiv 的契约层读骨架形状");
+    assert_eq!(形状.角色, 取词表(&aiv的, "roles"), "平台读到的角色要与 aiv 契约层的一样");
+    assert_eq!(
+        形状.画面种类,
+        取词表(&aiv的, "visual_kinds"),
+        "平台读到的画面种类要与 aiv 契约层的一样"
+    );
+    assert_eq!(
+        形状.引用种类,
+        取词表(&aiv的, "ref_kinds"),
+        "平台读到的「要 ref 的那些」要与 aiv 契约层的一样"
+    );
+
+    // 三、平台认的那份与 aiv 声明的那份要对得上（`核骨架形状`）——
+    //     对不上就在成片通道里当场停，别等 aiv 报「role 不认识」
+    //     （那时那一段已经从三档里同时消失了，页面上看不出少了东西）。
+    核骨架形状(&形状).expect("平台与 aiv 的骨架形状要对得上");
+}
+
+/// aiv 改了骨架的形状，平台当场就红——**不是自己写死一份**。
+#[test]
+fn aiv改了骨架的形状平台当场就红() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 假aiv = 抄真骨架规则(&引擎, 目录.path());
+
+    // 一、先照真声明来：平台与 aiv 对得上。
+    let 原来 = 读骨架形状(&假aiv).expect("读形状");
+    核骨架形状(&原来).expect("先要成立：平台与 aiv 对得上");
+
+    // 二、aiv 加了一个角色（规则文件是数据，改它就是改声明）。
+    改规则(
+        &假aiv,
+        "skeleton-shape.json",
+        r#""roles": ["hook", "mechanism", "evidence", "conclusion", "aside"]"#,
+        r#""roles": ["hook", "mechanism", "evidence", "conclusion", "aside", "case"]"#,
+    );
+    let 改后 = 读骨架形状(&假aiv).expect("读形状");
+    assert!(
+        改后.角色.iter().any(|一档| 一档 == "case"),
+        "平台读的是文件里的那个词汇"
+    );
+
+    // 三、两个事实对不上 → **当场停**：模型照着平台那份旧清单写出的
+    //     role，aiv 不认——那一段在按 role 裁剪的口径下从三档里同时消失，
+    //     而页面上看不出少了东西。**静默降级**，没人会发现。
+    let 错 = 核骨架形状(&改后).expect_err("骨架形状对不上要当场停");
+    let 文案 = 错.clone();
+    assert!(文案.contains("case"), "要说清 aiv 认的是哪几个角色：{文案}");
+    assert!(文案.contains("aside"), "要说清平台认的是哪几个角色：{文案}");
+}
+
+/// 抄一份 aiv 的骨架形状规则文件（假的 aiv 仓用）。
+fn 抄真骨架规则(引擎: &真引擎, 目录: &Path) -> PathBuf {
+    let 规则目录 = 目录.join("rules");
+    std::fs::create_dir_all(&规则目录).expect("建规则目录");
+    let 源 = 引擎.aiv.join("rules").join("skeleton-shape.json");
+    assert!(
+        源.is_file(),
+        "aiv 仓里没有 rules/skeleton-shape.json：{}",
+        源.display()
+    );
+    std::fs::copy(&源, 规则目录.join("skeleton-shape.json")).expect("抄规则文件");
+    目录.to_path_buf()
+}
+
+/// 跑 aiv 的契约层，读出**它**那份骨架形状。
+///
+/// **跑的是 aiv 自己的代码**（`publishkit.skeleton_shape`）——
+/// 只读同一份 JSON 只能证明「平台读到了那个文件」，
+/// 跟 aiv 的代码对拍才证明「两边口径一致」。
+fn 读aiv骨架形状(引擎: &真引擎) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let 契约层 = 引擎.aiv.join("publish");
+    let 脚本 = r#"
+import json
+from publishkit import skeleton_shape
+print(json.dumps({
+    "roles": list(skeleton_shape.ROLES),
+    "visual_kinds": list(skeleton_shape.VISUAL_KINDS),
+    "ref_kinds": list(skeleton_shape.REF_KINDS),
+}, ensure_ascii=False))
+"#;
+    let 结果 = 跑python(
+        &引擎.python,
+        &契约层,
+        &["-c", 脚本],
+        &[("PYTHONPATH", 契约层.as_path())],
+        时限,
+    )
+    .map_err(|错| format!("跑 aiv 的契约层：{错}"))?;
+    if 结果.退出码 != 0 {
+        return Err(format!("aiv 的契约层读骨架形状失败：{}", 摊开(&结果)));
+    }
+    let 值: serde_json::Value = serde_json::from_str(结果.标准输出.trim())
+        .map_err(|错| format!("aiv 的骨架形状不是合法 JSON：{错}"))?;
+    Ok(值.as_object().cloned().unwrap_or_default())
+}
+
+/// 从 aiv 读回来的那份里取一个词表。
+fn 取词表(表: &serde_json::Map<String, serde_json::Value>, 键: &str) -> Vec<String> {
+    表.get(键)
+        .and_then(|值| 值.as_array())
+        .map(|数组| {
+            数组
+                .iter()
+                .map(|项| 项.as_str().unwrap_or_default().to_string())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// model.json 的形状版本照 aim 声明的来——**平台不自己写死那个号**。

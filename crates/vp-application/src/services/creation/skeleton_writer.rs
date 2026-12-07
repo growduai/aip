@@ -1,8 +1,14 @@
 //! 骨架生成：母稿 → 讲法。
 //!
-//! **形状照抄 aiv 的 `pyv/skeleton.py`，不自创**（设计的 §8.2.1）：
-//! 段 id 不能重复，role 只认 hook / mechanism / evidence / conclusion / aside，
-//! 画面类型只认 scene / mermaid / code / table / card。
+//! **形状以 aiv 的声明为准，平台不自创**（设计的 §8.2.1）：
+//! 段 id 不能重复，角色与画面种类是哪几个，aiv 在规则文件
+//! `rules/skeleton-shape.json` 里声明（应用层读它，
+//! 并与领域层那一份对拍——`services/skeleton_shape.rs` 的 `核骨架形状`）。
+//!
+//! **提示词里的清单不许再抄一份**：清单从领域层与 aiv 的声明**生成**。
+//! 抄一份就有两份，改了 aiv 那边而这里没改，模型就照着旧清单
+//! 产出 aiv 认不了的骨架——那一段在「按 role 裁剪」的口径下
+//! 从三档里同时消失，而页面上看不出少了东西。
 //!
 //! **平台自己先体检一遍**再交出去——别用「aiv 会报错」当校验手段：
 //! 报错发生在出片的中途，那时母稿已经写了、配音可能已经付过钱了。
@@ -15,8 +21,10 @@ use std::sync::Arc;
 
 use vp_domain::artifact::Modality;
 use vp_domain::creation::episode::期路径;
-use vp_domain::creation::skeleton::{骨架, 骨架错误};
+use vp_domain::creation::skeleton::{骨架, 骨架错误, 字幕宽度上限, 视觉类别, 角色};
 use vp_provider::adapter::{GenerationRequest, ModelAdapter, ProviderError};
+
+use crate::services::skeleton_shape::骨架形状;
 
 /// 骨架生成错误。
 ///
@@ -50,16 +58,20 @@ impl 骨架生成器 {
     /// 生成一份骨架：调模型 → 解析 → **路径由平台定** → 体检。
     ///
     /// **体检不过就报错，不写盘**——这一步在配音之前，配音的钱还没花。
+    ///
+    /// `形状` 是 **aiv 声明的那一份**（`services/skeleton_shape.rs` 读来的）：
+    /// 提示词里要 `ref` 的那些、能通用渲染的那些，都从它来。
     pub fn 生成(
         &self,
         母稿: &str,
         母稿相对路径: &str,
         期: &期路径,
+        形状: &骨架形状,
     ) -> Result<骨架, 骨架生成错误> {
         let 请求 = GenerationRequest {
             provider_id: self.模型.provider_id().to_string(),
             model_id: 模型标识.to_string(),
-            system_prompt: Self::系统提示().to_string(),
+            system_prompt: Self::系统提示(母稿相对路径, 形状),
             user_prompt: 母稿.to_string(),
             context: Vec::new(),
             modality: Modality::Text,
@@ -120,39 +132,99 @@ impl 骨架生成器 {
     ///
     /// **合法取值要列全**——模型不知道 `role` 只有五种，
     /// 拼错了那一段在三档里会同时消失，而页面上看不出少了东西。
-    pub fn 系统提示() -> &'static str {
-        "\
+    ///
+    /// **清单从单一出处生成，不许在这里另抄一份**：
+    /// - 角色与画面种类：领域层那两份（`角色::全部` / `视觉类别::全部`）；
+    /// - 要 `ref` 的、能通用渲染的：aiv 的声明（`形状`）；
+    /// - 母稿的相对路径：调用方给的那一个——**模型不知道母稿叫什么**，
+    ///   不给它就自己编一个，编错了 aiv 那边找不到母稿。
+    pub fn 系统提示(母稿相对路径: &str, 形状: &骨架形状) -> String {
+        let 角色清单 = 角色::全部
+            .iter()
+            .map(|一档| format!("{}（{}）", 一档.as_str(), 一档.说明()))
+            .collect::<Vec<String>>()
+            .join("、");
+
+        // **只列能通用渲染的种类**：没有通用渲染器的那种，渲染器模块名
+        // 得由写骨架的人给一个**真实存在**的——平台的模型给不出来，
+        // 它给的模块名 aiv 那边根本不存在，片子到渲染那一步才炸，
+        // 而配音的钱那时已经花了。
+        let 画面种类: Vec<视觉类别> = 视觉类别::全部
+            .iter()
+            .copied()
+            .filter(|一种| 形状.通用渲染器.contains_key(一种.as_str()))
+            .collect();
+        let 画面清单 = 画面种类
+            .iter()
+            .map(|一种| format!("{}（{}）", 一种.as_str(), 一种.说明()))
+            .collect::<Vec<String>>()
+            .join("、");
+
+        // **要 ref 的那些**是 aiv 说的（规则文件的 `ref_kinds`）。
+        let 引用清单 = 形状.引用种类.join(" / ");
+        // **要 params 的那些**：能通用渲染、又不是从母稿里取块的那种
+        // （aiv 的通用渲染器要一份自己的内容，比如卡片的标题）。
+        let 参数清单 = 画面种类
+            .iter()
+            .map(|一种| 一种.as_str())
+            .filter(|一种| !形状.引用种类.iter().any(|一种2| 一种2 == 一种))
+            .collect::<Vec<&str>>()
+            .join(" / ");
+
+        // 例子用**清单里的第一个**：例子里的取值得是合法的。
+        let 示例角色 = 角色::全部.first().map(|一档| 一档.as_str()).unwrap_or("");
+        let 示例画面 = match 画面种类.first() {
+            None => "{}".to_string(),
+            Some(一种) if 形状.引用种类.iter().any(|一种2| 一种2 == 一种.as_str()) => format!(
+                "{{\"kind\":\"{}\",\"ref\":{{\"doc\":\"{}\",\"nth\":1}}}}",
+                一种.as_str(),
+                母稿相对路径
+            ),
+            Some(种类) => format!(
+                "{{\"kind\":\"{}\",\"params\":{{\"title\":\"这一段的小标题\"}}}}",
+                种类.as_str()
+            ),
+        };
+
+        format!(
+            "\
 你是这个数字创作人的编剧。把一篇母稿拆成若干段，一段讲一件事。
 
 只输出一份 JSON，不要 markdown 代码围栏，不要任何解释。形状：
 
-{\"segments\":[{\"id\":\"s01\",\"role\":\"hook\",\"narration\":[\"一句口播。\"],\
-\"subtitles\":[\"一行字幕\"],\"visual\":{\"kind\":\"scene\",\
-\"renderer\":\"pyv.generic.gen_scene\",\"params\":{}}}]}
+{{\"segments\":[{{\"id\":\"s01\",\"role\":\"{示例角色}\",\"narration\":[\"一句口播。\"],\
+\"subtitles\":[\"一行字幕\"],\"visual\":{示例画面}}}]}}
 
 规矩：
 - id：每段一个，不重复，不为空（s01、s02……）。
-- role：只能是 hook（钩子）、mechanism（机制）、evidence（证据）、\
-conclusion（结论）、aside（题外话）之一。
+- role：只能是 {角色清单} 之一。
 - narration：这段的口播，一句一句。
 - subtitles：这段的字幕，一行一行，**句数必须与 narration 一样**。
 - visual：每段都要有，且只能有一种画面。
-  - kind：只能是 scene（画面）、mermaid（流程图）、code（代码）、\
-table（表格）、card（卡片）之一。
-  - kind=scene 时必须给 renderer（渲染器标识）。
-  - kind=mermaid / code / table 时必须给 ref（指到母稿里的块：\
-{\"doc\":\"母稿相对路径\",\"nth\":块序号}）。
-- 每一行字幕不超过 14 个全角字（超了渲染时会挤爆）。
+  - kind：只能是 {画面清单} 之一。
+  - kind={引用清单} 时必须给 ref：指到母稿里的块，\
+{{\"doc\":\"{母稿相对路径}\",\"nth\":块序号}}——块序号从 1 起，\
+同一种块各自独立编号（别把几种块数在一起）。
+  - kind={参数清单} 时必须给 params：{{\"title\":\"这一段的小标题\"}}\
+（可选 subtitle 与 items）。
+  - 其余的 kind 不用给 renderer：引擎自己套通用渲染器。
+- 每一行字幕不超过 {字幕上限} 个全角字（超了渲染时会挤爆）。
 
-不要给 source 与 episode 这两个字段：路径由平台自己算。"
+不要给 source 与 episode 这两个字段：路径由平台自己算。",
+            字幕上限 = 字幕宽度上限 as usize,
+        )
     }
 
     /// 拼好的一整段提示：系统提示 + 母稿正文。
     ///
     /// 给只吃一栏提示的调用方用；`生成()` 走的是
     /// `GenerationRequest` 的 `system_prompt` / `user_prompt` 两栏。
-    pub fn 提示词(母稿: &str) -> String {
-        format!("{}\n\n{}", Self::系统提示(), 母稿)
+    pub fn 提示词(母稿: &str, 母稿相对路径: &str, 形状: &骨架形状) -> String {
+        format!(
+            "{}\n\n{}",
+            Self::系统提示(母稿相对路径, 形状),
+            母稿
+        )
     }
 }
 
@@ -203,6 +275,7 @@ fn 母稿标题(母稿: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::services::creation::test_support::{假模型, 调不通的模型, 骨架json, 宽骨架json};
+    use crate::services::skeleton_shape::测试件::形状值;
 
     #[test]
     fn 模型给的骨架缺字段要报错不补() {
@@ -213,7 +286,7 @@ mod tests {
         let 生成 = 骨架生成器::new(模型);
         let 期 = 期路径::从母稿("docs/分类/一篇文章.md").unwrap();
         let 错 = 生成
-            .生成("母稿正文", "docs/分类/一篇文章.md", &期)
+            .生成("母稿正文", "docs/分类/一篇文章.md", &期, &形状值())
             .expect_err("缺字段不行");
         let 文案 = 错.to_string();
         assert!(文案.contains("role"), "要点名缺的是哪个字段：{文案}");
@@ -228,7 +301,7 @@ mod tests {
         let 生成 = 骨架生成器::new(模型);
         let 期 = 期路径::从母稿("docs/分类/一篇文章.md").unwrap();
         let 错 = 生成
-            .生成("母稿正文", "docs/分类/一篇文章.md", &期)
+            .生成("母稿正文", "docs/分类/一篇文章.md", &期, &形状值())
             .expect_err("空的骨架不行");
         assert!(错.to_string().contains("段"), "{err}", err = 错);
     }
@@ -241,7 +314,7 @@ mod tests {
         let 生成 = 骨架生成器::new(模型);
         let 期 = 期路径::从母稿("docs/分类/一篇文章.md").unwrap();
         let 骨架 = 生成
-            .生成("母稿正文", "docs/分类/一篇文章.md", &期)
+            .生成("母稿正文", "docs/分类/一篇文章.md", &期, &形状值())
             .expect("生成");
         assert_eq!(骨架.source, "docs/分类/一篇文章.md", "路径是平台算的，不是模型给的");
         assert_eq!(
@@ -258,7 +331,7 @@ mod tests {
         let 生成 = 骨架生成器::new(模型);
         let 期 = 期路径::从母稿("docs/分类/一篇文章.md").unwrap();
         let 骨架 = 生成
-            .生成("# 母稿里的标题\n\n正文", "docs/分类/一篇文章.md", &期)
+            .生成("# 母稿里的标题\n\n正文", "docs/分类/一篇文章.md", &期, &形状值())
             .expect("生成");
         assert_eq!(骨架.title, "母稿里的标题", "H1 优先");
     }
@@ -292,7 +365,7 @@ mod tests {
         let 生成 = 骨架生成器::new(模型);
         let 期 = 期路径::从母稿("docs/分类/一篇文章.md").unwrap();
         let 错 = 生成
-            .生成("母稿正文", "docs/分类/一篇文章.md", &期)
+            .生成("母稿正文", "docs/分类/一篇文章.md", &期, &形状值())
             .expect_err("没有 visual 的段不行");
         assert!(错.to_string().contains("visual"), "{err}", err = 错);
     }
@@ -305,7 +378,7 @@ mod tests {
         let 生成 = 骨架生成器::new(Arc::new(调不通的模型));
         let 期 = 期路径::从母稿("docs/分类/一篇文章.md").unwrap();
         let 错 = 生成
-            .生成("母稿正文", "docs/分类/一篇文章.md", &期)
+            .生成("母稿正文", "docs/分类/一篇文章.md", &期, &形状值())
             .expect_err("模型没成要报错");
         let 文案 = 错.to_string();
         assert!(文案.contains("模型"), "要点明是模型这一趟没成：{文案}");
@@ -318,7 +391,7 @@ mod tests {
         // 空母稿调一次模型是白花钱——请求先红。
         let 生成 = 骨架生成器::new(Arc::new(调不通的模型));
         let 期 = 期路径::从母稿("docs/分类/一篇文章.md").unwrap();
-        let 错 = 生成.生成("  ", "docs/分类/一篇文章.md", &期).expect_err("空母稿不行");
+        let 错 = 生成.生成("  ", "docs/分类/一篇文章.md", &期, &形状值()).expect_err("空母稿不行");
         let 文案 = 错.to_string();
         assert!(文案.contains("模型"), "{文案}");
         assert!(
@@ -335,7 +408,7 @@ mod tests {
         let 生成 = 骨架生成器::new(模型);
         let 期 = 期路径::从母稿("docs/分类/一篇文章.md").unwrap();
         let 骨架 = 生成
-            .生成("母稿正文", "docs/分类/一篇文章.md", &期)
+            .生成("母稿正文", "docs/分类/一篇文章.md", &期, &形状值())
             .expect("生成");
         assert_eq!(骨架.segments.len(), 1);
     }

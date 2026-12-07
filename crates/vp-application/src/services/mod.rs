@@ -24,6 +24,7 @@ pub mod persona;
 pub mod retrieval;
 pub mod settings;
 pub mod skill;
+pub mod skeleton_shape;
 pub mod tool;
 pub mod studio;
 pub mod task;

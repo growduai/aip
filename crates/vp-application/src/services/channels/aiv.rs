@@ -28,6 +28,7 @@ use crate::services::creation::skeleton_writer::骨架生成器;
 use crate::services::episode_shape::{核档位, 读期目录形状};
 use crate::services::exit_code::{aiv检查含义, 契约层含义, 通用含义};
 use crate::services::layout::{期目录路径, 身份契约路径, 母稿树路径};
+use crate::services::skeleton_shape::{核骨架形状, 读骨架形状};
 
 /// 成片通道的时限。
 ///
@@ -358,6 +359,25 @@ impl 执行通道 for 成片通道 {
             });
         }
 
+        // 六之三、**核骨架形状**：aiv 认哪几个角色、哪几种画面，
+        //     平台这边认的对不对得上。
+        //     形状的**词汇**是 aiv 的事实（aiv 仓规则文件的
+        //     `rules/skeleton-shape.json`），平台认哪几个是**平台的事实**
+        //     （领域层那两份枚举）——两个事实对不上，就在这里当场停。
+        //     不然的话，模型照着平台那份旧清单写出 aiv 不认的 role，
+        //     那一段在「按 role 裁剪」的口径下从**三档里同时消失**，
+        //     而页面上看不出少了东西——**静默降级**，没人会发现。
+        let 骨架形状 = 读骨架形状(&self.引擎.aiv).map_err(|理由| 通道错误::Failed {
+            name: "成片".into(),
+            reason: format!("aiv 的骨架形状读不出来：{理由}"),
+        })?;
+        if let Err(理由) = 核骨架形状(&骨架形状) {
+            return Err(通道错误::Failed {
+                name: "成片".into(),
+                reason: format!("骨架形状对不上：{理由}"),
+            });
+        }
+
         // 七、读母稿 → 出骨架 → 体检 → 落盘。
         let 母稿路径 = self.作品目录.join(doc);
         let 母稿 = std::fs::read_to_string(&母稿路径).map_err(|错| 通道错误::Failed {
@@ -365,10 +385,12 @@ impl 执行通道 for 成片通道 {
             reason: format!("母稿读不出来（{}）：{错}", 母稿路径.display()),
         })?;
         let 生成器 = 骨架生成器::new(self.模型.clone());
-        let 骨架 = 生成器.生成(&母稿, doc, &期).map_err(|错| 通道错误::Failed {
-            name: "成片".into(),
-            reason: format!("骨架出不来：{err}", err = 错),
-        })?;
+        let 骨架 = 生成器
+            .生成(&母稿, doc, &期, &骨架形状)
+            .map_err(|错| 通道错误::Failed {
+                name: "成片".into(),
+                reason: format!("骨架出不来：{err}", err = 错),
+            })?;
         let 骨架路径 = 生成器
             .写盘(&骨架, &文档目录, &形状.骨架名)
             .map_err(|错| 通道错误::Failed {
@@ -569,7 +591,7 @@ fn 配音(
 /// 再取其中**围栏代码块里的非空行**（一句一行）。
 ///
 /// **不许用 `pyv/motherdoc.py`**：那是**母稿**解析器，
-/// 只认 mermaid / code / table 三种块，
+/// 只认母稿里的那三种块（图、代码、表格），
 /// **它压根没有「口播稿」这个概念，也没有「二级标题」这个概念**。
 /// 抄错了**不会报错**，只会分出来的句子数跟 aiv 对不上，
 /// 配音与画面就错位。

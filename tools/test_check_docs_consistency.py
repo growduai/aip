@@ -3861,5 +3861,213 @@ class 档位词汇(守卫夹具):
         self.断言红("代码: 用例真的跟 aiv 自己的档位词汇对拍", 报告)
 
 
+
+class 骨架形状(守卫夹具):
+    """第 104 组判据：骨架的形状只有一处。
+
+    **为什么要有这一组**：母稿骨架里的角色（`role`）与画面种类
+    （`visual.kind`）是**共享的词汇**——写骨架的人（平台的模型）与
+    读骨架的人（aiv 的 `pyv`）得认同一批。aiv 认哪几个是
+    **aiv 的事实**（aiv 在 `rules/skeleton-shape.json` 里声明），
+    平台认哪几个是**平台的事实**（领域层那两份枚举）。
+
+    aiv 改了角色，平台这边还在按旧的写提示词——模型照着旧清单
+    产出 aiv 不认的 `role`，那一段在「按 role 裁剪」的口径下
+    从**三档里同时消失**，而页面上看不出少了东西。
+    **静默降级**：片子看着出得来，只是少了一段。
+
+    注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "crates/vp-application/src/services/skeleton_shape.rs",
+        "crates/vp-application/src/services/mod.rs",
+        "crates/vp-application/src/services/channels/aiv.rs",
+        "crates/vp-application/src/services/creation/skeleton_writer.rs",
+        "crates/vp-domain/src/creation/skeleton.rs",
+        "crates/vp-application/tests/engine_contract.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范与代码，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_skeleton_shape_vocabulary_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说骨架形状只有一处会红(self) -> None:
+        self.造仓库()
+        self.改("kernel.md", "骨架的形状只有一处", "骨架的形状要统一")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: kernel.md §2.12.6 写了「骨架的形状只有一处」", 报告)
+
+    def test_规范里少写一处出处会红(self) -> None:
+        """规范没点名那几处出处，守卫盯的就不是同一件事。"""
+        self.造仓库()
+        self.改("kernel.md", "核骨架形状", "核")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.6 写了 核骨架形状", 报告)
+
+    def test_读取文件缺读骨架形状会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/skeleton_shape.rs",
+            "pub fn 读骨架形状",
+            "pub fn 读形状",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/skeleton_shape.rs 里写着 pub fn 读骨架形状",
+            报告,
+        )
+
+    def test_读的不是roles会红(self) -> None:
+        """键名也是缝的一部分——引擎改了键名，平台这边什么都不会红。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/skeleton_shape.rs",
+            '"roles"',
+            '"角色"',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            '代码: crates/vp-application/src/services/skeleton_shape.rs 里指着 "roles"',
+            报告,
+        )
+
+    def test_模块没注册会红(self) -> None:
+        """模块没注册就是死代码——读骨架形状的那个函数没人调得到。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/mod.rs",
+            "pub mod skeleton_shape;",
+            "// pub mod skeleton_shape;",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/mod.rs 里注册了 skeleton_shape 模块",
+            报告,
+        )
+
+    def test_别处又写死一个角色名会红(self) -> None:
+        """平台自己抄一份角色名 = 又造一个漂移源。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/skeleton_writer.rs",
+            "    pub fn 系统提示(母稿相对路径: &str, 形状: &骨架形状) -> String {",
+            "    pub fn 系统提示(母稿相对路径: &str, 形状: &骨架形状) -> String {\n"
+            "        const 角色名: &str = \"hook\";",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 生产代码里没有再自己写死角色名与画面种类名", 报告)
+
+    def test_提示词不从单一出处生成会红(self) -> None:
+        """清单自己抄一份就有两份——改一处忘一处。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/skeleton_writer.rs",
+            "角色::全部",
+            "另抄的角色清单",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/creation/skeleton_writer.rs 里用的是 角色::全部",
+            报告,
+        )
+
+    def test_通道不核骨架形状会红(self) -> None:
+        """不核那一下，平台就会把旧角色名派出去，报错落在 aiv 那一头。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aiv.rs",
+            "核骨架形状(&骨架形状)",
+            "核骨架形状2(&骨架形状)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/channels/aiv.rs 里核了骨架形状",
+            报告,
+        )
+
+    def test_领域层不说明处会红(self) -> None:
+        """领域层那一份得说清它跟哪一份对——否则两边各记一套。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/creation/skeleton.rs",
+            "rules/skeleton-shape.json",
+            "某个地方.json",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-domain/src/creation/skeleton.rs 指着 rules/skeleton-shape.json",
+            报告,
+        )
+
+    def test_领域层没有那份清单会红(self) -> None:
+        """领域层得有一份完整的清单——应用层那条对拍要拿它比。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/creation/skeleton.rs",
+            "pub const 全部: [角色; 5]",
+            "pub const 全部: [角色; 4]",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-domain/src/creation/skeleton.rs 里写着 pub const 全部: [角色; 5]",
+            报告,
+        )
+
+    def test_用例不在会红(self) -> None:
+        """规范里写的用例在代码里没有——文档说了不算。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "fn 骨架的形状照aiv声明的来()",
+            "fn 骨架的形状照aiv声明的来2()",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例文件里有「骨架的形状照aiv声明的来」这条用例", 报告)
+
+    def test_用例不跟aiv对拍会红(self) -> None:
+        """用例里没有这一句，说明它跑的不是真 aiv。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "skeleton_shape.ROLES",
+            "skeleton_shape.ROLE_NAMES",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 用例真的跟 aiv 自己的骨架词汇对拍", 报告)
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

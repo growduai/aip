@@ -4429,6 +4429,7 @@ def main() -> int:
         check_episode_shape_contract(root, files, rep)
         check_model_schema_contract(root, files, rep)
         check_tier_vocabulary_contract(root, files, rep)
+        check_skeleton_shape_vocabulary_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8869,12 +8870,14 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aim改了形状版本平台当场就红",
         "档位词汇照aiv声明的来",
         "aiv改了档位词汇平台当场就红",
+        "骨架的形状照aiv声明的来",
+        "aiv改了骨架的形状平台当场就红",
     )
     for 名 in 用例名:
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "二十七条缝各有一条用例——少一条就有一条缝没人核",
+            "二十九条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -10355,6 +10358,198 @@ def check_tier_vocabulary_contract(root: Path, files: dict[str, str], rep: Repor
     rep.check(
         "shape.TIERS" in 用例内容,
         "代码: 用例真的跟 aiv 自己的档位词汇对拍",
+        "用例里没有这一句，说明它跑的不是真 aiv——"
+        "拿替身冒充真引擎，缝断了也不会红",
+    )
+
+
+def check_skeleton_shape_vocabulary_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """骨架的形状只有一处：读 aiv 声明的角色与画面种类，平台不自己抄一份。
+
+    依据 `kernel.md` §2.12.6（跨仓契约）里的「骨架的形状只有一处」。
+
+    **为什么要有这一组**：母稿骨架里的角色（`role`）与画面种类
+    （`visual.kind`）是**共享的词汇**——写骨架的人（平台的模型）与
+    读骨架的人（aiv 的 `pyv`）得认同一批。aiv 认哪几个是 **aiv 的事实**
+    （aiv 在 `rules/skeleton-shape.json` 里声明），平台认哪几个是
+    **平台的事实**（领域层那两份枚举）。
+    两边对不上，模型照着平台那份旧清单写出 aiv 不认的 `role`——
+    那一段在「按 role 裁剪」的口径下从**三档里同时消失**，
+    而页面上看不出少了东西。**静默降级**，没人会发现。
+
+    盯八件事：
+    - **规范说了**：§2.12.6 写着那件事与那几处出处。
+    - **词汇只有一处**：`services/skeleton_shape.rs` 里读形状、核形状；
+      `services/mod.rs` 注册了它。
+    - **读的是 aiv 仓里那一份**：路径是
+      `<aiv仓>/rules/skeleton-shape.json`，键是那三份词表。
+    - **读得出来**：缺键、空数组、`ref_kinds` 里有不是种类的东西、
+      渲染器的键不是种类——一律报错（跟 aiv 的读取器同一口径）。
+    - **别处不再自己写死**：生产代码里除了领域层那一份枚举，
+      一个角色名、一个画面种类名都不许有。
+    - **提示词的清单从单一出处生成**：`skeleton_writer.rs` 用的是
+      领域层那两份 `全部`，不是自己抄的一串字。
+    - **两个事实对不上就当场停**：成片通道里核骨架形状。
+    - **用例真的在**：那两条跨仓契约用例在 `engine_contract.rs` 里，
+      且真的跟 aiv 自己的契约层对拍。
+    """
+    print("\n[104] 骨架的形状只有一处")
+
+    kernel = files.get(KERNEL, "")
+    正文 = section_body(kernel, "### 2.12.6 跨仓契约", "## 2.13 本地模型链路")
+    rep.check(
+        "骨架的形状只有一处" in 正文,
+        "规范: kernel.md §2.12.6 写了「骨架的形状只有一处」",
+        "骨架的词汇是跨仓口径，得写进领域 SSOT",
+    )
+    for 出处 in (
+        "rules/skeleton-shape.json",
+        "skeleton_shape.rs",
+        "核骨架形状",
+        "roles",
+        "visual_kinds",
+        "ref_kinds",
+    ):
+        rep.check(
+            出处 in 正文,
+            f"规范: §2.12.6 写了 {出处}",
+            "规范没点名那几处出处，守卫盯的就不是同一件事",
+        )
+
+    # —— 词汇只有一处 ——
+    读取相对 = "crates/vp-application/src/services/skeleton_shape.rs"
+    读取路径 = root / 读取相对
+    rep.check(
+        读取路径.exists(),
+        f"代码: 存在 {读取相对}",
+        "没有这个文件，骨架的词汇就散在各处——正是要防的事",
+    )
+    读取内容 = 读取路径.read_text(encoding="utf-8") if 读取路径.exists() else ""
+    for 样子 in (
+        "pub fn 读骨架形状",
+        "pub fn 核骨架形状",
+        "pub 角色",
+        "pub 画面种类",
+        "pub 引用种类",
+    ):
+        rep.check(
+            样子 in 读取内容,
+            f"代码: {读取相对} 里写着 {样子}",
+            "骨架的词汇要有唯一出处——散着写迟早写出两套",
+        )
+    模块相对 = "crates/vp-application/src/services/mod.rs"
+    模块路径 = root / 模块相对
+    模块内容 = 模块路径.read_text(encoding="utf-8") if 模块路径.exists() else ""
+    rep.check(
+        re.search(r"^\s*pub mod skeleton_shape;", 模块内容, re.MULTILINE) is not None,
+        f"代码: {模块相对} 里注册了 skeleton_shape 模块",
+        "模块没注册就是死代码——读骨架形状的那个函数没人调得到",
+    )
+
+    # —— 读的是 aiv 仓里那一份 ——
+    生产读取 = 生产部分(读取内容)
+    for 片 in (
+        '"rules"',
+        '"skeleton-shape.json"',
+        '"roles"',
+        '"visual_kinds"',
+        '"ref_kinds"',
+        '"renderers"',
+    ):
+        rep.check(
+            片 in 生产读取,
+            f"代码: {读取相对} 里指着 {片}",
+            "规则文件的位置与键名都是缝的一部分——"
+            "引擎挪了位置或改了键名，平台这边什么都不会红",
+        )
+
+    # —— 别处不再自己写死 ——
+    # **只扫生产代码**：测试模块里写死那些名字是**故意的**
+    # （那是在核对形状表本身），不该被这条判据误伤。
+    # **只许领域层那一份**：领域层得知道自己认哪几个角色与种类，
+    # 它那一份是**平台的事实**，由应用层那条对拍盯着。
+    允许 = "crates/vp-domain/src/creation/skeleton.rs"
+    违规: list[str] = []
+    for 路径 in sorted((root / "crates").rglob("*.rs")):
+        相对 = str(路径.relative_to(root))
+        if "tests" in 相对.split(os.sep):
+            continue
+        # **只在测试里编译的模块**（`test_support.rs` 那种）：
+        # 文件本身没有 `#[cfg(test)]` 标记，切不掉——
+        # 按文件名放行（它们不是生产代码）。
+        if 路径.stem.startswith("test"):
+            continue
+        if 相对 == 允许:
+            continue
+        for 号, 行 in enumerate(生产部分(路径.read_text(encoding="utf-8")).split("\n"), 1):
+            for 名 in ('"hook"', '"mechanism"', '"aside"', '"mermaid"', '"scene"', '"card"'):
+                if 名 not in 行:
+                    continue
+                违规.append(f"{相对}:{号} 行写着 {名}")
+    rep.check(
+        not 违规,
+        "代码: 生产代码里没有再自己写死角色名与画面种类名",
+        "骨架的词汇只能从 aiv 声明的规则文件来——"
+        + ("；".join(违规[:5]) if 违规 else "别处又写死了一遍"),
+    )
+
+    # —— 领域层那一份得说清它跟哪一份对 ——
+    领域路径 = root / 允许
+    领域内容 = 领域路径.read_text(encoding="utf-8") if 领域路径.exists() else ""
+    for 样子 in (
+        "pub const 全部: [角色; 5]",
+        "pub const 全部: [视觉类别; 5]",
+    ):
+        rep.check(
+            样子 in 领域内容,
+            f"代码: {允许} 里写着 {样子}",
+            "领域层得有一份完整的清单——"
+            "应用层那条对拍要拿它跟 aiv 的声明比",
+        )
+    for 出处 in ("rules/skeleton-shape.json", "核骨架形状"):
+        rep.check(
+            出处 in 领域内容,
+            f"代码: {允许} 指着 {出处}",
+            "领域层那一份得说清它跟哪一份对——"
+            "否则两边各记一套，谁都不觉得自己该改",
+        )
+
+    # —— 提示词的清单从单一出处生成 ——
+    提示相对 = "crates/vp-application/src/services/creation/skeleton_writer.rs"
+    提示路径 = root / 提示相对
+    提示内容 = 生产部分(提示路径.read_text(encoding="utf-8")) if 提示路径.exists() else ""
+    for 样子 in ("角色::全部", "视觉类别::全部"):
+        rep.check(
+            样子 in 提示内容,
+            f"代码: {提示相对} 里用的是 {样子}",
+            "提示词里的清单得从领域层那份生成——"
+            "自己抄一串字就有两份，改一处忘一处，模型照着旧清单产出 aiv 认不了的骨架",
+        )
+
+    # —— 两个事实对不上就当场停 ——
+    通道相对 = "crates/vp-application/src/services/channels/aiv.rs"
+    通道路径 = root / 通道相对
+    通道内容 = 生产部分(通道路径.read_text(encoding="utf-8")) if 通道路径.exists() else ""
+    rep.check(
+        "核骨架形状(" in 通道内容,
+        f"代码: {通道相对} 里核了骨架形状",
+        "两个事实对不上要当场停——"
+        "不然模型照着旧清单产出 aiv 不认的 role，那一段从三档里同时消失，"
+        "而页面上看不出少了东西",
+    )
+
+    # —— 用例真的在 ——
+    用例路径 = root / "crates" / "vp-application" / "tests" / "engine_contract.rs"
+    用例内容 = 用例路径.read_text(encoding="utf-8") if 用例路径.exists() else ""
+    for 名 in ("骨架的形状照aiv声明的来", "aiv改了骨架的形状平台当场就红"):
+        rep.check(
+            f"fn {名}()" in 用例内容,
+            f"代码: 用例文件里有「{名}」这条用例",
+            "规范里写的用例在代码里没有——文档说了不算",
+        )
+    rep.check(
+        "skeleton_shape.ROLES" in 用例内容,
+        "代码: 用例真的跟 aiv 自己的骨架词汇对拍",
         "用例里没有这一句，说明它跑的不是真 aiv——"
         "拿替身冒充真引擎，缝断了也不会红",
     )
