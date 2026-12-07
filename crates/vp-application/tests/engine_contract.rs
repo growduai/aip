@@ -36,6 +36,7 @@ use vp_application::services::creation::identity_export::{
     体检参数 as aim体检参数, 身份导出器,
 };
 use vp_application::services::docs_tree::{形状文件, 读形状};
+use vp_application::services::engine::{核对过的仓, 读提交号};
 use vp_application::services::episode_shape::{必需键 as 期目录必需键, 核档位, 读期目录形状};
 use vp_application::services::model_schema::读模型形状;
 use vp_application::services::skeleton_shape::{核骨架形状, 读骨架形状};
@@ -297,6 +298,43 @@ fn 改规则(仓: &Path, 文件: &str, 旧: &str, 新: &str) {
         路径.display()
     );
     std::fs::write(&路径, 文本.replace(旧, 新)).expect("写规则文件");
+}
+
+/// 读一个 git 仓的远端地址（`.git/config` 里 `origin` 那一条）。
+///
+/// **读文件而不跑 git**：跑 git 得先装 git——
+/// 而这条用例核的是「拉的是不是钉住的那个仓」，
+/// 拉的产物里一定有 `.git/config`，不一定有 git 可执行文件。
+fn 读远端地址(仓: &Path) -> Option<String> {
+    let 配置 = std::fs::read_to_string(仓.join(".git").join("config")).ok()?;
+    let mut 在origin = false;
+    for 行 in 配置.lines() {
+        let 行 = 行.trim();
+        if 行.starts_with('[') {
+            在origin = 行 == "[remote \"origin\"]";
+            continue;
+        }
+        if 在origin {
+            if let Some(值) = 行.strip_prefix("url = ") {
+                return Some(值.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+/// 把远端地址归一成 https 形式。
+///
+/// **ssh 与 https 是同一个仓的两种写法**：本地 clone 下来的是
+/// `git@github.com:growdu/aim.git`，流水线里拉的是
+/// `https://github.com/growdu/aim.git`。比地址得比到同一个形状，
+/// 否则同一个仓会被判成两个——地址写错与写法不同得分得清。
+fn 归一地址(地址: &str) -> String {
+    let 修 = 地址.trim().trim_end_matches(".git");
+    match 修.strip_prefix("git@github.com:") {
+        Some(后面) => format!("https://github.com/{后面}"),
+        None => 修.to_string(),
+    }
 }
 
 /// 一份够用的声音资产。
@@ -1620,6 +1658,51 @@ fn aid改了词表平台跟着改() {
     )
     .expect_err("按新词表该拦住");
     assert!(错.contains("行锁"), "要说清是哪个词：{错}");
+}
+
+/// 钉住的地址就是钉住的那个仓——**拉的是钉住的那个仓的那一版**。
+///
+/// **为什么要核地址**：提交号对得上，不等于仓对得上。
+/// 提交号是「哪个仓的哪一版」的后半截，前半截（哪个仓）也得对：
+/// 地址写错了，契约跑的是另一个仓的同一段历史，
+/// 看上去一切正常，其实核的根本不是产品要用的那个引擎。
+///
+/// **读 `.git` 不跑 git**：跑 git 得先装 git；
+/// 而这条用例核的是「拉的是什么」，拉的产物里一定有 `.git`。
+#[test]
+fn 钉住的地址就是钉住的那个仓() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    for (仓名, 目录) in [
+        ("aim", 引擎.aim.clone()),
+        ("aid", 引擎.aid.clone()),
+        ("aiv", 引擎.aiv.clone()),
+    ] {
+        let Some((_, 期望地址, 期望提交)) =
+            核对过的仓.iter().find(|(仓, _, _)| 仓 == &仓名)
+        else {
+            panic!("本仓没有钉住 {仓名} 的地址与提交号");
+        };
+
+        // 一、远端地址就是钉住的那个地址。
+        let 远端 = 读远端地址(&目录)
+            .unwrap_or_else(|| panic!("{仓名} 仓里读不出远端地址：{}", 目录.display()));
+        assert_eq!(
+            归一地址(&远端),
+            归一地址(期望地址),
+            "{仓名} 拉的不是钉住的那个仓"
+        );
+
+        // 二、当前这一版就是钉住的那一版。
+        let 本地 = 读提交号(&目录)
+            .unwrap_or_else(|| panic!("{仓名} 仓里读不出提交号：{}", 目录.display()));
+        assert_eq!(
+            本地.to_ascii_lowercase(),
+            期望提交.to_ascii_lowercase(),
+            "{仓名} 当前这一版不是钉住的那一版"
+        );
+    }
 }
 
 /// 期目录的产物名照 aiv 声明的来——**平台不自己写死那五个名字**。

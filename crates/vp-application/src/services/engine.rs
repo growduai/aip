@@ -36,7 +36,7 @@ pub const 引擎能力名: &str = "engine";
 /// 解释器探针正常是毫秒级的，20 秒足够慢机器上跑完一次 import。
 const 体检时限: Duration = Duration::from_secs(20);
 
-/// 产品核对过的引擎提交号。
+/// 产品核对过的引擎仓：名字、仓库地址、提交号。
 ///
 /// **只钉核对过的**：没核对过的仓不钉——钉一个没核对过的号，体检就会
 /// 拿它当标准，那是在拿没依据的话当依据（`kernel.md` §9.1）。
@@ -48,10 +48,32 @@ const 体检时限: Duration = Duration::from_secs(20);
 /// **写全 40 位**：流水线的 `git checkout` 与这里的值要逐字对得上，
 /// 短号在仓库变大以后可能撞号（撞了 git 会报错，不会默默 checkout 错——
 /// 但那也是一次白跑）。体检那边比的是前缀，两边对得上。
-pub const 核对过的提交: &[(&str, &str)] = &[
-    ("aim", "0699f5a251c0ab866eeb3dfaab890ef1bfcab489"),
-    ("aid", "b3a66c5e41d80c303f206386c48530a9b21f2214"),
-    ("aiv", "6291a559684b1a9c2bc3fb9f5ab607dece537871"),
+///
+/// **地址与提交号是一对**：地址是「哪个仓」，提交号是「那个仓的哪一版」。
+/// 换地址就是换了仓，换了仓就得重钉提交号、重跑一遍跨仓契约
+/// （`kernel.md` §2.12.3）。
+///
+/// **地址也在这儿，不在别处**：体检报「你手上是这一版、产品核对过的是那一版」
+/// 时要把地址一起报出来——**用户得知道去哪儿拿那一版**。
+/// 只给一个提交号，用户满世界找那个仓也不知道是哪一个。
+/// 这张表的出处是 `kernel.md` §2.12.3，守卫盯着代码、规范、流水线
+/// 与用户手册说的都是同一个地址。
+pub const 核对过的仓: &[(&str, &str, &str)] = &[
+    (
+        "aim",
+        "https://github.com/growdu/aim.git",
+        "0699f5a251c0ab866eeb3dfaab890ef1bfcab489",
+    ),
+    (
+        "aid",
+        "https://github.com/growduai/aid.git",
+        "b3a66c5e41d80c303f206386c48530a9b21f2214",
+    ),
+    (
+        "aiv",
+        "https://github.com/growduai/aiv.git",
+        "6291a559684b1a9c2bc3fb9f5ab607dece537871",
+    ),
 ];
 
 /// 四个路径各自的环境变量名。
@@ -393,33 +415,7 @@ impl<'a> 引擎服务<'a> {
                 ));
                 continue;
             }
-            let 目录 = Path::new(&路径);
-            match 读提交号(目录) {
-                None => 项.push(体检项::提醒(
-                    &format!("{仓名} 版本"),
-                    format!("{路径} 不是 git 仓（或读不出提交号），版本没法核对"),
-                )),
-                Some(本地) => {
-                    let 期望 = 核对过的提交
-                        .iter()
-                        .find(|(仓, _)| *仓 == 仓名)
-                        .map(|(_, 提交)| *提交);
-                    match 期望 {
-                        Some(期望) if 提交号相同(&本地, 期望) => 项.push(体检项::通过(
-                            &format!("{仓名} 版本"),
-                            format!("{本地}（与产品核对过的版本一致）"),
-                        )),
-                        Some(期望) => 项.push(体检项::提醒(
-                            &format!("{仓名} 版本"),
-                            format!("你手上是 {本地}，产品核对过的是 {期望}"),
-                        )),
-                        None => 项.push(体检项::提醒(
-                            &format!("{仓名} 版本"),
-                            format!("{本地}（产品没钉这个仓的版本，没法核对）"),
-                        )),
-                    }
-                }
-            }
+            项.push(版本项(仓名, Path::new(&路径)));
         }
 
         体检报告 { 项 }
@@ -524,11 +520,54 @@ fn 跑探针(解释器: &str, 代码: &str) -> Result<子进程结果, String> {
         .map_err(|错| 错.to_string())
 }
 
+/// 版本这一项的结论：读提交号、比一比。
+///
+/// **拆出来是为了能单测**：这一项要造一个「提交号对不上」的现场
+/// （一个 `.git` 里写着别号的目录），不拆就得把整个引擎服务搭起来
+/// 才能验一句话里有没有地址。
+fn 版本项(仓名: &str, 目录: &Path) -> 体检项 {
+    let 项 = format!("{仓名} 版本");
+    let Some(本地) = 读提交号(目录) else {
+        return 体检项::提醒(
+            &项,
+            format!("{} 不是 git 仓（或读不出提交号），版本没法核对", 目录.display()),
+        );
+    };
+    let 钉的 = 核对过的仓
+        .iter()
+        .find(|(仓, _, _)| *仓 == 仓名)
+        .map(|(_, 地址, 提交)| (*地址, *提交));
+    match 钉的 {
+        Some((地址, 期望)) if 提交号相同(&本地, 期望) => 体检项::通过(
+            &项,
+            format!("{本地}（与产品核对过的版本一致；那一版在 {地址}）"),
+        ),
+        Some((地址, 期望)) => 体检项::提醒(&项, 版本对不上的话(&本地, 期望, 地址)),
+        None => 体检项::提醒(
+            &项,
+            format!("{本地}（产品没钉这个仓的版本，没法核对）"),
+        ),
+    }
+}
+
+/// 版本对不上时要说的话。
+///
+/// **把地址一起报出来**：只给一个提交号，用户不知道该去哪儿拿那一版——
+/// 满世界找那个仓都不知道找的是哪一个。地址是「去哪儿拿」，
+/// 提交号是「拿哪一版」，两样缺一样这句话就没法照着做。
+fn 版本对不上的话(本地: &str, 期望: &str, 地址: &str) -> String {
+    format!("你手上是 {本地}，产品核对过的是 {期望}（那一版在 {地址}）")
+}
+
 /// 读一个 git 仓的提交号。
 ///
 /// **只读 `.git` 里的文件，不跑 git**：跑 git 得先装 git，
 /// 而引擎仓不一定是 git 仓（用户可能直接拷了一份目录过去）。
-fn 读提交号(仓: &Path) -> Option<String> {
+///
+/// **公开出来是为了让跨仓契约用例也用它**：读提交号这件事只有一处做法——
+/// 体检与契约用例各写一遍，两边对 `.git` 的理解一旦不一样，
+/// 契约就核在另一个版本上，缝断了也不红。
+pub fn 读提交号(仓: &Path) -> Option<String> {
     let git = git目录(仓)?;
     let head = std::fs::read_to_string(git.join("HEAD")).ok()?;
     let head = head.trim();
@@ -731,5 +770,98 @@ mod tests {
         assert!(提交号相同("ba5e63fabc1234", "ba5e63f"));
         assert!(提交号相同("ba5e63f", "ba5e63fabc1234"));
         assert!(!提交号相同("895c044abc", "ba5e63f"));
+    }
+
+    /// 造一个提交号是 `提交号` 的假 git 仓。
+    ///
+    /// **手写 `.git` 而不用真 git**：体检那边**不跑 git**
+    /// （引擎仓可能只是一份拷过去的目录），这里要跟体检读的是同一套文件。
+    fn 假git仓(根: &Path, 提交号: &str) -> PathBuf {
+        let 仓 = 根.join("仓");
+        let git = 仓.join(".git");
+        std::fs::create_dir_all(git.join("refs").join("heads")).expect("建 .git");
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").expect("写 HEAD");
+        std::fs::write(git.join("refs").join("heads").join("main"), format!("{提交号}\n"))
+            .expect("写提交号");
+        仓
+    }
+
+    #[test]
+    fn 钉住的仓都有地址和提交号() {
+        assert_eq!(核对过的仓.len(), 3, "本仓只钉这三个引擎仓");
+        let mut 地址们: Vec<&str> = Vec::new();
+        for (仓名, 地址, 提交) in 核对过的仓 {
+            assert!(
+                地址.starts_with("https://github.com/"),
+                "{仓名} 的地址要能直接 clone：{地址}"
+            );
+            assert!(
+                地址.ends_with(".git"),
+                "{仓名} 的地址要写全（含 .git）：{地址}"
+            );
+            assert_eq!(提交.len(), 40, "{仓名} 的提交号要写全 40 位");
+            assert!(
+                提交.chars().all(|字| 字.is_ascii_hexdigit()),
+                "{仓名} 的提交号不是十六进制：{提交}"
+            );
+            地址们.push(地址);
+        }
+        地址们.sort_unstable();
+        let 头 = 地址们.len();
+        地址们.dedup();
+        assert_eq!(地址们.len(), 头, "三个仓的地址不能重——重了就是抄错了一个");
+    }
+
+    #[test]
+    fn 版本对不上要报出该去哪儿拿那一版() {
+        let 目录 = tempfile::tempdir().expect("临时目录");
+        let 别的号 = "0123456789abcdef0123456789abcdef01234567";
+        let 仓 = 假git仓(目录.path(), 别的号);
+
+        let 项 = 版本项("aim", &仓);
+        // **版本对不上是提醒不是不通过**：算成不通过会让人以为流水线跑不了。
+        assert_eq!(项.结论, "提醒", "版本对不上不该是不通过");
+        assert!(项.详情.contains(别的号), "要报出手上这一版：{}", 项.详情);
+        assert!(
+            项.详情.contains("0699f5a251c0ab866eeb3dfaab890ef1bfcab489"),
+            "要报出核对过的那一版：{}",
+            项.详情
+        );
+        // **地址是这句里最要紧的一段**：用户得知道去哪儿拿那一版。
+        assert!(
+            项.详情.contains("https://github.com/growdu/aim.git"),
+            "要报出该去哪儿拿那一版：{}",
+            项.详情
+        );
+    }
+
+    #[test]
+    fn 版本对上了也报出那一版的地址() {
+        let 目录 = tempfile::tempdir().expect("临时目录");
+        let (_, 地址, 提交) = 核对过的仓[0];
+        let 仓 = 假git仓(目录.path(), 提交);
+
+        let 项 = 版本项("aim", &仓);
+        assert_eq!(项.结论, "通过", "提交号一样就该通过");
+        assert!(
+            项.详情.contains(地址),
+            "通过也要说清这一版在哪儿：{}",
+            项.详情
+        );
+    }
+
+    #[test]
+    fn 不是git仓就说读不出版本() {
+        let 目录 = tempfile::tempdir().expect("临时目录");
+        let 仓 = 目录.path().join("不是仓");
+        std::fs::create_dir_all(&仓).expect("建目录");
+
+        let 项 = 版本项("aim", &仓);
+        assert_eq!(项.结论, "提醒", "读不出提交号是提醒不是不通过");
+        assert!(
+            项.详情.contains("不是 git 仓"),
+            "要说清是读不出提交号：{}",
+            项.详情
+        );
     }
 }

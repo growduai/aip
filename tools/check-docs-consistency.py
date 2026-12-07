@@ -4432,6 +4432,7 @@ def main() -> int:
         check_skeleton_shape_vocabulary_contract(root, files, rep)
         check_subtitle_width_contract(root, files, rep)
         check_terminology_contract(root, files, rep)
+        check_repo_position_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8627,24 +8628,28 @@ def 取_ci_作业块(工作流: str, 作业名: str) -> str:
 
 
 
-def 取_钉住的提交(源码: str) -> dict[str, str]:
-    """从 `核对过的提交` 常量里读出「仓 → 提交号」。
+def 取_钉住的仓(源码: str) -> dict[str, tuple[str, str]]:
+    """从 `核对过的仓` 常量里读出「仓 → (地址, 提交号)」。
 
     **为什么不能全文搜那 40 位哈希**：全文搜搜到的是「某个地方出现过
     这个串」，不是「产品钉了这个仓在这个号上」。这里要的是后者，
-    所以按常量的形状取——`("aim", "…")` 这样的项才算数。
+    所以按常量的形状取——`("aim", "…", "…")` 这样的项才算数。
 
     **为什么按仓名取而不是按下标取**：三个仓的顺序变了不该让判据失效，
-    判据要盯的是「每个仓钉在哪个号」，不是「第一个元素是谁」。
+    判据要盯的是「每个仓钉在哪、钉在哪个号」，不是「第一个元素是谁」。
+
+    **地址与提交号一起取**：两者是一对——地址是「哪个仓」，
+    提交号是「那个仓的哪一版」。只盯提交号的话，地址写错了没人管。
     """
-    起 = 源码.find("pub const 核对过的提交")
+    起 = 源码.find("pub const 核对过的仓")
     if 起 < 0:
         return {}
     尾 = 源码.find("];", 起)
     块 = 源码[起 : 尾 if 尾 > 0 else len(源码)]
-    结果: dict[str, str] = {}
-    for 仓, 号 in re.findall(r'\("([a-z]+)",\s*"([0-9a-f]{40})"\)', 块):
-        结果[仓] = 号
+    结果: dict[str, tuple[str, str]] = {}
+    形状 = r'\(\s*"([a-z]+)",\s*"(https://[^"]+)",\s*"([0-9a-f]{40})"'
+    for 仓, 地址, 号 in re.findall(形状, 块):
+        结果[仓] = (地址, 号)
     return 结果
 
 
@@ -8878,12 +8883,13 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aiv改了字幕的宽度上限平台跟着改",
         "平台写出来的稿子合aid声明的词表",
         "aid改了词表平台跟着改",
+        "钉住的地址就是钉住的那个仓",
     )
     for 名 in 用例名:
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "三十三条缝各有一条用例——少一条就有一条缝没人核",
+            "三十四条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -9133,7 +9139,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     if not 服务路径.exists():
         rep.check(False, "代码: 存在 crates/vp-application/src/services/engine.rs")
         return
-    钉住 = 取_钉住的提交(服务路径.read_text(encoding="utf-8"))
+    钉住 = 取_钉住的仓(服务路径.read_text(encoding="utf-8"))
     for 仓 in ("aim", "aid", "aiv"):
         rep.check(
             仓 in 钉住,
@@ -9148,10 +9154,10 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
 
     # —— kernel.md 的表：钉的号与代码一致 ——
     表 = section_body(kernel, "### 2.12.3 版本钉住", "### 2.12.4")
-    for 仓, 号 in 钉住.items():
+    for 仓, (地址, 号) in 钉住.items():
         rep.check(
-            f"| {仓} | `{号}` |" in 表,
-            f"规范: kernel.md §2.12.3 的表里 {仓} 钉的号与代码一致",
+            f"| {仓} | `{地址}` | `{号}` |" in 表,
+            f"规范: kernel.md §2.12.3 的表里 {仓} 钉的地址与号与代码一致",
             "规范与代码说的不是同一个号，就有一处拿着没核对过的号当标准",
         )
 
@@ -9167,7 +9173,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "CI: 流水线里有「真引擎的跨仓契约」这个任务",
         "跨仓契约没人跑，引擎变了本仓不会红",
     )
-    for 仓, 号 in 钉住.items():
+    for 仓, (地址, 号) in 钉住.items():
         rep.check(
             f"git -C {仓} checkout --quiet {号}" in 作业,
             f"CI: 流水线按钉住的号拉 {仓}",
@@ -10894,6 +10900,140 @@ def check_terminology_contract(root: Path, files: dict[str, str], rep: Report) -
         "用例里没有这一句，说明它跑的不是真 aid——"
         "拿替身冒充真引擎，缝断了也不会红",
     )
+
+
+def check_repo_position_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """本仓在链上的位置只有一处：位置、地址、提交号说的是同一件事。
+
+    依据 `kernel.md` §2.12（本仓在链上的位置）与 §2.12.3（版本钉住）。
+
+    **为什么要有这一组**：本仓与三个引擎仓的关系，有两半。
+    一半是**位置**（本仓在母稿层，三个引擎仓在下游，缝只有文件与 CLI），
+    这一半原来只活在引擎仓自己的 `REPOS.md` 里——**本仓这边没有一处**，
+    于是「本仓在整条链上算什么」这件事，每个读本仓的人都要自己猜。
+    另一半是**地址与提交号**：地址只存在于 `.github/workflows/ci.yml`，
+    手册里只说「引擎不在安装包里，要另外装」，**没说到哪儿拿**——
+    用户装不了，用户也不会知道是自己没找对地方。
+
+    盯六件事：
+    - **规范说了位置**：§2.12 写明本仓是母稿层、三个引擎仓在下游、
+      缝只有文件与 CLI、跨仓零 import、引擎那一侧怎么说话（`REPOS.md`）、
+      红只有一个方向。
+    - **规范说了地址**：§2.12.3 的表里三个仓各一行，行里有地址与提交号。
+    - **地址与提交号是一对**：换地址就是换了仓，只换一半，
+      体检就拿旧号的版本去对新仓，核的是不相干的东西。
+    - **代码里那一份与规范一致**：`services/engine.rs` 的 `核对过的仓`。
+    - **体检报得出地址**：版本对不上时要把地址一起报——
+      用户得知道去哪儿拿那一版，只给一个提交号没有用。
+    - **流水线拉的就是那个地址**：`git clone` 的地址与 `git checkout`
+      的号都按着同一张表。
+    """
+    print("\n[107] 本仓在链上的位置只有一处")
+
+    kernel = files.get(KERNEL, "")
+    引言 = section_body(kernel, "## 2.12 引擎的获取与体检", "### 2.12.1 路径从哪来")
+    rep.check(
+        "本仓在链上的位置" in 引言,
+        "规范: §2.12 写了「本仓在链上的位置」",
+        "本仓与三个引擎仓是什么关系，得在领域 SSOT 里有一处——"
+        "只在引擎仓的 REPOS.md 里有，本仓这边就没人知道",
+    )
+    for 片, 为什么 in (
+        ("本仓是母稿层", "位置说不清，就不知道本仓管什么、引擎管什么"),
+        ("`aik` 仓", "引擎那边也有一个母稿层（aik），本仓不用它——"
+         "不说清就有人拿引擎仓那张图当本仓的图"),
+        ("跨仓零 import", "缝只有文件与 CLI 是「引擎变了本仓要红」的前提"),
+        ("REPOS.md", "引擎那一侧怎么说话，有它自己的出处——本仓不复制那份图"),
+        ("红只有一个方向", "本仓改了缝上的东西，引擎那边不会红——这一条得写明，"
+         "否则会以为两边互相守着"),
+    ):
+        rep.check(
+            片 in 引言,
+            f"规范: §2.12 写了「{片}」",
+            为什么,
+        )
+    for 仓 in ("aim", "aid", "aiv"):
+        rep.check(
+            仓 in 引言,
+            f"规范: §2.12 的位置图里点了 {仓}",
+            "位置图要三个引擎仓都在——漏一个就有人以为那个仓不是下游",
+        )
+
+    # —— 表：三个仓各一行，行里有地址与提交号 ——
+    表 = section_body(kernel, "### 2.12.3 版本钉住", "### 2.12.4")
+    rep.check(
+        "地址与提交号是一对" in 表,
+        "规范: §2.12.3 写了「地址与提交号是一对」",
+        "换地址就是换了仓——只换一半，体检就核在不相干的东西上",
+    )
+
+    # —— 代码里那一份 ——
+    服务相对 = "crates/vp-application/src/services/engine.rs"
+    服务路径 = root / 服务相对
+    if not 服务路径.exists():
+        rep.check(False, f"代码: 存在 {服务相对}")
+        return
+    服务内容 = 服务路径.read_text(encoding="utf-8")
+    钉住 = 取_钉住的仓(服务内容)
+    rep.check(
+        len(钉住) == 3,
+        "代码: 钉住的正好是三个引擎仓",
+        f"实际读到：{sorted(钉住)}",
+    )
+    for 仓, (地址, 号) in 钉住.items():
+        rep.check(
+            f"| {仓} | `{地址}` | `{号}` |" in 表,
+            f"规范: §2.12.3 的表里 {仓} 的地址与号与代码一致",
+            "规范与代码说的不是同一个地址，就有一处拉错了仓",
+        )
+
+    # —— 体检报得出地址 ——
+    rep.check(
+        "版本对不上的话(&本地, 期望, 地址)" in 服务内容,
+        f"代码: {服务相对} 的体检把地址带进那句话",
+        "版本对不上时要告诉用户去哪儿拿那一版——"
+        "只给一个提交号，用户满世界找那个仓也不知道是哪一个",
+    )
+
+    # —— 流水线拉的就是那个地址 ——
+    工作流路径 = root / ".github" / "workflows" / "ci.yml"
+    if not 工作流路径.exists():
+        rep.check(False, "CI: 有流水线定义文件", ".github/workflows/ci.yml 不在")
+        return
+    作业 = 取_ci_作业块(工作流路径.read_text(encoding="utf-8"), "engine-contract")
+    rep.check(
+        len(作业) > 0,
+        "CI: 流水线里有「真引擎的跨仓契约」这个任务",
+        "跨仓契约没人跑，引擎变了本仓不会红",
+    )
+    for 仓, (地址, 号) in 钉住.items():
+        rep.check(
+            f"git clone --quiet {地址} {仓}" in 作业,
+            f"CI: 流水线克隆的是钉住的那个地址（{仓}）",
+            "拉的不是产品核对过的那个仓，契约就核在别的仓上",
+        )
+        rep.check(
+            f"git -C {仓} checkout --quiet {号}" in 作业,
+            f"CI: 流水线拉的是钉住的那一版（{仓}）",
+            "拉的不是产品核对过的那一版，契约就核在别的版本上",
+        )
+
+    # —— 手册告诉用户去哪儿拿 ——
+    手册路径 = root / "docs" / "user-guide.md"
+    手册 = 手册路径.read_text(encoding="utf-8") if 手册路径.exists() else ""
+    手册引擎 = section_body(手册, "## 2.5 配三个仓的路径", "## 2.6 ")
+    rep.check(
+        len(手册引擎) > 0,
+        "文档: 用户手册有一节讲怎么配三个仓的路径",
+        "手册里没有这一节，用户装引擎就没人指路",
+    )
+    for 仓, (地址, _) in 钉住.items():
+        rep.check(
+            地址 in 手册引擎,
+            f"文档: 用户手册写了 {仓} 的地址",
+            "手册说「引擎不在安装包里，要另外装」却不说到哪儿拿——"
+            "用户装不了，只会以为自己没找对地方",
+        )
 
 
 if __name__ == "__main__":

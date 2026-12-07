@@ -1746,7 +1746,8 @@ class 跨仓契约(守卫夹具):
         self.造仓库()
         self.改(
             "crates/vp-application/src/services/engine.rs",
-            '    ("aid", "b3a66c5e41d80c303f206386c48530a9b21f2214"),\n',
+            '        "https://github.com/growduai/aid.git",\n'
+            '        "b3a66c5e41d80c303f206386c48530a9b21f2214",\n',
             "",
         )
         报告, 输出 = self.跑这一组()
@@ -1756,8 +1757,10 @@ class 跨仓契约(守卫夹具):
         self.造仓库()
         self.改(
             "kernel.md",
-            "| aid | `b3a66c5e41d80c303f206386c48530a9b21f2214` |",
-            "| aid | `0000000000000000000000000000000000000000` |",
+            "| aid | `https://github.com/growduai/aid.git` | "
+            "`b3a66c5e41d80c303f206386c48530a9b21f2214` |",
+            "| aid | `https://github.com/growduai/aid.git` | "
+            "`0000000000000000000000000000000000000000` |",
         )
         报告, 输出 = self.跑这一组()
         self.assertTrue(报告.failures, "规范与代码说的不是同一个号，守卫必须报红")
@@ -4491,6 +4494,156 @@ class 术语词表(守卫夹具):
         )
         报告, _ = self.跑这一组()
         self.断言红("代码: 用例真的跟 aid 的术语词表对拍", 报告)
+
+
+class 仓在链上的位置(守卫夹具):
+    """第 107 组判据：本仓在链上的位置只有一处。
+
+    **为什么要有这一组**：本仓与三个引擎仓的关系有两半。
+    一半是**位置**（本仓在母稿层，三个引擎仓在下游，缝只有文件与 CLI），
+    这一半原来只活在引擎仓自己的 `REPOS.md` 里——**本仓这边没有一处**。
+    另一半是**地址与提交号**：地址只存在于流水线配置里，
+    手册只说「引擎不在安装包里，要另外装」，**没说到哪儿拿**。
+
+    注入的每个缺陷都是「只改一处」——那正是这类契约最容易漏的地方。
+    """
+
+    文件清单 = (
+        "kernel.md",
+        "crates/vp-application/src/services/engine.rs",
+        ".github/workflows/ci.yml",
+        "docs/user-guide.md",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范、代码、流水线与手册，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_repo_position_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说本仓在链上的位置会红(self) -> None:
+        """位置只写在引擎仓的 REPOS.md 里，本仓这边就没人知道。"""
+        self.造仓库()
+        self.改("kernel.md", "本仓在链上的位置", "本仓与引擎的关系")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12 写了「本仓在链上的位置」", 报告)
+
+    def test_规范里不说红只有一个方向会红(self) -> None:
+        """本仓改了缝上的东西，引擎那边不会红——这一条得写明。"""
+        self.造仓库()
+        self.改("kernel.md", "红只有一个方向", "红的方向")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12 写了「红只有一个方向」", 报告)
+
+    def test_规范里不指引擎那一侧的出处会红(self) -> None:
+        """引擎那一侧怎么说话有它自己的出处，本仓不复制那份图。"""
+        self.造仓库()
+        self.改("kernel.md", "REPOS.md", "别的文档")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12 写了「REPOS.md」", 报告)
+
+    def test_规范里不说引擎那边的母稿层会红(self) -> None:
+        """引擎那边也有一个母稿层（aik），本仓不用它——不说清就有人拿错图。"""
+        self.造仓库()
+        self.改("kernel.md", "`aik` 仓", "另一个仓")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12 写了「`aik` 仓」", 报告)
+
+    def test_规范里不写地址与提交号是一对会红(self) -> None:
+        """换地址就是换了仓——只换一半，体检就核在不相干的东西上。"""
+        self.造仓库()
+        self.改("kernel.md", "地址与提交号是一对", "地址和号")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: §2.12.3 写了「地址与提交号是一对」", 报告)
+
+    def test_规范表里的地址跟代码不一致会红(self) -> None:
+        """规范与代码说的不是同一个地址，就有一处拉错了仓。"""
+        self.造仓库()
+        self.改(
+            "kernel.md",
+            "https://github.com/growdu/aim.git",
+            "https://github.com/growdu/aim-old.git",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "规范: §2.12.3 的表里 aim 的地址与号与代码一致",
+            报告,
+        )
+
+    def test_代码里那个常量没地址会红(self) -> None:
+        """常量里没有地址，体检就报不出「去哪儿拿那一版」。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine.rs",
+            '"https://github.com/growdu/aim.git",',
+            "",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 钉住的正好是三个引擎仓", 报告)
+
+    def test_体检不报地址会红(self) -> None:
+        """只给一个提交号，用户满世界找那个仓也不知道是哪一个。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine.rs",
+            "版本对不上的话(&本地, 期望, 地址)",
+            "版本对不上的话(&本地, 期望)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/engine.rs 的体检把地址带进那句话",
+            报告,
+        )
+
+    def test_流水线拉的地址不对会红(self) -> None:
+        """拉的不是钉住的那个仓，契约就核在别的仓上。"""
+        self.造仓库()
+        self.改(
+            ".github/workflows/ci.yml",
+            "git clone --quiet https://github.com/growdu/aim.git aim",
+            "git clone --quiet https://github.com/growdu/aim-old.git aim",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("CI: 流水线克隆的是钉住的那个地址（aim）", 报告)
+
+    def test_手册里不写地址会红(self) -> None:
+        """手册说「要另外装」却不说到哪儿拿，用户只会以为自己没找对地方。"""
+        self.造仓库()
+        self.改(
+            "docs/user-guide.md",
+            "https://github.com/growdu/aim.git",
+            "见平台文档",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("文档: 用户手册写了 aim 的地址", 报告)
 
 
 if __name__ == "__main__":
