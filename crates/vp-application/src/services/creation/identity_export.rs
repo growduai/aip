@@ -280,7 +280,24 @@ impl 身份导出器 {
         契约: &身份契约,
         素材: &BTreeMap<String, PathBuf>,
     ) -> Result<导出结果, 导出错误> {
-        // **先问 aim 契约是第几版**：版本号是 **aim 的事实**
+        // **先查硬缺项，再问 aim**：硬缺项是**平台自己的事实**——
+        // 缺音色就是缺音色，跟 aim 仓配没配、形状是第几版没有关系。
+        // 先问 aim 的话，没配 aim 仓的用户只会看到「读不到 aim 的模型形状规则」，
+        // 跑去折腾 aim，而真正缺的是创作工坊页「声音」那一栏的音色
+        // （`docs/kernel.md` §2.9.1「硬缺项当场说清缺哪几项」）。
+        let 硬缺 = 契约.硬缺项();
+        if !硬缺.is_empty() {
+            // **报错文案要带出缺了哪几项**：调用方要一眼看出「缺音色」
+            // 还是「缺身份」，不能只丢一句「契约读不了」。
+            let 清单 = 硬缺
+                .iter()
+                .map(|项| format!("缺 {项}"))
+                .collect::<Vec<_>>()
+                .join("、");
+            return Err(导出错误::契约读不了(清单));
+        }
+
+        // **再问 aim 契约是第几版**：版本号是 **aim 的事实**
         // （读 aim 仓的 `rules/model-schema.json`），平台不自己写死一个。
         // 两边对不上就当场停——写出去的契约 aim 读不了，
         // 而报错落在 aim 那一头（"比本仓认识的旧"），
@@ -292,18 +309,6 @@ impl 身份导出器 {
                  先把平台（或 aim）改到同一版",
                 形状.版本, 身份契约版本
             )));
-        }
-
-        let 硬缺 = 契约.硬缺项();
-        if !硬缺.is_empty() {
-            // **报错文案要带出缺了哪几项**：调用方要一眼看出「缺音色」
-            // 还是「缺身份」，不能只丢一句「契约读不了」。
-            let 清单 = 硬缺
-                .iter()
-                .map(|项| format!("缺 {项}"))
-                .collect::<Vec<_>>()
-                .join("、");
-            return Err(导出错误::契约读不了(清单));
         }
 
         // 落盘的那份是**洗过颜色的副本**——不改调用方传进来的契约。
@@ -1026,6 +1031,57 @@ mod tests {
         assert!(
             !目录.path().join("model.json").exists(),
             "有硬缺项就不该落 model.json"
+        );
+    }
+
+    #[test]
+    fn aim仓不在时也先报硬缺项() {
+        // **硬缺项是平台自己的事实**：没配 aim 仓的用户也得先看到「缺音色」，
+        // 而不是一句「读不到 aim 的模型形状规则」——那句话会让人去折腾 aim，
+        // 而真正缺的是创作工坊页「声音」那一栏。
+        let 目录 = 临时作品目录();
+        let 导出 = 身份导出器::new(
+            目录.path().to_path_buf(),
+            PathBuf::from("/tmp/不存在的-aim"),
+        );
+        let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "".into(),
+            ..Default::default()
+        });
+        let 错 = 导出
+            .导出身份(&假人格(), &[资产])
+            .expect_err("缺音色不该导出");
+        assert!(错.to_string().contains("voice.voice_id"), "{err}", err = 错);
+        assert!(
+            !目录.path().join("model.json").exists(),
+            "有硬缺项就不该落 model.json"
+        );
+    }
+
+    #[test]
+    fn 读不到形状规则就不导出() {
+        // **形状版本是 aim 的事实**：读不到就不拿平台自己那个号顶上——
+        // 顶上了就是第二份版本号，而用户只会看到 aim 那边报「比本仓认识的旧」。
+        let 目录 = 临时作品目录();
+        let 导出 = 身份导出器::new(
+            目录.path().to_path_buf(),
+            PathBuf::from("/tmp/不存在的-aim"),
+        );
+        let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "v".into(),
+            ..Default::default()
+        });
+        let 错 = 导出
+            .导出身份(&假人格(), &[资产])
+            .expect_err("读不到形状规则就不该导出");
+        assert!(
+            错.to_string().contains("model-schema.json"),
+            "要说清读不到的是哪一份规则：{err}",
+            err = 错
+        );
+        assert!(
+            !目录.path().join("model.json").exists(),
+            "读不到形状版本就不该落 model.json——写出去 aim 也读不了"
         );
     }
 

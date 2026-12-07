@@ -4609,6 +4609,76 @@ class 术语词表(守卫夹具):
         self.断言红("代码: 用例真的跟 aid 的术语词表对拍", 报告)
 
 
+class 身份契约导出接线(守卫夹具):
+    """第 79 组判据：身份契约的导出接线。
+
+    **为什么要有这一组**：「硬缺项先查」是这一轮新加的口径——硬缺项是
+    平台自己的事实，aim 仓没配时也得先说清缺哪几项。规范里不写、或者
+    代码里把顺序写反了，判据都得抓得住。
+    """
+
+    文件清单 = (
+        "docs/kernel.md",
+        "docs/ui.md",
+        "crates/vp-application/src/services/creation/identity_export.rs",
+        "crates/vp-application/src/services/channels/aiv.rs",
+        "crates/vp-application/src/services/asset.rs",
+        "apps/desktop/src-tauri/src/creation.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底。
+
+        **为什么用真文件**：这组判据横跨规范、导出器、通道、壳与资产服务，
+        手写的假文件配假判据，两边对得上也只是自说自话。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_identity_export_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里不说硬缺项先查会红(self) -> None:
+        """口径只活在代码里的话，过两天就有人把顺序改回去。"""
+        self.造仓库()
+        self.改("docs/kernel.md", "硬缺项先查", "硬缺项当场查")
+        报告, _ = self.跑这一组()
+        self.assertIn("规范: §2.9.1 写明硬缺项先查", 报告.failures)
+
+    def test_代码里先读形状再查硬缺项会红(self) -> None:
+        """把硬缺项那一块挪到读形状之后——顺序反了，没配 aim 仓的用户
+        就只会看到「读不到形状规则」，跑去折腾 aim。"""
+        self.造仓库()
+        路径 = self.根 / "crates/vp-application/src/services/creation/identity_export.rs"
+        内容 = 路径.read_text(encoding="utf-8")
+        起 = 内容.find("        let 硬缺 = 契约.硬缺项();")
+        self.assertGreater(起, 0, "注入点不在——测试跟仓库脱节了")
+        收 = 内容.find("return Err(导出错误::契约读不了(清单));", 起)
+        self.assertGreater(收, 起, "注入点不完整——测试跟仓库脱节了")
+        尾 = 内容.find("\n        }\n", 收) + len("\n        }\n")
+        块 = 内容[起:尾]
+        剩下 = 内容[:起] + 内容[尾:]
+        插到 = 剩下.find("        // 落盘的那份是")
+        self.assertGreater(插到, 0, "落盘那一段的标记变了——测试跟仓库脱节了")
+        路径.write_text(剩下[:插到] + 块 + "\n" + 剩下[插到:], encoding="utf-8")
+        报告, _ = self.跑这一组()
+        self.assertIn("代码: 导出时先查硬缺项再读 aim 的形状规则", 报告.failures)
+
+
 class 仓在链上的位置(守卫夹具):
     """第 107 组判据：本仓在链上的位置只有一处。
 

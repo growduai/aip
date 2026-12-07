@@ -16,6 +16,7 @@ use v_people_desktop_lib::creation::{
 use v_people_desktop_lib::studio::save_voice_asset_of;
 use v_people_desktop_lib::AppState;
 use vp_application::services::channels::引擎路径;
+use vp_domain::creation::identity::身份契约版本;
 use vp_domain::ports::TaskRepository;
 use vp_domain::settings::{ProviderConfig, ProviderKind};
 
@@ -104,13 +105,24 @@ fn 体检前先把身份契约导出来() {
     )
     .expect("存声音资产");
 
-    // aim 仓不在，doctor 跑不起来——但**契约已经导出去了**。
+    // **aim 仓给一份形状规则就够导出**：契约写第几版是 **aim 的事实**
+    // （读 `<aim>/rules/model-schema.json`），平台不自己写死一个——
+    // 所以「仓不在」导不出来，这里只缺 doctor.py。
+    let aim = tempfile::tempdir().expect("临时目录");
+    std::fs::create_dir_all(aim.path().join("rules")).expect("建 rules 目录");
+    std::fs::write(
+        aim.path().join("rules/model-schema.json"),
+        format!(r#"{{"version": {}}}"#, 身份契约版本),
+    )
+    .expect("写形状规则");
+
+    // doctor.py 不在，体检跑不起来——但**契约已经导出去了**。
     let 错 = creation_identity_doctor_with(
         &state,
-        PathBuf::from("/tmp/不存在的-aim"),
+        aim.path().to_path_buf(),
         "python3".to_string(),
     )
-        .expect_err("aim 仓不在就该报错");
+        .expect_err("没有 doctor.py 就该报错");
     assert!(!错.is_empty(), "错误得说清是什么错");
     assert!(
         state.instance.root.join("data/works/model.json").is_file(),
