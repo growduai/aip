@@ -14,7 +14,7 @@
 
 # 1. 先读哪几份文档
 
-这个仓库有五份文档，**读错顺序会白干**：
+**读错顺序会白干**：
 
 | 顺序 | 文档 | 读它是为了知道 |
 |---|---|---|
@@ -23,6 +23,14 @@
 | 3 | [`docs/v-people-single-machine-architecture-v1.2.md`](v-people-single-machine-architecture-v1.2.md) | 产品约束：单机部署、数据目录、隐私边界、交付清单 |
 | 4 | [`docs/design-alignment-v1.0.md`](design-alignment-v1.0.md) | 跨文档裁定记录 C-01~C-20 与待决项 D-1~D-5。**两边文档打架时看这里** |
 | 5 | [`docs/superpowers/specs/`](superpowers/specs/) | 设计与落地文档：每条设计决定为什么这么定、落地到什么程度 |
+
+还有几份手册，用到时再读：用户手册 [`user-guide.md`](user-guide.md)、
+开发调试手册 [`ui-debugging-guide.md`](ui-debugging-guide.md)、
+流水线说明 [`ci.md`](ci.md)。
+
+**本仓在整条链上的位置**（平台外面还有 aim / aid / aiv 三个引擎仓、
+缝只有文件与 CLI）写在 `docs/kernel.md` 的「本仓在链上的位置」一节——
+第一次接触这个仓库，先看那一节。
 
 **冲突时谁说了算**：`docs/kernel.md` §1 说得很清楚——本文与其他文档冲突时以本文为准；
 界面问题以 `docs/ui.md` 为准。落地文档（`docs/superpowers/specs/`）是**过程记录**，

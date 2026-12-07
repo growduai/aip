@@ -1058,7 +1058,7 @@ P6 的完整交付清单（安装包签名、备份恢复、升级机制、日�
 `docs/v-people-single-machine-architecture-v1.2.md` §12。
 
 > **Windows 桌面安装包还没产出**：本轮的目标平台是 Windows 与 Linux
-> （macOS 不在范围，见 `docs/v-people-single-machine-architecture-v1.2.md` §13）。
+> （macOS 不在范围，见 `docs/v-people-single-machine-architecture-v1.2.md` §12）。
 > Linux 的 `.deb` 流水线每次都打（§3.3），Windows 的 NSIS 包还没打过。
 > V1.0 其余 16 项已逐项核验，方式与证据见 §12.8 与 README 的「V1.0 交付清单验收」。
 
@@ -1251,7 +1251,7 @@ app_meta: [('instance_id', '...'), ('person_id', 'v-people-...'),
 
 ### 12.8 V1.0 交付清单逐项核验
 
-V1.0 的 17 项交付（`docs/v-people-single-machine-architecture-v1.2.md` §13）
+V1.0 的 17 项交付（`docs/v-people-single-machine-architecture-v1.2.md` §12）
 在 2026-11-28 逐项核验过一遍，方式如下。
 
 **怎么核的。** 不是靠人回忆清单勾过没有，是让机器查：

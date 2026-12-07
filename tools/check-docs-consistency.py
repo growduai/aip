@@ -746,14 +746,17 @@ def check_multimodal_ui_contract(files: dict[str, str], rep: Report) -> None:
         "§5.5 是错误状态，作品抽屉在 §5.6",
     )
 
-    # README 得说清 P5 已经做到哪儿。
+    # README 得说清多模态表达做到哪儿了——但**不按里程碑记账**：
+    # README 的组织方式是能力域，状态放在一张表里。
     rep.check(
-        "**P5 多模态表达**" in readme,
-        "README: 里程碑列表里有 P5",
+        "## 多模态表达" in readme,
+        "README: 有多模态表达一节",
     )
+    行 = 状态行(readme, "多模态表达")
     rep.check(
-        "## 多模态表达（P5 已实现）" in readme,
-        "README: 有 P5 章节",
+        行 is not None and "已实现" in 行,
+        "README: 状态表里多模态表达标成已实现",
+        "README 是现状的权威描述——多模态做没做，这里得说清",
     )
 
 
@@ -801,14 +804,16 @@ def check_capability_wiring_contract(files: dict[str, str], rep: Report) -> None
         "kernel: 写明密钥要安全存储",
     )
 
-    # README 得说清这一段做到哪儿了。
+    # README 得说清接线做到哪儿了。
     rep.check(
-        "## 能力接线（P6 前置已实现）" in readme,
+        "## 能力接线" in readme,
         "README: 有能力接线章节",
     )
+    行 = 状态行(readme, "能力接线")
     rep.check(
-        "- P6 前置：" in readme,
-        "README: 里程碑列表里有 P6 前置",
+        行 is not None and "已实现" in 行,
+        "README: 状态表里能力接线标成已实现",
+        "接线做没做，README 得说清",
     )
 
 
@@ -1047,7 +1052,7 @@ def 内置技能目录(root: Path) -> tuple[str, str]:
 def check_builtin_skills_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """内置技能契约：新实例开箱就有能跑的技能。
 
-    依据 `docs/v-people-single-machine-architecture-v1.2.md` §13 清单第 10 项
+    依据 `docs/v-people-single-machine-architecture-v1.2.md` §12 清单第 10 项
     「Agent Runtime 与至少两个可用 Skill」。
 
     清单项、光文档与代码要对得上：文档说有内置技能，代码里就得真种。
@@ -1218,10 +1223,27 @@ def 验收行(readme: str, 项: str) -> str | None:
     return None
 
 
+def 状态行(readme: str, 域: str) -> str | None:
+    """找 README「能力与实现状态」那一节里某个能力域的行。
+
+    **为什么要按节找，不按全文找**：验收表里也有 `| 名字 |` 开头的行，
+    全文找会把验收表那一行当成状态行——两表说的不是一回事，
+    一个说「这件交付交没交」，一个说「这个能力域做到哪儿了」。
+    """
+    if "### 能力与实现状态" not in readme:
+        return None
+    节 = readme.split("### 能力与实现状态", 1)[1]
+    节 = re.split(r"\n#+ ", 节)[0]
+    for 行 in 节.split("\n"):
+        if 行.startswith(f"| {域} |"):
+            return 行
+    return None
+
+
 def check_v1_delivery_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """V1.0 交付清单：勾上的每一项，代码里都要真有实现。
 
-    依据 `docs/v-people-single-machine-architecture-v1.2.md` §13 的清单。
+    依据 `docs/v-people-single-machine-architecture-v1.2.md` §12 的清单。
     两头都要查：
 
     - 勾上了 → 代码里必须有对应的东西，README 验收表里也要有这一行
@@ -4487,6 +4509,9 @@ def main() -> int:
         check_terminology_contract(root, files, rep)
         check_repo_position_contract(root, files, rep)
         check_repo_root_layout_contract(root, files, rep)
+        check_single_roadmap_contract(files, rep)
+        check_no_milestone_ledger_contract(files, rep)
+        check_cross_reference_budget_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8484,7 +8509,7 @@ def check_semantic_verification_contract(root: Path, files: dict[str, str], rep:
 def check_platform_target_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """目标平台是 Windows 与 Linux：规范、清单、手册、CI 说的是同一件事。
 
-    依据 `docs/v-people-single-machine-architecture-v1.2.md` §13（目标平台与交付清单）
+    依据 `docs/v-people-single-machine-architecture-v1.2.md` §12（目标平台与交付清单）
     与 `docs/kernel.md` §13.7（P6 的交付）。
 
     **为什么这条得盯死**：目标平台改过一次——原先定的是 macOS，
@@ -8517,7 +8542,7 @@ def check_platform_target_contract(root: Path, files: dict[str, str], rep: Repor
     agents = agents路径.read_text(encoding="utf-8") if agents路径.exists() else ""
 
     # —— 清单：两个平台各一条，macOS 那条撤了 ——
-    清单 = section_body(single, "## 13. V1.0 最终交付清单", "## 14. ")
+    清单 = section_body(single, "## 12. V1.0 最终交付清单", "## 13. ")
     for 项 in ("Windows 桌面安装包（NSIS）", "Linux 桌面安装包（deb）"):
         rep.check(
             any(行.startswith(f"- [x] {项}") or 行.startswith(f"- [ ] {项}")
@@ -10959,7 +10984,7 @@ def check_terminology_contract(root: Path, files: dict[str, str], rep: Report) -
 def check_repo_position_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """本仓在链上的位置只有一处：位置、地址、提交号说的是同一件事。
 
-    依据 `docs/kernel.md` §2.12（本仓在链上的位置）与 §2.12.3（版本钉住）。
+    依据 `docs/kernel.md` §1.5（本仓在链上的位置）与 §2.12.3（版本钉住）。
 
     **为什么要有这一组**：本仓与三个引擎仓的关系，有两半。
     一半是**位置**（本仓在母稿层，三个引擎仓在下游，缝只有文件与 CLI），
@@ -10985,10 +11010,10 @@ def check_repo_position_contract(root: Path, files: dict[str, str], rep: Report)
     print("\n[107] 本仓在链上的位置只有一处")
 
     kernel = files.get(KERNEL, "")
-    引言 = section_body(kernel, "## 2.12 引擎的获取与体检", "### 2.12.1 路径从哪来")
+    引言 = section_body(kernel, "## 1.5 本仓在链上的位置", "## 1.6 ")
     rep.check(
-        "本仓在链上的位置" in 引言,
-        "规范: §2.12 写了「本仓在链上的位置」",
+        "## 1.5 本仓在链上的位置" in kernel,
+        "规范: §1.5 写了「本仓在链上的位置」",
         "本仓与三个引擎仓是什么关系，得在领域 SSOT 里有一处——"
         "只在引擎仓的 REPOS.md 里有，本仓这边就没人知道",
     )
@@ -11003,13 +11028,13 @@ def check_repo_position_contract(root: Path, files: dict[str, str], rep: Report)
     ):
         rep.check(
             片 in 引言,
-            f"规范: §2.12 写了「{片}」",
+            f"规范: §1.5 写了「{片}」",
             为什么,
         )
     for 仓 in ("aim", "aid", "aiv"):
         rep.check(
             仓 in 引言,
-            f"规范: §2.12 的位置图里点了 {仓}",
+            f"规范: §1.5 的位置图里点了 {仓}",
             "位置图要三个引擎仓都在——漏一个就有人以为那个仓不是下游",
         )
 
@@ -11220,6 +11245,151 @@ def check_repo_root_layout_contract(root: Path, files: dict[str, str], rep: Repo
         f"{断链[:5]}——搬家改了相对路径，链接不会自己跟着挪，"
         "点过去是 404",
     )
+
+
+def check_single_roadmap_contract(files: dict[str, str], rep: Report) -> None:
+    """实施路线只有一处：阶段表在 kernel §13，别的文档不复述。
+
+    **为什么要有这一组**：P0–P6 的阶段表曾经同时活在三处——
+    `docs/kernel.md` §13、`docs/v-people-single-machine-architecture-v1.2.md` §12
+    与 `docs/ui.md` §10。三份说法各自漂移，读的人得自己挑一份信；
+    而文档之间一旦有分歧，通常没人去核，任选一份照着干。
+
+    盯三件事：
+    - **kernel 有一份**：§13 的阶段表在，P0 到 P6 七段都在。
+    - **别的文档没有第二份**：v1.2 与 ui.md 里不再有阶段小节。
+    - **被并掉的章节名不许复活**：旧稿抄回来时通常连标题一起抄。
+    """
+    print("\n[109] 实施路线只有一处")
+
+    kernel = files.get(KERNEL, "")
+    single = files.get(SINGLE, "")
+    ui = files.get(UI, "")
+
+    阶段节 = section_body(kernel, "# 13. 实施路线", "# 14. ")
+    rep.check(
+        len(阶段节) > 0,
+        "规范: docs/kernel.md 有「实施路线」一节",
+        "实施顺序得有唯一出处，否则三份说法各说各的",
+    )
+    for 序 in range(7):
+        rep.check(
+            f"## 13.{序 + 1} P{序}：" in 阶段节,
+            f"规范: 阶段表里有 P{序} 那一节",
+            "阶段表缺一段，说明实施顺序说不全",
+        )
+
+    for 文档名, 文本 in (("v1.2", single), ("ui", ui)):
+        小节 = re.findall(r"^### P[0-6]：", 文本, re.M)
+        rep.check(
+            not 小节,
+            f"文档: {文档名} 里没有第二份阶段表",
+            f"命中 {小节[:3]}——阶段表只在 kernel §13",
+        )
+        for 旧名 in ("分阶段实施与验收", "MVP 页面实现优先级", "最终设计基线"):
+            rep.check(
+                旧名 not in 文本,
+                f"文档: {文档名} 里没有「{旧名}」这一节",
+                "旧稿的标题又回来了——说明有人把并掉的那份抄了回来",
+            )
+
+
+def check_no_milestone_ledger_contract(files: dict[str, str], rep: Report) -> None:
+    """README 按能力域组织，不按里程碑记账。
+
+    **为什么要有这一组**：README 曾经一节挂一个里程碑
+    （`## 人格（P1 已实现）`），开头还挂一份 P0–P6 的清单。
+    读的人要问的是「这个软件能干什么」，却被迫先读一份进度流水账；
+    而里程碑一改，全节标题都得跟着改，架构本身一点没变。
+
+    盯三件事：
+    - **标题里不许挂里程碑**：那是最明显的一处「按进度编排」。
+    - **开头不许挂阶段清单**：`- P0：…` 那一串。
+    - **状态得有一张表**：删掉里程碑清单，状态不能跟着丢——
+      换成一张按能力域的状态表，说清哪个能力域做到哪儿了。
+    """
+    print("\n[110] README 不按里程碑记账")
+
+    readme = files.get(README, "")
+
+    里程碑标题 = re.findall(r"^##\s+.+（P\d", readme, re.M)
+    rep.check(
+        not 里程碑标题,
+        "README: 标题里不挂里程碑",
+        f"命中 {里程碑标题[:3]}——节标题该说这一节讲什么，不说进度",
+    )
+    阶段清单 = re.findall(r"^- P\d+：", readme, re.M)
+    rep.check(
+        not 阶段清单,
+        "README: 开头没有阶段清单",
+        f"命中 {阶段清单[:3]}——README 是架构说明，不是进度流水账",
+    )
+    for 域 in (
+        "人格",
+        "知识与记忆",
+        "对话、创作与任务",
+        "人格成长闭环",
+        "多模态表达",
+        "能力接线",
+    ):
+        rep.check(
+            f"## {域}" in readme,
+            f"README: 有「{域}」一节",
+            "README 按能力域组织，六个能力域都得有",
+        )
+        行 = 状态行(readme, 域)
+        rep.check(
+            行 is not None and "已实现" in 行,
+            f"README: 状态表里「{域}」标成已实现",
+            "状态表是删掉里程碑清单之后状态的去处，不能缺",
+        )
+
+
+def check_cross_reference_budget_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """跨文档的章节引用有上限：每份文档自己把话说完。
+
+    **为什么要有这一组**：文档之间互相指来指去，最后没有一份能独立读完——
+    读的人得在几份文档之间来回跳，才拼得出一个结论。
+    规则一旦这么定，每加一个 `见 docs/xxx.md §y.z` 都要重新想一遍：
+    这句话非得指出去，还是本节自己说清更好？
+
+    **上限是硬数字**：超了就是又多了一处要跳的地方。
+    要放宽，先想清楚是不是文档结构本身出了问题——
+    放宽得同时改这里的数字与本段说明，让人看得见。
+
+    **裁定记录不在表里**：那份文档记的就是「当时谁怎么说」，
+    指着旧稿的章节是它的职责，不是它的毛病。
+    """
+    print("\n[111] 跨文档章节引用有上限")
+
+    上限 = {
+        "README.md": 1,
+        "AGENTS.md": 12,
+        "docs/kernel.md": 6,
+        "docs/ui.md": 20,
+        "docs/v-people-single-machine-architecture-v1.2.md": 8,
+        "docs/contributing.md": 7,
+        "docs/user-guide.md": 2,
+        "docs/ci.md": 6,
+        "docs/ui-debugging-guide.md": 10,
+    }
+    引用式 = re.compile(
+        r"(kernel\.md|ui\.md|v-people-single-machine-architecture-v1\.2\.md"
+        r"|design-alignment-v1\.0\.md|ui-debugging-guide\.md|user-guide\.md"
+        r"|contributing\.md|ci\.md)`?\s*§"
+    )
+    for 相对, 顶 in 上限.items():
+        路径 = root / 相对
+        if not 路径.exists():
+            rep.check(False, f"文档: {相对} 在")
+            continue
+        次数 = len(引用式.findall(路径.read_text(encoding="utf-8")))
+        rep.check(
+            次数 <= 顶,
+            f"文档: {相对} 的跨文档章节引用不超过 {顶} 处",
+            f"实际 {次数} 处——多出来的都是要读者跳过去的地方",
+        )
+
 
 
 if __name__ == "__main__":

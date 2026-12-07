@@ -34,25 +34,32 @@ React/TypeScript 前端 + Rust workspace（14 个 crate）+ 本地 SQLite。
 3. **人格进化闭环** —— 反馈 → 提案 → 评测 → 人工审批 → 发布 → 回滚，
    反馈**不能**直接改已发布的人格。
 
+**平台外面还有三个引擎仓**：**aim**（形象契约与素材）、**aid**（图文编译）、
+**aiv**（出片流水线）。本仓是**母稿层**，那三个仓是下游的编译器——
+缝只有文件与 CLI，跨仓零 import，所以「引擎变了本仓就红」才立得住。
+关系、路径、体检与版本钉住，见 `docs/kernel.md` 的「本仓在链上的位置」一节。
+
 ## 1.1 现在做到哪儿了
 
-| 里程碑 | 状态 |
-|---|---|
-| P0 领域模型与骨架 | 已完成 |
-| P1 Persona Runtime | 已完成 |
-| P2 Knowledge + Memory Runtime | 已完成 |
-| P3 Agent + Task + Expression Runtime | 已完成 |
-| P4 Governance Runtime | 已完成 |
-| P5 多模态表达 | 已完成（产出的是真文件，不是真片子） |
-| P6 产品化 | **只差安装包签名**（要证书，仓库里放不了）；目标平台是 **Windows 与 Linux**（首发平台由 macOS 改过来） |
+| 能力域 | 运行时 crate | 状态 |
+|---|---|---|
+| 人格 | `vp-persona-runtime` | 已实现 |
+| 知识与记忆 | `vp-knowledge-runtime` / `vp-memory-runtime` | 已实现 |
+| 对话、创作与任务 | `vp-agent-runtime` / `vp-task-runtime` / `vp-expression-runtime` | 已实现 |
+| 人格成长闭环 | `vp-governance-runtime` | 已实现 |
+| 多模态表达 | `vp-expression-runtime` | 已实现（产出的是真文件，不是真片子） |
+| 能力接线 | `vp-application` / `vp-provider` | 前置已实现 |
+| 产品化 | 全栈 | **只差安装包签名**（要证书，仓库里放不了）；目标平台是 **Windows 与 Linux**（首发平台由 macOS 改过来） |
 
+阶段划分（P0–P6）与每个阶段的验收标准在 `docs/kernel.md` 的实施路线一节——
+**那里是本仓实施顺序的唯一出处**，本文不复述阶段表。
 现状的权威描述在 [`README.md`](README.md)（含 V1.0 交付清单逐项验收表）。
 **下一轮做什么**在
 [`docs/superpowers/specs/2026-12-01-ui-backend-consistency-fixes.md`](docs/superpowers/specs/2026-12-01-ui-backend-consistency-fixes.md)
 §6.1（发布执行器扩渠道 → 工具配额 → 用户自定义工具 → 按技能查任务 →
 音色参数 → 本地模型链路 → 四类资产独立版本化）。
 
-> 上面两张表是**快照**，不是契约。判断「某个功能到底做没做」，
+> 上面这张表是**快照**，不是契约。判断「某个功能到底做没做」，
 > 去代码里查，别信本文——本文也可能过期。过期了就顺手改它。
 
 ---
@@ -188,7 +195,7 @@ UI → Application → Domain + Runtime → Infrastructure
 
 改了 `docs/kernel.md` / `docs/ui.md` / schema，就要有对应的实现；
 改了实现，就要有对应的规范。文档一致性守卫
-（`tools/check-docs-consistency.py`，当前 **1789 项检查**）两头都查。
+（`tools/check-docs-consistency.py`，当前 **1828 项检查**）两头都查。
 
 **「文档先写、实现后补」分两条提交**——只要其中一条还在树上，守卫就会红。
 
@@ -361,7 +368,7 @@ git commit -C <原提交>        # 保留原提交信息
 | **CI 上没有这台机器的路径** | 用例里写死 `/home/dys/.local/bin/python3.11` 这样的路径 → 流水线上一片 FAILED（真红过一次） | 用例里**找一个真实存在的解释器**（`VP_PYTHON` → 固定路径 → PATH 上的 `python3`，版本要 ≥ 3.7），一个都没有就**跳过并说一声**。规范见 `docs/kernel.md` §2.9.1，守卫 `check_test_interpreter_contract`（§75） |
 | **CI 的 clippy 用 stable，抓得比 1.91 细** | 本机 `cargo +1.91.0 clippy` 报 0 警告，CI（stable = 1.100）却抓出 `unnecessary_sort_by` | 自检跟 CI 走同一个工具链：`cargo clippy --workspace --all-targets`（默认 stable 就是 CI 用的那个）。`+1.91.0` 只在要复现旧行为时用 |
 
-**已知的环境偏差**：`python3.11` 跑守卫是 **1789 项全通过**，
+**已知的环境偏差**：`python3.11` 跑守卫是 **1828 项全通过**，
 `npm run typecheck` 干净、`npm run test` **37 个测试文件 / 408 个用例全过**。
 
 ---

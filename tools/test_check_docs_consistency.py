@@ -4555,28 +4555,28 @@ class 仓在链上的位置(守卫夹具):
         self.造仓库()
         self.改("docs/kernel.md", "本仓在链上的位置", "本仓与引擎的关系")
         报告, _ = self.跑这一组()
-        self.断言红("规范: §2.12 写了「本仓在链上的位置」", 报告)
+        self.断言红("规范: §1.5 写了「本仓在链上的位置」", 报告)
 
     def test_规范里不说红只有一个方向会红(self) -> None:
         """本仓改了缝上的东西，引擎那边不会红——这一条得写明。"""
         self.造仓库()
         self.改("docs/kernel.md", "红只有一个方向", "红的方向")
         报告, _ = self.跑这一组()
-        self.断言红("规范: §2.12 写了「红只有一个方向」", 报告)
+        self.断言红("规范: §1.5 写了「红只有一个方向」", 报告)
 
     def test_规范里不指引擎那一侧的出处会红(self) -> None:
         """引擎那一侧怎么说话有它自己的出处，本仓不复制那份图。"""
         self.造仓库()
         self.改("docs/kernel.md", "REPOS.md", "别的文档")
         报告, _ = self.跑这一组()
-        self.断言红("规范: §2.12 写了「REPOS.md」", 报告)
+        self.断言红("规范: §1.5 写了「REPOS.md」", 报告)
 
     def test_规范里不说引擎那边的母稿层会红(self) -> None:
         """引擎那边也有一个母稿层（aik），本仓不用它——不说清就有人拿错图。"""
         self.造仓库()
         self.改("docs/kernel.md", "`aik` 仓", "另一个仓")
         报告, _ = self.跑这一组()
-        self.断言红("规范: §2.12 写了「`aik` 仓」", 报告)
+        self.断言红("规范: §1.5 写了「`aik` 仓」", 报告)
 
     def test_规范里不写地址与提交号是一对会红(self) -> None:
         """换地址就是换了仓——只换一半，体检就核在不相干的东西上。"""
@@ -4962,6 +4962,323 @@ class 根目录布局(守卫夹具):
             "文档: 相对链接都指得到", 报告.failures, f"好链接被判成断的：{输出}"
         )
 
+
+
+class 阶段路线只有一处(守卫夹具):
+    """第 109 组判据：实施路线只有一处。
+
+    **为什么要有这一组**：P0–P6 的阶段表曾经同时活在三处——
+    `docs/kernel.md` §13、`docs/v-people-single-machine-architecture-v1.2.md` §12
+    与 `docs/ui.md` §10。三份说法各自漂移，读的人得自己挑一份信；
+    而文档一旦有分歧，通常没人去核，任选一份照着干。
+
+    **旧稿抄回来时通常连标题一起抄**，所以除了盯「有没有第二份阶段表」，
+    还得盯「被并掉的那几个章节名不许复活」。
+
+    注入的每个缺陷都是「以为只有一份，其实有两份」或者「以为只有一份，
+    其实一份都没有」。
+    """
+
+    文件清单 = (
+        "docs/kernel.md",
+        "docs/ui.md",
+        "docs/v-people-single-machine-architecture-v1.2.md",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的规范当底。
+
+        **为什么用真文件**：这组判据盯的是「阶段表在不在、只有不在」，
+        手写的假文件只能验出「假文件按假判据对得上」。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_single_roadmap_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范里没有实施路线会红(self) -> None:
+        """阶段表连一份都没有，实施顺序就没人说得清。"""
+        self.造仓库()
+        self.改("docs/kernel.md", "# 13. 实施路线", "# 13. 阶段安排")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: docs/kernel.md 有「实施路线」一节", 报告)
+
+    def test_阶段表缺一段会红(self) -> None:
+        """少一段，阶段表就说不全实施顺序。"""
+        self.造仓库()
+        self.改(
+            "docs/kernel.md",
+            "## 13.4 P3：Agent Runtime + Task Runtime + Expression Runtime",
+            "## 13.4 第三阶段：Agent Runtime",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("规范: 阶段表里有 P3 那一节", 报告)
+
+    def test_产品约束里又抄了一份阶段表会红(self) -> None:
+        """第二份阶段表漂移了，读的人得自己挑一份信——多数人不会挑。"""
+        self.造仓库()
+        self.改(
+            "docs/v-people-single-machine-architecture-v1.2.md",
+            "## 12. V1.0 最终交付清单",
+            "### P1：Persona Runtime\n\n## 12. V1.0 最终交付清单",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("文档: v1.2 里没有第二份阶段表", 报告)
+
+    def test_界面规范里又抄了一份阶段表会红(self) -> None:
+        """界面稿里也有一份阶段表——页面优先级和系统级阶段混在一起会打架。"""
+        self.造仓库()
+        self.改(
+            "docs/ui.md",
+            "# 10. 设计边界与非目标",
+            "### P2：Knowledge Runtime\n\n# 10. 设计边界与非目标",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("文档: ui 里没有第二份阶段表", 报告)
+
+    def test_旧节名复活会红(self) -> None:
+        """旧稿被抄回来时通常连标题一起抄——标题复活就是第二份的信号。"""
+        self.造仓库()
+        self.改(
+            "docs/v-people-single-machine-architecture-v1.2.md",
+            "## 12. V1.0 最终交付清单",
+            "## 分阶段实施与验收\n\n## 12. V1.0 最终交付清单",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("文档: v1.2 里没有「分阶段实施与验收」这一节", 报告)
+
+
+class 不按里程碑记账(守卫夹具):
+    """第 110 组判据：README 按能力域组织，不按里程碑记账。
+
+    **为什么要有这一组**：README 曾经一节挂一个里程碑
+    （`## 人格（P1 已实现）`），开头还挂一份 P0–P6 的清单。
+    读的人要问的是「这个软件能干什么」，却被迫先读一份进度流水账；
+    而里程碑一改，全节标题都得跟着改，架构本身一点没变。
+
+    **删掉里程碑清单，状态不能跟着丢**：所以判据要求有一张按能力域的状态表。
+
+    注入的每个缺陷都是「把记账的那套又搬回来」或者「删记账时把状态也删了」。
+    """
+
+    文件清单 = ("README.md",)
+
+    def 造仓库(self) -> Path:
+        路径 = self.根 / "README.md"
+        路径.write_text((仓库根 / "README.md").read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_no_milestone_ledger_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_节标题挂里程碑会红(self) -> None:
+        """节标题该说这一节讲什么，不说进度——进度一变，标题就得全改一遍。"""
+        self.造仓库()
+        self.改("README.md", "## 人格\n", "## 人格（P1 已实现）\n")
+        报告, _ = self.跑这一组()
+        self.断言红("README: 标题里不挂里程碑", 报告)
+
+    def test_开头挂阶段清单会红(self) -> None:
+        """README 是架构说明，不是进度流水账。"""
+        self.造仓库()
+        self.改("README.md", "## 这是什么\n", "## 这是什么\n\n- P0：领域模型\n")
+        报告, _ = self.跑这一组()
+        self.断言红("README: 开头没有阶段清单", 报告)
+
+    def test_状态表整块删掉会红(self) -> None:
+        """删掉里程碑清单时把状态也一起删了——状态没了，README 就说不出做到哪儿了。
+
+        **顺带验一件容易搞错的事**：验收表里也有 `| 人格 |` 开头的行，
+        全文找会把验收表那一行当成状态行。这条判据要红，
+        说明它找的确实是状态表那一格，不是验收表。
+        """
+        self.造仓库()
+        路径 = self.根 / "README.md"
+        内容 = 路径.read_text(encoding="utf-8")
+        起 = 内容.index("### 能力与实现状态")
+        止 = 内容.index("### 文档")
+        路径.write_text(内容[:起] + 内容[止:], encoding="utf-8")
+        报告, _ = self.跑这一组()
+        self.断言红("README: 状态表里「人格」标成已实现", 报告)
+
+    def test_状态表少一格会红(self) -> None:
+        """某个能力域从状态表里消失了，读的人就不知道它做到哪儿了。"""
+        self.造仓库()
+        self.改(
+            "README.md",
+            "| 多模态表达 | `vp-expression-runtime` | 已实现 |\n",
+            "",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("README: 状态表里「多模态表达」标成已实现", 报告)
+
+    def test_状态表说未实现会红(self) -> None:
+        """状态表本身得说「已实现」——它不是说这儿就等于没写状态。"""
+        self.造仓库()
+        self.改(
+            "README.md",
+            "| 多模态表达 | `vp-expression-runtime` | 已实现 |",
+            "| 多模态表达 | `vp-expression-runtime` | 未实现 |",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("README: 状态表里「多模态表达」标成已实现", 报告)
+
+    def test_缺一整个能力域会红(self) -> None:
+        """六个能力域得都在——少一个，README 就少讲一块。"""
+        self.造仓库()
+        路径 = self.根 / "README.md"
+        内容 = 路径.read_text(encoding="utf-8")
+        起 = 内容.index("## 能力接线")
+        止 = 内容.index("## 已知边界与欠账")
+        路径.write_text(内容[:起] + 内容[止:], encoding="utf-8")
+        报告, _ = self.跑这一组()
+        self.断言红("README: 有「能力接线」一节", 报告)
+
+
+class 交叉引用有上限(守卫夹具):
+    """第 111 组判据：跨文档的章节引用有上限。
+
+    **为什么要有这一组**：文档之间互相指来指去，最后没有一份能独立读完——
+    读的人得在几份文档之间来回跳，才拼得出一个结论。
+    每加一个 `见 docs/xxx.md §y.z` 都要重新想一遍：
+    这句话非得指出去，还是本节自己说清更好？
+
+    **上限是硬数字**：超了就是又多了一处要跳的地方。
+
+    **裁定记录不在表里**：那份文档记的就是「当时谁怎么说」，
+    指着旧稿的章节是它的职责，不是它的毛病。
+
+    注入的每个缺陷都是「又多指了一处」或者「少了一份文档，引用数无从算起」。
+    """
+
+    文件清单 = (
+        "README.md",
+        "AGENTS.md",
+        "docs/kernel.md",
+        "docs/ui.md",
+        "docs/v-people-single-machine-architecture-v1.2.md",
+        "docs/contributing.md",
+        "docs/user-guide.md",
+        "docs/ci.md",
+        "docs/ui-debugging-guide.md",
+    )
+
+    def 造仓库(self) -> Path:
+        """把这九份文档都搬过来。
+
+        **为什么得搬全**：判据按份算上限，缺一份就报「文件不在」——
+        那是假仓库没搬全，不是真缺陷。
+        """
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_cross_reference_budget_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_README多指一处会红(self) -> None:
+        """README 只能指一处——它是入口，入口一多就没人能从它读完。"""
+        self.造仓库()
+        self.改(
+            "README.md",
+            "## 这是什么\n",
+            "## 这是什么\n\n细节见 docs/kernel.md §2.1。\n",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("文档: README.md 的跨文档章节引用不超过 1 处", 报告)
+
+    def test_规范里多指一处会红(self) -> None:
+        """领域 SSOT 也有上限——SSOT 自己指来指去，就不是 SSOT 了。"""
+        self.造仓库()
+        self.改(
+            "docs/kernel.md",
+            "# 1. 架构总览\n",
+            "# 1. 架构总览\n\n另见 docs/ui.md §2.1 与 docs/ui.md §2.2。\n",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("文档: docs/kernel.md 的跨文档章节引用不超过 6 处", 报告)
+
+    def test_少一份文档会红(self) -> None:
+        """文件不在，这一份的上限就无从算起——不能当成零处放过。"""
+        self.造仓库()
+        (self.根 / "docs" / "ci.md").unlink()
+        报告, _ = self.跑这一组()
+        self.断言红("文档: docs/ci.md 在", 报告)
+
+    def test_裁定记录不在上限里(self) -> None:
+        """裁定记录指着旧稿的章节是它的职责，不该被这条判据卡住。"""
+        self.造仓库()
+        路径 = self.根 / "docs" / "design-alignment-v1.0.md"
+        路径.parent.mkdir(parents=True, exist_ok=True)
+        路径.write_text(
+            "# 裁定记录\n\n见 docs/kernel.md §2.1、§2.2、§2.3、§2.4、§2.5。\n",
+            encoding="utf-8",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"裁定记录不该被上限卡住：{输出}")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
