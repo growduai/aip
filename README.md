@@ -417,7 +417,7 @@ V1.0 是否完成，以 `docs/v-people-single-machine-architecture-v1.2.md` §12
 | 清单项 | 状态 | 验收方式与证据 |
 |---|---|---|
 | v-people 桌面应用源代码和可构建工程 | 已完成 | `cargo build --workspace`、`npm run build`（`tsc --noEmit` + `vite build`）通过；`apps/desktop/src-tauri/tauri.conf.json` 的 bundle 配置齐全 |
-| SQLite schema 与 migration | 已完成 | `migrations/` 下的十个迁移共 36 张表（`001_initial.sql` 31 张 + `005_tools.sql` 2 张 + `006_executor_approvals.sql` 1 张 + `009_user_tools.sql` 1 张 + `010_verification_layer_records.sql` 1 张）；`crates/vp-storage/tests/schema.rs` 断言表名与裁定清单逐名一致、恰好 36 张；迁移的幂等、失败回滚、不留半截表都有测试 |
+| SQLite schema 与 migration | 已完成 | `migrations/` 下的十二个迁移共 36 张表（`001_initial.sql` 31 张 + `005_tools.sql` 2 张 + `006_executor_approvals.sql` 1 张 + `009_user_tools.sql` 1 张 + `010_verification_layer_records.sql` 1 张；`011_artifact_lineage.sql` 与 `012_context_freeze.sql` 只加列不加表）；`crates/vp-storage/tests/schema.rs` 断言表名与裁定清单逐名一致、恰好 36 张；迁移的幂等、失败回滚、不留半截表都有测试 |
 | 本地文件资产管理模块 | 已完成 | 资产目录 `data/assets/{imports,knowledge,voices,visuals,images,audio,video,artifacts}`；`FileIdentityAssetRepository` 与 `tests/identity_asset.rs`；命令 `list_identity_assets`、`export_artifact`、`import_knowledge_file` |
 | Persona 编辑、版本发布和回滚 | 已完成 | 命令 `save_persona_draft`、`publish_persona`、`rollback_persona`、`list_persona_versions`、`compare_persona_versions`；桌面 9 例 + `persona_service` |
 | Chat 与本地会话历史 | 已完成 | 命令 `create_conversation`、`list_conversations`、`list_messages`、`send_message`；表 `conversations`/`messages`；桌面 11 例 + `chat_service` |

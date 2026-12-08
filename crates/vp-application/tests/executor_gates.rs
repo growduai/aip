@@ -8,8 +8,9 @@
 use std::time::Duration;
 
 use vp_agent_runtime::{Tool, ToolContext};
+use vp_application::commands::executor::发布结果文案;
 use vp_application::services::executor::{确认闸, 批准确认闸, 执行器工具, 记批准};
-use vp_domain::ports::{AuditRepository, SkillRepository, ToolRepository};
+use vp_domain::ports::{ApprovalRepository, AuditRepository, SkillRepository, ToolRepository};
 use vp_domain::skill::tool::{Tool as 工具模型, 浏览网页工具名};
 use vp_domain::skill::Skill;
 use vp_executor_runtime::{执行通道, 通道错误};
@@ -28,6 +29,9 @@ struct 假通道 {
     调用次数: std::cell::Cell<usize>,
     /// 执行时返回什么。
     结果: String,
+    /// 执行时报什么错。设了就不看 `结果`——**动作已经发出去了，
+    /// 只是回信不对**，这正是「失败不等于没发出去」的那一类。
+    失败: Option<String>,
 }
 
 impl 假通道 {
@@ -39,6 +43,7 @@ impl 假通道 {
             时限: Duration::from_secs(5),
             调用次数: std::cell::Cell::new(0),
             结果: "抓到了正文".to_string(),
+            失败: None,
         }
     }
 }
@@ -62,6 +67,12 @@ impl 执行通道 for 假通道 {
 
     fn 执行(&self, _: &str) -> Result<String, 通道错误> {
         self.调用次数.set(self.调用次数.get() + 1);
+        if let Some(理由) = &self.失败 {
+            return Err(通道错误::Failed {
+                name: self.名称.clone(),
+                reason: 理由.clone(),
+            });
+        }
         Ok(self.结果.clone())
     }
 }
@@ -282,6 +293,36 @@ fn 确认闸说批准了就放行() {
     let (_目录, 路径) = 库();
     let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
     let 审计仓储 = OwnedAuditRepository::open(&路径).expect("开审计仓储");
+    let 批准仓储 = OwnedApprovalRepository::open(&路径).expect("开批准仓储");
+    登记工具(&工具仓储, "publish.post", r#"["publish"]"#);
+    // **要去指出是哪一条批准**：执行前得把它标成用掉。
+    记批准(&批准仓储, "v-people-growdu", "publish.post", "t-1", "human:owner")
+        .expect("记批准");
+
+    let mut 通道 = 假通道::新("publish.post");
+    通道.权限 = vec!["publish"];
+    通道.需确认 = true;
+    let 确认 = 假确认闸 { 批准: true };
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_audit(&审计仓储)
+        .with_approval(&确认)
+        .with_approvals(&批准仓储);
+
+    let 结果 = 工具
+        .invoke("发出去", 上下文(Vec::new()))
+        .expect("批准了就该放行");
+
+    assert_eq!(结果.output, "抓到了正文");
+}
+
+#[test]
+fn 需确认却没有批准仓储就不发() {
+    // **指不出是哪一条批准，就不发**：发出去以后说不清这条批准用过没有，
+    // 恢复扫描一重试又发一遍（`docs/kernel.md` §6.1）。
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 审计仓储 = OwnedAuditRepository::open(&路径).expect("开审计仓储");
     登记工具(&工具仓储, "publish.post", r#"["publish"]"#);
 
     let mut 通道 = 假通道::新("publish.post");
@@ -293,11 +334,11 @@ fn 确认闸说批准了就放行() {
         .with_audit(&审计仓储)
         .with_approval(&确认);
 
-    let 结果 = 工具
+    let 错误 = 工具
         .invoke("发出去", 上下文(Vec::new()))
-        .expect("批准了就该放行");
+        .expect_err("没有批准仓储就不该发");
 
-    assert_eq!(结果.output, "抓到了正文");
+    assert!(错误.to_string().contains("已用"), "{错误}");
 }
 
 #[test]
@@ -477,4 +518,103 @@ fn 批准只对它批准的那件事有效() {
         .expect_err("批准的是另一篇，不该放行");
 
     assert!(错误.to_string().contains("点头"), "{错误}");
+}
+
+#[test]
+fn 通道执行失败也已经把批准用掉了() {
+    // **失败不等于没发出去**（`docs/kernel.md` §2.9.1）：超时、回信没收到
+    // 这些失败，外面可能已经收到了。批准要是留着，恢复扫描一重试
+    // 就悄悄又发一遍——所以批准在执行**之前**就用掉了。
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 批准仓储 = OwnedApprovalRepository::open(&路径).expect("开批准仓储");
+    登记工具(&工具仓储, "wechat.draft", r#"["publish"]"#);
+
+    记批准(&批准仓储, "v-people-growdu", "wechat.draft", "art-1", "human:owner")
+        .expect("记批准");
+
+    let mut 通道 = 假通道::新("wechat.draft");
+    通道.权限 = vec!["publish"];
+    通道.需确认 = true;
+    通道.失败 = Some("回信没收到".to_string());
+    let 闸 = 批准确认闸::new(&批准仓储);
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_approval(&闸)
+        .with_approvals(&批准仓储);
+
+    let 输入 = r#"{"subject_id":"art-1","title":"这一篇","content":"正文"}"#;
+    工具
+        .invoke(输入, 上下文(Vec::new()))
+        .expect_err("通道失败，执行器报失败是对的");
+
+    assert!(
+        批准仓储
+            .find_unconsumed_approval("v-people-growdu", "wechat.draft", "art-1")
+            .expect("读批准")
+            .is_none(),
+        "失败也要把批准用掉：外面可能已经收到了"
+    );
+
+    // 再跑一次：得重新点头。
+    let 错误 = 工具
+        .invoke(输入, 上下文(Vec::new()))
+        .expect_err("批准用掉了就不该再放行");
+    assert!(错误.to_string().contains("点头"), "{错误}");
+}
+
+#[test]
+fn 结果未知不报失败批准也照样用掉了() {
+    // 通道报「未知」时执行器是成功的（`Ok`）——但批准一样用掉了：
+    // 未知也是一种「可能发出去了」，不能留着让它再发一遍。
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    let 批准仓储 = OwnedApprovalRepository::open(&路径).expect("开批准仓储");
+    登记工具(&工具仓储, "wechat.draft", r#"["publish"]"#);
+
+    记批准(&批准仓储, "v-people-growdu", "wechat.draft", "art-1", "human:owner")
+        .expect("记批准");
+
+    let mut 通道 = 假通道::新("wechat.draft");
+    通道.权限 = vec!["publish"];
+    通道.需确认 = true;
+    通道.结果 = r#"{"status":"unknown","message":"草稿这笔没记下结果"}"#.to_string();
+    let 闸 = 批准确认闸::new(&批准仓储);
+    let 工具 = 执行器工具::new(Box::new(通道))
+        .with_registry(&工具仓储)
+        .with_approval(&闸)
+        .with_approvals(&批准仓储);
+
+    let 输入 = r#"{"subject_id":"art-1","title":"这一篇","content":"正文"}"#;
+    工具
+        .invoke(输入, 上下文(Vec::new()))
+        .expect("未知不是执行器的失败");
+
+    assert!(
+        批准仓储
+            .find_unconsumed_approval("v-people-growdu", "wechat.draft", "art-1")
+            .expect("读批准")
+            .is_none(),
+        "结果未知也要把批准用掉"
+    );
+}
+
+#[test]
+fn 发布结果未知要说清先看草稿箱() {
+    // **别把 JSON 甩给人看**（`docs/kernel.md` §2.9.1）：结果不确定时
+    // 界面要说的是「先去看草稿箱，别直接重发」。
+    let 文案 = 发布结果文案(
+        r#"{"status":"unknown","message":"草稿这笔没记下结果：微信返回错误 40013"}"#,
+    );
+
+    assert!(文案.contains("不确定"), "{文案}");
+    assert!(文案.contains("草稿箱"), "{文案}");
+    assert!(文案.contains("重发要重新确认"), "{文案}");
+    assert!(!文案.contains("status"), "不要把 JSON 原样摆给人看：{文案}");
+}
+
+#[test]
+fn 发布结果成功原样给() {
+    let 成功 = "已写进公众号草稿箱：draft-1";
+    assert_eq!(发布结果文案(成功), 成功);
 }

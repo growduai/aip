@@ -279,6 +279,9 @@ fn 执行上下文可以存取往返() {
         }],
         privacy_policy_version: "privacy-1".into(),
         content_ir_id: None,
+        engine_commits: Vec::new(),
+        identity_bundle_digest: None,
+        rewrite_reason: None,
         created_at: Utc::now(),
     };
 
@@ -314,6 +317,9 @@ fn 缺少必填项的执行上下文不得入库() {
         tool_versions: Vec::new(),
         privacy_policy_version: "privacy-1".into(),
         content_ir_id: None,
+        engine_commits: Vec::new(),
+        identity_bundle_digest: None,
+        rewrite_reason: None,
         created_at: Utc::now(),
     };
     snapshot.persona_release_id.clear();

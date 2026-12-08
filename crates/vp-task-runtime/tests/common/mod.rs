@@ -72,7 +72,7 @@ impl TaskRepository for 假任务仓储 {
         Ok(())
     }
 
-    fn save_context(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError> {
+    fn 写入上下文(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError> {
         self.上下文
             .borrow_mut()
             .insert(snapshot.task_id.clone(), snapshot.clone());

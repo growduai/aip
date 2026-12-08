@@ -5465,8 +5465,6 @@ class 交叉引用有上限(守卫夹具):
         报告, 输出 = self.跑这一组()
         self.assertEqual([], 报告.failures, f"裁定记录不该被上限卡住：{输出}")
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
 
 
 class 产物登记不留假成功(守卫夹具):
@@ -5548,3 +5546,243 @@ class 产物登记不留假成功(守卫夹具):
         )
         报告, 输出 = self.跑这一组()
         self.assertIn("代码: aid 通道报出实际跑的引擎与提交号", 报告.failures)
+
+
+class 执行上下文冻结(守卫夹具):
+    """第 114 组判据：执行上下文写一次、内容不同拒绝、改写要理由。
+
+    **为什么要有这一组**：`save_context` 以前是整份 upsert。恢复执行时
+    人格可能已经发了新版、模型可能已经换了，再写一次就把快照覆盖成
+    「最后那次跑的时候环境是什么样」。判据盯的是它别退回整份覆盖，
+    也盯住引擎提交与身份包摘要真的冻结进去了。
+    """
+
+    文件清单 = (
+        "docs/kernel.md",
+        "migrations/012_context_freeze.sql",
+        "crates/vp-storage/src/sqlite/migrate.rs",
+        "crates/vp-domain/src/task/context.rs",
+        "crates/vp-domain/src/ports.rs",
+        "crates/vp-storage/src/repository/task.rs",
+        "crates/vp-storage/src/repository/owned.rs",
+        "crates/vp-application/src/services/creation.rs",
+        "crates/vp-agent-runtime/src/runtime.rs",
+        "crates/vp-storage/tests/task_repository.rs",
+        "crates/vp-application/tests/creation_flow.rs",
+        "crates/vp-agent-runtime/tests/agent_runtime.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_context_freeze_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范删掉内容不同就拒绝会红(self) -> None:
+        self.造仓库()
+        self.改("docs/kernel.md", "内容不同就拒绝", "内容不同再说")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §7.3.1 写了「内容不同就拒绝」", 报告.failures)
+
+    def test_快照结构删掉改写理由会红(self) -> None:
+        self.造仓库()
+        self.改("docs/kernel.md", "rewrite_reason           ← 显式改写过才有的理由；没改写过就没有", "-- 少写了一列")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §7.3 的快照结构写了 rewrite_reason", 报告.failures)
+
+    def test_迁移少加一列会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "migrations/012_context_freeze.sql",
+            "ALTER TABLE task_contexts ADD COLUMN identity_bundle_digest TEXT;",
+            "-- 少加了一列",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("迁移: 012 给 task_contexts 加了 identity_bundle_digest 列", 报告.failures)
+
+    def test_保存退回整份覆盖会红(self) -> None:
+        # **整份覆盖等于没冻结**：恢复执行时把旧环境换成新环境，快照白存。
+        self.造仓库()
+        路径 = self.根 / "crates/vp-domain/src/ports.rs"
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn("已经冻结", 内容)
+        路径.write_text(内容.replace("已经冻结", "曾经冻结"), encoding="utf-8")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: save_context 先问库里有没有，内容不同就拒绝", 报告.failures)
+
+    def test_重跑漏冻会红(self) -> None:
+        # 重跑那条路漏了冻，重跑就会按新环境跑、却仍挂着旧快照。
+        self.造仓库()
+        路径 = self.根 / "crates/vp-application/src/services/creation.rs"
+        内容 = 路径.read_text(encoding="utf-8")
+        调用 = "if let Err(错) = self.冻快照(person_id, 任务标识, &上下文, &人格) {"
+        self.assertEqual(2, 内容.count(调用), "注入点应当是新建与重跑两处")
+        路径.write_text(内容.replace(调用, "// 漏掉冻快照", 1), encoding="utf-8")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 新建与重跑两条路都在启动时冻快照", 报告.failures)
+
+    def test_恢复不按快照人格版本跑会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-agent-runtime/src/runtime.rs",
+            "&旧.persona_release_id,",
+            "&request.persona_release_id.clone().unwrap_or_default(),",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 恢复任务沿用库里的快照与它记的人格版本", 报告.failures)
+
+class 外部副作用(守卫夹具):
+    """第 115 组判据：批准在动作发出之前就用掉，结果未知不许报失败。
+
+    **为什么要有这一组**：批准原来是在执行**成功之后**才标用掉的。
+    超时、进程被杀、回信没收到这些「结果未知」的情况下批准就留着，
+    恢复扫描一重试又发一遍。判据盯的就是顺序别退回「成功才用掉」，
+    以及微信通道把「建草稿这笔失败」报成「未知」而不是「失败」。
+    """
+
+    文件清单 = (
+        "docs/kernel.md",
+        "docs/ui.md",
+        "crates/vp-application/src/services/executor.rs",
+        "crates/vp-application/src/commands/executor.rs",
+        "crates/vp-executor-runtime/src/wechat.rs",
+        "crates/vp-executor-runtime/tests/wechat_draft.rs",
+        "crates/vp-application/tests/executor_gates.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_side_effect_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范删掉先标用掉会红(self) -> None:
+        self.造仓库()
+        self.改("docs/kernel.md", "先标用掉，再执行", "执行完了再说")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: 批准那节写了「先标用掉，再执行」", 报告.failures)
+
+    def test_规范退回没有要确认的通道会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/kernel.md",
+            "**目前唯一需要确认的是 `wechat.draft`**",
+            "**现在的通道没有需要确认的**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "规范: §2.9.1 不再说「现在的通道没有需要确认的」", 报告.failures
+        )
+
+    def test_界面删掉先看草稿箱会红(self) -> None:
+        self.造仓库()
+        self.改("docs/ui.md", "这次发布结果不确定", "发布出错")
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "规范: docs/ui.md 写了结果不确定时「先看草稿箱，别直接重发」",
+            报告.failures,
+        )
+
+    def test_执行器退回成功才用掉会红(self) -> None:
+        # 把「用掉」挪到执行之后——结果未知时批准会留着，恢复一重试又发一遍。
+        self.造仓库()
+        路径 = self.根 / "crates/vp-application/src/services/executor.rs"
+        内容 = 路径.read_text(encoding="utf-8")
+        用掉块 = (
+            "            if let (Some(标识), Some(仓储)) = (批准标识, self.批准仓储) {\n"
+            "                if 仓储.consume_approval(&标识, chrono::Utc::now()).is_err() {\n"
+            "                    return Err(执行器错误::ApprovalUnconsumable {\n"
+            "                        name: self.通道.取().名称().to_string(),\n"
+            "                    });\n"
+            "                }\n"
+            "            }\n"
+        )
+        self.assertIn(用掉块, 内容, "注入点不在执行器里——测试跟仓库脱节了")
+        执行 = "            let 输出 = self.通道.取().执行(input).map_err(执行器错误::from)?;\n"
+        self.assertIn(执行, 内容)
+        内容 = 内容.replace(用掉块, "", 1).replace(执行, 执行 + 用掉块, 1)
+        路径.write_text(内容, encoding="utf-8")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 执行器先把批准用掉，再调通道执行", 报告.failures)
+
+    def test_用不掉也放行会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/executor.rs",
+            "if 仓储.consume_approval(&标识, chrono::Utc::now()).is_err() {",
+            "if 仓储.consume_approval(&标识, chrono::Utc::now()).is_ok() {",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "代码: 用不掉批准就整笔失败，不放行", 报告.failures
+        )
+
+    def test_指不出哪条批准也放行会红(self) -> None:
+        # 没有批准仓储也放行——发出去以后说不清这条批准用过没有。
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/executor.rs",
+            "let Some(仓储) = self.批准仓储 else",
+            "let 仓储 = self.批准仓储.unwrap()",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "代码: 指不出是哪条批准就不发（缺仓储或查不到都拦）",
+            报告.failures,
+        )
+
+    def test_微信把未知报成失败会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-executor-runtime/src/wechat.rs",
+            '"status": "unknown"',
+            '"status": "failed"',
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 建草稿这笔失败报「未知」，不报「失败」", 报告.failures)
+
+    def test_测试删掉失败也用掉会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/executor_gates.rs",
+            "fn 通道执行失败也已经把批准用掉了(",
+            "fn 通道执行失败批准留着(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "测试: 执行器用例有「通道执行失败也已经把批准用掉了」", 报告.failures
+        )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

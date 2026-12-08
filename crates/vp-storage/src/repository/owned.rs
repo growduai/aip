@@ -169,8 +169,8 @@ impl TaskRepository for OwnedTaskRepository {
         SqliteTaskRepository::new(&self.conn).delete_task(task_id)
     }
 
-    fn save_context(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError> {
-        SqliteTaskRepository::new(&self.conn).save_context(snapshot)
+    fn 写入上下文(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError> {
+        SqliteTaskRepository::new(&self.conn).写入上下文(snapshot)
     }
 
     fn load_context(&self, task_id: &str) -> Result<Option<TaskContextSnapshot>, RepositoryError> {

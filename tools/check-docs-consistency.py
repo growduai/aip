@@ -4548,6 +4548,8 @@ def main() -> int:
         check_cross_reference_budget_contract(root, files, rep)
         check_kernel_runtime_alignment_contract(root, files, rep)
         check_artifact_registration_contract(root, files, rep)
+        check_context_freeze_contract(root, files, rep)
+        check_side_effect_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -11672,6 +11674,388 @@ def check_artifact_registration_contract(root: Path, files: dict, rep: Report) -
             and '"引擎版本": 读提交号(&self.引擎.' in 内容,
             f"代码: {仓} 通道报出实际跑的引擎与提交号",
         )
+
+
+def check_context_freeze_contract(root: Path, files: dict, rep: Report) -> None:
+    """执行上下文冻结：启动时写一次，之后不许悄悄改写。
+
+    依据 `docs/kernel.md` §7.3.1。
+
+    **为什么要有这一组**：以前 `save_context` 是整份 upsert——恢复执行时
+    人格可能已经发了新版、模型可能已经换了，再写一次就把快照覆盖成
+    「最后那次跑的时候环境是什么样」，「这条任务是在什么条件下启动的」
+    就答不上来了。规范现在写死了「库里没有才写 / 同内容幂等 / 内容不同拒绝 /
+    改写要理由」，判据盯的就是实现别退回整份覆盖。
+
+    **还要盯住「冻结了什么」**：引擎提交与身份包摘要要真的写进去；
+    读不出提交号的仓宁可不记，也不许编一个假提交号。
+    """
+    print("\n[114] 执行上下文冻结（写一次、内容不同拒绝、改写要理由）")
+    kernel = files.get(KERNEL, "")
+
+    冻结节 = section_body(kernel, "### 7.3.1 快照只写一次", "## 7.4 ")
+    rep.check(bool(冻结节), "规范: docs/kernel.md 有 §7.3.1 快照只写一次")
+    for 短语 in (
+        "库里没有才写",
+        "同一份内容再写一遍是幂等的",
+        "内容不同就拒绝",
+        "读不出提交号的仓不记",
+        "文件不在就留空",
+        "重跑不改快照",
+    ):
+        rep.check(短语 in 冻结节, f"规范: §7.3.1 写了「{短语}」")
+    快照节 = section_body(kernel, "## 7.3 执行上下文快照", "### 7.3.1 ")
+    for 字段 in ("engine_commits", "identity_bundle_digest", "rewrite_reason"):
+        rep.check(字段 in 快照节, f"规范: §7.3 的快照结构写了 {字段}")
+
+    # —— 迁移：只加列，不加表 ——
+    迁移 = root / "migrations" / "012_context_freeze.sql"
+    if 迁移.exists():
+        迁移内容 = 迁移.read_text(encoding="utf-8")
+        for 列 in ("engine_commits", "identity_bundle_digest", "rewrite_reason"):
+            rep.check(
+                f"ALTER TABLE task_contexts ADD COLUMN {列}" in 迁移内容,
+                f"迁移: 012 给 task_contexts 加了 {列} 列",
+            )
+        rep.check(
+            "CREATE TABLE" not in 迁移内容.upper(),
+            "迁移: 012 只加列不加表",
+        )
+    else:
+        rep.check(False, "代码: 存在 migrations/012_context_freeze.sql")
+
+    迁移器 = root / "crates" / "vp-storage" / "src" / "sqlite" / "migrate.rs"
+    if 迁移器.exists():
+        rep.check(
+            "012_context_freeze.sql" in 迁移器.read_text(encoding="utf-8"),
+            "代码: 迁移清单里登记了 012",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/sqlite/migrate.rs")
+
+    # —— 领域：快照带三样新内容，内容比较不把「来历」算进去 ——
+    领域 = root / "crates" / "vp-domain" / "src" / "task" / "context.rs"
+    if 领域.exists():
+        内容 = 领域.read_text(encoding="utf-8")
+        rep.check("pub struct EngineCommitRef" in 内容, "代码: 领域定义 EngineCommitRef")
+        快照结构 = re.search(r"pub struct TaskContextSnapshot \{(.*?)\n\}", 内容, re.S)
+        rep.check(
+            bool(快照结构)
+            and all(
+                字段 in 快照结构.group(1)
+                for 字段 in ("engine_commits", "identity_bundle_digest", "rewrite_reason")
+            ),
+            "代码: TaskContextSnapshot 带着引擎提交、身份包摘要与改写理由",
+        )
+        rep.check(
+            "EmptyEngineCommit" in 内容 and "EmptyIdentityBundleDigest" in 内容,
+            "代码: 空引擎提交与空身份包摘要会被拒绝",
+        )
+        内容相同 = 取函数块(内容, "pub fn 内容相同(")
+        rep.check(
+            bool(内容相同)
+            and "engine_commits" in 内容相同
+            and "identity_bundle_digest" in 内容相同
+            and "self.created_at" not in 内容相同
+            and "self.rewrite_reason" not in 内容相同,
+            "代码: 内容相同比冻结内容，不比时刻与改写理由",
+        )
+        rep.check(
+            "fn 内容相同不比时刻与改写理由" in 内容
+            and "fn 身份包摘要不许是空字符串" in 内容,
+            "测试: 领域用例钉住幂等口径与空摘要",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/task/context.rs")
+
+    # —— 端口：写一次是默认行为，底层写入与显式改写分成两道口 ——
+    端口 = root / "crates" / "vp-domain" / "src" / "ports.rs"
+    if 端口.exists():
+        内容 = 端口.read_text(encoding="utf-8")
+        保存 = 取函数块(内容, "fn save_context(")
+        rep.check(
+            bool(保存)
+            and "load_context(&snapshot.task_id)" in 保存
+            and "旧.内容相同(snapshot)" in 保存
+            and "已经冻结" in 保存,
+            "代码: save_context 先问库里有没有，内容不同就拒绝",
+        )
+        rep.check(
+            "fn 写入上下文" in 内容 and "fn 改写上下文" in 内容,
+            "代码: 底层写入与显式改写分成两道口",
+        )
+        改写 = 取函数块(内容, "fn 改写上下文(")
+        rep.check(
+            bool(改写)
+            and "理由.trim()" in 改写
+            and "还没有冻结" in 改写
+            and "rewrite_reason = Some" in 改写,
+            "代码: 改写口要理由、先冻结过、理由跟着快照存",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/ports.rs")
+
+    # —— 存储：三列真的读写，自持连接仓储把写入转给 SQLite 仓储 ——
+    仓储 = root / "crates" / "vp-storage" / "src" / "repository" / "task.rs"
+    if 仓储.exists():
+        内容 = 仓储.read_text(encoding="utf-8")
+        写入 = 取函数块(内容, "fn 写入上下文(")
+        rep.check(
+            bool(写入)
+            and all(
+                字段 in 写入
+                for 字段 in ("engine_commits", "identity_bundle_digest", "rewrite_reason")
+            ),
+            "代码: 上下文仓储写入三样新内容",
+        )
+        读取 = 取函数块(内容, "fn load_context(")
+        rep.check(
+            bool(读取)
+            and all(
+                字段 in 读取
+                for 字段 in ("engine_commits", "identity_bundle_digest", "rewrite_reason")
+            ),
+            "代码: 上下文仓储读出三样新内容",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/repository/task.rs")
+
+    自持 = root / "crates" / "vp-storage" / "src" / "repository" / "owned.rs"
+    if 自持.exists():
+        内容 = 自持.read_text(encoding="utf-8")
+        rep.check(
+            "fn 写入上下文(&self, snapshot: &TaskContextSnapshot)" in 内容
+            and "SqliteTaskRepository::new(&self.conn).写入上下文(snapshot)" in 内容,
+            "代码: 自持连接仓储把底层写入转给 SQLite 仓储",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/repository/owned.rs")
+
+    # —— 编排：新建与重跑都在启动时冻，已有就什么都不做 ——
+    编排 = root / "crates" / "vp-application" / "src" / "services" / "creation.rs"
+    if 编排.exists():
+        内容 = 编排.read_text(encoding="utf-8")
+        rep.check(
+            代码出现次数(内容, "self.冻快照(") >= 2,
+            "代码: 新建与重跑两条路都在启动时冻快照",
+            "漏掉重跑那条，重跑就会按新环境跑、却仍挂着旧快照",
+        )
+        冻 = 取函数块(内容, "fn 冻快照(")
+        rep.check(
+            bool(冻)
+            and "load_context(任务标识)?.is_some()" in 冻
+            and "save_context(&snapshot)" in 冻,
+            "代码: 冻快照库里已有就什么都不做，没有才写",
+        )
+        rep.check(
+            bool(冻)
+            and "冻知识快照(person_id)" in 冻
+            and "冻引擎提交(&self.引擎)" in 冻
+            and "身份契约版本(&self.作品目录)" in 冻,
+            "代码: 冻快照记知识快照、引擎提交与身份包摘要",
+        )
+        冻知识 = 取函数块(内容, "fn 冻知识快照(")
+        rep.check(
+            bool(冻知识)
+            and "list_items(person_id" in 冻知识
+            and "save_snapshot(&快照)" in 冻知识,
+            "代码: 知识快照是启动那一刻知识库里的条目，真的落库",
+        )
+        冻引擎 = 取函数块(内容, "fn 冻引擎提交(")
+        rep.check(
+            bool(冻引擎)
+            and "读提交号(目录)" in 冻引擎
+            and "filter_map" in 冻引擎,
+            "代码: 读不出提交号的引擎仓不记，不编假提交号",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/creation.rs")
+
+    # —— 智能体运行时：恢复出来的任务按快照里的人格版本跑 ——
+    运行时 = root / "crates" / "vp-agent-runtime" / "src" / "runtime.rs"
+    if 运行时.exists():
+        执行 = 取函数块(运行时.read_text(encoding="utf-8"), "pub fn execute_existing(")
+        rep.check(
+            bool(执行)
+            and "load_context(&request.task_id)" in 执行
+            and "旧.persona_release_id" in 执行
+            and "save_context(&snapshot)" in 执行,
+            "代码: 恢复任务沿用库里的快照与它记的人格版本",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-agent-runtime/src/runtime.rs")
+
+    # —— 用例：这几条口径都有测试钉着 ——
+    仓储测试 = root / "crates" / "vp-storage" / "tests" / "task_repository.rs"
+    if 仓储测试.exists():
+        内容 = 仓储测试.read_text(encoding="utf-8")
+        for 名字 in (
+            "同一份内容再写一遍什么都不改",
+            "内容不同不许悄悄改写",
+            "显式改写要写理由并把理由存下来",
+            "没冻结过不许走改写口",
+            "引擎提交与身份包摘要能原样往返",
+        ):
+            rep.check(f"fn {名字}(" in 内容, f"测试: 仓储用例有「{名字}」")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/tests/task_repository.rs")
+
+    编排测试 = root / "crates" / "vp-application" / "tests" / "creation_flow.rs"
+    if 编排测试.exists():
+        内容 = 编排测试.read_text(encoding="utf-8")
+        for 名字 in ("跑三步会冻结执行上下文", "引擎提交读得出来就记上", "重跑不改快照"):
+            rep.check(f"fn {名字}(" in 内容, f"测试: 创作编排用例有「{名字}」")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/tests/creation_flow.rs")
+
+    智能体测试 = root / "crates" / "vp-agent-runtime" / "tests" / "agent_runtime.rs"
+    if 智能体测试.exists():
+        rep.check(
+            "fn 恢复出来的任务沿用冻结的快照("
+            in 智能体测试.read_text(encoding="utf-8"),
+            "测试: 智能体运行时用例有「恢复出来的任务沿用冻结的快照」",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-agent-runtime/tests/agent_runtime.rs")
+
+
+def check_side_effect_contract(root: Path, files: dict, rep: Report) -> None:
+    """外部副作用：批准在动作发出之前就用掉，结果未知不许报成失败。
+
+    依据 `docs/kernel.md` §2.9.1 批准那一节与 §2.9 执行器那一节。
+
+    **为什么要有这一组**：批准是一次性的，原来的实现是「执行成功才把
+    批准用掉」。那在超时、进程被杀、回信没收到这些「结果未知」的情况下
+    会把批准留着，恢复扫描一重试就悄悄又发一遍。规范现在写死了「先标
+    用掉，再执行」「标不掉就不发」，判据盯的就是实现别退回成功才用掉。
+
+    还要盯住 `wechat.draft`：它是**目前唯一有副作用的通道**（写进草稿
+    箱就是对外写），规范里那句「现在的通道没有需要确认的」要改过来——
+    不改，读规范的人会以为确认闸白做了。
+    """
+    print("\n[115] 外部副作用：批准在动作发出前就用掉，结果未知不许报失败")
+    kernel = files.get(KERNEL, "")
+
+    # —— 规范：批准的一次性要说清「先标用掉再执行」——
+    批准节 = section_body(kernel, "**批准是一次性的**", "**注册表里停用的工具")
+    rep.check(bool(批准节), "规范: docs/kernel.md 有批准是一次性的那一节")
+    for 短语 in ("失败不等于没发出去", "先标用掉，再执行", "结果未知"):
+        rep.check(短语 in 批准节, f"规范: 批准那节写了「{短语}」")
+
+    # —— 规范：副作用通道只有 wechat.draft，不是「没有需要确认的」——
+    执行器节 = section_body(kernel, "## 2.9 难题九：权限与治理模型", "## 2.10")
+    rep.check(bool(执行器节), "规范: docs/kernel.md 有 §2.9 权限与治理模型")
+    rep.check(
+        "wechat.draft" in 执行器节 and "确认闸的实现已经在了" in 执行器节,
+        "规范: §2.9.1 点名 wechat.draft 是当前唯一要确认的通道",
+    )
+    rep.check(
+        "现在的通道没有需要确认的" not in 执行器节,
+        "规范: §2.9.1 不再说「现在的通道没有需要确认的」",
+    )
+
+    # —— 界面规范：结果不确定得说清「先看草稿箱」——
+    界面 = files.get("docs/ui.md", "")
+    rep.check(
+        "这次发布结果不确定" in 界面 and "先看草稿箱" in 界面,
+        "规范: docs/ui.md 写了结果不确定时「先看草稿箱，别直接重发」",
+    )
+
+    # —— 执行器：批准在动作发出之前就用掉 ——
+    执行器 = root / "crates" / "vp-application" / "src" / "services" / "executor.rs"
+    if 执行器.exists():
+        内容 = 执行器.read_text(encoding="utf-8")
+        调度 = 取函数块(内容, "fn invoke(")
+        用掉 = 调度.find("consume_approval(") if 调度 else -1
+        执行 = 调度.find("执行(input)") if 调度 else -1
+        rep.check(
+            bool(调度) and 0 <= 用掉 < 执行,
+            "代码: 执行器先把批准用掉，再调通道执行",
+        )
+        rep.check(
+            bool(调度) and "self.过时限闸()?" in 调度 and 用掉 > 调度.find("self.过时限闸()?"),
+            "代码: 用掉批准在时限闸之后",
+        )
+        rep.check(
+            bool(调度)
+            and "consume_approval(&标识, chrono::Utc::now()).is_err()" in 调度,
+            "代码: 用不掉批准就整笔失败，不放行",
+        )
+        rep.check(
+            "ApprovalUnconsumable { name: String }" in 内容,
+            "代码: 有「批准没能标成已用」这个错误类型",
+        )
+        确认 = 取函数块(内容, "fn 过确认闸(")
+        rep.check(
+            bool(确认)
+            and "let Some(仓储) = self.批准仓储 else" in 确认
+            and 确认.count("ApprovalUnconsumable") >= 2,
+            "代码: 指不出是哪条批准就不发（缺仓储或查不到都拦）",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/executor.rs")
+
+    # —— 微信通道：建草稿这笔失败报「未知」，不报失败 ——
+    微信 = root / "crates" / "vp-executor-runtime" / "src" / "wechat.rs"
+    if 微信.exists():
+        内容 = 微信.read_text(encoding="utf-8")
+        建 = 取函数块(内容, "fn 建草稿(")
+        rep.check(
+            bool(建) and "draft/add" in 建,
+            "代码: 微信通道只走 draft/add，不碰会被 WAF 拦的 draft/update",
+        )
+        执行 = 取函数块(内容, "fn 执行(&self, 输入: &str)")
+        rep.check(
+            bool(执行) and "取令牌与建草稿两笔分开记" in 执行 and '"status": "unknown"' in 执行,
+            "代码: 建草稿这笔失败报「未知」，不报「失败」",
+        )
+        rep.check(
+            bool(执行) and "取令牌" in 执行 and 执行.find("取令牌") < 执行.find("建草稿(&文章"),
+            "代码: 取令牌这笔失败才是真的失败（草稿一笔都没动）",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-executor-runtime/src/wechat.rs")
+
+    # —— 命令层：未知结果要翻成人话，别把 JSON 甩给界面 ——
+    命令 = root / "crates" / "vp-application" / "src" / "commands" / "executor.rs"
+    if 命令.exists():
+        内容 = 命令.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 发布结果文案(" in 内容
+            and "先去公众号后台的草稿箱看看有没有这一篇" in 内容,
+            "代码: 未知的发布结果翻译成「先看草稿箱，别直接重发」",
+        )
+        rep.check(
+            "Ok(发布结果文案(&结果.output))" in 内容,
+            "代码: 发布命令的返回值都过一遍发布结果文案",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/executor.rs")
+
+    微信测试 = root / "crates" / "vp-executor-runtime" / "tests" / "wechat_draft.rs"
+    if 微信测试.exists():
+        rep.check(
+            "fn 草稿这笔失败要报未知不报失败("
+            in 微信测试.read_text(encoding="utf-8"),
+            "测试: 微信通道用例有「草稿这笔失败要报未知不报失败」",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-executor-runtime/tests/wechat_draft.rs")
+
+    # —— 用例：这两条口径都有测试钉着 ——
+    闸测试 = root / "crates" / "vp-application" / "tests" / "executor_gates.rs"
+    if 闸测试.exists():
+        内容 = 闸测试.read_text(encoding="utf-8")
+        for 名字 in (
+            "通道执行失败也已经把批准用掉了",
+            "结果未知不报失败批准也照样用掉了",
+            "需确认却没有批准仓储就不发",
+            "发布结果未知要说清先看草稿箱",
+            "发布结果成功原样给",
+        ):
+            rep.check(f"fn {名字}(" in 内容, f"测试: 执行器用例有「{名字}」")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/tests/executor_gates.rs")
 
 
 if __name__ == "__main__":

@@ -18,16 +18,21 @@ use vp_agent_runtime::system_prompt;
 use vp_agent_runtime::tools::{Tool, ToolContext};
 use vp_domain::artifact::{Artifact, Modality, Provenance};
 use vp_domain::creation::identity::身份契约;
+use vp_domain::knowledge::{KnowledgeFilter, KnowledgeSnapshot};
 use vp_domain::ports::{
-    ArtifactRepository, AuditRepository, PersonaRepository, RepositoryError, SkillRepository,
-    TaskRepository, ToolRepository,
+    ArtifactRepository, AuditRepository, KnowledgeRepository, PersonaRepository, RepositoryError,
+    SkillRepository, TaskRepository, ToolRepository,
 };
-use vp_domain::task::{SkillVersionRef, StepStatus, Task, TaskStatus, TaskStep};
+use vp_domain::task::{
+    EngineCommitRef, SkillVersionRef, StepStatus, Task, TaskContextSnapshot, TaskStatus, TaskStep,
+};
 use vp_executor_runtime::执行通道;
 use vp_persona_runtime::context::PersonaRuntimeContext;
 use vp_persona_runtime::runtime::PersonaRuntime;
 use vp_provider::adapter::ModelAdapter;
 
+use super::channels::引擎路径;
+use super::engine::读提交号;
 use super::executor::执行器工具;
 use super::layout::身份契约路径;
 
@@ -48,8 +53,8 @@ pub struct 通道组 {
 
 /// 创作编排要用的仓储。
 ///
-/// **合成一个 trait 而不是收六个参数**：编排要同时用到六个仓储，
-/// 收六个参数的话每个调用点都得摆六个 `&dyn`，
+/// **合成一个 trait 而不是收七个参数**：编排要同时用到七个仓储，
+/// 收七个参数的话每个调用点都得摆七个 `&dyn`，
 /// 漏一个编译器也不报错，只是那一处拿不到仓储。
 pub trait 创作仓储组 {
     /// 任务仓储：任务与步骤落在这儿。
@@ -64,6 +69,8 @@ pub trait 创作仓储组 {
     fn 审计仓储(&self) -> &dyn AuditRepository;
     /// 人格仓储：装生效人格。
     fn 人格仓储(&self) -> &dyn PersonaRepository;
+    /// 知识仓储：冻结执行上下文时要记下启动那一刻知识库里有哪些条目。
+    fn 知识仓储(&self) -> &dyn KnowledgeRepository;
 }
 
 /// 创作编排的错误。
@@ -158,6 +165,8 @@ pub struct 创作服务<'a> {
     ///
     /// **从这儿读 `model.json` 算身份契约版本**——溯源要记它。
     作品目录: PathBuf,
+    /// 三个引擎仓在哪儿：冻结执行上下文时要记下启动那一刻的提交号。
+    引擎: 引擎路径,
     /// 模型适配器：溯源里的 `provider_id` / `model_id` 从它那儿取。
     模型: &'a dyn ModelAdapter,
 }
@@ -168,12 +177,14 @@ impl<'a> 创作服务<'a> {
         仓储: &'a dyn 创作仓储组,
         通道: 通道组,
         作品目录: PathBuf,
+        引擎: 引擎路径,
         模型: &'a dyn ModelAdapter,
     ) -> Self {
         Self {
             仓储,
             通道,
             作品目录,
+            引擎,
             模型,
         }
     }
@@ -229,6 +240,10 @@ impl<'a> 创作服务<'a> {
                 return Err(错);
             }
         };
+        if let Err(错) = self.冻快照(person_id, 任务标识, &上下文, &人格) {
+            self.落失败(任务标识, &错.to_string())?;
+            return Err(错);
+        }
 
         // **三步的行先一次性建好**：失败路径上，后面的那一步还是
         // `pending`——跑到才建的话，没跑的那一步压根没有行可看。
@@ -270,6 +285,12 @@ impl<'a> 创作服务<'a> {
                 return Err(错);
             }
         };
+        // **重跑不改快照**：库里已有就什么都不做（`docs/kernel.md` §7.3.1）。
+        // 这次的输入是哪几件产物，由产物的父产物链表达。
+        if let Err(错) = self.冻快照(person_id, 任务标识, &上下文, &人格) {
+            self.落失败(任务标识, &错.to_string())?;
+            return Err(错);
+        }
 
         // 前面的步骤不重跑：拿它们上一次跑出来的输出当这次的输入。
         let 旧行 = self.仓储.任务仓储().list_steps(任务标识)?;
@@ -365,6 +386,69 @@ impl<'a> 创作服务<'a> {
             content_ir_id: None,
             plan_override: None,
         })
+    }
+
+    /// 冻结这条任务的执行上下文（`docs/kernel.md` §7.3.1）。
+    ///
+    /// **库里已有就什么都不做**：快照只写一次，重跑不改它——
+    /// 重跑这次的输入是哪几件产物，由产物的 `parent_artifact_id`
+    /// 与 `source_step_id` 表达（§7.5）。
+    ///
+    /// **知识快照要真冻**：快照里的 `knowledge_snapshot_id` 不许为空，
+    /// 记的是启动那一刻知识库里有哪些条目——创作这一步流水线眼下不检索知识，
+    /// 但「这条任务是在什么条件下启动的」得答得上来。
+    fn 冻快照(
+        &self,
+        person_id: &str,
+        任务标识: &str,
+        上下文: &ExecutionRequest,
+        人格: &PersonaRuntimeContext,
+    ) -> Result<(), 创作错误> {
+        if self.仓储.任务仓储().load_context(任务标识)?.is_some() {
+            return Ok(());
+        }
+        let 知识快照 = self.冻知识快照(person_id)?;
+        let snapshot = TaskContextSnapshot {
+            task_id: 任务标识.to_string(),
+            persona_release_id: 人格.persona_release_id.clone(),
+            knowledge_snapshot_id: 知识快照,
+            memory_selection: 上下文.memory_selection.clone(),
+            skill_versions: 上下文.skill_versions.clone(),
+            prompt_template_version: 上下文.prompt_template_version.clone(),
+            provider_id: 上下文.provider_id.clone(),
+            model_id: 上下文.model_id.clone(),
+            model_version: 上下文.model_version.clone(),
+            model_parameters: 上下文.parameters.clone(),
+            tool_versions: 上下文.tool_versions.clone(),
+            privacy_policy_version: 上下文.privacy_policy_version.clone(),
+            content_ir_id: 上下文.content_ir_id.clone(),
+            engine_commits: 冻引擎提交(&self.引擎),
+            identity_bundle_digest: 身份契约版本(&self.作品目录),
+            rewrite_reason: None,
+            created_at: chrono::Utc::now(),
+        };
+        snapshot
+            .validate()
+            .map_err(|错| 创作错误::仓储(错.to_string()))?;
+        self.仓储.任务仓储().save_context(&snapshot)?;
+        Ok(())
+    }
+
+    /// 冻一份知识快照：启动那一刻这个人的知识库里有哪些条目。
+    fn 冻知识快照(&self, person_id: &str) -> Result<String, 创作错误> {
+        let 条目 = self
+            .仓储
+            .知识仓储()
+            .list_items(person_id, &KnowledgeFilter::new())?;
+        let 标识 = format!("ks-{}", uuid::Uuid::new_v4());
+        let 快照 = KnowledgeSnapshot::new(
+            标识.clone(),
+            person_id,
+            条目.into_iter().map(|项| 项.knowledge_id).collect(),
+        )
+        .map_err(|错| 创作错误::仓储(错.to_string()))?;
+        self.仓储.知识仓储().save_snapshot(&快照)?;
+        Ok(标识)
     }
 
     /// 建从第 `起始` 步往后的一批行，`seq` 从 `起始seq` 开始排。
@@ -614,6 +698,26 @@ impl<'a> 创作服务<'a> {
     }
 }
 
+/// 冻一份引擎提交：启动那一刻三个仓在盘上的提交号。
+///
+/// **读不出提交号的仓不记**（`docs/kernel.md` §7.3.1）：少一项比编一个
+/// 假提交号强。每一步实际跑的是哪一版，由产物溯源记。
+fn 冻引擎提交(引擎: &引擎路径) -> Vec<EngineCommitRef> {
+    [
+        ("aim", &引擎.aim),
+        ("aid", &引擎.aid),
+        ("aiv", &引擎.aiv),
+    ]
+    .into_iter()
+    .filter_map(|(仓名, 目录)| {
+        读提交号(目录).map(|提交| EngineCommitRef {
+            engine_id: 仓名.to_string(),
+            commit: 提交,
+        })
+    })
+    .collect()
+}
+
 /// 一步要登记的产物：核过之后的样子。
 struct 产物清单 {
     /// 磁盘上的位置。
@@ -744,24 +848,40 @@ pub fn 校重跑请求(任务标识: &str, 步序: i64) -> Result<(), String> {
     Ok(())
 }
 
+/// 起后台线程要带的东西。
+///
+/// **为什么收成一个结构**：原来 `起后台线程` 收七个参数——人、任务、请求、
+/// 作品目录、引擎、模型，再加两个闭包，参数一多，调用点摆错位也没人发现。
+/// 收成一个结构以后，调用点只认一个「这条任务在什么条件下跑」的东西。
+pub struct 创建任务参数 {
+    /// 数字人标识。
+    pub person_id: String,
+    /// 任务标识。
+    pub 任务标识: String,
+    /// 用户请求原话。
+    pub 请求: String,
+    /// 作品根目录。
+    pub 作品目录: PathBuf,
+    /// 三个引擎仓的路径：冻结执行上下文时要读提交号。
+    pub 引擎: 引擎路径,
+    /// 模型适配器（`Send + Sync`），后台线程里跑三步用它。
+    pub 模型: Arc<dyn ModelAdapter>,
+}
+
 /// 在后台线程里跑三步。
 ///
 /// **线程内部自己造仓储**——端口 trait 一个 `Send`/`Sync` 都没有，
 /// 主线程的仓储借不进去（`vp-storage` 是 dev-dependency，
 /// 应用层造不出仓储来）。`造仓储` 由组合根给。
 ///
-/// `作品目录` 与 `模型`也得进线程：溯源要 `provider_id` / `model_id`，
-/// `identity_contract_version` 要读作品目录里的 `model.json`。
+/// `参数` 里带着跑这条任务要的一切：人、任务标识、请求、作品目录、
+/// 引擎与模型。冻结执行上下文要读三个引擎仓的提交号。
 /// `模型`是 `Arc<dyn ModelAdapter>`（`ModelAdapter: Send + Sync`），
 /// 所以它能进线程。
 ///
 /// 返回 `JoinHandle`：主线程不等它。
 pub fn 起后台线程<T, F>(
-    person_id: String,
-    任务标识: String,
-    请求: String,
-    作品目录: PathBuf,
-    模型: Arc<dyn ModelAdapter>,
+    参数: 创建任务参数,
     造仓储: F,
     造通道: impl FnOnce() -> 通道组 + Send + 'static,
 ) -> std::thread::JoinHandle<Result<(), String>>
@@ -769,7 +889,15 @@ where
     F: FnOnce() -> Result<T, String> + Send + 'static,
     T: 创作仓储组 + 'static,
 {
-    起后台线程跑(作品目录, 模型, 造仓储, 造通道, move |服务| {
+    let 创建任务参数 {
+        person_id,
+        任务标识,
+        请求,
+        作品目录,
+        引擎,
+        模型,
+    } = 参数;
+    起后台线程跑(作品目录, 引擎, 模型, 造仓储, 造通道, move |服务| {
         服务.跑三步(&person_id, &任务标识, &请求)
     })
 }
@@ -786,6 +914,7 @@ where
 /// 跑三步要从服务里借通道，通道得活到调用结束。
 pub fn 起后台线程跑<T, F, W>(
     作品目录: PathBuf,
+    引擎: 引擎路径,
     模型: Arc<dyn ModelAdapter>,
     造仓储: F,
     造通道: impl FnOnce() -> 通道组 + Send + 'static,
@@ -798,7 +927,7 @@ where
 {
     std::thread::spawn(move || {
         let 仓储 = 造仓储()?;
-        let 服务 = 创作服务::new(&仓储, 造通道(), 作品目录, &*模型);
+        let 服务 = 创作服务::new(&仓储, 造通道(), 作品目录, 引擎, &*模型);
         干活(&服务).map_err(|错| 错.to_string())
     })
 }

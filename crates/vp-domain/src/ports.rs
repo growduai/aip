@@ -144,7 +144,59 @@ pub trait TaskRepository {
     fn delete_task(&self, task_id: &str) -> Result<(), RepositoryError>;
 
     /// 保存任务的执行上下文快照。
-    fn save_context(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError>;
+    ///
+    /// **只写一次**（`docs/kernel.md` §7.3.1）：库里没有才写；已有且内容相同
+    /// 什么都不改（幂等）；已有且内容不同就拒绝——悄悄改写会让快照
+    /// 从「这条任务是在什么条件下启动的」变成「最后那次跑的时候环境是什么样」。
+    /// 确需改写得走 [`TaskRepository::改写上下文`] 并写明理由。
+    fn save_context(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError> {
+        snapshot
+            .validate()
+            .map_err(|e| RepositoryError::InvalidData(e.to_string()))?;
+        match self.load_context(&snapshot.task_id)? {
+            None => self.写入上下文(snapshot),
+            Some(旧) if 旧.内容相同(snapshot) => Ok(()),
+            Some(_) => Err(RepositoryError::InvalidData(format!(
+                "任务 {} 的执行上下文已经冻结，内容不同不许悄悄改写；\
+                 确需改写得走显式改写并写明理由",
+                snapshot.task_id
+            ))),
+        }
+    }
+
+    /// 底层写入：库里没有就插入，已有就整份覆盖。
+    ///
+    /// **别拿它绕过冻结**：规矩在 [`TaskRepository::save_context`] 里，
+    /// 改写走 [`TaskRepository::改写上下文`]——只有那条路会留下理由。
+    fn 写入上下文(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError>;
+
+    /// 显式改写执行上下文，并留下理由。
+    ///
+    /// 理由跟着快照一起存（`rewrite_reason`），事后翻得到
+    /// 「这份快照为什么被改过」。空理由直接拒绝——没有理由的改写
+    /// 与悄悄改写是一回事。
+    ///
+    /// **库里没有快照就拒绝**：改写的前提是「已经冻结过」；没有就写，
+    /// 等于绕过 §7.3.1 的第一条，把第一次冻结也变成「改写」。
+    fn 改写上下文(&self, snapshot: &TaskContextSnapshot, 理由: &str) -> Result<(), RepositoryError> {
+        let 理由 = 理由.trim();
+        if 理由.is_empty() {
+            return Err(RepositoryError::InvalidData(
+                "改写执行上下文要写明理由".to_string(),
+            ));
+        }
+        if self.load_context(&snapshot.task_id)?.is_none() {
+            return Err(RepositoryError::InvalidData(format!(
+                "任务 {} 还没有冻结的执行上下文，先冻结再改写",
+                snapshot.task_id
+            )));
+        }
+        let mut 新 = snapshot.clone();
+        新.rewrite_reason = Some(理由.to_string());
+        新.validate()
+            .map_err(|e| RepositoryError::InvalidData(e.to_string()))?;
+        self.写入上下文(&新)
+    }
 
     /// 读取任务的执行上下文快照。
     fn load_context(&self, task_id: &str) -> Result<Option<TaskContextSnapshot>, RepositoryError>;

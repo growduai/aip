@@ -228,6 +228,29 @@ fn 微信报错了要带错误码() {
 }
 
 #[test]
+fn 草稿这笔失败要报未知不报失败() {
+    // **建草稿的请求可能已经到微信了**（`docs/kernel.md` §2.9.1）：
+    // 这一笔报「失败」会让调用方以为没发，用户再点一次就是同一篇
+    // 草稿建两遍。所以报「未知」——保守一点，逼调用方重新点头。
+    let (地址, _句柄) = 假服务器(
+        r#"{"access_token":"tok-123","expires_in":7200}"#,
+        r#"{"errcode":40013,"errmsg":"invalid appid"}"#,
+    );
+
+    let 通道 = 通道(&地址);
+    let 结果 = 通道
+        .执行(r#"{"title":"标题","content":"正文"}"#)
+        .expect("建草稿这笔失败算「未知」，不算执行器失败");
+
+    let 值: serde_json::Value = serde_json::from_str(&结果).expect("结果该是 JSON");
+    assert_eq!(值["status"], "unknown", "{结果}");
+    assert!(
+        值["message"].as_str().unwrap_or("").contains("40013"),
+        "未知也要带上是哪儿不确定：{结果}"
+    );
+}
+
+#[test]
 fn 文章格式不对要说清要什么() {
     let 通道 = 通道("http://127.0.0.1:1");
 

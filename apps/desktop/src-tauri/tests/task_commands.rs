@@ -89,6 +89,9 @@ fn 登记上下文(state: &AppState, task_id: &str, 技能: &str, 工具: &str) 
         }],
         privacy_policy_version: "privacy-1".into(),
         content_ir_id: None,
+        engine_commits: Vec::new(),
+        identity_bundle_digest: None,
+        rewrite_reason: None,
         created_at: chrono::Utc::now(),
     };
     state

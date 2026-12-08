@@ -73,6 +73,11 @@ pub fn migrations() -> &'static [Migration] {
             name: "artifact_lineage",
             sql: include_str!("../../../../migrations/011_artifact_lineage.sql"),
         },
+        Migration {
+            version: 12,
+            name: "context_freeze",
+            sql: include_str!("../../../../migrations/012_context_freeze.sql"),
+        },
     ]
 }
 

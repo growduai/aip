@@ -231,6 +231,9 @@ fn 上下文(
         tool_versions: 工具版本,
         privacy_policy_version: "privacy-1".into(),
         content_ir_id: None,
+        engine_commits: Vec::new(),
+        identity_bundle_digest: None,
+        rewrite_reason: None,
         created_at: Utc::now(),
     }
 }

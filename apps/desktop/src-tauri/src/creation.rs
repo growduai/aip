@@ -23,7 +23,7 @@ use vp_application::services::channels::draft::写母稿通道;
 use vp_application::services::channels::引擎路径;
 use vp_application::services::creation::identity_export::{导出错误文案, 身份来源, 身份导出器};
 use vp_application::services::creation::{
-    校重跑请求, 母稿人格提示, 创作仓储组, 创作服务, 起后台线程, 起后台线程跑, 通道组,
+    创建任务参数, 校重跑请求, 母稿人格提示, 创作仓储组, 创作服务, 起后台线程, 起后台线程跑, 通道组,
 };
 use vp_executor_runtime::{执行通道, 通道错误};
 use vp_domain::ports::SettingsRepository;
@@ -32,8 +32,8 @@ use vp_persona_runtime::runtime::PersonaRuntime;
 use vp_provider::tts::{TtsAdapter, 选音色供应方按, 音色配置};
 use vp_storage::bootstrap::database_path;
 use vp_storage::repository::{
-    OwnedArtifactRepository, OwnedAuditRepository, OwnedPersonaRepository, OwnedSkillRepository,
-    OwnedTaskRepository, OwnedToolRepository,
+    OwnedArtifactRepository, OwnedAuditRepository, OwnedKnowledgeRepository,
+    OwnedPersonaRepository, OwnedSkillRepository, OwnedTaskRepository, OwnedToolRepository,
 };
 
 use crate::AppState;
@@ -51,6 +51,7 @@ struct 创作仓储 {
     工具: OwnedToolRepository,
     审计: OwnedAuditRepository,
     人格: OwnedPersonaRepository,
+    知识: OwnedKnowledgeRepository,
 }
 
 impl 创作仓储组 for 创作仓储 {
@@ -72,6 +73,9 @@ impl 创作仓储组 for 创作仓储 {
     fn 人格仓储(&self) -> &dyn vp_domain::ports::PersonaRepository {
         &self.人格
     }
+    fn 知识仓储(&self) -> &dyn vp_domain::ports::KnowledgeRepository {
+        &self.知识
+    }
 }
 
 /// 造一套创作仓储。
@@ -83,6 +87,7 @@ fn 造仓储(数据库: &std::path::Path) -> Result<创作仓储, String> {
         工具: OwnedToolRepository::open(数据库).map_err(|错| 错.to_string())?,
         审计: OwnedAuditRepository::open(数据库).map_err(|错| 错.to_string())?,
         人格: OwnedPersonaRepository::open(数据库).map_err(|错| 错.to_string())?,
+        知识: OwnedKnowledgeRepository::open(数据库).map_err(|错| 错.to_string())?,
     })
 }
 
@@ -175,7 +180,13 @@ pub fn start_creation_task_with(
 
     // 建任务：主线程的仓储就够（建任务只写一行任务记录）。
     let 仓储 = 造仓储(&数据库)?;
-    let 服务 = 创作服务::new(&仓储, 占位通道组(), 作品.clone(), &*state.text_provider);
+    let 服务 = 创作服务::new(
+        &仓储,
+        占位通道组(),
+        作品.clone(),
+        引擎.clone(),
+        &*state.text_provider,
+    );
     let 命令 = 创作命令::new(&服务);
     let dto = 命令
         .建任务(&person_id, &请求)
@@ -188,6 +199,9 @@ pub fn start_creation_task_with(
         let 数据库 = 数据库.clone();
         move || 造仓储(&数据库)
     };
+    // **冻结执行上下文要读三个仓的提交号**：通道的闭包把 `引擎` 拿走了，
+    // 先留一份给后台线程。
+    let 引擎给线程 = 引擎.clone();
     let 造通道 = {
         let 模型 = Arc::clone(&模型);
         let 作品 = 作品.clone();
@@ -213,11 +227,14 @@ pub fn start_creation_task_with(
         }
     };
     起后台线程(
-        person_id,
-        任务标识.clone(),
-        请求,
-        作品,
-        模型,
+        创建任务参数 {
+            person_id,
+            任务标识: 任务标识.clone(),
+            请求,
+            作品目录: 作品,
+            引擎: 引擎给线程,
+            模型,
+        },
         造仓储闭包,
         造通道,
     );
@@ -275,6 +292,8 @@ pub fn rerun_creation_step_with(
         let 数据库 = 数据库.clone();
         move || 造仓储(&数据库)
     };
+    // 同上：冻结执行上下文要读提交号，通道的闭包会把 `引擎` 拿走。
+    let 引擎给线程 = 引擎.clone();
     let 造通道 = {
         let 模型 = Arc::clone(&模型);
         let 作品 = 作品.clone();
@@ -301,6 +320,7 @@ pub fn rerun_creation_step_with(
     };
     起后台线程跑(
         作品,
+        引擎给线程,
         模型,
         造仓储闭包,
         造通道,

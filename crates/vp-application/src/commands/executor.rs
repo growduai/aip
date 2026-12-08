@@ -219,8 +219,38 @@ impl<'a> 发布命令<'a> {
         let 结果 = 工具
             .invoke(&输入, &上下文)
             .map_err(|错误| 错误.to_string())?;
-        Ok(结果.output)
+        Ok(发布结果文案(&结果.output))
     }
+}
+
+/// 把通道的输出摆成界面上能直接看的一句话。
+///
+/// **「未知」不是失败**：建草稿的请求可能已经到微信了
+/// （`docs/kernel.md` §2.9.1 批准那节）。通道把这种结果回报成
+/// `{"status":"unknown","message":…}`——界面得说清「结果不确定，
+/// 先去看草稿箱」，而不是甩一段 JSON，更不是让人直接重发
+/// （重发要重新点头）。
+pub fn 发布结果文案(output: &str) -> String {
+    let 值: Option<serde_json::Value> = serde_json::from_str(output.trim()).ok();
+    let 是未知 = 值
+        .as_ref()
+        .and_then(|值| 值.get("status"))
+        .and_then(|状态| 状态.as_str())
+        == Some("unknown");
+    if !是未知 {
+        return output.to_string();
+    }
+    let 说明 = 值
+        .and_then(|值| {
+            值.get("message")
+                .and_then(|说明| 说明.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "这次发布没能记下结果".to_string());
+    format!(
+        "这次发布结果不确定：{说明}\n\n\
+         先去公众号后台的草稿箱看看有没有这一篇，再决定要不要重发——重发要重新确认。"
+    )
 }
 
 /// 往工具注册表里种下发布通道。

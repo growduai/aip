@@ -16,8 +16,8 @@ use vp_agent_runtime::{
 };
 use vp_domain::artifact::KnowledgeClaimRef;
 use vp_domain::persona::PersonaRelease;
-use vp_domain::ports::PersonaRepository;
-use vp_domain::task::{StepStatus, TaskStatus};
+use vp_domain::ports::{PersonaRepository, TaskRepository};
+use vp_domain::task::{StepStatus, Task, TaskContextSnapshot, TaskStatus};
 use vp_persona_runtime::runtime::PersonaRuntime;
 
 /// 记录到的内容。
@@ -251,6 +251,58 @@ fn 执行上下文会被冻结下来() {
     assert_eq!(快照.model_version.as_deref(), Some("1.0.0"));
     assert_eq!(快照.privacy_policy_version, "privacy-001");
     assert_eq!(结局.context, 快照);
+}
+
+#[test]
+fn 恢复出来的任务沿用冻结的快照() {
+    // **人格在任务跑一半时发了新版**：恢复后用的得还是启动时那一版，
+    // 库里的快照也不许被覆盖——不然库里记的就成了「最后那次跑的时候
+    // 环境是什么样」（`docs/kernel.md` §7.3.1）。
+    let persona_repo = 人格仓储();
+    let 新版本 = PersonaRelease::new_draft("rel-002", &契约()).expect("创建草稿");
+    persona_repo.save_release(&新版本).expect("保存发布版本");
+    persona_repo.设生效版本("v-people-growdu", "rel-002");
+    let persona = PersonaRuntime::new(&persona_repo);
+    let tasks = 假任务仓储::new();
+    let planner = 规划器();
+
+    // 一条停在排队态的任务，库里已经有一份启动时冻下的快照。
+    let mut 任务 = Task::new("v-people-growdu", "t-001", "chat").expect("创建任务");
+    任务.transition_to(TaskStatus::Validating).expect("进入校验");
+    任务.transition_to(TaskStatus::Pending).expect("进入排队");
+    tasks.save_task(&任务).expect("保存任务");
+    let 冻结时刻 = chrono::Utc::now() - chrono::Duration::hours(1);
+    let 快照 = TaskContextSnapshot {
+        task_id: "t-001".into(),
+        persona_release_id: "rel-001".into(),
+        knowledge_snapshot_id: "ks-冻结".into(),
+        memory_selection: Vec::new(),
+        skill_versions: Vec::new(),
+        prompt_template_version: "tpl-冻结".into(),
+        provider_id: "local".into(),
+        model_id: "mock-text".into(),
+        model_version: None,
+        model_parameters: Default::default(),
+        tool_versions: Vec::new(),
+        privacy_policy_version: "privacy-001".into(),
+        content_ir_id: None,
+        engine_commits: Vec::new(),
+        identity_bundle_digest: None,
+        rewrite_reason: None,
+        created_at: 冻结时刻,
+    };
+    tasks.save_context(&快照).expect("冻结快照");
+
+    let runtime = AgentRuntime::new(&persona, &tasks, &planner)
+        .with_tool(Box::new(回显工具::new("knowledge.search")))
+        .with_tool(Box::new(回显工具::new("expression.generate")));
+    // 请求里没指定人格版本：按「现在生效的那一版」是 rel-002。
+    let 结局 = runtime.execute_existing(任务, 请求()).expect("恢复执行应当成功");
+
+    assert_eq!(结局.context, 快照, "恢复后用的还是启动时那一份");
+    let 库里 = tasks.上下文("t-001").expect("快照还在");
+    assert_eq!(库里.persona_release_id, "rel-001", "不许换成现在生效的那一版");
+    assert_eq!(库里.created_at, 冻结时刻, "冻结的时刻也不许被改");
 }
 
 #[test]

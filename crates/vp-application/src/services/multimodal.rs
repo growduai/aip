@@ -302,6 +302,9 @@ impl<'a> MultimodalService<'a> {
             tool_versions: Vec::new(),
             privacy_policy_version: 隐私策略版本.to_string(),
             content_ir_id: Some(ir.ir_id.clone()),
+            engine_commits: Vec::new(),
+            identity_bundle_digest: None,
+            rewrite_reason: None,
             created_at: Utc::now(),
         };
         snapshot.validate()?;

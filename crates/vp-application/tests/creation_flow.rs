@@ -1,5 +1,6 @@
 //! 三步流水线的编排：任务、步骤、产物、状态。
 
+use vp_application::services::channels::引擎路径;
 use vp_application::services::creation::{
     收尾没跑完的创作任务, 创作仓储组, 创作服务, 通道组,
 };
@@ -9,8 +10,9 @@ use vp_domain::task::{StepStatus, Task, TaskStatus};
 use vp_executor_runtime::{执行通道, 通道错误};
 use vp_provider::MockProvider;
 use vp_storage::repository::{
-    OwnedArtifactRepository, OwnedAuditRepository, OwnedPersonRepository, OwnedPersonaRepository,
-    OwnedSkillRepository, OwnedTaskRepository, OwnedToolRepository,
+    OwnedArtifactRepository, OwnedAuditRepository, OwnedKnowledgeRepository,
+    OwnedPersonRepository, OwnedPersonaRepository, OwnedSkillRepository, OwnedTaskRepository,
+    OwnedToolRepository,
 };
 use vp_storage::sqlite::{apply_migrations, open_database};
 
@@ -21,6 +23,7 @@ struct 仓储组 {
     工具: OwnedToolRepository,
     审计: OwnedAuditRepository,
     人格: OwnedPersonaRepository,
+    知识: OwnedKnowledgeRepository,
     /// 人格资产表有到数字人的外键：种人格之前得先有这个人。
     人: OwnedPersonRepository,
 }
@@ -44,6 +47,23 @@ impl 创作仓储组 for 仓储组 {
     fn 人格仓储(&self) -> &dyn PersonaRepository {
         &self.人格
     }
+    fn 知识仓储(&self) -> &dyn KnowledgeRepository {
+        &self.知识
+    }
+}
+
+/// 三个引擎仓都指到不存在的目录。
+///
+/// **冻结执行上下文时会去读提交号**：读不出来就不记
+/// （`docs/kernel.md` §7.3.1）——测试只验「快照写下去了、记了什么」，
+/// 不真去跑引擎。
+fn 假引擎() -> 引擎路径 {
+    引擎路径 {
+        aim: std::path::PathBuf::from("/tmp/不存在的-aim"),
+        aid: std::path::PathBuf::from("/tmp/不存在的-aid"),
+        aiv: std::path::PathBuf::from("/tmp/不存在的-aiv"),
+        解释器: "python3".to_string(),
+    }
 }
 
 /// 造一只空的实例库。
@@ -61,6 +81,7 @@ fn 造仓储() -> (仓储组, tempfile::TempDir) {
         工具: OwnedToolRepository::open(&库路径).expect("开工具仓储"),
         审计: OwnedAuditRepository::open(&库路径).expect("开审计仓储"),
         人格: OwnedPersonaRepository::open(&库路径).expect("开人格仓储"),
+        知识: OwnedKnowledgeRepository::open(&库路径).expect("开知识仓储"),
         人: OwnedPersonRepository::open(&库路径).expect("开数字人仓储"),
     };
     (仓储, 目录)
@@ -277,6 +298,7 @@ fn 跑三步会留下三步与产物() {
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
+        假引擎(),
         &供应方,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇讲行锁的").expect("建任务");
@@ -309,6 +331,97 @@ fn 跑三步会留下三步与产物() {
 }
 
 #[test]
+fn 跑三步会冻结执行上下文() {
+    // **创作任务以前一条快照都没有**：事后答不出「这条任务是在什么条件下
+    // 启动的」（`docs/kernel.md` §7.3.1）。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组(&目录.path().join("作品"), false),
+        目录.path().join("作品"),
+        假引擎(),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇讲行锁的").expect("建任务");
+    服务.跑三步("p1", &任务标识, "写一篇讲行锁的").expect("跑");
+
+    let 快照 = 仓储
+        .任务仓储()
+        .load_context(&任务标识)
+        .expect("读快照")
+        .expect("创作任务要有快照");
+    assert_eq!(快照.persona_release_id, "rel-001");
+    assert!(!快照.provider_id.is_empty(), "供应方不许是空的");
+    assert!(!快照.knowledge_snapshot_id.is_empty(), "知识快照不许是空的");
+    assert!(
+        快照.engine_commits.is_empty(),
+        "读不出提交号的仓不记：{:?}",
+        快照.engine_commits
+    );
+    assert_eq!(快照.identity_bundle_digest, None, "没有 model.json 就留空");
+    assert_eq!(快照.rewrite_reason, None, "没改写过就没有理由");
+}
+
+#[test]
+fn 引擎提交读得出来就记上() {
+    // 冻结的是「启动那一刻在盘上的那一版」；每一步实际跑的是哪一版
+    // 由产物溯源记（`docs/kernel.md` §7.3.1）。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 引擎 = 假引擎();
+    // 把 aid 换成一个真有提交号的假 git 仓。
+    let 仓 = 目录.path().join("假-aid");
+    std::fs::create_dir_all(仓.join(".git/refs/heads")).expect("建 .git");
+    std::fs::write(仓.join(".git/HEAD"), "ref: refs/heads/main\n").expect("写 HEAD");
+    std::fs::write(仓.join(".git/refs/heads/main"), "5944a10089ad\n").expect("写提交号");
+    let 引擎 = 引擎路径 {
+        aid: 仓,
+        ..引擎
+    };
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组(&目录.path().join("作品"), false),
+        目录.path().join("作品"),
+        引擎,
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    服务.跑三步("p1", &任务标识, "写一篇").expect("跑");
+
+    let 快照 = 仓储.任务仓储().load_context(&任务标识).unwrap().unwrap();
+    assert_eq!(快照.engine_commits.len(), 1, "只记读得出来的：{:?}", 快照.engine_commits);
+    assert_eq!(快照.engine_commits[0].engine_id, "aid");
+    assert_eq!(快照.engine_commits[0].commit, "5944a10089ad");
+}
+
+#[test]
+fn 重跑不改快照() {
+    // **快照只写一次**：重跑是追加步骤行，它的输入由产物的父产物链表达，
+    // 不靠改快照（`docs/kernel.md` §7.3.1）。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组_图文只失败一次(&目录.path().join("作品")),
+        目录.path().join("作品"),
+        假引擎(),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
+
+    let 第一次 = 仓储.任务仓储().load_context(&任务标识).unwrap().unwrap();
+    服务.重跑步骤("p1", &任务标识, 1).expect("重跑第 2 步");
+
+    let 第二次 = 仓储.任务仓储().load_context(&任务标识).unwrap().unwrap();
+    assert_eq!(第二次, 第一次, "重跑不许动快照");
+}
+
+#[test]
 fn 登记的产物按文件说出类型() {
     // 母稿是 Markdown 写的。不写类型的话界面分不出正文与二进制——
     // 抽屉里只剩一个下载链接，正文一个字也看不见（`docs/ui.md` §5.6）。
@@ -319,6 +432,7 @@ fn 登记的产物按文件说出类型() {
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
+        假引擎(),
         &供应方,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇讲行锁的").expect("建任务");
@@ -359,6 +473,7 @@ fn 中间一步失败任务落失败并且后面的步不跑() {
         &仓储,
         假通道组(&目录.path().join("作品"), true),
         目录.path().join("作品"),
+        假引擎(),
         &供应方,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
@@ -383,6 +498,7 @@ fn 没有生效人格就不许创作() {
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
+        假引擎(),
         &供应方,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
@@ -410,6 +526,7 @@ fn 前两步有幂等键第三步没有() {
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
+        假引擎(),
         &供应方,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
@@ -441,6 +558,7 @@ fn 重跑某一步是追加行前面跑完的步骤不重跑() {
         &仓储,
         假通道组_图文只失败一次(&目录.path().join("作品")),
         目录.path().join("作品"),
+        假引擎(),
         &供应方,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
@@ -473,6 +591,7 @@ fn 跑完了的任务不许重跑() {
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
+        假引擎(),
         &供应方,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
@@ -495,6 +614,7 @@ fn 后台任务被杀后任务落终态() {
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
+        假引擎(),
         &供应方,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
@@ -561,6 +681,7 @@ fn 通道说产物在但磁盘上没有就不算成功() {
         &仓储,
         假通道组_成片说谎(&目录.path().join("作品")),
         目录.path().join("作品"),
+        假引擎(),
         &供应方,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
@@ -592,6 +713,7 @@ fn 产物记着来源步骤与父产物() {
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
+        假引擎(),
         &供应方,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
@@ -640,6 +762,7 @@ fn 产物记着摘要与实际引擎版本() {
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
+        假引擎(),
         &供应方,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
@@ -691,6 +814,7 @@ fn 重跑出来的产物父产物指向前一步那一件() {
         &仓储,
         假通道组_图文只失败一次(&目录.path().join("作品")),
         目录.path().join("作品"),
+        假引擎(),
         &供应方,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");

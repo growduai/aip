@@ -34,6 +34,9 @@ fn 快照() -> TaskContextSnapshot {
         }],
         privacy_policy_version: "privacy-1".into(),
         content_ir_id: None,
+        engine_commits: Vec::new(),
+        identity_bundle_digest: None,
+        rewrite_reason: None,
         created_at: chrono::Utc::now(),
     }
 }

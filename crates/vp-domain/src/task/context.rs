@@ -31,6 +31,18 @@ pub struct ToolVersionRef {
     pub version: String,
 }
 
+/// 任务启动时在盘上的一个引擎仓与它的提交号。
+///
+/// **记的是「启动那一刻」**：每一步实际跑的是哪一版由产物溯源记
+/// （`docs/kernel.md` §7.3.1）——两样都要有，缺一样就有一半问题答不上来。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngineCommitRef {
+    /// 引擎仓的名字（aim / aid / aiv）。
+    pub engine_id: String,
+    /// 启动时读到的提交号。
+    pub commit: String,
+}
+
 /// 一次反查的命中：这个技能或这个工具出现在哪些任务里。
 ///
 /// **两个来源要分清**：
@@ -73,6 +85,10 @@ pub enum TaskContextError {
     EmptyPrivacyPolicyVersion,
     #[error("记忆选择缺少条目标识")]
     EmptyMemoryId,
+    #[error("引擎提交缺少仓名或提交号")]
+    EmptyEngineCommit,
+    #[error("身份包摘要是空的")]
+    EmptyIdentityBundleDigest,
 }
 
 /// 任务启动时冻结的执行上下文。
@@ -98,6 +114,19 @@ pub struct TaskContextSnapshot {
     /// 内容中间表示标识。P5 之前保持为空（`docs/kernel.md` §2.10）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_ir_id: Option<String>,
+    /// 任务启动时在盘上的引擎仓与提交号（`docs/kernel.md` §7.3.1）。
+    ///
+    /// **读不出提交号的仓不记**：少一项比编一个假提交号强。
+    #[serde(default)]
+    pub engine_commits: Vec<EngineCommitRef>,
+    /// 任务启动那一刻身份包（`model.json`）的内容摘要；文件不在就留空。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_bundle_digest: Option<String>,
+    /// 显式改写过这份快照才有的理由（`docs/kernel.md` §7.3.1）。
+    ///
+    /// 没改写过就没有——它记的是这份快照的来历，不是它的内容。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rewrite_reason: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -134,7 +163,44 @@ impl TaskContextSnapshot {
         {
             return Err(TaskContextError::EmptyMemoryId);
         }
+        if self
+            .engine_commits
+            .iter()
+            .any(|项| 项.engine_id.trim().is_empty() || 项.commit.trim().is_empty())
+        {
+            return Err(TaskContextError::EmptyEngineCommit);
+        }
+        if self
+            .identity_bundle_digest
+            .as_deref()
+            .is_some_and(|摘要| 摘要.trim().is_empty())
+        {
+            return Err(TaskContextError::EmptyIdentityBundleDigest);
+        }
         Ok(())
+    }
+
+    /// 两份快照的**冻结内容**是不是同一份。
+    ///
+    /// **不比 `created_at` 与 `rewrite_reason`**：前者是「第一次写下的那一刻」，
+    /// 后者是「为什么被改写过」——它们记的是这份快照的来历，不是它的内容。
+    /// 同一份内容再写一遍是幂等的（`docs/kernel.md` §7.3.1）。
+    pub fn 内容相同(&self, other: &Self) -> bool {
+        self.task_id == other.task_id
+            && self.persona_release_id == other.persona_release_id
+            && self.knowledge_snapshot_id == other.knowledge_snapshot_id
+            && self.memory_selection == other.memory_selection
+            && self.skill_versions == other.skill_versions
+            && self.prompt_template_version == other.prompt_template_version
+            && self.provider_id == other.provider_id
+            && self.model_id == other.model_id
+            && self.model_version == other.model_version
+            && self.model_parameters == other.model_parameters
+            && self.tool_versions == other.tool_versions
+            && self.privacy_policy_version == other.privacy_policy_version
+            && self.content_ir_id == other.content_ir_id
+            && self.engine_commits == other.engine_commits
+            && self.identity_bundle_digest == other.identity_bundle_digest
     }
 }
 
@@ -157,6 +223,9 @@ mod tests {
             tool_versions: Vec::new(),
             privacy_policy_version: "privacy-1".into(),
             content_ir_id: None,
+            engine_commits: Vec::new(),
+            identity_bundle_digest: None,
+            rewrite_reason: None,
             created_at: Utc::now(),
         }
     }
@@ -192,5 +261,55 @@ mod tests {
         assert!(s.validate().is_ok());
         s.model_id.clear();
         assert_eq!(s.validate(), Err(TaskContextError::EmptyModelId));
+    }
+
+    #[test]
+    fn 引擎提交缺仓名或提交号会被拒绝() {
+        // **读不出提交号的仓不许记**：记一半等于记了个说不清的东西。
+        let mut s = 合法快照();
+        s.engine_commits.push(EngineCommitRef {
+            engine_id: "aid".into(),
+            commit: "  ".into(),
+        });
+        assert_eq!(s.validate(), Err(TaskContextError::EmptyEngineCommit));
+    }
+
+    #[test]
+    fn 身份包摘要不许是空字符串() {
+        // 空字符串会被当成「有一个叫空的版本」——要么有摘要，要么没有。
+        let mut s = 合法快照();
+        s.identity_bundle_digest = Some("  ".into());
+        assert_eq!(s.validate(), Err(TaskContextError::EmptyIdentityBundleDigest));
+        s.identity_bundle_digest = None;
+        assert!(s.validate().is_ok());
+    }
+
+    #[test]
+    fn 内容相同不比时刻与改写理由() {
+        // **来历不算内容**：同一份内容换个时刻再写一遍是幂等的，
+        // 不该被判成「要改写」。
+        let s = 合法快照();
+        let mut 晚一点 = s.clone();
+        晚一点.created_at = Utc::now() + chrono::Duration::hours(1);
+        晚一点.rewrite_reason = Some("重跑时补记".into());
+        assert!(s.内容相同(&晚一点));
+
+        晚一点.model_id = "别的模型".into();
+        assert!(!s.内容相同(&晚一点), "内容变了就不是同一份");
+    }
+
+    #[test]
+    fn 引擎提交与身份包摘要都算内容() {
+        let s = 合法快照();
+        let mut 换过引擎 = s.clone();
+        换过引擎.engine_commits.push(EngineCommitRef {
+            engine_id: "aiv".into(),
+            commit: "794edba".into(),
+        });
+        assert!(!s.内容相同(&换过引擎));
+
+        let mut 换过身份 = s.clone();
+        换过身份.identity_bundle_digest = Some("abc123".into());
+        assert!(!s.内容相同(&换过身份));
     }
 }

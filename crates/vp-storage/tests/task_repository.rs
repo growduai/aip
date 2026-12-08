@@ -7,8 +7,8 @@
 use chrono::Utc;
 use vp_domain::ports::{PersonRepository, TaskRepository, VPerson};
 use vp_domain::task::{
-    SkillVersionRef, StepStatus, Task, TaskContextSnapshot, TaskExecutionOptions, TaskStatus,
-    TaskStep, ToolVersionRef,
+    EngineCommitRef, SkillVersionRef, StepStatus, Task, TaskContextSnapshot,
+    TaskExecutionOptions, TaskStatus, TaskStep, ToolVersionRef,
 };
 use vp_storage::repository::{SqlitePersonRepository, SqliteTaskRepository};
 use vp_storage::sqlite::{apply_migrations, open_database};
@@ -331,8 +331,123 @@ fn 上下文(
         tool_versions: 工具版本,
         privacy_policy_version: "privacy-1".into(),
         content_ir_id: None,
+        engine_commits: Vec::new(),
+        identity_bundle_digest: None,
+        rewrite_reason: None,
         created_at: Utc::now(),
     }
+}
+
+// ---------------------------------------------------------------- 冻结
+
+#[test]
+fn 同一份内容再写一遍什么都不改() {
+    // **幂等**（`docs/kernel.md` §7.3.1）：恢复执行时同一条任务再进来一次，
+    // 同一份内容写下去不该报错，也不该把冻结的时刻改掉。
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+    repo.save_task(&任务("t-1")).expect("保存任务应当成功");
+
+    let 第一份 = 上下文("t-1", Vec::new(), Vec::new());
+    repo.save_context(&第一份).expect("第一次写入");
+    let 第一次时刻 = repo.load_context("t-1").unwrap().unwrap().created_at;
+
+    let mut 晚一点 = 第一份.clone();
+    晚一点.created_at = Utc::now() + chrono::Duration::hours(1);
+    repo.save_context(&晚一点).expect("同一份内容再写一遍是幂等的");
+
+    let 读回 = repo.load_context("t-1").unwrap().unwrap();
+    assert_eq!(读回.created_at, 第一次时刻, "时刻还是第一次那一刻");
+    assert!(读回.内容相同(&第一份));
+}
+
+#[test]
+fn 内容不同不许悄悄改写() {
+    // **悄悄改写会让快照白存**：库里记的会从「这条任务是在什么条件下
+    // 启动的」变成「最后那次跑的时候环境是什么样」。
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+    repo.save_task(&任务("t-1")).expect("保存任务应当成功");
+
+    let 第一份 = 上下文("t-1", Vec::new(), Vec::new());
+    repo.save_context(&第一份).expect("第一次写入");
+
+    let mut 换过模型 = 第一份.clone();
+    换过模型.model_id = "别的模型".into();
+    let 错 = repo
+        .save_context(&换过模型)
+        .expect_err("内容不同不许悄悄改写");
+    assert!(错.to_string().contains("已经冻结"), "{错}");
+
+    let 读回 = repo.load_context("t-1").unwrap().unwrap();
+    assert_eq!(读回.model_id, "model-x", "库里还是原来那一份");
+}
+
+#[test]
+fn 显式改写要写理由并把理由存下来() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+    repo.save_task(&任务("t-1")).expect("保存任务应当成功");
+
+    let 第一份 = 上下文("t-1", Vec::new(), Vec::new());
+    repo.save_context(&第一份).expect("第一次写入");
+
+    let mut 换过模型 = 第一份.clone();
+    换过模型.model_id = "别的模型".into();
+
+    // 没理由的改写与悄悄改写是一回事。
+    assert!(
+        repo.改写上下文(&换过模型, "   ").is_err(),
+        "空理由要被拒"
+    );
+
+    repo.改写上下文(&换过模型, "用户手动换了模型，重跑这一条")
+        .expect("写明理由就能改");
+    let 读回 = repo.load_context("t-1").unwrap().unwrap();
+    assert_eq!(读回.model_id, "别的模型");
+    assert_eq!(
+        读回.rewrite_reason.as_deref(),
+        Some("用户手动换了模型，重跑这一条"),
+        "理由要跟着快照一起存，事后翻得到"
+    );
+}
+
+#[test]
+fn 没冻结过不许走改写口() {
+    // **改写的前提是已经冻结过**：没有快照就写，等于把第一次冻结
+    // 也伪装成「改写」，§7.3.1 的第一条就被绕过去了。
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+    repo.save_task(&任务("t-1")).expect("保存任务应当成功");
+
+    let 快照 = 上下文("t-1", Vec::new(), Vec::new());
+    let 错 = repo
+        .改写上下文(&快照, "先斩后奏")
+        .expect_err("没冻结过不许改写");
+    assert!(错.to_string().contains("还没有冻结"), "{错}");
+}
+
+#[test]
+fn 引擎提交与身份包摘要能原样往返() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+    repo.save_task(&任务("t-1")).expect("保存任务应当成功");
+
+    let mut 快照 = 上下文("t-1", Vec::new(), Vec::new());
+    快照.engine_commits = vec![
+        EngineCommitRef {
+            engine_id: "aid".into(),
+            commit: "5944a10".into(),
+        },
+        EngineCommitRef {
+            engine_id: "aiv".into(),
+            commit: "794edba".into(),
+        },
+    ];
+    快照.identity_bundle_digest = Some("abc123".into());
+    repo.save_context(&快照).expect("第一次写入");
+
+    assert_eq!(repo.load_context("t-1").unwrap().unwrap(), 快照);
 }
 
 #[test]

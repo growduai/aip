@@ -8,8 +8,8 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::Connection;
 use vp_domain::ports::{RepositoryError, TaskRepository};
 use vp_domain::task::{
-    MemorySelection, SkillVersionRef, StepStatus, Task, TaskContextSnapshot, TaskExecutionOptions,
-    TaskStatus, TaskStep, ToolVersionRef, 任务命中,
+    EngineCommitRef, MemorySelection, SkillVersionRef, StepStatus, Task, TaskContextSnapshot,
+    TaskExecutionOptions, TaskStatus, TaskStep, ToolVersionRef, 任务命中,
 };
 
 use super::{format_time, from_json, parse_time, storage_err, to_json};
@@ -194,7 +194,7 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         Ok(())
     }
 
-    fn save_context(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError> {
+    fn 写入上下文(&self, snapshot: &TaskContextSnapshot) -> Result<(), RepositoryError> {
         // 缺必填项的上下文无法复现，直接拒绝入库。
         snapshot
             .validate()
@@ -206,8 +206,10 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                     (task_id, persona_release_id, knowledge_snapshot_id, memory_selection,
                      skill_versions, prompt_template_version, provider_id, model_id,
                      model_version, model_parameters, tool_versions, privacy_policy_version,
-                     content_ir_id, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                     content_ir_id, engine_commits, identity_bundle_digest, rewrite_reason,
+                     created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                         ?17)
                  ON CONFLICT(task_id) DO UPDATE SET
                     persona_release_id      = excluded.persona_release_id,
                     knowledge_snapshot_id   = excluded.knowledge_snapshot_id,
@@ -220,7 +222,10 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                     model_parameters        = excluded.model_parameters,
                     tool_versions           = excluded.tool_versions,
                     privacy_policy_version  = excluded.privacy_policy_version,
-                    content_ir_id           = excluded.content_ir_id",
+                    content_ir_id           = excluded.content_ir_id,
+                    engine_commits          = excluded.engine_commits,
+                    identity_bundle_digest  = excluded.identity_bundle_digest,
+                    rewrite_reason          = excluded.rewrite_reason",
                 rusqlite::params![
                     snapshot.task_id,
                     snapshot.persona_release_id,
@@ -235,6 +240,9 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                     to_json(&snapshot.tool_versions)?,
                     snapshot.privacy_policy_version,
                     snapshot.content_ir_id,
+                    to_json(&snapshot.engine_commits)?,
+                    snapshot.identity_bundle_digest,
+                    snapshot.rewrite_reason,
                     format_time(snapshot.created_at),
                 ],
             )
@@ -249,7 +257,8 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                 "SELECT task_id, persona_release_id, knowledge_snapshot_id, memory_selection,
                         skill_versions, prompt_template_version, provider_id, model_id,
                         model_version, model_parameters, tool_versions, privacy_policy_version,
-                        content_ir_id, created_at
+                        content_ir_id, engine_commits, identity_bundle_digest, rewrite_reason,
+                        created_at
                  FROM task_contexts WHERE task_id = ?1",
             )
             .map_err(storage_err)?;
@@ -265,7 +274,10 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         let model_parameters: String = row.get(9).map_err(storage_err)?;
         let tool_versions: String = row.get(10).map_err(storage_err)?;
         let content_ir_id: Option<String> = row.get(12).map_err(storage_err)?;
-        let created_at: String = row.get(13).map_err(storage_err)?;
+        let engine_commits: String = row.get(13).map_err(storage_err)?;
+        let identity_bundle_digest: Option<String> = row.get(14).map_err(storage_err)?;
+        let rewrite_reason: Option<String> = row.get(15).map_err(storage_err)?;
+        let created_at: String = row.get(16).map_err(storage_err)?;
 
         Ok(Some(TaskContextSnapshot {
             task_id: row.get(0).map_err(storage_err)?,
@@ -281,6 +293,9 @@ impl TaskRepository for SqliteTaskRepository<'_> {
             tool_versions: from_json::<Vec<ToolVersionRef>>(&tool_versions)?,
             privacy_policy_version: row.get(11).map_err(storage_err)?,
             content_ir_id,
+            engine_commits: from_json::<Vec<EngineCommitRef>>(&engine_commits)?,
+            identity_bundle_digest,
+            rewrite_reason,
             created_at: parse_time(&created_at)?,
         }))
     }

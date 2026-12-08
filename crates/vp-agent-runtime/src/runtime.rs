@@ -285,35 +285,53 @@ impl<'a> AgentRuntime<'a> {
             self.tasks.save_task(&task)?;
         }
 
-        // 人格上下文：只能经人格运行时拿。
-        let persona_context = match &request.persona_release_id {
-            Some(release_id) => {
-                self.persona
-                    .load_release(release_id, &request.task_type)?
+        // 冻结执行上下文：跑之前定下来，后面不改（`docs/kernel.md` §7.3.1）。
+        //
+        // **恢复出来的任务沿用库里那一份**：人格可能已经发了新版、
+        // 模型可能已经换了——这时把快照覆盖成新的，库里记的就成了
+        // 「最后那次跑的时候环境是什么样」，而不是「这条任务是在什么
+        // 条件下启动的」。所以先问库里有没有，有就按它跑。
+        let (snapshot, persona_context) = match self.tasks.load_context(&request.task_id)? {
+            Some(旧) => {
+                let 人格 = self
+                    .persona
+                    .load_release(&旧.persona_release_id, &request.task_type)?;
+                (旧, 人格)
             }
-            None => self.persona.load_active(&request.person_id, &request.task_type)?,
+            None => {
+                // 人格上下文：只能经人格运行时拿。
+                let 人格 = match &request.persona_release_id {
+                    Some(release_id) => {
+                        self.persona
+                            .load_release(release_id, &request.task_type)?
+                    }
+                    None => self.persona.load_active(&request.person_id, &request.task_type)?,
+                };
+                let snapshot = TaskContextSnapshot {
+                    task_id: request.task_id.clone(),
+                    persona_release_id: 人格.persona_release_id.clone(),
+                    knowledge_snapshot_id: request.knowledge_snapshot_id.clone(),
+                    memory_selection: request.memory_selection.clone(),
+                    skill_versions: request.skill_versions.clone(),
+                    prompt_template_version: request.prompt_template_version.clone(),
+                    provider_id: request.provider_id.clone(),
+                    model_id: request.model_id.clone(),
+                    model_version: request.model_version.clone(),
+                    model_parameters: request.parameters.clone(),
+                    tool_versions: request.tool_versions.clone(),
+                    privacy_policy_version: request.privacy_policy_version.clone(),
+                    content_ir_id: request.content_ir_id.clone(),
+                    engine_commits: Vec::new(),
+                    identity_bundle_digest: None,
+                    rewrite_reason: None,
+                    created_at: Utc::now(),
+                };
+                snapshot.validate()?;
+                self.tasks.save_context(&snapshot)?;
+                (snapshot, 人格)
+            }
         };
         let 提示 = system_prompt(&persona_context);
-
-        // 冻结执行上下文：跑之前定下来，后面不改。
-        let snapshot = TaskContextSnapshot {
-            task_id: request.task_id.clone(),
-            persona_release_id: persona_context.persona_release_id.clone(),
-            knowledge_snapshot_id: request.knowledge_snapshot_id.clone(),
-            memory_selection: request.memory_selection.clone(),
-            skill_versions: request.skill_versions.clone(),
-            prompt_template_version: request.prompt_template_version.clone(),
-            provider_id: request.provider_id.clone(),
-            model_id: request.model_id.clone(),
-            model_version: request.model_version.clone(),
-            model_parameters: request.parameters.clone(),
-            tool_versions: request.tool_versions.clone(),
-            privacy_policy_version: request.privacy_policy_version.clone(),
-            content_ir_id: request.content_ir_id.clone(),
-            created_at: Utc::now(),
-        };
-        snapshot.validate()?;
-        self.tasks.save_context(&snapshot)?;
 
         task.transition_to(TaskStatus::Running)?;
         self.tasks.save_task(&task)?;

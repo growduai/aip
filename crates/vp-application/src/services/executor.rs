@@ -65,6 +65,10 @@ pub enum 执行器错误 {
     /// 配额数不出来。
     #[error("通道 {name} 的配额数不出来，不能放行")]
     QuotaUncountable { name: String },
+
+    /// 批准没能标成已用。
+    #[error("通道 {name} 的批准没能标成已用，不能放行")]
+    ApprovalUnconsumable { name: String },
 }
 
 impl From<通道错误> for 执行器错误 {
@@ -109,8 +113,8 @@ pub trait 确认闸 {
 
 /// 从批准表里找批准的确认闸。
 ///
-/// **批准是一次性的**（`docs/kernel.md` §2.9.1）：执行成功后会把找到的批准
-/// 用掉，用过就不能再批同一件事。
+/// **批准是一次性的**（`docs/kernel.md` §2.9.1）：执行**之前**就把找到的批准
+/// 用掉——失败不等于没发出去，用掉才是安全的；用过就不能再批同一件事。
 pub struct 批准确认闸<'a> {
     批准: &'a dyn ApprovalRepository,
 }
@@ -136,7 +140,7 @@ impl 确认闸 for 批准确认闸<'_> {
 
 /// 记一条批准。
 ///
-/// 返回批准标识——执行成功后要拿它把批准用掉。
+/// 返回批准标识——执行前要拿它把批准用掉。
 pub fn 记批准(
     批准仓储: &dyn ApprovalRepository,
     数字人: &str,
@@ -211,7 +215,7 @@ pub struct 执行器工具<'a> {
     审计: Option<&'a dyn AuditRepository>,
     /// 人工确认闸。没有它，声明了确认的通道跑不了。
     批准: Option<&'a dyn 确认闸>,
-    /// 批准仓储：执行成功后把批准用掉。
+    /// 批准仓储：执行前把批准用掉。
     批准仓储: Option<&'a dyn ApprovalRepository>,
     /// 时限上限：通道声明的时限不能超过它。
     时限上限: Duration,
@@ -271,7 +275,7 @@ impl<'a> 执行器工具<'a> {
         self
     }
 
-    /// 挂上批准仓储（执行成功后把批准用掉）。
+    /// 挂上批准仓储（执行前把批准用掉）。
     pub fn with_approvals(mut self, 批准仓储: &'a dyn ApprovalRepository) -> Self {
         self.批准仓储 = Some(批准仓储);
         self
@@ -361,7 +365,7 @@ impl<'a> 执行器工具<'a> {
     /// 通道声明了有外部副作用，就得有人点头。**确认闸没就绪时一律拒绝**——
     /// 有副作用的动作不能因为「还没做确认界面」就先放过去。
     ///
-    /// 返回用掉的批准标识：执行成功后要把这条批准标成用掉，
+    /// 返回用掉的批准标识：执行**之前**要把这条批准标成用掉，
     /// 下次再要发同一件事，得重新点头。
     fn 过确认闸(
         &self,
@@ -381,17 +385,20 @@ impl<'a> 执行器工具<'a> {
                 name: self.通道.取().名称().to_string(),
             });
         }
-        // 找到哪条批准，用掉的就是哪条。
-        let 标识 = self
-            .批准仓储
-            .and_then(|仓储| {
-                仓储
-                    .find_unconsumed_approval(数字人, self.通道.取().名称(), 主体)
-                    .ok()
-                    .flatten()
-            })
-            .map(|批准| 批准.approval_id);
-        Ok(标识)
+        // **必须能指出是哪一条批准**：调用方要在执行**之前**把它标成用掉。
+        // 没有批准仓储、或者查不到那条批准——说不清这次是不是用掉过的
+        // 批准，就不发（和「标不成已用也不发」是同一条口径）。
+        let Some(仓储) = self.批准仓储 else {
+            return Err(执行器错误::ApprovalUnconsumable {
+                name: self.通道.取().名称().to_string(),
+            });
+        };
+        match 仓储.find_unconsumed_approval(数字人, self.通道.取().名称(), 主体) {
+            Ok(Some(批准)) => Ok(Some(批准.approval_id)),
+            _ => Err(执行器错误::ApprovalUnconsumable {
+                name: self.通道.取().名称().to_string(),
+            }),
+        }
     }
 
     /// 超时这一道闸。
@@ -511,11 +518,20 @@ impl<'a> Tool<'a> for 执行器工具<'a> {
             self.过配额闸(&数字人)?;
             let 批准标识 = self.过确认闸(&数字人, &主体)?;
             self.过时限闸()?;
-            let 输出 = self.通道.取().执行(input).map_err(执行器错误::from)?;
-            // 批准用掉：一次性的。发过这一篇，不等于以后都能发。
+            // **批准在动作发出前就用掉**（`docs/kernel.md` §2.9.1）。
+            //
+            // 一旦开始执行，外面可能已经收到了——失败不等于没发出去。
+            // 成功才用掉的话，超时、进程被杀、回信没收到这些「结果未知」
+            // 都会把批准留着，恢复扫描一重试就悄悄又发一遍。
+            // 用不掉也不发：说不清这次是不是用掉过的批准，就不出去。
             if let (Some(标识), Some(仓储)) = (批准标识, self.批准仓储) {
-                let _ = 仓储.consume_approval(&标识, chrono::Utc::now());
+                if 仓储.consume_approval(&标识, chrono::Utc::now()).is_err() {
+                    return Err(执行器错误::ApprovalUnconsumable {
+                        name: self.通道.取().名称().to_string(),
+                    });
+                }
             }
+            let 输出 = self.通道.取().执行(input).map_err(执行器错误::from)?;
             Ok(输出)
         })();
 
