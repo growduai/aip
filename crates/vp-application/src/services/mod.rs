@@ -7,6 +7,7 @@ pub mod content_contract;
 pub mod creation;
 pub mod docs_tree;
 pub mod engine;
+pub mod engine_capabilities;
 pub mod env;
 pub mod episode_shape;
 pub mod exit_code;

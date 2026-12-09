@@ -418,6 +418,33 @@ impl<'a> 引擎服务<'a> {
             项.push(版本项(仓名, Path::new(&路径)));
         }
 
+        // aiv 的能力目录与适配命令：问 aiv 自己声明了哪些平台、
+        // 这些平台的适配命令能不能起来。
+        //
+        // **这一节按「解释器可用 + aiv 仓已配」才跑**（`docs/kernel.md`
+        // §2.12.2）：解释器都起不来、仓都没配的时候，跑探针只是白跑，
+        // 还会把「没配」报成「跑不出来」——两件事在界面上得分开说。
+        // 解释器可用但依赖缺失时仍然要跑：`capabilities` 只读 TOML，
+        // 不该依赖 numpy；真缺了也是「不通过」的真实结论。
+        if 解释器可用 {
+            let aiv路径 = 状态.aiv.生效.clone();
+            if aiv路径.trim().is_empty() {
+                项.push(体检项::提醒(
+                    "aiv 能力目录",
+                    "aiv 仓没配路径，能力目录没查",
+                ));
+            } else {
+                let aiv仓 = PathBuf::from(&aiv路径);
+                for 这一项 in super::engine_capabilities::体检项(
+                    &解释器,
+                    &aiv仓,
+                    super::engine_capabilities::探测时限,
+                ) {
+                    项.push(这一项);
+                }
+            }
+        }
+
         体检报告 { 项 }
     }
 }

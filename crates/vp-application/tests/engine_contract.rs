@@ -37,6 +37,7 @@ use vp_application::services::creation::identity_export::{
 };
 use vp_application::services::docs_tree::{形状文件, 读形状};
 use vp_application::services::engine::{核对过的仓, 读提交号};
+use vp_application::services::engine_capabilities::{探适配器, 读能力目录};
 use vp_application::services::episode_shape::{必需键 as 期目录必需键, 核档位, 读期目录形状};
 use vp_application::services::model_schema::读模型形状;
 use vp_application::services::skeleton_shape::{核骨架形状, 读骨架形状};
@@ -2362,4 +2363,184 @@ print(model.SCHEMA_VERSION)
         .trim()
         .parse::<i64>()
         .map_err(|错| format!("aim 的形状版本不是一个整数：{错}"))
+}
+
+/// aiv 的能力目录：**平台名单、档位、适配命令都是 aiv 自己说的**。
+///
+/// **为什么核这个**：平台本仓不解析 aiv 的 `capability.toml`（跨仓零 import，
+/// 接缝是 `bin/aiv top capabilities --json`）。aiv 把命名的字段改了、
+/// 或者哪个平台的声明没了，本仓的体检就**看不见那个平台**——
+/// 用户以为三个平台都能发，其实只有一个在名单上，而且没人会去怀疑。
+#[test]
+fn aiv的能力目录说得出平台与适配命令() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 平台们 = match 读能力目录(&引擎.python, &引擎.aiv, 时限) {
+        vp_application::services::engine_capabilities::目录结论::读到了(平台们) => 平台们,
+        vp_application::services::engine_capabilities::目录结论::不通过(依据) => {
+            panic!("aiv 的能力目录读不出来：{依据}")
+        }
+        vp_application::services::engine_capabilities::目录结论::未知(依据) => {
+            panic!("aiv 的能力目录说不准（超时/被信号打断）：{依据}")
+        }
+    };
+    assert!(!平台们.is_empty(), "aiv 一个发布平台都没声明——它自己的命令走空了");
+
+    // 一、名单 == `platform/` 下带声明的目录（**两边是同一批平台**）。
+    //     aiv 加了平台、声明文件却不在，或者声明在、目录名不对，
+    //     这条都会红——体检按目录名找包，名字对不上就探不到。
+    let 声明目录 = 引擎.aiv.join("platform");
+    let mut 按目录读到的: Vec<String> = std::fs::read_dir(&声明目录)
+        .expect("读 aiv 的 platform 目录")
+        .filter_map(|项| 项.ok())
+        .filter(|项| 项.path().is_dir())
+        .filter(|项| 项.path().join("capability.toml").is_file())
+        .filter_map(|项| 项.file_name().to_str().map(str::to_string))
+        .collect();
+    按目录读到的.sort();
+    let mut 按目录说到的: Vec<String> = 平台们.iter().map(|平台| 平台.标识.clone()).collect();
+    按目录说到的.sort();
+    assert_eq!(
+        按目录说到的, 按目录读到的,
+        "aiv 能力目录里的平台与 platform/<id>/capability.toml 对不上"
+    );
+
+    for 平台 in &平台们 {
+        // 二、每个平台都说得出名字、档位与适配命令。
+        assert!(!平台.名称.trim().is_empty(), "{} 没给显示名", 平台.标识);
+        assert!(!平台.档位.is_empty(), "{} 一个档位都没声明", 平台.标识);
+        assert!(
+            !平台.适配命令.is_empty(),
+            "{} 没写适配命令——体检与创作流都派不动它",
+            平台.标识
+        );
+
+        // 三、适配命令跑的是**它自己的包**（`python3 -m <id>.cli`）。
+        //     指到别的平台的包上，探针绿了也是假的。
+        let 命令 = 平台.适配命令.join(" ");
+        assert!(
+            命令.contains(&format!("-m {}.cli", 平台.标识)),
+            "{} 的适配命令没指向它自己的包：{命令}",
+            平台.标识
+        );
+
+        // 四、声明文件的路径真的在盘上，而且落在 aiv 仓里。
+        let 声明 = std::path::PathBuf::from(&平台.声明文件);
+        assert!(声明.is_file(), "{} 的声明文件不在：{}", 平台.标识, 声明.display());
+        assert!(
+            声明.starts_with(&引擎.aiv),
+            "{} 的声明文件不在 aiv 仓里：{}",
+            平台.标识,
+            声明.display()
+        );
+
+        // 五、**解释器占位换成解析出来的那一个**（§2.12.1 只有一份）：
+        //     声明写 `python3`，跑的时候要换成本仓解析出来的解释器。
+        let 换过 = vp_application::services::engine_capabilities::适配命令(
+            &平台.适配命令,
+            &引擎.python,
+        );
+        assert_eq!(
+            换过.first().map(String::as_str),
+            Some(引擎.python.as_str()),
+            "{} 的适配命令没有换成本仓解析出来的解释器：{换过:?}",
+            平台.标识
+        );
+    }
+}
+
+/// 适配命令的探针：**能起来就说能起来，起不来要带依据**——不许「未知当通过」。
+///
+/// **为什么核这个**：体检的结论要给人看，结论背后要有真东西。
+/// 探针超时、依赖缺了，都得说清是哪种——三档里「未知」与「不通过」是两件事：
+/// 前者等一会儿可能就好，后者得装东西。把说不准的报成通过，
+/// 用户拿着「三个平台都能发」去点发布，第一步就卡住。
+#[test]
+fn aiv的适配命令探针要有依据() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 平台们 = match 读能力目录(&引擎.python, &引擎.aiv, 时限) {
+        vp_application::services::engine_capabilities::目录结论::读到了(平台们) => 平台们,
+        vp_application::services::engine_capabilities::目录结论::不通过(依据) => {
+            panic!("aiv 的能力目录读不出来：{依据}")
+        }
+        vp_application::services::engine_capabilities::目录结论::未知(依据) => {
+            panic!("aiv 的能力目录说不准：{依据}")
+        }
+    };
+    assert!(!平台们.is_empty(), "没有平台可探——上面的用例该先红");
+
+    for 平台 in &平台们 {
+        let 结论 = 探适配器(&引擎.python, &引擎.aiv, 平台, 时限);
+        // 一、**三档都必须带依据**：空的说法等于没说，人只能猜。
+        let 依据 = match &结论 {
+            vp_application::services::engine_capabilities::探测结论::通过(依据) => 依据,
+            vp_application::services::engine_capabilities::探测结论::不通过(依据) => 依据,
+            vp_application::services::engine_capabilities::探测结论::未知(依据) => 依据,
+        };
+        assert!(!依据.trim().is_empty(), "{} 的探针没给依据", 平台.标识);
+        // 二、依据要点名是哪个平台——矩阵式的报告里分得清是谁。
+        assert!(
+            依据.contains(&平台.标识),
+            "{} 的探针依据没说清是谁：{依据}",
+            平台.标识
+        );
+
+        match 结论 {
+            // 三、通过的要说出跑的是哪条命令（`--help` 是个只读探针）。
+            vp_application::services::engine_capabilities::探测结论::通过(依据) => {
+                assert!(
+                    依据.contains("--help"),
+                    "{} 的「通过」没说是怎么探的：{依据}",
+                    平台.标识
+                );
+            }
+            // 四、不通过的要带退出码与引擎自己的话——**不许只说「起不来」**。
+            vp_application::services::engine_capabilities::探测结论::不通过(依据) => {
+                assert!(
+                    依据.contains("退出码") || 依据.contains("起不来") || 依据.contains("不在"),
+                    "{} 的「不通过」没说清是哪一种：{依据}",
+                    平台.标识
+                );
+                assert!(
+                    依据.contains(&平台.标识),
+                    "{} 的「不通过」没点名平台：{依据}",
+                    平台.标识
+                );
+            }
+            // 五、未知就是未知：要么超时，要么被信号打断——**都不许退化成通过**。
+            vp_application::services::engine_capabilities::探测结论::未知(依据) => {
+                assert!(
+                    依据.contains("说不准") || 依据.contains("没跑完"),
+                    "{} 的「未知」把话说满了：{依据}",
+                    平台.标识
+                );
+            }
+        }
+    }
+
+    // 六、体检项把「目录一行 + 每个平台一行」真的报出来，
+    //     而且目录那一行是**通过**（能读到就是读到了）。
+    let 项 = vp_application::services::engine_capabilities::体检项(
+        &引擎.python,
+        &引擎.aiv,
+        时限,
+    );
+    assert_eq!(
+        项.len(),
+        1 + 平台们.len(),
+        "体检项要报目录一行 + 每个平台一行：{项:?}"
+    );
+    assert_eq!(项[0].项, "aiv 能力目录");
+    assert_eq!(项[0].结论, "通过", "{}", 项[0].详情);
+    for 平台 in &平台们 {
+        assert!(
+            项.iter().any(|一条| 一条.项 == format!("aiv 适配 · {}", 平台.名称)),
+            "体检项里没有 {} 那一行：{:?}",
+            平台.名称,
+            项.iter().map(|一条| 一条.项.clone()).collect::<Vec<_>>()
+        );
+    }
 }

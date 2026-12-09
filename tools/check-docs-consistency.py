@@ -5177,9 +5177,9 @@ def check_engine_contract(root: Path, files: dict[str, str], rep: Report) -> Non
         "aid 的校验脚本要 yaml、aiv 的 CLI 要 numpy——缺一个就跑不了",
     )
     rep.check(
-        "通过" in 正文 and "不通过" in 正文 and "提醒" in 正文,
-        "规范: §2.12 写明体检结论分三档",
-        "版本对不上是提醒不是不通过，算成不通过会让人以为流水线跑不了",
+        "通过" in 正文 and "不通过" in 正文 and "提醒" in 正文 and "未知" in 正文,
+        "规范: §2.12 写明体检结论分四档（含「未知」）",
+        "版本对不上是提醒不是不通过；探针超时是未知不是通过——说不准的不许当通过",
     )
     rep.check(
         "只钉" in 正文 and "核对过" in 正文,
@@ -8964,8 +8964,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     平台这边什么都不会红，等用户装完应用才发现那条流水线跑不通。
 
     盯五件事：
-    - **规范说了要核**：§2.12.6 写着那十四条用例与「流水线里不许跳过」。
-    - **用例真的在**：测试文件在，十四条用例在，跑的是真引擎的入口
+    - **规范说了要核**：§2.12.6 写着那三十六条用例与「流水线里不许跳过」。
+    - **用例真的在**：测试文件在，三十六条用例在，跑的是真引擎的入口
       （`validate-tree.py` / `build-content-units.py` / `doctor.py` / `pyv.cli`）。
     - **用例走的是平台自己那条路**：图文编译走 `图文编译通道`、
       身份体检走 `身份导出器`、aiv 那两步走 `aiv流水线` / `派生参数` /
@@ -9001,6 +9001,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aiv的每条子命令都认平台给的参数",
         "aiv的派生用契约层那套退出码",
         "aiv的人格体检有它自己那套退出码",
+        "aiv的能力目录说得出平台与适配命令",
+        "aiv的适配命令探针要有依据",
         "平台的母稿树照着aid的形状写",
         "平台写出来的稿子编得出内容单元",
         "撞保留名的稿平台自己就拦住",
@@ -9029,7 +9031,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "三十四条缝各有一条用例——少一条就有一条缝没人核",
+            "三十六条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -9085,6 +9087,10 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "渲染参数",
         "合成参数",
         "aiv环境",
+        # **能力目录与适配探针**：用例问的是 aiv 自己声明了哪些平台、
+        # 声明的命令能不能起来——手搓不如走平台的这两个函数。
+        "读能力目录",
+        "探适配器",
         # **aim 的那一份**：aiv 的 `体检参数` 是人格体检，
         # aim 的是 `doctor.py`——用例里用别名分清。
         "aim体检参数",
