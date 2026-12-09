@@ -313,7 +313,11 @@ export function StudioPage() {
     setNotice('');
     try {
       const 结果 = await recoverTask(taskId);
-      if (结果.needs_human) {
+      if (结果.action === 'external_unknown') {
+        // 对外提交不是「要人拍板」而是「要先核实」：请求可能已经
+        // 发出去了，重发之前先去外面的系统看一眼。
+        setNotice(`这次对外提交结果不确定：${结果.reason ?? '原因未说明'}`);
+      } else if (结果.needs_human) {
         setNotice(`这一步需要人工处理：${结果.reason ?? '原因未说明'}`);
       } else if (结果.action === 'finished') {
         setNotice('这个任务已经结束了，不需要恢复');
@@ -742,7 +746,8 @@ export function StudioPage() {
  *
  * 恢复的依据是 SQLite 里的任务状态，决策按步骤幂等性给
  * （`docs/kernel.md` §2.6.3）：下一步继续、重试这一步，
- * 或者这一步不能自动重跑、要人来处理。
+ * 或者这一步不能自动重跑、要人来处理；对外提交过的要先去
+ * 外面的系统核实，别直接重发（`docs/kernel.md` §2.9.1）。
  */
 function 恢复说明(plan: RecoveryPlan): string {
   const action = plan.action;
@@ -754,6 +759,9 @@ function 恢复说明(plan: RecoveryPlan): string {
   }
   if (action.action === 'needs_human') {
     return `第 ${action.step_seq + 1} 步需要人工处理：${action.reason}`;
+  }
+  if (action.action === 'external_unknown') {
+    return `第 ${action.step_seq + 1} 步的对外提交结果不确定，先去核实：${action.reason}`;
   }
   return '任务已经结束，不需要恢复';
 }

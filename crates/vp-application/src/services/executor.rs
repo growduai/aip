@@ -16,6 +16,7 @@ use vp_domain::governance::{AuditEvent, 通道调用动作};
 use vp_domain::ports::{
     ApprovalRepository, AuditRepository, RepositoryError, SkillRepository, ToolRepository,
 };
+use vp_domain::task::TaskStep;
 use vp_executor_runtime::{执行通道, 通道错误};
 
 /// 执行器错误。
@@ -495,6 +496,27 @@ impl<'a> 执行器工具<'a> {
 impl<'a> Tool<'a> for 执行器工具<'a> {
     fn name(&self) -> &str {
         self.通道.取().名称()
+    }
+
+    /// 对外提交的步骤带「外部提交」的幂等键，别的通道不给。
+    ///
+    /// **这个键的意思是「这次提交尝试过」，不是「重跑安全」**：
+    /// 外面的系统未必去重（微信的草稿就没有去重键），同一篇发两次
+    /// 就是两篇。所以它不能像普通幂等键那样当恢复重试的通行证——
+    /// 恢复决策认出前缀会按「结果未知」处理，不自动重发
+    /// （`docs/kernel.md` §2.9.1）。键里带输入的内容摘要：
+    /// 同一份内容得到同一个键，「同一件事只尝试过这一种」才指得出来。
+    ///
+    /// 没有副作用的通道不给键：给键就是告诉恢复「可以自动重试」，
+    /// 而这些通道本来就该由有键的调用方（创作编排那样）自己决定。
+    fn idempotency_key(&self, input: &str) -> Option<String> {
+        if !self.通道.取().需人工确认() {
+            return None;
+        }
+        Some(TaskStep::外部提交键(
+            self.通道.取().名称(),
+            &vp_common::文本摘要(input),
+        ))
     }
 
     fn invoke(

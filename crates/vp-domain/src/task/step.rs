@@ -6,9 +6,22 @@
 //!
 //! 步骤的幂等键由调用方给出：同一个键意味着「同样的输入，同样的效果」，
 //! 重跑不会造成额外副作用，可以放心重来；没有键的步骤不能自动重跑。
+//!
+//! **对外提交的键是例外**（`docs/kernel.md` §2.9.1）：带 [`外部提交键前缀`]
+//! 的键意思是「这次提交尝试过」，不是「重跑安全」——外面的系统未必去重，
+//! 同一篇发两次就是两篇。所以它永远不能当重跑的通行证，
+//! 恢复遇到它按「结果未知」处理（[`TaskStep::是对外提交`]）。
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+
+/// 对外提交的幂等键前缀。
+///
+/// **前缀就是标记**：恢复时手里只有库里的步骤行，分不清哪个工具有副作用——
+/// 把「这是对外提交」编码进键本身，恢复才能只看行就做出正确的决定。
+/// 生成方（执行器）与消费方（恢复决策）都认这一个前缀，
+/// 键的形状只有这一处定义。
+pub const 外部提交键前缀: &str = "外部提交:";
 
 /// 任务步骤状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -205,6 +218,26 @@ impl TaskStep {
             .unwrap_or(false)
     }
 
+    /// 这一步是不是对外提交。
+    ///
+    /// 看的是幂等键的前缀，不是工具名——恢复时没有工具注册表可查，
+    /// 有副作用的标记只能跟着键走。对外提交的结果停在「执行中」
+    /// 就是「结果未知」：请求可能已经出去了，自动重发不可做。
+    pub fn 是对外提交(&self) -> bool {
+        self.idempotency_key
+            .as_deref()
+            .map(|k| k.starts_with(外部提交键前缀))
+            .unwrap_or(false)
+    }
+
+    /// 造一个对外提交的幂等键。
+    ///
+    /// 生成方只认这一个造法：前缀 + 通道名 + 内容摘要。
+    /// 同一份内容得到同一个键——「同一件事只尝试过这一种」才指得出来。
+    pub fn 外部提交键(通道名: &str, 内容摘要: &str) -> String {
+        format!("{外部提交键前缀}{通道名}:{内容摘要}")
+    }
+
     /// 开始执行这一步。
     ///
     /// 失败的步骤可以重新开始；已完成的步骤不能重来。
@@ -300,6 +333,29 @@ mod tests {
         let mut step = TaskStep::new("t-1", "s-1", 0, "检索").unwrap();
         step.set_idempotency_key("  ");
         assert!(!step.has_idempotency_key());
+    }
+
+    #[test]
+    fn 对外提交认前缀不认别的键() {
+        let mut 提交 = TaskStep::new("t-1", "s-1", 0, "发布").unwrap();
+        提交.set_idempotency_key(TaskStep::外部提交键("wechat.draft", "abc"));
+        assert!(提交.是对外提交(), "带前缀的键是对外提交");
+
+        let mut 检索 = TaskStep::new("t-1", "s-2", 1, "检索").unwrap();
+        检索.set_idempotency_key("knowledge.search:逻辑解码");
+        assert!(!检索.是对外提交(), "普通幂等键不是对外提交");
+
+        let 没键 = TaskStep::new("t-1", "s-3", 2, "成片").unwrap();
+        assert!(!没键.是对外提交(), "没有键更谈不上对外提交");
+    }
+
+    #[test]
+    fn 对外提交的键同一内容同一个() {
+        // 重试时重新算键，两次要一样——不然「同一件事」就指不出来了。
+        let 一 = TaskStep::外部提交键("wechat.draft", "摘要一");
+        let 二 = TaskStep::外部提交键("wechat.draft", "摘要一");
+        assert_eq!(一, 二);
+        assert!(一.starts_with(外部提交键前缀));
     }
 
     #[test]

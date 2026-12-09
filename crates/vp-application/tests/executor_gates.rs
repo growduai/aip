@@ -618,3 +618,50 @@ fn 发布结果成功原样给() {
     let 成功 = "已写进公众号草稿箱：draft-1";
     assert_eq!(发布结果文案(成功), 成功);
 }
+
+#[test]
+fn 对外提交的通道带外部提交键() {
+    let (_目录, 路径) = 库();
+    let 工具仓储 = OwnedToolRepository::open(&路径).expect("开工具仓储");
+    登记工具(&工具仓储, "publish.post", r#"["publish"]"#);
+
+    let mut 通道 = 假通道::新("publish.post");
+    通道.权限 = vec!["publish"];
+    通道.需确认 = true;
+    let 工具 = 执行器工具::new(Box::new(通道));
+
+    let 键 = 工具
+        .idempotency_key(r#"{"subject_id":"art-1","title":"标题"}"#)
+        .expect("有副作用的通道要有键");
+
+    assert!(
+        键.starts_with(vp_domain::task::外部提交键前缀),
+        "对外提交的键要带前缀：{键}"
+    );
+    assert!(键.contains("publish.post"), "键里要认得出通道：{键}");
+
+    // 同一份内容同一个键——「同一件事只尝试过这一种」才指得出来。
+    let 再算 = 工具
+        .idempotency_key(r#"{"subject_id":"art-1","title":"标题"}"#)
+        .expect("有副作用的通道要有键");
+    assert_eq!(键, 再算);
+
+    // 换了内容就是另一次提交，键要跟着换。
+    let 另一篇 = 工具
+        .idempotency_key(r#"{"subject_id":"art-2","title":"另一篇"}"#)
+        .expect("有副作用的通道要有键");
+    assert_ne!(键, 另一篇);
+}
+
+#[test]
+fn 只读通道不带幂等键() {
+    // 浏览网页没有副作用：给键就是告诉恢复「可以自动重试」，
+    // 而要不要重试该由调用方（创作编排那样）自己决定。
+    let 通道 = 假通道::新("web.fetch");
+    let 工具 = 执行器工具::new(Box::new(通道));
+
+    assert!(
+        工具.idempotency_key("看看这个网页").is_none(),
+        "没有副作用的通道不给键"
+    );
+}

@@ -4298,18 +4298,18 @@ def check_events_contract(root: Path, files: dict[str, str], rep: Report) -> Non
             "没人发这个事件，界面订了也是白订",
         )
 
-    # 七、恢复执行器：四选一，且落在状态与步骤上。
+    # 七、恢复执行器：五选一，且落在状态与步骤上。
     恢复文件 = root / "crates" / "vp-task-runtime" / "src" / "recovery.rs"
     恢复内容 = 恢复文件.read_text(encoding="utf-8") if 恢复文件.exists() else ""
     rep.check(
         "pub fn decide_recovery" in 恢复内容,
         "代码: vp-task-runtime 有恢复决策 decide_recovery",
     )
-    for 变体 in ("Finished", "Resume", "Retry", "NeedsHuman"):
+    for 变体 in ("Finished", "Resume", "Retry", "NeedsHuman", "ExternalUnknown"):
         rep.check(
             变体 in 恢复内容,
             f"代码: 恢复决策有 {变体} 分支",
-            "四选一少一个分支，任务就落不进任何一条路",
+            "五选一少一个分支，任务就落不进任何一条路",
         )
     工作流文件 = root / "crates" / "vp-application" / "src" / "workflows" / "recovery.rs"
     工作流内容 = 工作流文件.read_text(encoding="utf-8") if 工作流文件.exists() else ""
@@ -4319,7 +4319,7 @@ def check_events_contract(root: Path, files: dict[str, str], rep: Report) -> Non
         "只扫描不执行，扫出来也没人动",
     )
     恢复规范 = section_body(kernel, "### 2.6.3 任务恢复", "## 2.7 ")
-    for 决策 in ("finished", "resume", "retry", "needs_human"):
+    for 决策 in ("finished", "resume", "retry", "needs_human", "external_unknown"):
         rep.check(
             决策 in 恢复规范,
             f"规范: docs/kernel.md §2.6.3 写了 {决策} 这条恢复决策",
@@ -4550,6 +4550,7 @@ def main() -> int:
         check_artifact_registration_contract(root, files, rep)
         check_context_freeze_contract(root, files, rep)
         check_side_effect_contract(root, files, rep)
+        check_external_submission_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -12059,6 +12060,180 @@ def check_side_effect_contract(root: Path, files: dict, rep: Report) -> None:
             "发布结果未知要说清先看草稿箱",
             "发布结果成功原样给",
         ):
+            rep.check(f"fn {名字}(" in 内容, f"测试: 执行器用例有「{名字}」")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/tests/executor_gates.rs")
+
+
+def check_external_submission_contract(root: Path, files: dict, rep: Report) -> None:
+    """对外提交：幂等键记「尝试过」，恢复遇它不自动重发。
+
+    依据 `docs/kernel.md` §2.6.3 的 `external_unknown` 与 §2.9.1
+    「对外提交的幂等键」那一段。
+
+    **为什么要有这一组**：普通幂等键的意思是「重跑无害」，恢复遇到
+    带键的「执行中」步骤会自动重试。对外提交要是也这么办，进程死在
+    半路的那一笔就会被恢复悄悄再发一遍——失败不等于没发出去，微信的
+    草稿又没有去重键，同一篇就是两篇。规范把「外部提交」这个标记
+    编码进键的前缀里，判据盯的就是三件事：执行器真的会打这个前缀、
+    恢复决策认出前缀就不许自动重试、键的形状只有一处定义。
+    """
+    print("\n[116] 对外提交：幂等键记「尝试过」，恢复遇它不自动重发")
+    kernel = files.get(KERNEL, "")
+
+    # —— 规范：恢复决策表有第五行，且写清「不重发、先核实」——
+    恢复规范 = section_body(kernel, "### 2.6.3 任务恢复", "## 2.7 ")
+    rep.check(
+        bool(恢复规范) and "五选一" in 恢复规范,
+        "规范: docs/kernel.md §2.6.3 说恢复是五选一",
+    )
+    for 短语 in ("external_unknown", "对外提交的幂等键不是重跑的通行证", "这次提交尝试过"):
+        rep.check(短语 in 恢复规范, f"规范: §2.6.3 写了「{短语}」")
+
+    # —— 规范：§2.9.1 写了键的形状与为什么不能当通行证 ——
+    执行器节 = section_body(kernel, "## 2.9 难题九：权限与治理模型", "## 2.10")
+    for 短语 in ("外部提交:{通道名}:{内容摘要}", "外面的系统未必去重", "没有副作用的通道不给这种键"):
+        rep.check(短语 in 执行器节, f"规范: §2.9.1 写了「{短语}」")
+
+    # —— 界面规范：对外提交的恢复决策要说「先去核实」 ——
+    界面 = files.get("docs/ui.md", "")
+    rep.check(
+        "对外提交结果不确定" in 界面 and "先去核实" in 界面,
+        "规范: docs/ui.md 的待恢复任务写了对外提交「结果不确定，先去核实」",
+    )
+
+    # —— 领域：键的前缀与「是不是对外提交」只有一处定义 ——
+    步骤 = root / "crates" / "vp-domain" / "src" / "task" / "step.rs"
+    if 步骤.exists():
+        内容 = 步骤.read_text(encoding="utf-8")
+        rep.check(
+            'pub const 外部提交键前缀: &str = "外部提交:";' in 内容,
+            "代码: 键的前缀在领域层只有一处定义",
+            "前缀散在两处，生成方与消费方各写一份迟早漂移",
+        )
+        造键 = 取函数块(内容, "pub fn 外部提交键(")
+        rep.check(
+            bool(造键) and "外部提交键前缀" in 造键,
+            "代码: 对外提交的键由一个函数造，执行器不自己拼",
+        )
+        判定 = 取函数块(内容, "pub fn 是对外提交(")
+        rep.check(
+            bool(判定) and "starts_with(外部提交键前缀)" in 判定,
+            "代码: 「是不是对外提交」看键的前缀（恢复时没有注册表可查）",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/task/step.rs")
+
+    # —— 恢复决策：对外提交先于普通幂等键判，且不许落进 Retry ——
+    恢复 = root / "crates" / "vp-task-runtime" / "src" / "recovery.rs"
+    if 恢复.exists():
+        内容 = 恢复.read_text(encoding="utf-8")
+        决策 = 取函数块(内容, "pub fn decide_recovery(")
+        rep.check(
+            bool(决策) and "是对外提交()" in 决策,
+            "代码: 恢复决策认键的前缀，不看工具名",
+        )
+        # 只比「执行中」这一个分支里的顺序——Failed 分支也落 Retry，
+        # 那是对的（失败＝没发出去），别把它算进来。
+        执行中 = 决策.find("StepStatus::Running =>") if 决策 else -1
+        分支 = 决策[执行中:] if 执行中 >= 0 else ""
+        对外 = 分支.find("是对外提交()")
+        重试 = 分支.find("RecoveryDecision::Retry {")
+        rep.check(
+            bool(分支) and 0 <= 对外 < 重试,
+            "代码: 执行中分支里对外提交的判断在普通幂等键之前"
+            "（不然带键就先落进 Retry 了）",
+        )
+        rep.check(
+            bool(分支) and "ExternalUnknown" in 分支,
+            "代码: 执行中的对外提交落 ExternalUnknown，不自动重发",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-task-runtime/src/recovery.rs")
+
+    # —— 执行器：有副作用的通道给键，没副作用的不给 ——
+    执行器 = root / "crates" / "vp-application" / "src" / "services" / "executor.rs"
+    if 执行器.exists():
+        内容 = 执行器.read_text(encoding="utf-8")
+        键 = 取函数块(内容, "fn idempotency_key(")
+        rep.check(
+            bool(键) and "需人工确认()" in 键 and "TaskStep::外部提交键(" in 键,
+            "代码: 执行器给有副作用的通道打「外部提交」键，键由领域层造",
+        )
+        rep.check(
+            bool(键) and "return None;" in 键,
+            "代码: 没有副作用的通道不给键",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/executor.rs")
+
+    # —— 工作流与命令：结果未知机器不动任务，前端词汇对上 ——
+    工作流 = root / "crates" / "vp-application" / "src" / "workflows" / "recovery.rs"
+    if 工作流.exists():
+        内容 = 工作流.read_text(encoding="utf-8")
+        rep.check(
+            "RecoveryDecision::ExternalUnknown { reason, .. }" in 内容
+            and "needs_human: true" in 内容,
+            "代码: 恢复工作流对结果未知不动任务（needs_human）",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/workflows/recovery.rs")
+
+    命令 = root / "crates" / "vp-application" / "src" / "commands" / "task.rs"
+    if 命令.exists():
+        内容 = 命令.read_text(encoding="utf-8")
+        rep.check(
+            '"external_unknown"' in 内容,
+            "代码: 恢复命令把结果未知翻成 external_unknown（前端按名字分派）",
+        )
+        rep.check(
+            "RecoveryAction::ExternalUnknown {" in 内容,
+            "代码: 前端动作里也有结果未知这一支",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/task.rs")
+
+    契约 = root / "apps" / "desktop" / "contract" / "task.json"
+    if 契约.exists():
+        rep.check(
+            '"external_unknown"' in 契约.read_text(encoding="utf-8"),
+            "契约: contract/task.json 的 recoveryActions 有 external_unknown",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/contract/task.json")
+
+    前端 = root / "apps" / "desktop" / "src" / "services" / "task.ts"
+    if 前端.exists():
+        内容 = 前端.read_text(encoding="utf-8")
+        rep.check(
+            内容.count("'external_unknown'") >= 2,
+            "前端: RecoveryAction 与 RecoveryResult 都认 external_unknown",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/services/task.ts")
+
+    界面页 = root / "apps" / "desktop" / "src" / "pages" / "studio" / "StudioPage.tsx"
+    if 界面页.exists():
+        rep.check(
+            "对外提交结果不确定" in 界面页.read_text(encoding="utf-8"),
+            "前端: 待恢复任务把结果未知说成「先去核实」",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/studio/StudioPage.tsx")
+
+    # —— 用例钉着两条口径 ——
+    恢复测试 = root / "crates" / "vp-task-runtime" / "tests" / "task_recovery.rs"
+    if 恢复测试.exists():
+        内容 = 恢复测试.read_text(encoding="utf-8")
+        for 名字 in ("执行中的对外提交步骤不自动重发", "对外提交的步骤失败了仍然可以重试"):
+            rep.check(f"fn {名字}(" in 内容, f"测试: 恢复用例有「{名字}」")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-task-runtime/tests/task_recovery.rs")
+
+    闸测试 = root / "crates" / "vp-application" / "tests" / "executor_gates.rs"
+    if 闸测试.exists():
+        内容 = 闸测试.read_text(encoding="utf-8")
+        for 名字 in ("对外提交的通道带外部提交键", "只读通道不带幂等键"):
             rep.check(f"fn {名字}(" in 内容, f"测试: 执行器用例有「{名字}」")
     else:
         rep.check(False, "代码: 存在 crates/vp-application/tests/executor_gates.rs")

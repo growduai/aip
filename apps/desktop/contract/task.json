@@ -26,5 +26,5 @@
     "rejected",
     "archived"
   ],
-  "recoveryActions": ["finished", "resume", "retry", "needs_human"]
+  "recoveryActions": ["finished", "resume", "retry", "needs_human", "external_unknown"]
 }

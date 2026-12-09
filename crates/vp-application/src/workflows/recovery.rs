@@ -133,6 +133,18 @@ impl<'a> 恢复工作流<'a> {
                 next_step: None,
             }),
 
+            // 对外提交的结果未知与「要人工处理」同路：机器都不动任务。
+            // 区别只在原因——这里不是「不能重跑」，而是「可能已经发出去了」，
+            // 人得先去外面的系统核实，确认没发出去才谈重发。
+            RecoveryDecision::ExternalUnknown { reason, .. } => Ok(恢复决定 {
+                task_id: task_id.to_string(),
+                decision: decision.clone(),
+                status: task.status,
+                needs_human: true,
+                reason: Some(reason.clone()),
+                next_step: None,
+            }),
+
             RecoveryDecision::Resume { next_step, .. } => {
                 task.set_current_step(*next_step)?;
                 self.排队(&mut task)?;

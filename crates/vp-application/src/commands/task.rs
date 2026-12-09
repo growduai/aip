@@ -70,6 +70,13 @@ pub enum RecoveryAction {
         step_seq: i64,
         reason: String,
     },
+    /// 对外提交过、结果没记下来：先去外面的系统核实，别直接重发。
+    ExternalUnknown {
+        task_id: String,
+        step_id: String,
+        step_seq: i64,
+        reason: String,
+    },
 }
 
 /// 一个任务的恢复决策。
@@ -270,6 +277,17 @@ fn 转成恢复计划(计划: 服务恢复计划) -> RecoveryPlan {
                 step_seq,
                 reason,
             },
+            RecoveryDecision::ExternalUnknown {
+                task_id,
+                step_id,
+                step_seq,
+                reason,
+            } => RecoveryAction::ExternalUnknown {
+                task_id,
+                step_id,
+                step_seq,
+                reason,
+            },
         },
     }
 }
@@ -295,7 +313,7 @@ fn to_string<E: std::fmt::Display>(错误: E) -> String {
 pub struct 恢复结果 {
     /// 任务标识。
     pub task_id: String,
-    /// 恢复动作：resume / retry / needs_human / finished。
+    /// 恢复动作：resume / retry / needs_human / external_unknown / finished。
     pub action: String,
     /// 任务现在的状态。
     pub status: String,
@@ -437,5 +455,6 @@ fn 动作名(决定: &RecoveryDecision) -> &'static str {
         RecoveryDecision::Resume { .. } => "resume",
         RecoveryDecision::Retry { .. } => "retry",
         RecoveryDecision::NeedsHuman { .. } => "needs_human",
+        RecoveryDecision::ExternalUnknown { .. } => "external_unknown",
     }
 }

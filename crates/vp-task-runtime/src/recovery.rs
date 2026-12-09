@@ -4,6 +4,12 @@
 //! 已完成、失败等待重试的任务；恢复时必须根据任务步骤的**幂等性**决定
 //! 是继续、重试还是要求人工处理，不能盲目重复执行所有步骤。
 //!
+//! **对外提交是第五种情况**（`docs/kernel.md` §2.9.1）：带「外部提交」
+//! 幂等键的步骤停在「执行中」，说明请求可能已经发出去了——结果未知。
+//! 幂等键在这里不是重跑的通行证：外面的系统未必去重，自动重发可能
+//! 同一篇发两遍。所以它不落进 `Retry`，单独落 `ExternalUnknown`，
+//! 机器不动，先让人去外面的系统核实。
+//!
 //! **事件只负责通知，SQLite 中的任务状态才是恢复依据。**
 //! 这里的输入只有任务主记录与它的步骤列表，不依赖任何通知通道。
 
@@ -36,6 +42,18 @@ pub enum RecoveryDecision {
         step_seq: i64,
         reason: String,
     },
+
+    /// 对外提交过，结果没记下来：机器不重发，先让人核实。
+    ///
+    /// 停在「执行中」的对外提交步骤——请求可能已经到外面的系统了。
+    /// 这不是「失败」（失败意味着没发出去），也不是「可以重跑」
+    /// （幂等键管不住外面的世界）。人得先去核实，确认没发出去才重发。
+    ExternalUnknown {
+        task_id: String,
+        step_id: String,
+        step_seq: i64,
+        reason: String,
+    },
 }
 
 /// 判断一个任务该怎么恢复。
@@ -46,7 +64,8 @@ pub enum RecoveryDecision {
 /// - 已跳过 → 下一步继续。
 /// - 待执行 → 从这一步继续。
 /// - 失败 → 重试这一步：失败意味着这一步没做完。
-/// - 执行中 → 有幂等键才重试；没有幂等键就要求人工处理，
+/// - 执行中 → 带对外提交键的结果未知，机器不重发；有普通幂等键才重试；
+///   没有幂等键就要求人工处理，
 ///   因为重跑一个没有幂等保证的半途步骤可能造成重复副作用。
 pub fn decide_recovery(task: &Task, steps: &[TaskStep]) -> RecoveryDecision {
     if !task.status.is_recoverable() {
@@ -81,7 +100,20 @@ pub fn decide_recovery(task: &Task, steps: &[TaskStep]) -> RecoveryDecision {
             step_seq: step.seq,
         },
         StepStatus::Running => {
-            if step.has_idempotency_key() {
+            // **对外提交先于普通幂等键判**：带「外部提交」键的步骤
+            // 停在执行中就是结果未知，哪怕它有键也不许自动重试——
+            // 那个键记的是「尝试过」，不是「重跑安全」。
+            if step.是对外提交() {
+                RecoveryDecision::ExternalUnknown {
+                    task_id: task.task_id.clone(),
+                    step_id: step.step_id.clone(),
+                    step_seq: step.seq,
+                    reason: "这一步是对外提交，上次退出时没记下结果——请求可能已经发出去了。\
+                             先去外面的系统核实（微信就去草稿箱看看），\
+                             确认没发出去才重发；重发要重新确认。"
+                        .into(),
+                }
+            } else if step.has_idempotency_key() {
                 RecoveryDecision::Retry {
                     task_id: task.task_id.clone(),
                     step_id: step.step_id.clone(),

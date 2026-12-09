@@ -36,6 +36,14 @@ export type RecoveryAction =
       step_id: string;
       step_seq: number;
       reason: string;
+    }
+  | {
+      /** 对外提交过、结果没记下来：先去外面的系统核实，别直接重发。 */
+      action: 'external_unknown';
+      task_id: string;
+      step_id: string;
+      step_seq: number;
+      reason: string;
     };
 
 /** 一个任务的恢复决策。 */
@@ -105,8 +113,8 @@ export async function fetchRecoveryPlans(): Promise<RecoveryPlan[]> {
 /** 一次恢复的结果。 */
 export interface RecoveryResult {
   task_id: string;
-  /** 恢复动作：resume / retry / needs_human / finished。 */
-  action: 'finished' | 'resume' | 'retry' | 'needs_human';
+  /** 恢复动作：resume / retry / needs_human / external_unknown / finished。 */
+  action: 'finished' | 'resume' | 'retry' | 'needs_human' | 'external_unknown';
   /** 任务现在的状态。 */
   status: string;
   /** 要不要人工处理。要的话机器就不动这个任务。 */

@@ -150,6 +150,46 @@ fn 执行中且有幂等键的步骤要重试() {
 }
 
 #[test]
+fn 执行中的对外提交步骤不自动重发() {
+    let mut task = 运行中的任务();
+    task.set_current_step(0).unwrap();
+
+    // 对外提交的键停在「执行中」＝请求可能已经出去了。
+    // 它有键，但那个键记的是「尝试过」——重试就是再发一遍。
+    let 键 = TaskStep::外部提交键("wechat.draft", "abc");
+    let decision = decide_recovery(&task, &[步骤(0, StepStatus::Running, Some(&键))]);
+    match decision {
+        RecoveryDecision::ExternalUnknown { reason, .. } => {
+            assert!(!reason.is_empty(), "要说清先去核实、别直接重发");
+            assert!(
+                reason.contains("核实") && reason.contains("重新确认"),
+                "原因要指到「先核实再重发」上，实际是：{reason}"
+            );
+        }
+        other => panic!("对外提交的结果未知不该自动重试，实际是 {other:?}"),
+    }
+}
+
+#[test]
+fn 对外提交的步骤失败了仍然可以重试() {
+    let mut task = 运行中的任务();
+    task.set_current_step(0).unwrap();
+
+    // 通道的契约是「失败＝没发出去」（取令牌、本地核验这类
+    // 碰网络之前的错），所以失败不是结果未知，照常可重试。
+    let 键 = TaskStep::外部提交键("wechat.draft", "abc");
+    let decision = decide_recovery(&task, &[步骤(0, StepStatus::Failed, Some(&键))]);
+    assert_eq!(
+        decision,
+        RecoveryDecision::Retry {
+            task_id: "t-001".into(),
+            step_id: "step-0".into(),
+            step_seq: 0,
+        }
+    );
+}
+
+#[test]
 fn 执行中且没有幂等键的步骤要人工处理() {
     let mut task = 运行中的任务();
     task.set_current_step(0).unwrap();
