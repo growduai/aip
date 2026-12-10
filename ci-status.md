@@ -1,15 +1,15 @@
 # CI 流水线结果
 
-- 提交：`d556444e939fcab0967d235aff1f63682aaee68a`
+- 提交：`d968ebeb51bc3ebfd9c5cd1c30b5055676d06436`
 - 分支：`main`
-- 运行：48487525786（第 1 次尝试）
-- 时间：2026-12-10T06:37:04Z
+- 运行：48492442349（第 1 次尝试）
+- 时间：2026-12-10T07:14:13Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
 | Rust 测试 | success | cargo test = success |
 | 前端类型检查与测试 | success | typecheck = success / vitest = success / build = success |
-| 文档一致性守卫 | success | guard = success / guard tests = success |
+| 文档一致性守卫 | failure | guard = failure / guard tests = skipped |
 | 静态检查 | success | clippy = success / rustfmt = failure（差异 1250 处，只报告不拦截） |
 | 依赖审计 | success | cargo audit = success / npm audit = success |
 | 桌面安装包打包（Linux） | success | tauri build = success |
@@ -104,21 +104,19 @@
 [1m[92m    Checking[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
 [1m[92m    Checking[0m vp-provider v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-provider)
 [1m[92m    Checking[0m vp-persona-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-persona-runtime)
-[1m[92m    Checking[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
 [1m[92m    Checking[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
+[1m[92m    Checking[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
 [1m[92m    Checking[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
 [1m[92m    Checking[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
 [1m[92m    Checking[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
 [1m[92m    Checking[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
 [1m[92m    Checking[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
 [1m[92m    Checking[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
-[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 25.90s
+[1m[92m    Finished[0m `dev` profile [unoptimized] target(s) in 24.49s
 ```
 
 ## docs-guard.log
 ```
-  PASS  规范: §6.1 D 组写了 parent_artifact_id
-  PASS  规范: §6.1 D 组写了 engine_id
   PASS  规范: §6.1 D 组写了 engine_version
   PASS  迁移: 011 加了 source_step_id 列
   PASS  迁移: 011 加了 parent_artifact_id 列
@@ -236,147 +234,35 @@
   PASS  测试: 执行器用例有「对外提交的通道带外部提交键」
   PASS  测试: 执行器用例有「只读通道不带幂等键」
 
-OK: 1969 项检查全部通过
+FAILED: 2/1969 项未通过
+  - 手册: 写明两个平台的安装包从哪儿下载
+  - 文档: docs/contributing.md 的跨文档章节引用不超过 7 处
 ```
 
 ## engine-deps.log
 ```
 Requirement already satisfied: pip in /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages (26.3)
+Collecting pip
+  Downloading pip-26.3.1-py3-none-any.whl.metadata (4.6 kB)
+Downloading pip-26.3.1-py3-none-any.whl (2.0 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.0/2.0 MB 48.5 MB/s  0:00:00
+Installing collected packages: pip
+  Attempting uninstall: pip
+    Found existing installation: pip 26.3
+    Uninstalling pip-26.3:
+      Successfully uninstalled pip-26.3
+Successfully installed pip-26.3.1
 Collecting pyyaml>=6.0
   Downloading pyyaml-6.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.3 kB)
 Collecting numpy>=1.26
   Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (6.6 kB)
 Downloading pyyaml-6.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (828 kB)
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 828.0/828.0 kB 24.5 MB/s  0:00:00
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 828.0/828.0 kB 30.3 MB/s  0:00:00
 Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (16.9 MB)
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 16.9/16.9 MB 207.1 MB/s  0:00:00
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 16.9/16.9 MB 86.5 MB/s  0:00:00
 Installing collected packages: pyyaml, numpy
 
 Successfully installed numpy-2.4.6 pyyaml-6.0.4
-```
-
-## guard-tests.log
-```
-test_占位模型不当核验依据会红 (test_check_docs_consistency.语义核验路径.test_占位模型不当核验依据会红) ... ok
-test_去掉L0L1那道闸会红 (test_check_docs_consistency.语义核验路径.test_去掉L0L1那道闸会红) ... ok
-test_命令DTO少字段会红 (test_check_docs_consistency.语义核验路径.test_命令DTO少字段会红) ... ok
-test_壳不挂判别器会红 (test_check_docs_consistency.语义核验路径.test_壳不挂判别器会红) ... ok
-test_壳不挂配置仓储会红 (test_check_docs_consistency.语义核验路径.test_壳不挂配置仓储会红) ... ok
-test_少读一个隐私开关会红 (test_check_docs_consistency.语义核验路径.test_少读一个隐私开关会红) ... ok
-test_界面不把选择传给后端会红 (test_check_docs_consistency.语义核验路径.test_界面不把选择传给后端会红) ... ok
-test_界面没有勾选项会红 (test_check_docs_consistency.语义核验路径.test_界面没有勾选项会红) ... ok
-test_真仓库跑这一组必须绿 (test_check_docs_consistency.语义核验路径.test_真仓库跑这一组必须绿) ... ok
-test_规范不再说L2怎么跑会红 (test_check_docs_consistency.语义核验路径.test_规范不再说L2怎么跑会红) ... ok
-test_规范不再说模型没跑成不算通过会红 (test_check_docs_consistency.语义核验路径.test_规范不再说模型没跑成不算通过会红) ... ok
-test_规范不再说跳过与未启用是两回事会红 (test_check_docs_consistency.语义核验路径.test_规范不再说跳过与未启用是两回事会红) ... ok
-test_运行时不调判别器会红 (test_check_docs_consistency.语义核验路径.test_运行时不调判别器会红) ... ok
-test_运行时只在注释里写调判别器会红 (test_check_docs_consistency.语义核验路径.test_运行时只在注释里写调判别器会红)
-注释里写一句「以前在这儿调过」骗不过判据。 ... ok
-test_领域没有判别器端口会红 (test_check_docs_consistency.语义核验路径.test_领域没有判别器端口会红) ... ok
-test_aid的参数函数里没有真入口会红 (test_check_docs_consistency.跨仓契约.test_aid的参数函数里没有真入口会红) ... ok
-test_代码里少那条人格体检用例会红 (test_check_docs_consistency.跨仓契约.test_代码里少那条人格体检用例会红) ... ok
-test_代码里少那条参数探针会红 (test_check_docs_consistency.跨仓契约.test_代码里少那条参数探针会红) ... ok
-test_代码里少那条退出码用例会红 (test_check_docs_consistency.跨仓契约.test_代码里少那条退出码用例会红) ... ok
-test_体检不用平台那几处算入口会红 (test_check_docs_consistency.跨仓契约.test_体检不用平台那几处算入口会红) ... ok
-test_体检里再写一遍入口路径会红 (test_check_docs_consistency.跨仓契约.test_体检里再写一遍入口路径会红)
-体检里再写一遍：引擎挪了入口，体检就与真正调它的那条路对不上。 ... ok
-test_参数函数里不是真入口会红 (test_check_docs_consistency.跨仓契约.test_参数函数里不是真入口会红) ... ok
-test_口径一致时必须绿 (test_check_docs_consistency.跨仓契约.test_口径一致时必须绿) ... ok
-test_图文编译通道手搓argv会红 (test_check_docs_consistency.跨仓契约.test_图文编译通道手搓argv会红)
-定义了参数函数却不用——等于没有，用例核不到通道。 ... ok
-test_少钉一个仓会红 (test_check_docs_consistency.跨仓契约.test_少钉一个仓会红) ... ok
-test_平台少一个aim参数函数会红 (test_check_docs_consistency.跨仓契约.test_平台少一个aim参数函数会红)
-aim 的 CLI 形状也得有唯一出处。 ... ok
-test_平台少一个入口函数会红 (test_check_docs_consistency.跨仓契约.test_平台少一个入口函数会红) ... ok
-test_平台那几处少一个aid参数函数会红 (test_check_docs_consistency.跨仓契约.test_平台那几处少一个aid参数函数会红) ... ok
-test_平台那几处少一个参数函数会红 (test_check_docs_consistency.跨仓契约.test_平台那几处少一个参数函数会红)
-CLI 形状要有唯一出处——散着拼迟早拼出两套。 ... ok
-test_流水线拉的号与代码不一致会红 (test_check_docs_consistency.跨仓契约.test_流水线拉的号与代码不一致会红) ... ok
-test_流水线里允许跳过会红 (test_check_docs_consistency.跨仓契约.test_流水线里允许跳过会红) ... ok
-test_流水线里少设一个变量会红 (test_check_docs_consistency.跨仓契约.test_流水线里少设一个变量会红) ... ok
-test_流水线里没有这个任务会红 (test_check_docs_consistency.跨仓契约.test_流水线里没有这个任务会红) ... ok
-test_用例不调真引擎会红 (test_check_docs_consistency.跨仓契约.test_用例不调真引擎会红)
-拿替身冒充真引擎——缝断了也不会红。 ... ok
-test_用例不问真引擎的help会红 (test_check_docs_consistency.跨仓契约.test_用例不问真引擎的help会红)
-不问真引擎，参数名对不对就没人核。 ... ok
-test_用例手搓aid的编译参数会红 (test_check_docs_consistency.跨仓契约.test_用例手搓aid的编译参数会红)
-手搓 argv 的话，通道把参数拼错了这个用例照样绿。 ... ok
-test_用例手搓aiv的参数会红 (test_check_docs_consistency.跨仓契约.test_用例手搓aiv的参数会红)
-手搓 argv 的话，通道把 CLI 形状拼错了用例照样绿。 ... ok
-test_用例手搓对齐参数会红 (test_check_docs_consistency.跨仓契约.test_用例手搓对齐参数会红)
-对齐/渲染/合成那几步平台自己拼参数，用例就核不到了。 ... ok
-test_用例手搓闸门参数会红 (test_check_docs_consistency.跨仓契约.test_用例手搓闸门参数会红) ... ok
-test_用例文件里少一条用例会红 (test_check_docs_consistency.跨仓契约.test_用例文件里少一条用例会红) ... ok
-test_用例自己找流水线会红 (test_check_docs_consistency.跨仓契约.test_用例自己找流水线会红) ... ok
-test_用例自己拼环境变量会红 (test_check_docs_consistency.跨仓契约.test_用例自己拼环境变量会红)
-环境变量少一条，aiv 悄悄读错——缝断在通道里测不出来。 ... ok
-test_规范里不说aid的形状会红 (test_check_docs_consistency.跨仓契约.test_规范里不说aid的形状会红) ... ok
-test_规范里不说入口路径只有一处会红 (test_check_docs_consistency.跨仓契约.test_规范里不说入口路径只有一处会红) ... ok
-test_规范里不说形状只有一处会红 (test_check_docs_consistency.跨仓契约.test_规范里不说形状只有一处会红) ... ok
-test_规范里少写一条用例会红 (test_check_docs_consistency.跨仓契约.test_规范里少写一条用例会红) ... ok
-test_规范里少写那条人格体检用例会红 (test_check_docs_consistency.跨仓契约.test_规范里少写那条人格体检用例会红) ... ok
-test_规范里少写那条参数探针会红 (test_check_docs_consistency.跨仓契约.test_规范里少写那条参数探针会红) ... ok
-test_规范里少写那条退出码用例会红 (test_check_docs_consistency.跨仓契约.test_规范里少写那条退出码用例会红) ... ok
-test_规范里没写不许跳过会红 (test_check_docs_consistency.跨仓契约.test_规范里没写不许跳过会红) ... ok
-test_规范里没有跨仓契约这一节会红 (test_check_docs_consistency.跨仓契约.test_规范里没有跨仓契约这一节会红) ... ok
-test_规范里的号与代码不一致会红 (test_check_docs_consistency.跨仓契约.test_规范里的号与代码不一致会红) ... ok
-test_说明文档不写这个任务会红 (test_check_docs_consistency.跨仓契约.test_说明文档不写这个任务会红) ... ok
-test_通道手搓argv会红 (test_check_docs_consistency.跨仓契约.test_通道手搓argv会红)
-定义了参数函数却不用——等于没有，用例核不到通道。 ... ok
-test_代码里先读形状再查硬缺项会红 (test_check_docs_consistency.身份契约导出接线.test_代码里先读形状再查硬缺项会红)
-把硬缺项那一块挪到读形状之后——顺序反了，没配 aim 仓的用户 ... ok
-test_口径一致时必须绿 (test_check_docs_consistency.身份契约导出接线.test_口径一致时必须绿) ... ok
-test_规范里不说硬缺项先查会红 (test_check_docs_consistency.身份契约导出接线.test_规范里不说硬缺项先查会红)
-口径只活在代码里的话，过两天就有人把顺序改回去。 ... ok
-test_口径一致时必须绿 (test_check_docs_consistency.退出码口径.test_口径一致时必须绿) ... ok
-test_口径文件缺一个函数会红 (test_check_docs_consistency.退出码口径.test_口径文件缺一个函数会红) ... ok
-test_失败说明不传口径会红 (test_check_docs_consistency.退出码口径.test_失败说明不传口径会红)
-口径没传进来，那一步的报错就只剩一个数字。 ... ok
-test_失败说明只报数字会红 (test_check_docs_consistency.退出码口径.test_失败说明只报数字会红) ... ok
-test_模块没注册会红 (test_check_docs_consistency.退出码口径.test_模块没注册会红) ... ok
-test_规范里不说退出码口径会红 (test_check_docs_consistency.退出码口径.test_规范里不说退出码口径会红) ... ok
-test_规范里少写一份口径会红 (test_check_docs_consistency.退出码口径.test_规范里少写一份口径会红) ... ok
-test_通道用错口径会红 (test_check_docs_consistency.退出码口径.test_通道用错口径会红)
-用错一份比不用更糟：把「内容不合格」说成「命令写错了」。 ... ok
-test_产品约束里又抄了一份阶段表会红 (test_check_docs_consistency.阶段路线只有一处.test_产品约束里又抄了一份阶段表会红)
-第二份阶段表漂移了，读的人得自己挑一份信——多数人不会挑。 ... ok
-test_口径一致时必须绿 (test_check_docs_consistency.阶段路线只有一处.test_口径一致时必须绿) ... ok
-test_旧节名复活会红 (test_check_docs_consistency.阶段路线只有一处.test_旧节名复活会红)
-旧稿被抄回来时通常连标题一起抄——标题复活就是第二份的信号。 ... ok
-test_界面规范里又抄了一份阶段表会红 (test_check_docs_consistency.阶段路线只有一处.test_界面规范里又抄了一份阶段表会红)
-界面稿里也有一份阶段表——页面优先级和系统级阶段混在一起会打架。 ... ok
-test_规范里没有实施路线会红 (test_check_docs_consistency.阶段路线只有一处.test_规范里没有实施路线会红)
-阶段表连一份都没有，实施顺序就没人说得清。 ... ok
-test_阶段表缺一段会红 (test_check_docs_consistency.阶段路线只有一处.test_阶段表缺一段会红)
-少一段，阶段表就说不全实施顺序。 ... ok
-test_别处又写死一个角色名会红 (test_check_docs_consistency.骨架形状.test_别处又写死一个角色名会红)
-平台自己抄一份角色名 = 又造一个漂移源。 ... ok
-test_口径一致时必须绿 (test_check_docs_consistency.骨架形状.test_口径一致时必须绿) ... ok
-test_提示词不从单一出处生成会红 (test_check_docs_consistency.骨架形状.test_提示词不从单一出处生成会红)
-清单自己抄一份就有两份——改一处忘一处。 ... ok
-test_模块没注册会红 (test_check_docs_consistency.骨架形状.test_模块没注册会红)
-模块没注册就是死代码——读骨架形状的那个函数没人调得到。 ... ok
-test_用例不在会红 (test_check_docs_consistency.骨架形状.test_用例不在会红)
-规范里写的用例在代码里没有——文档说了不算。 ... ok
-test_用例不跟aiv对拍会红 (test_check_docs_consistency.骨架形状.test_用例不跟aiv对拍会红)
-用例里没有这一句，说明它跑的不是真 aiv。 ... ok
-test_规范里不说骨架形状只有一处会红 (test_check_docs_consistency.骨架形状.test_规范里不说骨架形状只有一处会红) ... ok
-test_规范里少写一处出处会红 (test_check_docs_consistency.骨架形状.test_规范里少写一处出处会红)
-规范没点名那几处出处，守卫盯的就不是同一件事。 ... ok
-test_读取文件缺读骨架形状会红 (test_check_docs_consistency.骨架形状.test_读取文件缺读骨架形状会红) ... ok
-test_读的不是roles会红 (test_check_docs_consistency.骨架形状.test_读的不是roles会红)
-键名也是缝的一部分——引擎改了键名，平台这边什么都不会红。 ... ok
-test_通道不核骨架形状会红 (test_check_docs_consistency.骨架形状.test_通道不核骨架形状会红)
-不核那一下，平台就会把旧角色名派出去，报错落在 aiv 那一头。 ... ok
-test_领域层不说明处会红 (test_check_docs_consistency.骨架形状.test_领域层不说明处会红)
-领域层那一份得说清它跟哪一份对——否则两边各记一套。 ... ok
-test_领域层没有那份清单会红 (test_check_docs_consistency.骨架形状.test_领域层没有那份清单会红)
-领域层得有一份完整的清单——应用层那条对拍要拿它比。 ... ok
-
-----------------------------------------------------------------------
-Ran 379 tests in 3.891s
-
-OK
 ```
 
 ## rust-test.log
@@ -408,8 +294,8 @@ test 待执行的步骤从该步继续 ... ok
 test 执行中且有幂等键的步骤要重试 ... ok
 test 执行中且没有幂等键的步骤要人工处理 ... ok
 test 执行中的对外提交步骤不自动重发 ... ok
-test 扫描只找可恢复的任务 ... ok
 test 扫描只看当前数字人的任务 ... ok
+test 扫描只找可恢复的任务 ... ok
 test 扫描给出每个任务的恢复决策 ... ok
 test 找不到当前步骤时退回最后一步 ... ok
 test 没有步骤时从当前步骤继续 ... ok
@@ -421,7 +307,7 @@ test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 0 tests
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
 [1m[92m   Doc-tests[0m vp_agent_runtime
 
@@ -655,7 +541,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-TQAmhMk0.css  [39m[1m[2m 33.37 kB[22m[1m[22m[2m │ gzip:   5.42 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-CQJsSVD-.js   [39m[1m[2m407.41 kB[22m[1m[22m[2m │ gzip: 123.01 kB[22m
-[32m✓ built in 2.22s[39m
+[32m✓ built in 1.54s[39m
 [1m[92m   Compiling[0m vp-common v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-common)
 [1m[92m   Compiling[0m v-people-desktop v0.1.0 (/home/runner/work/v-people/v-people/apps/desktop/src-tauri)
 [1m[92m   Compiling[0m vp-domain v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-domain)
@@ -664,13 +550,13 @@ computing gzip size...
 [1m[92m   Compiling[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
 [1m[92m   Compiling[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
 [1m[92m   Compiling[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
-[1m[92m   Compiling[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
-[1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
 [1m[92m   Compiling[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
 [1m[92m   Compiling[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
+[1m[92m   Compiling[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
+[1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
 [1m[92m   Compiling[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
 [1m[92m   Compiling[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
-[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 49s
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 22s
        Built application at: /home/runner/work/v-people/v-people/target/release/v-people-desktop
         Info Patching /home/runner/work/v-people/v-people/target/release/v-people-desktop with bundle type information: deb
     Bundling v-people_0.1.0_amd64.deb (/home/runner/work/v-people/v-people/target/release/bundle/deb/v-people_0.1.0_amd64.deb)
@@ -709,7 +595,7 @@ computing gzip size...
 [2mdist/[22m[32mindex.html                 [39m[1m[2m  0.40 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
 [2mdist/[22m[2massets/[22m[35mindex-TQAmhMk0.css  [39m[1m[2m 33.37 kB[22m[1m[22m[2m │ gzip:   5.42 kB[22m
 [2mdist/[22m[2massets/[22m[36mindex-CQJsSVD-.js   [39m[1m[2m407.41 kB[22m[1m[22m[2m │ gzip: 123.01 kB[22m
-[32m✓ built in 1.84s[39m
+[32m✓ built in 2.27s[39m
 ```
 
 ## vitest.log
@@ -821,18 +707,18 @@ act(() => {
 
 This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
 
- [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[32m 263[2mms[22m[39m
- [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
- [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
- [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
- [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/app/router.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 330[2mms[22m[39m
+ [32m✓[39m src/app/assetProtocol.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/services/setup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/services/backup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/services/diagnostics.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/services/home.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/services/help.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 6[2mms[22m[39m
 
 [2m Test Files [22m [1m[32m37 passed[39m[22m[90m (37)[39m
 [2m      Tests [22m [1m[32m408 passed[39m[22m[90m (408)[39m
-[2m   Start at [22m 06:28:00
-[2m   Duration [22m 45.08s[2m (transform 1.72s, setup 2.47s, import 4.80s, tests 20.54s, environment 12.75s)[22m
+[2m   Start at [22m 07:04:08
+[2m   Duration [22m 53.78s[2m (transform 1.88s, setup 3.30s, import 5.85s, tests 23.74s, environment 15.58s)[22m
 
 ```
 
@@ -842,8 +728,8 @@ running 13 tests
 test 供应方详情只给非密信息 ... ok
 test 供应方配置能存能列 ... ok
 test 契约文件里的命令与注册的命令一一对应 ... ok
-test 实例目录清单齐活 ... ok
 test 供应方里混进密钥明文时保存被拒 ... ok
+test 实例目录清单齐活 ... ok
 test 必开核验层关不掉 ... ok
 test 模型档案能存能列并按供应方筛 ... ok
 test 能力配置能挂在数字人上 ... ok
@@ -853,7 +739,7 @@ test 语义核验能显式打开 ... ok
 test 读不存在的供应方详情会报错 ... ok
 test 选用本地模型存成本地供应方的档案 ... ok
 
-test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.83s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.29s
 
 [1m[92m     Running[0m tests\setup_commands.rs (target\debug\build\v-people-desktop/f9060a916c6c4664\out\setup_commands-f9060a916c6c4664.exe)
 
@@ -864,20 +750,20 @@ test 新实例要走向导 ... ok
 test 标完之后不再走向导 ... ok
 test 空名字改名会报错 ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.69s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.80s
 
 [1m[92m     Running[0m tests\skill_commands.rs (target\debug\build\v-people-desktop/dac81f412eaf8590\out\skill_commands-dac81f412eaf8590.exe)
 
 running 7 tests
-test 全新实例自带至少两个内置技能 ... ok
-test 契约文件里的命令与注册的命令一一对应 ... ok
 test 启停不存在的技能会报错 ... ok
+test 契约文件里的命令与注册的命令一一对应 ... ok
+test 全新实例自带至少两个内置技能 ... ok
 test 技能版本能列出来 ... ok
 test 技能能列出来 ... ok
 test 技能能启停 ... ok
 test 用户改过的内置技能不会被下次启动覆盖 ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.18s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.14s
 
 [1m[92m     Running[0m tests\studio_commands.rs (target\debug\build\v-people-desktop/578e549cf3d61526\out\studio_commands-578e549cf3d61526.exe)
 
@@ -904,29 +790,29 @@ test 跑创作任务会走完多步骤并把产物落盘 ... ok
 test 身份资产能被列出来 ... ok
 test 音调超范围保存会报错 ... ok
 
-test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.85s
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.63s
 
 [1m[92m     Running[0m tests\task_commands.rs (target\debug\build\v-people-desktop/77d4b299b9b1ae33\out\task_commands-77d4b299b9b1ae33.exe)
 
 running 16 tests
 test 列出任务可以按状态过滤 ... ok
 test 任务详情包含步骤与执行上下文 ... ok
-test 反查只认当前数字人的任务 ... ok
 test 删除任务记录后任务没了但产物还在 ... ok
+test 反查只认当前数字人的任务 ... ok
 test 契约文件里列出的状态与状态机的十二个状态一致 ... ok
 test 契约文件里的命令与注册的命令一一对应 ... ok
 test 取消任务后状态变成已取消 ... ok
 test 恢复扫描只报未完成的任务并给出继续决策 ... ok
-test 按工具能查到登记过与真调过的任务 ... ok
 test 按技能能查到这个技能跑过的任务 ... ok
-test 暂停任务后状态变成已暂停 ... ok
+test 按工具能查到登记过与真调过的任务 ... ok
 test 未知的状态字符串会被拒绝 ... ok
+test 暂停任务后状态变成已暂停 ... ok
 test 没有未完成任务时恢复扫描返回空列表 ... ok
 test 继续任务后回到排队状态 ... ok
 test 读不存在的任务详情会报错 ... ok
 test 重试任务后回到排队状态且重试次数加一 ... ok
 
-test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.77s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.99s
 
 [1m[92m     Running[0m tests\tool_commands.rs (target\debug\build\v-people-desktop/02c6f9b289fe2660\out\tool_commands-02c6f9b289fe2660.exe)
 
@@ -950,7 +836,7 @@ test 配额只填一半会报错 ... ok
 test 配额设了会记住 ... ok
 test 首次启动就有内置工具 ... ok
 
-test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.74s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.36s
 
 [1m[92m   Doc-tests[0m v_people_desktop_lib
 
