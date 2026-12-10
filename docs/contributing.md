@@ -7,8 +7,21 @@
 | 属性 | 内容 |
 |---|---|
 | 适用版本 | v-people 0.1.0 |
-| 文档地位 | 贡献流程说明；架构契约以 `docs/kernel.md` 为准 |
-| 更新日期 | 2026-12-03 |
+| 文档地位 | 开发者入口与贡献流程；领域契约以 `docs/kernel.md` 为准，界面以 `docs/ui.md` 为准 |
+| 更新日期 | 2026-12-10 |
+
+## 快速导航
+
+| 你要做什么 | 从这里开始 |
+|---|---|
+| 改领域模型、运行时、数据表或命令 | 先读 `docs/kernel.md`，再读对应 crate 与落地设计 |
+| 改桌面页面和交互 | 先读 `docs/ui.md`，再读页面源码与相关一致性守卫 |
+| 改 aim / aid / aiv 接缝 | 读 `docs/kernel.md` §1.5、§2.12，以及对应引擎 `3rd/<引擎>/AGENTS.md` / REPOS.md |
+| 跑桌面应用、查环境和排障 | 看 [`ui-debugging-guide.md`](ui-debugging-guide.md) |
+| 理解创作引擎总体/产品化设计 | 看 `docs/superpowers/specs/2026-12-07-创作能力扩展*`；这些是提案，SSOT 优先 |
+| 只想使用软件 | 看 [`user-guide.md`](user-guide.md) |
+
+**建议阅读路径**：本文 → `docs/kernel.md` §8.1 → `docs/contributing.md` 对应章节 → 落地设计 → 源码。`AGENTS.md` 是机器协作速查，不替代 SSOT。
 
 ---
 
@@ -32,8 +45,8 @@
 缝只有文件与 CLI）写在 `docs/kernel.md` 的「本仓在链上的位置」一节——
 第一次接触这个仓库，先看那一节。
 
-**冲突时谁说了算**：`docs/kernel.md` §1 说得很清楚——本文与其他文档冲突时以本文为准；
-界面问题以 `docs/ui.md` 为准。落地文档（`docs/superpowers/specs/`）是**过程记录**，
+**冲突时谁说了算**：领域语义以 `docs/kernel.md` 为准，界面与交互以 `docs/ui.md` 为准，
+产品边界以 `docs/v-people-single-machine-architecture-v1.2.md` 为准。落地文档（`docs/superpowers/specs/`）是**过程记录**，
 它与 SSOT 冲突时以 SSOT 为准。
 
 **让 AI 助手来改代码的**，看 [`../AGENTS.md`](../AGENTS.md)——
