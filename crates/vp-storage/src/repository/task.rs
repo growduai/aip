@@ -207,9 +207,9 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                      skill_versions, prompt_template_version, provider_id, model_id,
                      model_version, model_parameters, tool_versions, privacy_policy_version,
                      content_ir_id, engine_commits, identity_bundle_digest, rewrite_reason,
-                     created_at)
+                     plan_version, plan_digest, input_digest, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                         ?17)
+                         ?17, ?18, ?19, ?20)
                  ON CONFLICT(task_id) DO UPDATE SET
                     persona_release_id      = excluded.persona_release_id,
                     knowledge_snapshot_id   = excluded.knowledge_snapshot_id,
@@ -225,7 +225,10 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                     content_ir_id           = excluded.content_ir_id,
                     engine_commits          = excluded.engine_commits,
                     identity_bundle_digest  = excluded.identity_bundle_digest,
-                    rewrite_reason          = excluded.rewrite_reason",
+                    rewrite_reason          = excluded.rewrite_reason,
+                    plan_version            = excluded.plan_version,
+                    plan_digest             = excluded.plan_digest,
+                    input_digest            = excluded.input_digest",
                 rusqlite::params![
                     snapshot.task_id,
                     snapshot.persona_release_id,
@@ -243,6 +246,9 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                     to_json(&snapshot.engine_commits)?,
                     snapshot.identity_bundle_digest,
                     snapshot.rewrite_reason,
+                    snapshot.plan_version,
+                    snapshot.plan_digest,
+                    snapshot.input_digest,
                     format_time(snapshot.created_at),
                 ],
             )
@@ -258,7 +264,7 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                         skill_versions, prompt_template_version, provider_id, model_id,
                         model_version, model_parameters, tool_versions, privacy_policy_version,
                         content_ir_id, engine_commits, identity_bundle_digest, rewrite_reason,
-                        created_at
+                        plan_version, plan_digest, input_digest, created_at
                  FROM task_contexts WHERE task_id = ?1",
             )
             .map_err(storage_err)?;
@@ -277,7 +283,7 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         let engine_commits: String = row.get(13).map_err(storage_err)?;
         let identity_bundle_digest: Option<String> = row.get(14).map_err(storage_err)?;
         let rewrite_reason: Option<String> = row.get(15).map_err(storage_err)?;
-        let created_at: String = row.get(16).map_err(storage_err)?;
+        let created_at: String = row.get(19).map_err(storage_err)?;
 
         Ok(Some(TaskContextSnapshot {
             task_id: row.get(0).map_err(storage_err)?,
@@ -296,6 +302,9 @@ impl TaskRepository for SqliteTaskRepository<'_> {
             engine_commits: from_json::<Vec<EngineCommitRef>>(&engine_commits)?,
             identity_bundle_digest,
             rewrite_reason,
+            plan_version: row.get(16).map_err(storage_err)?,
+            plan_digest: row.get(17).map_err(storage_err)?,
+            input_digest: row.get(18).map_err(storage_err)?,
             created_at: parse_time(&created_at)?,
         }))
     }
@@ -304,14 +313,16 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         self.conn
             .execute(
                 "INSERT INTO task_steps
-                    (step_id, task_id, seq, attempt, name, status, tool, input_template,
-                     idempotency_key, payload, output, error, started_at, finished_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                    (step_id, task_id, seq, attempt, name, status, depends_on, tool,
+                     input_template, idempotency_key, payload, output, error, started_at,
+                     finished_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                  ON CONFLICT(step_id) DO UPDATE SET
                     seq             = excluded.seq,
                     attempt         = excluded.attempt,
                     name            = excluded.name,
                     status          = excluded.status,
+                    depends_on      = excluded.depends_on,
                     tool            = excluded.tool,
                     input_template  = excluded.input_template,
                     idempotency_key = excluded.idempotency_key,
@@ -327,6 +338,7 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                     step.attempt,
                     step.name,
                     step.status.as_str(),
+                    to_json(&step.depends_on)?,
                     step.tool,
                     step.input_template,
                     step.idempotency_key,
@@ -345,8 +357,9 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT step_id, task_id, seq, attempt, name, status, tool, input_template,
-                        idempotency_key, payload, output, error, started_at, finished_at
+                "SELECT step_id, task_id, seq, attempt, name, status, depends_on, tool,
+                        input_template, idempotency_key, payload, output, error, started_at,
+                        finished_at
                  FROM task_steps WHERE task_id = ?1 ORDER BY seq",
             )
             .map_err(storage_err)?;
@@ -355,8 +368,9 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         let mut 结果 = Vec::new();
         while let Some(row) = rows.next().map_err(storage_err)? {
             let status: String = row.get(5).map_err(storage_err)?;
-            let started_at: Option<String> = row.get(12).map_err(storage_err)?;
-            let finished_at: Option<String> = row.get(13).map_err(storage_err)?;
+            let depends_on: String = row.get(6).map_err(storage_err)?;
+            let started_at: Option<String> = row.get(13).map_err(storage_err)?;
+            let finished_at: Option<String> = row.get(14).map_err(storage_err)?;
 
             结果.push(TaskStep {
                 step_id: row.get(0).map_err(storage_err)?,
@@ -365,12 +379,13 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                 attempt: row.get(3).map_err(storage_err)?,
                 name: row.get(4).map_err(storage_err)?,
                 status: parse_step_status(&status)?,
-                tool: row.get(6).map_err(storage_err)?,
-                input_template: row.get(7).map_err(storage_err)?,
-                idempotency_key: row.get(8).map_err(storage_err)?,
-                payload: row.get(9).map_err(storage_err)?,
-                output: row.get(10).map_err(storage_err)?,
-                error: row.get(11).map_err(storage_err)?,
+                depends_on: from_json::<Vec<String>>(&depends_on)?,
+                tool: row.get(7).map_err(storage_err)?,
+                input_template: row.get(8).map_err(storage_err)?,
+                idempotency_key: row.get(9).map_err(storage_err)?,
+                payload: row.get(10).map_err(storage_err)?,
+                output: row.get(11).map_err(storage_err)?,
+                error: row.get(12).map_err(storage_err)?,
                 started_at: started_at.as_deref().map(parse_time).transpose()?,
                 finished_at: finished_at.as_deref().map(parse_time).transpose()?,
             });

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { rerunCreationStep } from '../../services/creation';
 import { STEP_STATUS_LABELS, type Artifact, type TaskStep } from '../../services/model';
-import { 分步骤, 尝试号, fetchTaskDetail, type TaskDetail } from '../../services/task';
+import { 分步骤, 依赖说明, 尝试号, fetchTaskDetail, type TaskDetail } from '../../services/task';
 
 /**
  * 创作流时间线。
@@ -158,6 +158,7 @@ export function CreationFlow({
           {步骤们.map(({ 步, 步序 }) => {
             const 路径 = 步.status === 'completed' ? 产物路径(步, 详情?.artifacts ?? []) : null;
             const 次数 = 尝试号(步);
+            const 依赖 = 依赖说明(步);
             return (
               <li key={步.name} className="creation-flow-step">
                 <span className="creation-flow-step-name">{步.name}</span>
@@ -169,6 +170,11 @@ export function CreationFlow({
                 <span className="creation-flow-step-status">
                   {STEP_STATUS_LABELS[步.status]}
                 </span>
+                {/* **依赖是显式的**：说得清这一步的上游是谁，
+                    才知道换输入会波及到哪（`docs/kernel.md` §2.6.2）。 */}
+                {依赖 === '' ? null : (
+                  <span className="creation-flow-step-depends">{依赖}</span>
+                )}
                 {步.status === 'invalidated' ? (
                   <span className="creation-flow-step-error">
                     输入换过了，上一版不算数
@@ -184,6 +190,11 @@ export function CreationFlow({
                   <button
                     type="button"
                     className="creation-flow-rerun"
+                    // **按钮上写清楚会波及到哪**：重跑这一步，
+                    // 依赖它的那几步也跟着重跑——它们的输入换过了
+                    // （`docs/kernel.md` §2.6.2）。不写清楚，
+                    // 用户以为只跑一步，回头发现后面几版的结果都不算了。
+                    title="重跑这一步，以及依赖它的那些步骤"
                     onClick={() => 重跑这一步(步序)}
                   >
                     重跑这一步

@@ -256,6 +256,32 @@ describe('创作流时间线', () => {
     expect(screen.getByText('第 2 次')).toBeInTheDocument();
   });
 
+  it('依赖说得清上游是谁', async () => {
+    detailMock.mockResolvedValue(
+      详情(
+        [
+          { seq: 0, attempt: 1, name: '写母稿', status: 'completed', tool: 'draft.write' },
+          // **依赖是显式的**：界面上要说得清这一步的上游是谁
+          // （`docs/kernel.md` §2.6.2）。
+          {
+            seq: 1,
+            attempt: 1,
+            name: '图文编译',
+            status: 'running',
+            tool: 'aid.compile',
+            depends_on: ['写母稿'],
+          },
+        ],
+        'running',
+      ),
+    );
+
+    render(<CreationFlow taskId="t1" />);
+    expect(await screen.findByText('图文编译')).toBeInTheDocument();
+    // **只有有上游的那一步标依赖**：没有上游的不显示「依赖」。
+    expect(screen.getAllByText('依赖 写母稿')).toHaveLength(1);
+  });
+
   it('已失效的步骤说实话：上一版不算数', async () => {
     detailMock.mockResolvedValue(
       详情(
@@ -274,6 +300,10 @@ describe('创作流时间线', () => {
     expect(screen.getByText('输入换过了，上一版不算数')).toBeInTheDocument();
     // **已失效的那一步也能重跑**：上一版不算数，重跑它才作数。
     expect(screen.getByRole('button', { name: '重跑这一步' })).toBeInTheDocument();
+    // **按钮上写清楚会波及到哪**：重跑这一步，依赖它的那几步也跟着跑。
+    expect(
+      screen.getByTitle('重跑这一步，以及依赖它的那些步骤'),
+    ).toBeInTheDocument();
   });
 
   it('画的是最新一次尝试，不是上一版', async () => {

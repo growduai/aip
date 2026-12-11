@@ -100,6 +100,13 @@ export interface TaskStep {
    */
   attempt: number;
   name: string;
+  /**
+   * 这一步依赖哪几步（上游步骤名）。
+   *
+   * **依赖是显式的**：排在后面不等于依赖前面（`docs/kernel.md` §2.6.2）。
+   * 老任务的步骤没有这一列，按「不依赖谁」算。
+   */
+  depends_on?: string[];
   /** 这一步调的是哪个工具（老任务的步骤没有）。 */
   tool?: string | null;
   /** 这一步的输入模板（老任务的步骤没有）。 */
@@ -146,6 +153,17 @@ export interface TaskContextSnapshot {
   tool_versions: ToolVersionRef[];
   privacy_policy_version: string;
   content_ir_id: string | null;
+  /**
+   * 这次跑的是第几版计划。
+   *
+   * **计划有版本**：步骤与依赖改了就是新一版计划
+   * （`docs/kernel.md` §2.6.2）。0 = 没有计划版本（老数据）。
+   */
+  plan_version?: number;
+  /** 计划内容的摘要（老数据没有这一项）。 */
+  plan_digest?: string;
+  /** 启动那一刻那份输入的摘要（老数据没有这一项）。 */
+  input_digest?: string;
   created_at: string;
 }
 

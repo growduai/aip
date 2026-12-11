@@ -37,6 +37,9 @@ fn 快照() -> TaskContextSnapshot {
         engine_commits: Vec::new(),
         identity_bundle_digest: None,
         rewrite_reason: None,
+        plan_version: 0,
+        plan_digest: String::new(),
+        input_digest: String::new(),
         created_at: chrono::Utc::now(),
     }
 }

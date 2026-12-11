@@ -24,6 +24,7 @@ import {
   fetchTaskDetail,
   fetchTasks,
   分步骤,
+  依赖说明,
   尝试号,
   pauseTask,
   recoverTask,
@@ -664,6 +665,17 @@ export function StudioPage() {
                   (项) => 项.tool_id,
                 )}
               </p>
+              {/* **计划版本、计划摘要与输入摘要**：这条任务跑的是哪一版计划、
+                  哪份输入——事后得答得上来（`docs/kernel.md` §2.6.2、§7.3.1）。 */}
+              <p className="studio-detail-meta">
+                计划版本：{计划版本文案(detail.context?.plan_version)}
+              </p>
+              <p className="studio-detail-meta">
+                计划摘要：{摘要文案(detail.context?.plan_digest)}
+              </p>
+              <p className="studio-detail-meta">
+                输入摘要：{摘要文案(detail.context?.input_digest)}
+              </p>
               <ul className="studio-detail-steps">
                 {/* **每一步只画最新的一次尝试**：重跑是追加行，
                     同名的好几行里旧的那些是上一次的事实
@@ -673,6 +685,9 @@ export function StudioPage() {
                     第 {组.步序 + 1} 步 · {组.行.name}：
                     {STEP_STATUS_LABELS[组.行.status]}
                     {尝试号(组.行) > 1 ? `（第 ${尝试号(组.行)} 次尝试）` : ''}
+                    {/* **有上游的才标**：没依赖的不显示「依赖」——
+                        界面上说的每句话都要有后台依据（`docs/kernel.md` §2.6.2）。 */}
+                    {依赖说明(组.行) === '' ? '' : `（${依赖说明(组.行)}）`}
                   </li>
                 ))}
               </ul>
@@ -772,6 +787,31 @@ function 恢复说明(plan: RecoveryPlan): string {
     return `第 ${action.step_seq + 1} 步的对外提交结果不确定，先去核实：${action.reason}`;
   }
   return '任务已经结束，不需要恢复';
+}
+
+/**
+ * 计划版本的话。
+ *
+ * **没有就照实说没有**：老任务的快照里没有计划版本，
+ * 显示成「第 0 版」是句假话。
+ */
+function 计划版本文案(版本: number | undefined): string {
+  if (版本 === undefined || 版本 === null || 版本 <= 0) {
+    return '没有记录';
+  }
+  return `第 ${版本} 版`;
+}
+
+/**
+ * 摘要的话。
+ *
+ * **摘要太长不看**：界面上给头 12 位，够认是哪一份。
+ */
+function 摘要文案(摘要: string | undefined): string {
+  if (摘要 === undefined || 摘要 === null || 摘要 === '') {
+    return '没有记录';
+  }
+  return 摘要.slice(0, 12);
 }
 
 /**

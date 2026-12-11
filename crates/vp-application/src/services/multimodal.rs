@@ -305,6 +305,9 @@ impl<'a> MultimodalService<'a> {
             engine_commits: Vec::new(),
             identity_bundle_digest: None,
             rewrite_reason: None,
+            plan_version: 0,
+            plan_digest: String::new(),
+            input_digest: String::new(),
             created_at: Utc::now(),
         };
         snapshot.validate()?;

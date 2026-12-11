@@ -2359,6 +2359,12 @@ body {
   font-size: var(--size-caption);
 }
 
+/* 依赖：说清这一步的上游是谁（`docs/kernel.md` §2.6.2）。 */
+.creation-flow-step-depends {
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
 .creation-flow-step-error {
   color: var(--danger);
 }

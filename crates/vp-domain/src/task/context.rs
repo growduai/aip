@@ -127,6 +127,26 @@ pub struct TaskContextSnapshot {
     /// 没改写过就没有——它记的是这份快照的来历，不是它的内容。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rewrite_reason: Option<String>,
+    /// 这次跑的是第几版计划（`docs/kernel.md` §2.6.2）。
+    ///
+    /// **计划有版本**：步骤与依赖改了就是新一版计划，
+    /// 任务得说清自己跑的是哪一版，否则「这些步骤从哪来」答不上来。
+    /// 老数据没有这一列，按 0 算（没有计划版本）。
+    #[serde(default)]
+    pub plan_version: i64,
+    /// 计划内容的摘要（`docs/kernel.md` §2.6.2）。
+    ///
+    /// **摘要认的是内容**：同一版计划算出来的摘要一样；
+    /// 步骤或依赖改了，摘要就变——变了的计划不是同一版。
+    /// 老数据没有这一列，留空。
+    #[serde(default)]
+    pub plan_digest: String,
+    /// 这次启动时那份输入的摘要（`docs/kernel.md` §7.3.1）。
+    ///
+    /// **记的是输入本身**：同样的输入重跑得到同样的摘要，
+    /// 输入换了摘要就变。老数据没有这一列，留空。
+    #[serde(default)]
+    pub input_digest: String,
     pub created_at: DateTime<Utc>,
 }
 
@@ -201,6 +221,9 @@ impl TaskContextSnapshot {
             && self.content_ir_id == other.content_ir_id
             && self.engine_commits == other.engine_commits
             && self.identity_bundle_digest == other.identity_bundle_digest
+            && self.plan_version == other.plan_version
+            && self.plan_digest == other.plan_digest
+            && self.input_digest == other.input_digest
     }
 }
 
@@ -226,6 +249,9 @@ mod tests {
             engine_commits: Vec::new(),
             identity_bundle_digest: None,
             rewrite_reason: None,
+            plan_version: 1,
+            plan_digest: "plan-abc".into(),
+            input_digest: "input-abc".into(),
             created_at: Utc::now(),
         }
     }
@@ -311,5 +337,19 @@ mod tests {
         let mut 换过身份 = s.clone();
         换过身份.identity_bundle_digest = Some("abc123".into());
         assert!(!s.内容相同(&换过身份));
+    }
+
+    #[test]
+    fn 计划版本与输入摘要都算内容() {
+        // **计划换了就不是同一份**：任务跑的是哪一版计划与输入，
+        // 是这份快照的内容，不是它的来历。
+        let s = 合法快照();
+        let mut 换过计划 = s.clone();
+        换过计划.plan_version = 2;
+        assert!(!s.内容相同(&换过计划));
+
+        let mut 换过输入 = s.clone();
+        换过输入.input_digest = "别的输入".into();
+        assert!(!s.内容相同(&换过输入));
     }
 }

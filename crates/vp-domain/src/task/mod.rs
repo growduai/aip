@@ -13,5 +13,5 @@ pub use options::{TaskExecutionOptions, TaskOptionsError};
 pub use status::{Task, TaskError, TaskStatus, TaskTransitionError};
 pub use step::{
     StepStatus, StepStatusParseError, StepTransitionError, TaskStep, TaskStepError,
-    外部提交键前缀,
+    上游闭包, 外部提交键前缀, 依赖表, 后继闭包, 计划摘要,
 };

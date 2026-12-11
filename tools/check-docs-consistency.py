@@ -4552,6 +4552,7 @@ def main() -> int:
         check_side_effect_contract(root, files, rep)
         check_external_submission_contract(root, files, rep)
         check_rerun_attempt_contract(root, files, rep)
+        check_plan_dependency_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -12468,6 +12469,310 @@ def check_rerun_attempt_contract(root: Path, files: dict, rep: Report) -> None:
             rep.check(f"fn {名字}(" in 内容, f"测试: 恢复用例有「{名字}」")
     else:
         rep.check(False, "测试: 存在 crates/vp-task-runtime/tests/task_recovery.rs")
+
+
+def check_plan_dependency_contract(root: Path, files: dict, rep: Report) -> None:
+    """计划与依赖：步骤依赖是显式的、计划有版本与摘要、输入摘要冻进快照。
+
+    依据 `docs/kernel.md` §2.6.2（依赖是显式的、计划有版本也有摘要）、
+    §6.1 D 组（`task_steps.depends_on`）与 §7.3（快照冻住计划与输入）。
+
+    **为什么要有这一组**：「排在后面」与「依赖前面」是两件事。
+    拿位置当依赖，重跑一步就会作废不该作废的那几步——
+    用户的稿子凭空变成「不算数」，而且没人说得清为什么。
+    计划也要有版本与摘要：任务得说清自己跑的是哪一版计划，
+    否则「这些步骤从哪来」只能靠猜。
+
+    判据盯三头：
+    - **规范**：§2.6.2 的三条口径（依赖显式、传递闭包、计划版本与摘要）。
+    - **数据**：迁移加了哪四列（`task_steps.depends_on` 与
+      `task_contexts.plan_version` / `plan_digest` / `input_digest`），
+      加的是列不是表。
+    - **代码**：领域层有依赖表与后继闭包、存储层读写那几列、
+      应用层按依赖作废后继并冻住计划与输入、前端词汇对得上。
+    """
+    print("\n[118] 计划与依赖（依赖显式、计划有版本、输入摘要）")
+    kernel = files.get(KERNEL, "")
+    界面 = files.get("docs/ui.md", "")
+
+    # —— 规范：§2.6.2 三条口径 ——
+    执行规范 = section_body(kernel, "### 2.6.2 任务执行要求", "### 2.6.3 ")
+    for 短语 in ("依赖是显式的", "传递闭包", "plan_version", "plan_digest"):
+        rep.check(短语 in 执行规范, f"规范: §2.6.2 写了「{短语}」")
+    rep.check(
+        "排在后面" in 执行规范 and "不等于" in 执行规范,
+        "规范: §2.6.2 说清了排在后面不等于依赖前面",
+    )
+    # **重跑范围也按依赖图算**：只说作废按依赖算，不够——
+    # 重跑哪些步骤同样不能拿位置当依赖。
+    rep.check(
+        "重跑哪些步骤也按依赖图算" in 执行规范,
+        "规范: §2.6.2 写了重跑哪些步骤也按依赖图算",
+    )
+    rep.check(
+        "上游不重跑" in 执行规范,
+        "规范: §2.6.2 说清了上游不重跑",
+    )
+
+    # —— 规范：§7.3 的快照字段表里有计划与输入 ——
+    快照节 = section_body(kernel, "## 7.3 执行上下文快照", "### 7.3.1 ")
+    for 列 in ("plan_version", "plan_digest", "input_digest"):
+        rep.check(列 in 快照节, f"规范: §7.3 的快照字段表有 {列}")
+
+    # —— 规范：§6.1 D 组记着依赖这一列 ——
+    数据组 = section_body(kernel, "### D. 任务与表达", "### E. ")
+    rep.check(
+        "depends_on" in 数据组,
+        "规范: §6.1 D 组写了 task_steps.depends_on",
+    )
+
+    # —— 界面规范：依赖与计划版本都要显示 ——
+    rep.check(
+        "标出依赖" in 界面,
+        "规范: docs/ui.md 说了界面上要标出依赖",
+    )
+    for 短语 in ("计划版本", "计划摘要", "输入摘要"):
+        rep.check(
+            短语 in 界面,
+            f"规范: docs/ui.md 说了界面上要显示{短语}",
+        )
+
+    # —— 领域：依赖表、后继闭包、计划与输入摘要 ——
+    步骤 = root / "crates" / "vp-domain" / "src" / "task" / "step.rs"
+    if 步骤.exists():
+        内容 = 步骤.read_text(encoding="utf-8")
+        rep.check(
+            "pub depends_on: Vec<String>" in 内容,
+            "代码: 步骤行带依赖",
+        )
+        rep.check(
+            "pub type 依赖表" in 内容 and "pub fn 后继闭包(" in 内容,
+            "代码: 领域层有依赖表与后继闭包（依赖的算法只有一处）",
+        )
+        闭包 = 取函数块(内容, "pub fn 后继闭包(")
+        rep.check(
+            bool(闭包) and "上游" in 闭包,
+            "代码: 后继闭包按上游往下走",
+        )
+        # **上游闭包也要在领域层**：上游是「输入来自谁」，
+        # 方向跟后继相反——自己算一份，两边会对不上。
+        rep.check(
+            "pub fn 上游闭包(" in 内容,
+            "代码: 领域层有上游闭包（上游的算法只有一处）",
+        )
+        # **计划摘要的算法只有一处**：别处自己拼，两边算出的值不一样，
+        # 任务再说不出自己跑的是哪一版计划。
+        rep.check(
+            "pub fn 计划摘要(" in 内容,
+            "代码: 领域层有计划摘要（摘要的算法只有一处）",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/task/step.rs")
+
+    上下文 = root / "crates" / "vp-domain" / "src" / "task" / "context.rs"
+    if 上下文.exists():
+        内容 = 上下文.read_text(encoding="utf-8")
+        for 字段 in ("pub plan_version: i64", "pub plan_digest: String", "pub input_digest: String"):
+            rep.check(字段 in 内容, f"代码: 执行上下文有 {字段}")
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/task/context.rs")
+
+    # —— 数据：迁移只加列，不加表 ——
+    迁移 = root / "migrations" / "014_plan_dependencies.sql"
+    if 迁移.exists():
+        内容 = 迁移.read_text(encoding="utf-8")
+        for 语句 in (
+            "ALTER TABLE task_steps ADD COLUMN depends_on",
+            "ALTER TABLE task_contexts ADD COLUMN plan_version",
+            "ALTER TABLE task_contexts ADD COLUMN plan_digest",
+            "ALTER TABLE task_contexts ADD COLUMN input_digest",
+        ):
+            rep.check(语句 in 内容, f"数据: 迁移有「{语句}」")
+        rep.check(
+            "CREATE TABLE" not in 内容.upper(),
+            "数据: 迁移只加列，不加表",
+            "加表要另走一次评审（`docs/kernel.md` §6.1 的表数是数着的）",
+        )
+        rep.check(
+            "只加列，不加表" in 内容,
+            "数据: 迁移写明只加列不加表",
+        )
+    else:
+        rep.check(False, "数据: 存在 migrations/014_plan_dependencies.sql")
+
+    迁移登记 = root / "crates" / "vp-storage" / "src" / "sqlite" / "migrate.rs"
+    if 迁移登记.exists():
+        rep.check(
+            "014_plan_dependencies.sql" in 迁移登记.read_text(encoding="utf-8"),
+            "数据: 迁移登记了 014 这一版",
+        )
+    else:
+        rep.check(False, "数据: 存在 crates/vp-storage/src/sqlite/migrate.rs")
+
+    # —— 存储：读写那几列 ——
+    任务仓储 = root / "crates" / "vp-storage" / "src" / "repository" / "task.rs"
+    if 任务仓储.exists():
+        内容 = 任务仓储.read_text(encoding="utf-8")
+        保存行 = 取函数块(内容, "fn save_step(")
+        rep.check(
+            bool(保存行) and "step.depends_on" in 保存行,
+            "代码: 步骤行写入依赖",
+        )
+        读行 = 取函数块(内容, "fn list_steps(")
+        rep.check(
+            bool(读行) and "depends_on" in 读行,
+            "代码: 步骤行读出依赖",
+        )
+        写上下文 = 取函数块(内容, "fn 写入上下文(")
+        rep.check(
+            bool(写上下文) and "plan_version" in 写上下文,
+            "代码: 执行上下文写入计划版本与摘要",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/repository/task.rs")
+
+    # —— 应用层：按依赖作废后继、冻住计划与输入 ——
+    创作 = root / "crates" / "vp-application" / "src" / "services" / "creation.rs"
+    if 创作.exists():
+        内容 = 创作.read_text(encoding="utf-8")
+        失效 = 取函数块(内容, "fn 失效后继行(")
+        rep.check(
+            bool(失效) and "后继闭包(" in 失效,
+            "代码: 重跑按依赖图算后继（不是按位置）",
+        )
+        rep.check(
+            "set_depends_on(" in 内容,
+            "代码: 新建的步骤行带依赖",
+        )
+        冻 = 取函数块(内容, "fn 冻快照(")
+        rep.check(
+            bool(冻) and "plan_version" in 冻 and "input_digest" in 冻,
+            "代码: 快照冻住计划版本与输入摘要",
+        )
+        rep.check(
+            bool(冻) and "文本摘要(&上下文.user_request)" in 冻,
+            "代码: 输入摘要是算出来的，不是空字符串",
+            "空摘要等于说「输入是空的」——那是句假话",
+        )
+        # **计划摘要由领域层一处算**：别处自己拼一份，两边会算出不一样的值，
+        # 任务再说不出自己跑的是哪一版计划。
+        rep.check(
+            bool(冻) and "计划摘要(&依赖表())" in 冻 and "fn 计划摘要(" not in 内容,
+            "代码: 计划摘要由一处算（别处不许自己拼）",
+        )
+        # **重跑范围也按依赖图算**：跑的是这一步加上依赖它的那些步，
+        # 上游不重跑——拿位置当依赖就会白跑一遍没变的步骤。
+        重跑范围 = 取函数块(内容, "fn 要重跑的步骤(")
+        rep.check(
+            bool(重跑范围) and "后继闭包(" in 重跑范围,
+            "代码: 重跑范围按依赖图算（不是按位置）",
+        )
+        重跑上游 = 取函数块(内容, "fn 要重跑步骤的上游(")
+        rep.check(
+            bool(重跑上游) and "上游闭包(" in 重跑上游,
+            "代码: 重跑的上游按依赖图算（上游不重跑）",
+        )
+        rep.check(
+            "三步[步序..]" not in 内容,
+            "代码: 重跑不再按位置取步骤",
+            "拿位置当依赖：排在后面但没依赖关系的步骤会跟着重跑，"
+            "上游的产物也会被归档——白花一次钱",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/creation.rs")
+
+    # —— 前端：词汇对得上 ——
+    前端模型 = root / "apps" / "desktop" / "src" / "services" / "model.ts"
+    if 前端模型.exists():
+        内容 = 前端模型.read_text(encoding="utf-8")
+        rep.check(
+            "depends_on?: string[]" in 内容,
+            "前端: 步骤行带依赖",
+        )
+        rep.check(
+            "plan_version?: number" in 内容 and "input_digest?: string" in 内容,
+            "前端: 执行上下文带计划版本与输入摘要",
+        )
+    else:
+        rep.check(False, "前端: 存在 apps/desktop/src/services/model.ts")
+
+    前端任务 = root / "apps" / "desktop" / "src" / "services" / "task.ts"
+    if 前端任务.exists():
+        内容 = 前端任务.read_text(encoding="utf-8")
+        rep.check(
+            "export function 依赖说明(" in 内容,
+            "前端: 依赖说明只有一处写（别处不许自己拼）",
+        )
+    else:
+        rep.check(False, "前端: 存在 apps/desktop/src/services/task.ts")
+
+    # —— 界面：计划版本、计划摘要、输入摘要都要显示 ——
+    工坊 = root / "apps" / "desktop" / "src" / "pages" / "studio" / "StudioPage.tsx"
+    if 工坊.exists():
+        内容 = 工坊.read_text(encoding="utf-8")
+        for 短语 in ("计划版本：", "计划摘要：", "输入摘要："):
+            rep.check(短语 in 内容, f"前端: 任务详情显示「{短语}」")
+    else:
+        rep.check(False, "前端: 存在 apps/desktop/src/pages/studio/StudioPage.tsx")
+
+    # —— 界面：重跑按钮要说清会波及到哪 ——
+    # **按钮上只写「重跑这一步」是半句真话**：依赖它的那几步也跟着重跑，
+    # 用户的稿子会「凭空不算数」——不说清楚就是界面上骗人。
+    rep.check(
+        "重跑这一步" in 界面 and "依赖它的那几步一起重跑" in 界面,
+        "规范: docs/ui.md 说了重跑会连依赖它的步骤一起重跑",
+    )
+    创作流 = root / "apps" / "desktop" / "src" / "pages" / "main" / "CreationFlow.tsx"
+    if 创作流.exists():
+        内容 = 创作流.read_text(encoding="utf-8")
+        rep.check(
+            "重跑这一步，以及依赖它的那些步骤" in 内容,
+            "前端: 重跑按钮写清会波及到哪",
+        )
+    else:
+        rep.check(False, "前端: 存在 apps/desktop/src/pages/main/CreationFlow.tsx")
+
+    # —— 用例钉着这几条口径 ——
+    应用测试 = root / "crates" / "vp-application" / "tests" / "creation_flow.rs"
+    if 应用测试.exists():
+        内容 = 应用测试.read_text(encoding="utf-8")
+        for 名字 in (
+            "步骤行记着依赖",
+            "快照记着计划版本与输入摘要",
+            "重跑的范围是这一步加上依赖它的那些步",
+        ):
+            rep.check(f"fn {名字}(" in 内容, f"测试: 创作流用例有「{名字}」")
+    else:
+        rep.check(False, "测试: 存在 crates/vp-application/tests/creation_flow.rs")
+
+    应用单元 = root / "crates" / "vp-application" / "src" / "services" / "creation.rs"
+    if 应用单元.exists():
+        内容 = 应用单元.read_text(encoding="utf-8")
+        for 名字 in ("要重跑的是这一步加上依赖它的那些步", "上游不跟着重跑", "计划摘要钉住了"):
+            rep.check(f"fn {名字}(" in 内容, f"测试: 创作服务用例有「{名字}」")
+    else:
+        rep.check(False, "测试: 存在 crates/vp-application/src/services/creation.rs")
+
+    存储测试 = root / "crates" / "vp-storage" / "tests" / "task_repository.rs"
+    if 存储测试.exists():
+        内容 = 存储测试.read_text(encoding="utf-8")
+        for 名字 in ("步骤的依赖会被保存", "计划版本与输入摘要能原样往返"):
+            rep.check(f"fn {名字}(" in 内容, f"测试: 任务仓储用例有「{名字}」")
+    else:
+        rep.check(False, "测试: 存在 crates/vp-storage/tests/task_repository.rs")
+
+    领域测试 = root / "crates" / "vp-domain" / "src" / "task" / "step.rs"
+    if 领域测试.exists():
+        内容 = 领域测试.read_text(encoding="utf-8")
+        for 名字 in (
+            "后继闭包沿依赖一路走到底",
+            "不在下游的步骤不算后继",
+            "上游闭包往回走",
+            "计划摘要认的是内容",
+        ):
+            rep.check(f"fn {名字}(" in 内容, f"测试: 领域用例有「{名字}」")
+    else:
+        rep.check(False, "测试: 存在 crates/vp-domain/src/task/step.rs")
 
 
 if __name__ == "__main__":

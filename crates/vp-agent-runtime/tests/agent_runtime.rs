@@ -289,6 +289,9 @@ fn 恢复出来的任务沿用冻结的快照() {
         engine_commits: Vec::new(),
         identity_bundle_digest: None,
         rewrite_reason: None,
+        plan_version: 0,
+        plan_digest: String::new(),
+        input_digest: String::new(),
         created_at: 冻结时刻,
     };
     tasks.save_context(&快照).expect("冻结快照");

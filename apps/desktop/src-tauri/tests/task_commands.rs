@@ -92,6 +92,9 @@ fn 登记上下文(state: &AppState, task_id: &str, 技能: &str, 工具: &str) 
         engine_commits: Vec::new(),
         identity_bundle_digest: None,
         rewrite_reason: None,
+        plan_version: 0,
+        plan_digest: String::new(),
+        input_digest: String::new(),
         created_at: chrono::Utc::now(),
     };
     state

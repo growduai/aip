@@ -108,6 +108,23 @@ export function 尝试号(步: TaskStep): number {
   return 步.attempt ?? 1;
 }
 
+/**
+ * 这一步依赖哪几步（人话）。
+ *
+ * **依赖是显式的**：排在后面不等于依赖前面——界面上要说得清
+ * 「这一步的上游是谁」，用户才知道换输入会波及到哪
+ * （`docs/kernel.md` §2.6.2）。
+ *
+ * 没有上游就返回空串：老数据没有这一列，不该显示成「依赖：无」。
+ */
+export function 依赖说明(步: TaskStep): string {
+  const 上游 = 步.depends_on ?? [];
+  if (上游.length === 0) {
+    return '';
+  }
+  return `依赖 ${上游.join('、')}`;
+}
+
 /** 列出任务。状态列表为空表示全部。 */
 export async function fetchTasks(statuses?: TaskStatus[]): Promise<Task[]> {
   return await invoke<Task[]>(contract.commands.list, { statuses: statuses ?? null });

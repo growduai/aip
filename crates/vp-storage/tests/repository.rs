@@ -282,6 +282,9 @@ fn 执行上下文可以存取往返() {
         engine_commits: Vec::new(),
         identity_bundle_digest: None,
         rewrite_reason: None,
+        plan_version: 0,
+        plan_digest: String::new(),
+        input_digest: String::new(),
         created_at: Utc::now(),
     };
 
@@ -320,6 +323,9 @@ fn 缺少必填项的执行上下文不得入库() {
         engine_commits: Vec::new(),
         identity_bundle_digest: None,
         rewrite_reason: None,
+        plan_version: 0,
+        plan_digest: String::new(),
+        input_digest: String::new(),
         created_at: Utc::now(),
     };
     snapshot.persona_release_id.clear();

@@ -5975,5 +5975,369 @@ class 重跑语义(守卫夹具):
         self.assertIn("测试: 创作流用例有「重跑会把旧产物归档到版本目录」", 报告.failures)
 
 
+class 计划与依赖(守卫夹具):
+    """第 118 组判据：依赖是显式的、计划有版本与摘要、输入摘要冻进快照。
+
+    **为什么要有这一组**：「排在后面」与「依赖前面」是两件事。
+    拿位置当依赖，重跑一步就会作废不该作废的那几步——
+    用户的稿子凭空变成「不算数」，而且没人说得清为什么。
+
+    注入的每个缺陷都是「只改一处」：把某一处改回旧的做法，
+    守卫就该报红——不然这组判据守的是一个已经修好的东西。
+    """
+
+    文件清单 = (
+        "docs/kernel.md",
+        "docs/ui.md",
+        "crates/vp-domain/src/task/step.rs",
+        "crates/vp-domain/src/task/context.rs",
+        "crates/vp-application/src/services/creation.rs",
+        "crates/vp-application/tests/creation_flow.rs",
+        "crates/vp-storage/src/repository/task.rs",
+        "crates/vp-storage/src/sqlite/migrate.rs",
+        "crates/vp-storage/tests/task_repository.rs",
+        "apps/desktop/src/services/model.ts",
+        "apps/desktop/src/services/task.ts",
+        "apps/desktop/src/pages/studio/StudioPage.tsx",
+        "apps/desktop/src/pages/main/CreationFlow.tsx",
+        "migrations/014_plan_dependencies.sql",
+    )
+
+    def 造仓库(self) -> Path:
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_plan_dependency_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新, 1), encoding="utf-8")
+
+    def 改全部(self, 相对: str, 旧: str, 新: str) -> None:
+        """把文件里所有出现都改掉。"""
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范删掉依赖是显式的会红(self) -> None:
+        self.造仓库()
+        self.改("docs/kernel.md", "**依赖是显式的。**", "**按顺序执行。**")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §2.6.2 写了「依赖是显式的」", 报告.failures)
+
+    def test_规范删掉传递闭包会红(self) -> None:
+        self.造仓库()
+        self.改("docs/kernel.md", "传递闭包", "一层")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §2.6.2 写了「传递闭包」", 报告.failures)
+
+    def test_规范删掉计划版本会红(self) -> None:
+        self.造仓库()
+        self.改("docs/kernel.md", "plan_version", "计划版本")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §2.6.2 写了「plan_version」", 报告.failures)
+
+    def test_规范删掉快照里的输入摘要会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/kernel.md",
+            "├── input_digest             ← 启动那一刻那份输入的摘要",
+            "",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §7.3 的快照字段表有 input_digest", 报告.failures)
+
+    def test_规范删掉数据组里的依赖列会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/kernel.md",
+            "depends_on              ← 这一步依赖哪几步上游（见 §2.6.2）",
+            "依赖                    ← 这一步依赖哪几步上游（见 §2.6.2）",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §6.1 D 组写了 task_steps.depends_on", 报告.failures)
+
+    def test_界面删掉标出依赖会红(self) -> None:
+        self.造仓库()
+        self.改全部("docs/ui.md", "标出依赖", "不标依赖")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: docs/ui.md 说了界面上要标出依赖", 报告.failures)
+
+    def test_界面删掉计划版本会红(self) -> None:
+        self.造仓库()
+        self.改("docs/ui.md", "计划版本、计划摘要与输入摘要", "上下文、摘要与输入")
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "规范: docs/ui.md 说了界面上要显示计划版本", 报告.failures
+        )
+
+    def test_界面删掉计划摘要会红(self) -> None:
+        self.造仓库()
+        self.改("docs/ui.md", "计划版本、计划摘要与输入摘要", "计划版本与输入摘要")
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "规范: docs/ui.md 说了界面上要显示计划摘要", 报告.failures
+        )
+
+    def test_规范删掉重跑范围按依赖算会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/kernel.md",
+            "**重跑哪些步骤也按依赖图算。**",
+            "**重跑哪些步骤按顺序算。**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "规范: §2.6.2 写了重跑哪些步骤也按依赖图算", 报告.failures
+        )
+
+    def test_规范删掉上游不重跑会红(self) -> None:
+        self.造仓库()
+        self.改("docs/kernel.md", "上游不重跑", "上游也重跑")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §2.6.2 说清了上游不重跑", 报告.failures)
+
+    def test_领域删掉上游闭包会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/task/step.rs",
+            "pub fn 上游闭包(",
+            "pub fn 算上游(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "代码: 领域层有上游闭包（上游的算法只有一处）", 报告.failures
+        )
+
+    def test_领域删掉计划摘要会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/task/step.rs",
+            "pub fn 计划摘要(",
+            "pub fn 算摘要(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "代码: 领域层有计划摘要（摘要的算法只有一处）", 报告.failures
+        )
+
+    def test_应用层自己拼计划摘要会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "plan_digest: 计划摘要(&依赖表()),",
+            "plan_digest: vp_common::文本摘要(\"自己拼的\"),",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 计划摘要由一处算（别处不许自己拼）", 报告.failures)
+
+    def test_应用层重跑范围改成按位置会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "let 后继 = 后继闭包(&依赖表(), 起点.名字);",
+            "let 后继 = 三步[步序..].iter().map(|步| 步.名字.to_string()).collect();",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 重跑范围按依赖图算（不是按位置）", 报告.failures)
+
+    def test_应用层按位置取步骤会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "for 名 in 要重跑 {",
+            "for 名 in 三步[步序..].iter().map(|步| 步.名字) {",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 重跑不再按位置取步骤", 报告.failures)
+
+    def test_前端不显示计划摘要会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "apps/desktop/src/pages/studio/StudioPage.tsx",
+            "计划摘要：{摘要文案(detail.context?.plan_digest)}",
+            "{摘要文案(detail.context?.plan_digest)}",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("前端: 任务详情显示「计划摘要：」", 报告.failures)
+
+    def test_界面不说重跑会波及到哪会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/ui.md",
+            "**「重跑这一步」会连依赖它的那几步一起重跑**",
+            "**「重跑这一步」只重跑这一步**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "规范: docs/ui.md 说了重跑会连依赖它的步骤一起重跑", 报告.failures
+        )
+
+    def test_前端重跑按钮不说波及到哪会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "apps/desktop/src/pages/main/CreationFlow.tsx",
+            'title="重跑这一步，以及依赖它的那些步骤"',
+            'title="重跑这一步"',
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("前端: 重跑按钮写清会波及到哪", 报告.failures)
+
+    def test_用例删掉摘要钉住会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "fn 计划摘要钉住了(",
+            "fn 计划摘要不钉了(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("测试: 创作服务用例有「计划摘要钉住了」", 报告.failures)
+
+    def test_领域用例删掉上游闭包会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/task/step.rs",
+            "fn 上游闭包往回走(",
+            "fn 上游闭包不往回走(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("测试: 领域用例有「上游闭包往回走」", 报告.failures)
+
+    def test_领域删掉依赖列会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/task/step.rs",
+            "pub depends_on: Vec<String>",
+            "pub depends_on_x: Vec<String>",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 步骤行带依赖", 报告.failures)
+
+    def test_领域删掉后继闭包会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/task/step.rs",
+            "pub fn 后继闭包(",
+            "pub fn 算后继(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "代码: 领域层有依赖表与后继闭包（依赖的算法只有一处）", 报告.failures
+        )
+
+    def test_迁移删掉依赖列会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "migrations/014_plan_dependencies.sql",
+            "ALTER TABLE task_steps ADD COLUMN depends_on TEXT NOT NULL DEFAULT '[]';",
+            "-- 这次没加列",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "数据: 迁移有「ALTER TABLE task_steps ADD COLUMN depends_on」", 报告.failures
+        )
+
+    def test_迁移改成加表会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "migrations/014_plan_dependencies.sql",
+            "ALTER TABLE task_steps ADD COLUMN depends_on TEXT NOT NULL DEFAULT '[]';",
+            "CREATE TABLE step_dependencies (task_id TEXT);",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("数据: 迁移只加列，不加表", 报告.failures)
+
+    def test_存储不写依赖会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-storage/src/repository/task.rs",
+            "to_json(&step.depends_on)?,",
+            "None,",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 步骤行写入依赖", 报告.failures)
+
+    def test_应用层不按依赖算后继会红(self) -> None:
+        self.造仓库()
+        # **作废后继的那一处**：把依赖图换成「就是它自己」。
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "let 后继 = 后继闭包(&依赖表(), 起点);",
+            "let 后继 = vec![起点.to_string()];",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 重跑按依赖图算后继（不是按位置）", 报告.failures)
+
+    def test_应用层不冻输入摘要会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "input_digest: vp_common::文本摘要(&上下文.user_request),",
+            "input_digest: String::new(),",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 输入摘要是算出来的，不是空字符串", 报告.failures)
+
+    def test_前端删掉依赖列会红(self) -> None:
+        self.造仓库()
+        self.改("apps/desktop/src/services/model.ts", "depends_on?: string[]", "依赖?: string[]")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("前端: 步骤行带依赖", 报告.failures)
+
+    def test_前端删掉依赖说明会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "apps/desktop/src/services/task.ts",
+            "export function 依赖说明(",
+            "export function 不说依赖(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("前端: 依赖说明只有一处写（别处不许自己拼）", 报告.failures)
+
+    def test_测试删掉依赖那条会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/creation_flow.rs",
+            "fn 步骤行记着依赖(",
+            "fn 步骤行没记依赖(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("测试: 创作流用例有「步骤行记着依赖」", 报告.failures)
+
+    def test_测试删掉重跑范围那条会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/creation_flow.rs",
+            "fn 重跑的范围是这一步加上依赖它的那些步(",
+            "fn 重跑的范围是位置(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "测试: 创作流用例有「重跑的范围是这一步加上依赖它的那些步」", 报告.failures
+        )
+
+    def test_存储测试改名会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-storage/tests/task_repository.rs",
+            "fn 步骤的依赖会被保存(",
+            "fn 步骤的依赖不保存(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("测试: 任务仓储用例有「步骤的依赖会被保存」", 报告.failures)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

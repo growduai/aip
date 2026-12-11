@@ -121,6 +121,24 @@ fn 步骤的幂等键会被保存() {
 }
 
 #[test]
+fn 步骤的依赖会被保存() {
+    // **依赖是显式的**：库里那一行得说得清「这一步依赖谁」
+    // （`docs/kernel.md` §2.6.2）。
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+
+    let task = 任务("t-1");
+    repo.save_task(&task).expect("保存任务应当成功");
+
+    let mut step = 步骤("t-1", 1, "图文编译");
+    step.set_depends_on(vec!["写母稿".to_string()]);
+    repo.save_step(&step).expect("保存步骤应当成功");
+
+    let 步骤列表 = repo.list_steps("t-1").expect("读取步骤应当成功");
+    assert_eq!(步骤列表[0].depends_on, vec!["写母稿".to_string()]);
+}
+
+#[test]
 fn 没有步骤的任务列出空列表() {
     let (_dir, conn) = 数据库();
     let repo = SqliteTaskRepository::new(&conn);
@@ -334,6 +352,9 @@ fn 上下文(
         engine_commits: Vec::new(),
         identity_bundle_digest: None,
         rewrite_reason: None,
+        plan_version: 0,
+        plan_digest: String::new(),
+        input_digest: String::new(),
         created_at: Utc::now(),
     }
 }
@@ -448,6 +469,26 @@ fn 引擎提交与身份包摘要能原样往返() {
     repo.save_context(&快照).expect("第一次写入");
 
     assert_eq!(repo.load_context("t-1").unwrap().unwrap(), 快照);
+}
+
+#[test]
+fn 计划版本与输入摘要能原样往返() {
+    // **任务得说清自己跑的是哪一版计划、哪份输入**
+    // （`docs/kernel.md` §2.6.2、§7.3.1）。
+    let (_dir, conn) = 数据库();
+    let repo = SqliteTaskRepository::new(&conn);
+    repo.save_task(&任务("t-1")).expect("保存任务应当成功");
+
+    let mut 快照 = 上下文("t-1", Vec::new(), Vec::new());
+    快照.plan_version = 2;
+    快照.plan_digest = "plan-digest".into();
+    快照.input_digest = "input-digest".into();
+    repo.save_context(&快照).expect("第一次写入");
+
+    let 读回 = repo.load_context("t-1").unwrap().unwrap();
+    assert_eq!(读回.plan_version, 2);
+    assert_eq!(读回.plan_digest, "plan-digest");
+    assert_eq!(读回.input_digest, "input-digest");
 }
 
 #[test]

@@ -755,6 +755,67 @@ describe('创作工坊页面', () => {
     expect(screen.getByText('第 1 步 · 检索知识：已完成（第 2 次尝试）')).toBeInTheDocument();
   });
 
+  it('任务详情说清跑的是哪一版计划与哪份输入', async () => {
+    // **任务得说清自己跑的是哪一版计划、哪份输入**：事后答不出来，
+    // 「这次的结果是怎么来的」就只能靠猜（`docs/kernel.md` §2.6.2、§7.3.1）。
+    detailMock.mockResolvedValue({
+      ...详情(),
+      context: {
+        ...详情().context!,
+        plan_version: 2,
+        plan_digest: 'abcdef0123456789abcdef',
+        input_digest: '1234567890abcdef1234',
+      },
+      steps: [
+        { ...详情().steps[0], depends_on: [] },
+        { ...详情().steps[1], depends_on: ['检索知识'] },
+      ],
+    });
+
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: '详情' }));
+
+    expect(await screen.findByText('计划版本：第 2 版')).toBeInTheDocument();
+    // 计划摘要认的是内容：界面上给个能认是哪一份的短摘要。
+    expect(screen.getByText('计划摘要：abcdef012345')).toBeInTheDocument();
+    expect(screen.getByText('输入摘要：1234567890ab')).toBeInTheDocument();
+    // 依赖是显式的：这一步的上游是谁，界面上要说得清。
+    expect(screen.getByText(/依赖 检索知识/)).toBeInTheDocument();
+  });
+
+  it('任务详情没记着的就说没记着', async () => {
+    // **没记录就写「没有记录」**：老任务的快照里没有计划版本与摘要，
+    // 显示成「第 0 版」或空摘要都是句假话（`docs/kernel.md` §2.6.2）。
+    detailMock.mockResolvedValue({
+      ...详情(),
+      context: {
+        ...详情().context!,
+        plan_version: 0,
+        plan_digest: '',
+        input_digest: '',
+      },
+    });
+
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: '详情' }));
+
+    expect(await screen.findByText('计划版本：没有记录')).toBeInTheDocument();
+    expect(screen.getByText('计划摘要：没有记录')).toBeInTheDocument();
+    expect(screen.getByText('输入摘要：没有记录')).toBeInTheDocument();
+  });
+
   it('任务详情显示这次用了哪个技能版本与哪个工具版本', async () => {
     detailMock.mockResolvedValue({
       ...详情(),

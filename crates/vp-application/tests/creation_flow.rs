@@ -426,6 +426,69 @@ fn 跑三步会冻结执行上下文() {
 }
 
 #[test]
+fn 步骤行记着依赖() {
+    // **依赖是显式的**：排在后面不等于依赖前面。库里那一行得说得清
+    // 「这一步依赖谁」，「重跑一步要作废哪些」才答得上来
+    // （`docs/kernel.md` §2.6.2）。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组(&目录.path().join("作品"), false),
+        目录.path().join("作品"),
+        假引擎(),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    服务.跑三步("p1", &任务标识, "写一篇").expect("跑");
+
+    let 行们 = 仓储.任务仓储().list_steps(&任务标识).expect("读步骤");
+    let 依赖of = |名字: &str| {
+        行们
+            .iter()
+            .find(|行| 行.name == 名字)
+            .map(|行| 行.depends_on.clone())
+            .unwrap_or_default()
+    };
+    assert!(依赖of("写母稿").is_empty(), "头一步没有上游");
+    assert_eq!(依赖of("图文编译"), vec!["写母稿".to_string()]);
+    assert_eq!(依赖of("成片"), vec!["图文编译".to_string()]);
+}
+
+#[test]
+fn 快照记着计划版本与输入摘要() {
+    // **任务得说清自己跑的是哪一版计划、哪份输入**：
+    // 「这些步骤从哪来」与「这次跑的是什么」事后都得答得上来
+    // （`docs/kernel.md` §2.6.2、§7.3.1）。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组(&目录.path().join("作品"), false),
+        目录.path().join("作品"),
+        假引擎(),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇讲行锁的").expect("建任务");
+    服务.跑三步("p1", &任务标识, "写一篇讲行锁的").expect("跑");
+
+    let 快照 = 仓储
+        .任务仓储()
+        .load_context(&任务标识)
+        .expect("读快照")
+        .expect("创作任务要有快照");
+    assert_eq!(快照.plan_version, 1, "第一次跑的是第一版计划");
+    assert!(!快照.plan_digest.is_empty(), "计划摘要不许是空的");
+    assert_eq!(
+        快照.input_digest,
+        vp_common::文本摘要("写一篇讲行锁的"),
+        "输入摘要认的是输入本身"
+    );
+}
+
+#[test]
 fn 引擎提交读得出来就记上() {
     // 冻结的是「启动那一刻在盘上的那一版」；每一步实际跑的是哪一版
     // 由产物溯源记（`docs/kernel.md` §7.3.1）。
@@ -639,6 +702,39 @@ fn 重跑某一步是追加行前面跑完的步骤不重跑() {
     assert!(图文行[1].seq > 图文行[0].seq, "新那行的 seq 更大");
     let 任务 = 仓储.任务仓储().load_task(&任务标识).unwrap().unwrap();
     assert_eq!(任务.status, TaskStatus::Completed, "重跑成功，任务重新完成");
+}
+
+#[test]
+fn 重跑的范围是这一步加上依赖它的那些步() {
+    // **范围按依赖图算**：重跑最后一步（成片），跑的就是它自己——
+    // 它的上游（写母稿、图文编译）不重跑，它们的输入没变，
+    // 产物还是上一次那件（`docs/kernel.md` §2.6.2）。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组_成片只失败一次(&目录.path().join("作品")),
+        目录.path().join("作品"),
+        假引擎(),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err(), "成片第一次失败");
+
+    // 重跑第 3 步：这次成片成了。
+    服务.重跑步骤("p1", &任务标识, 2).expect("重跑第 3 步");
+
+    let 步骤 = 仓储.任务仓储().list_steps(&任务标识).unwrap();
+    let 写母稿行: Vec<_> = 步骤.iter().filter(|步| 步.name == "写母稿").collect();
+    assert_eq!(写母稿行.len(), 1, "上游不重跑");
+    let 图文行: Vec<_> = 步骤.iter().filter(|步| 步.name == "图文编译").collect();
+    assert_eq!(图文行.len(), 1, "上游不重跑");
+    assert_eq!(图文行[0].status, StepStatus::Completed, "上游那次做完了就是事实");
+    let 成片行: Vec<_> = 步骤.iter().filter(|步| 步.name == "成片").collect();
+    assert_eq!(成片行.len(), 2, "重跑的那一步要追加一行");
+    assert_eq!(成片行[0].status, StepStatus::Failed, "旧那行是上一次的事实");
+    assert_eq!(成片行[1].status, StepStatus::Completed, "新那行是这次的");
 }
 
 #[test]

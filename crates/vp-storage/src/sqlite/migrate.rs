@@ -83,6 +83,11 @@ pub fn migrations() -> &'static [Migration] {
             name: "rerun_attempt",
             sql: include_str!("../../../../migrations/013_rerun_attempt.sql"),
         },
+        Migration {
+            version: 14,
+            name: "plan_dependencies",
+            sql: include_str!("../../../../migrations/014_plan_dependencies.sql"),
+        },
     ]
 }
 
