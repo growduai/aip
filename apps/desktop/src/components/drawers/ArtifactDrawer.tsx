@@ -230,6 +230,12 @@ export function ArtifactDrawer() {
           <div className="drawer-preview">
             <h3 className="drawer-preview-title">{当前.title ?? 当前.artifact_id}</h3>
             <p className="drawer-preview-meta">模态：{当前.modality}</p>
+            {/* **重跑出来的是新的一件**：旧的那件还在，只是路径挪到了
+                版本目录。这里说清它是第几次尝试出来的
+                （`docs/kernel.md` §7.5）。 */}
+            {当前.version > 1 ? (
+              <p className="drawer-preview-meta">第 {当前.version} 次尝试产出的</p>
+            ) : null}
             <p className="drawer-preview-meta">
               大小：{当前.size_bytes ?? 0} 字节 · 路径：{当前.path}
             </p>

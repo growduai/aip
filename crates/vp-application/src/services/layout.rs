@@ -53,6 +53,17 @@ pub fn 素材路径(作品目录: &Path) -> PathBuf {
     作品目录.join("assets")
 }
 
+/// 版本目录：`<作品目录>/versions/<产物标识>`。
+///
+/// **重跑会把工作区里的文件改写**：不归档的话，旧产物的路径会指向
+/// 新内容——记录说的是那一版，文件是另一版。归档之后旧版有一个
+/// 不会被改写的位置（`docs/kernel.md` §7.5）。
+///
+/// **按产物标识分目录**：每一件旧版各占一个目录，同名文件不打架。
+pub fn 版本目录(作品目录: &Path, 产物标识: &str) -> PathBuf {
+    作品目录.join("versions").join(产物标识)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +76,10 @@ mod tests {
         assert_eq!(身份契约路径(作品), Path::new("/tmp/作品/model.json"));
         assert_eq!(期目录路径(作品), Path::new("/tmp/作品/episodes"));
         assert_eq!(素材路径(作品), Path::new("/tmp/作品/assets"));
+        assert_eq!(
+            版本目录(作品, "artifact-1"),
+            Path::new("/tmp/作品/versions/artifact-1")
+        );
     }
 
     #[test]

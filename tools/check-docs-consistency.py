@@ -4551,6 +4551,7 @@ def main() -> int:
         check_context_freeze_contract(root, files, rep)
         check_side_effect_contract(root, files, rep)
         check_external_submission_contract(root, files, rep)
+        check_rerun_attempt_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -12237,6 +12238,236 @@ def check_external_submission_contract(root: Path, files: dict, rep: Report) -> 
             rep.check(f"fn {名字}(" in 内容, f"测试: 执行器用例有「{名字}」")
     else:
         rep.check(False, "代码: 存在 crates/vp-application/tests/executor_gates.rs")
+
+
+def check_rerun_attempt_contract(root: Path, files: dict, rep: Report) -> None:
+    """重跑语义：一次执行一次尝试、输入换过了后面的结果就不算了、产物不许被静默覆盖。
+
+    依据 `docs/kernel.md` §2.6.2（尝试号与已失效）、§2.6.3（恢复只认
+    没失效的行）、§6.1 D 组（`task_steps.attempt` 与 `artifacts.version`）
+    与 §7.5.2（产物不许被静默覆盖）。
+
+    **为什么要有这一组**：重跑最容易出的事是**旧账当新账**——
+    输入换过了，后面的结果却还摆在那儿；旧产物的路径被改写成新内容，
+    记录与文件说的不是同一件事。这三样都不报错，只是悄悄说假话：
+    用户看到「已完成」，其实那一版已经不算数了。
+
+    判据盯三头：
+    - **规范**：把四条口径写下来（尝试号、已失效、只认没失效的行、
+      产物不许被静默覆盖）。
+    - **数据**：迁移加了哪两列（`task_steps.attempt` / `artifacts.version`），
+      加的是列不是表。
+    - **代码**：领域层有第六个状态与尝试号、存储层拒绝静默覆盖、
+      应用层作废后继行并归档旧产物、恢复只看没失效的行、前端词汇对得上。
+    """
+    print("\n[117] 重跑语义（尝试号、已失效、产物不许被静默覆盖）")
+    kernel = files.get(KERNEL, "")
+    界面 = files.get("docs/ui.md", "")
+
+    # —— 规范：§2.6.2 把重跑的四条口径写清楚 ——
+    执行规范 = section_body(kernel, "### 2.6.2 任务执行要求", "### 2.6.3 ")
+    for 短语 in ("一次执行一次尝试", "attempt", "invalidated", "只认没失效的行"):
+        rep.check(短语 in 执行规范, f"规范: §2.6.2 写了「{短语}」")
+    rep.check(
+        "已失效" in 执行规范 and "输入换过了" in 执行规范,
+        "规范: §2.6.2 写明输入换过了后面的结果就不算了",
+    )
+
+    # —— 规范：§2.6.3 说恢复只认没失效的行 ——
+    恢复规范 = section_body(kernel, "### 2.6.3 任务恢复", "## 2.7 ")
+    rep.check(
+        "已失效的行不算做过" in 恢复规范 and "needs_human" in 恢复规范,
+        "规范: §2.6.3 说已失效的行不算做过、要人工处理",
+    )
+
+    # —— 规范：§6.1 D 组记着两列，§7.5.2 说产物不许被静默覆盖 ——
+    数据组 = section_body(kernel, "### D. 任务与表达", "### E. ")
+    rep.check(
+        "version" in 数据组 and "attempt" in 数据组,
+        "规范: §6.1 D 组写了 artifacts.version 与 task_steps.attempt",
+    )
+    rep.check(
+        "### 7.5.2 产物不许被静默覆盖" in kernel,
+        "规范: docs/kernel.md 有 §7.5.2 产物不许被静默覆盖",
+    )
+    溯源节 = section_body(kernel, "### 7.5.2 产物不许被静默覆盖", "## 7.6 ")
+    for 短语 in ("versions", "归档", "第几次尝试"):
+        rep.check(短语 in 溯源节, f"规范: §7.5.2 写了「{短语}」")
+
+    # —— 界面规范：步骤状态有第六态，标签一一对应 ——
+    rep.check(
+        "| `invalidated` | 已失效 |" in 界面,
+        "规范: docs/ui.md §3.4 的步骤状态表有 invalidated → 已失效",
+    )
+
+    # —— 领域：第六个状态与尝试号 ——
+    步骤 = root / "crates" / "vp-domain" / "src" / "task" / "step.rs"
+    if 步骤.exists():
+        内容 = 步骤.read_text(encoding="utf-8")
+        rep.check(
+            "Invalidated" in 内容 and '"invalidated"' in 内容,
+            "代码: 步骤状态有已失效这一态（枚举与 as_str 都在）",
+        )
+        rep.check(
+            "pub attempt: i64" in 内容,
+            "代码: 步骤行带尝试号",
+        )
+        判定 = 取函数块(内容, "pub fn 是当前事实(")
+        rep.check(
+            bool(判定) and "Invalidated" in 判定,
+            "代码: 「是不是当前事实」看有没有失效",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/task/step.rs")
+
+    # —— 数据：迁移只加列，不加表 ——
+    迁移 = root / "migrations" / "013_rerun_attempt.sql"
+    if 迁移.exists():
+        内容 = 迁移.read_text(encoding="utf-8")
+        rep.check(
+            "ALTER TABLE task_steps ADD COLUMN attempt" in 内容,
+            "数据: 迁移给 task_steps 加了 attempt 列",
+        )
+        rep.check(
+            "ALTER TABLE artifacts ADD COLUMN version" in 内容,
+            "数据: 迁移给 artifacts 加了 version 列",
+        )
+        rep.check(
+            "CREATE TABLE" not in 内容.upper(),
+            "数据: 迁移只加列，不加表",
+            "加表要另走一次评审（`docs/kernel.md` §6.1 的表数是数着的）",
+        )
+    else:
+        rep.check(False, "数据: 存在 migrations/013_rerun_attempt.sql")
+
+    迁移登记 = root / "crates" / "vp-storage" / "src" / "sqlite" / "migrate.rs"
+    if 迁移登记.exists():
+        rep.check(
+            "013_rerun_attempt.sql" in 迁移登记.read_text(encoding="utf-8"),
+            "数据: 迁移登记了 013 这一版",
+        )
+    else:
+        rep.check(False, "数据: 存在 crates/vp-storage/src/sqlite/migrate.rs")
+
+    # —— 存储：同一个标识、内容不一样 → 拒绝 ——
+    产物仓储 = root / "crates" / "vp-storage" / "src" / "repository" / "artifact.rs"
+    if 产物仓储.exists():
+        内容 = 产物仓储.read_text(encoding="utf-8")
+        保存 = 取函数块(内容, "fn save_artifact(")
+        rep.check(
+            bool(保存) and "产物冲突" in 保存,
+            "代码: 产物登记遇到不一样的摘要会拒绝（不静默覆盖）",
+        )
+        rep.check(
+            "version" in 内容,
+            "代码: 产物表读写都带着 version 列",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/repository/artifact.rs")
+
+    # —— 应用层：作废后继行、归档旧产物 ——
+    创作 = root / "crates" / "vp-application" / "src" / "services" / "creation.rs"
+    if 创作.exists():
+        内容 = 创作.read_text(encoding="utf-8")
+        失效 = 取函数块(内容, "fn 失效后继行(")
+        rep.check(
+            bool(失效) and "invalidate()" in 失效,
+            "代码: 重跑把后继做完的行标成已失效",
+        )
+        归档 = 取函数块(内容, "fn 归档旧版产物(")
+        rep.check(
+            bool(归档) and "归档产物文件" in 归档,
+            "代码: 重跑先把旧产物归档（文件被改写前先挪走）",
+        )
+        rep.check(
+            "set_attempt(" in 内容,
+            "代码: 新建的步骤行带尝试号",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/creation.rs")
+
+    布局 = root / "crates" / "vp-application" / "src" / "services" / "layout.rs"
+    if 布局.exists():
+        rep.check(
+            "pub fn 版本目录(" in 布局.read_text(encoding="utf-8"),
+            "代码: 版本目录由布局那一处算（别处不许自己拼）",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/layout.rs")
+
+    # —— 恢复：只认没失效的行 ——
+    恢复 = root / "crates" / "vp-task-runtime" / "src" / "recovery.rs"
+    if 恢复.exists():
+        内容 = 恢复.read_text(encoding="utf-8")
+        决策 = 取函数块(内容, "pub fn decide_recovery(")
+        rep.check(
+            bool(决策) and "是当前事实()" in 决策,
+            "代码: 恢复决策只看没失效的行",
+        )
+        rep.check(
+            bool(决策) and "StepStatus::Invalidated" in 决策,
+            "代码: 恢复决策认已失效这一态",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-task-runtime/src/recovery.rs")
+
+    # —— 前端：词汇与标签对得上 ——
+    前端模型 = root / "apps" / "desktop" / "src" / "services" / "model.ts"
+    if 前端模型.exists():
+        内容 = 前端模型.read_text(encoding="utf-8")
+        rep.check(
+            "'invalidated'" in 内容,
+            "前端: 步骤状态类型里有 invalidated",
+        )
+        rep.check(
+            "invalidated: '已失效'" in 内容,
+            "前端: 已失效的标签是「已失效」",
+        )
+        rep.check(
+            "attempt: number" in 内容,
+            "前端: 步骤行带尝试号",
+        )
+    else:
+        rep.check(False, "前端: 存在 apps/desktop/src/services/model.ts")
+
+    前端任务 = root / "apps" / "desktop" / "src" / "services" / "task.ts"
+    if 前端任务.exists():
+        内容 = 前端任务.read_text(encoding="utf-8")
+        rep.check(
+            "export function 分步骤(" in 内容,
+            "前端: 同名的步骤行按尝试号取最新（重跑追加行）",
+        )
+    else:
+        rep.check(False, "前端: 存在 apps/desktop/src/services/task.ts")
+
+    # —— 用例钉着这几条口径 ——
+    应用测试 = root / "crates" / "vp-application" / "tests" / "creation_flow.rs"
+    if 应用测试.exists():
+        内容 = 应用测试.read_text(encoding="utf-8")
+        for 名字 in (
+            "重跑之后后继步骤做完的那行标成已失效",
+            "重跑出来的行尝试号加一",
+            "重跑会把旧产物归档到版本目录",
+        ):
+            rep.check(f"fn {名字}(" in 内容, f"测试: 创作流用例有「{名字}」")
+    else:
+        rep.check(False, "测试: 存在 crates/vp-application/tests/creation_flow.rs")
+
+    存储测试 = root / "crates" / "vp-storage" / "tests" / "artifact_repository.rs"
+    if 存储测试.exists():
+        内容 = 存储测试.read_text(encoding="utf-8")
+        for 名字 in ("产物不许被静默覆盖", "同一件产物登记两次放行", "产物位置挪了也算同一件"):
+            rep.check(f"fn {名字}(" in 内容, f"测试: 产物仓储用例有「{名字}」")
+    else:
+        rep.check(False, "测试: 存在 crates/vp-storage/tests/artifact_repository.rs")
+
+    恢复测试 = root / "crates" / "vp-task-runtime" / "tests" / "task_recovery.rs"
+    if 恢复测试.exists():
+        内容 = 恢复测试.read_text(encoding="utf-8")
+        for 名字 in ("已失效的步骤要人工处理", "失效的行不参与恢复判断"):
+            rep.check(f"fn {名字}(" in 内容, f"测试: 恢复用例有「{名字}」")
+    else:
+        rep.check(False, "测试: 存在 crates/vp-task-runtime/tests/task_recovery.rs")
 
 
 if __name__ == "__main__":

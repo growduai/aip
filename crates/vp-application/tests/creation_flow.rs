@@ -228,6 +228,67 @@ fn 假通道组_图文只失败一次(作品目录: &std::path::Path) -> 通道�
     }
 }
 
+/// 造一组通道：成片**只第一次**失败。
+///
+/// **用来测重跑时的产物归档**：第一次跑完前两步、第三步挂掉，
+/// 于是前两步都有产物；重跑第 1 步时那件母稿要进版本目录。
+fn 假通道组_成片只失败一次(作品目录: &std::path::Path) -> 通道组 {
+    let 产物 = 造产物文件(作品目录);
+    通道组 {
+        母稿: Box::new(假通道::新(
+            "draft.write",
+            format!(r#"{{"doc":{:?}}}"#, 产物.母稿.to_string_lossy()),
+            0,
+        )),
+        图文: Box::new(假通道::新(
+            "aid.compile",
+            format!(
+                r#"{{"units":{:?},"引擎":"aid","引擎版本":"b3a66c5"}}"#,
+                产物.单元目录.to_string_lossy()
+            ),
+            0,
+        )),
+        成片: Box::new(假通道::新(
+            "aiv.render",
+            format!(
+                r#"{{"片子":{:?},"引擎":"aiv","引擎版本":"6291a55"}}"#,
+                产物.片子.to_string_lossy()
+            ),
+            1,
+        )),
+    }
+}
+
+/// 造一组通道：成片**每次都失败**。
+///
+/// **用来测连着重跑**：任务每次都停在失败态，才重跑得了。
+fn 假通道组_成片总失败(作品目录: &std::path::Path) -> 通道组 {
+    let 产物 = 造产物文件(作品目录);
+    通道组 {
+        母稿: Box::new(假通道::新(
+            "draft.write",
+            format!(r#"{{"doc":{:?}}}"#, 产物.母稿.to_string_lossy()),
+            0,
+        )),
+        图文: Box::new(假通道::新(
+            "aid.compile",
+            format!(
+                r#"{{"units":{:?},"引擎":"aid","引擎版本":"b3a66c5"}}"#,
+                产物.单元目录.to_string_lossy()
+            ),
+            0,
+        )),
+        成片: Box::new(假通道::新(
+            "aiv.render",
+            format!(
+                r#"{{"片子":{:?},"引擎":"aiv","引擎版本":"6291a55"}}"#,
+                产物.片子.to_string_lossy()
+            ),
+            99,
+        )),
+    }
+}
+
 /// 建一个数字人。
 ///
 /// **任务表与人格资产表都有到数字人的外键**：没有这个人，
@@ -578,6 +639,199 @@ fn 重跑某一步是追加行前面跑完的步骤不重跑() {
     assert!(图文行[1].seq > 图文行[0].seq, "新那行的 seq 更大");
     let 任务 = 仓储.任务仓储().load_task(&任务标识).unwrap().unwrap();
     assert_eq!(任务.status, TaskStatus::Completed, "重跑成功，任务重新完成");
+}
+
+#[test]
+fn 重跑之后后继步骤做完的那行标成已失效() {
+    // **输入换过了，后面的结果就不算了**：重跑第 1 步（母稿），
+    // 第 2 步那行做完了的记录说的是上一次的事，标成「已失效」。
+    // 第 1 步自己不算失效——它是又试了一次，由尝试号区分。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组_成片只失败一次(&目录.path().join("作品")),
+        目录.path().join("作品"),
+        假引擎(),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
+
+    // 重跑第 1 步：母稿重写，图文编译与成片跟着重跑。
+    服务.重跑步骤("p1", &任务标识, 0).expect("重跑第 1 步");
+
+    let 步骤 = 仓储.任务仓储().list_steps(&任务标识).unwrap();
+    let 母稿行: Vec<_> = 步骤.iter().filter(|步| 步.name == "写母稿").collect();
+    assert_eq!(母稿行.len(), 2, "重跑的第 1 步要追加一行");
+    assert_eq!(
+        母稿行[0].status,
+        StepStatus::Completed,
+        "母稿上一次做完了，那个事实留着"
+    );
+    assert_eq!(
+        母稿行[1].status,
+        StepStatus::Completed,
+        "新那行是这次的"
+    );
+
+    let 图文行: Vec<_> = 步骤.iter().filter(|步| 步.name == "图文编译").collect();
+    assert_eq!(图文行.len(), 2, "重跑的第 2 步也要追加一行");
+    assert_eq!(
+        图文行[0].status,
+        StepStatus::Invalidated,
+        "输入换过了，上一版的结果不算数"
+    );
+    assert_eq!(图文行[1].status, StepStatus::Completed, "新那行是这次的");
+}
+
+#[test]
+fn 重跑出来的行尝试号加一() {
+    // **一次执行一次尝试**：同一个步骤的第 N 次执行是新的一行，
+    // 尝试号是 N（`docs/kernel.md` §2.6.2）。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组_成片只失败一次(&目录.path().join("作品")),
+        目录.path().join("作品"),
+        假引擎(),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
+
+    let 步骤 = 仓储.任务仓储().list_steps(&任务标识).unwrap();
+    assert!(
+        步骤.iter().all(|步| 步.attempt == 1),
+        "第一次跑，每一行都是第一次尝试"
+    );
+
+    服务.重跑步骤("p1", &任务标识, 0).expect("重跑第 1 步");
+
+    let 步骤 = 仓储.任务仓储().list_steps(&任务标识).unwrap();
+    let 母稿行: Vec<_> = 步骤.iter().filter(|步| 步.name == "写母稿").collect();
+    assert_eq!(母稿行[0].attempt, 1, "旧那行是第一次尝试");
+    assert_eq!(母稿行[1].attempt, 2, "新那行是第二次尝试");
+}
+
+#[test]
+fn 重跑会把旧产物归档到版本目录() {
+    // **重跑会把工作区里的文件改写**：不归档的话，旧产物的路径会指向
+    // 新内容——记录说的是那一版，文件是另一版（`docs/kernel.md` §7.5）。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 作品目录 = 目录.path().join("作品");
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组_成片只失败一次(&作品目录),
+        作品目录.clone(),
+        假引擎(),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
+
+    let 旧产物 = 仓储
+        .产物仓储()
+        .list_artifacts("p1", Some(&任务标识))
+        .unwrap()
+        .into_iter()
+        .find(|产物| 产物.title.as_deref() == Some("写母稿"))
+        .expect("母稿那件产物");
+    assert!(!旧产物.path.contains("versions"), "第一次跑还没有版本目录");
+    let 旧摘要 = 旧产物.sha256.clone();
+
+    服务.重跑步骤("p1", &任务标识, 0).expect("重跑第 1 步");
+
+    let 归档后 = 仓储
+        .产物仓储()
+        .load_artifact(&旧产物.artifact_id)
+        .unwrap()
+        .expect("旧产物还在");
+    assert!(
+        归档后.path.contains("versions"),
+        "旧产物的路径要指到版本目录：{}",
+        归档后.path
+    );
+    assert!(
+        std::path::Path::new(&归档后.path).exists(),
+        "归档的那份要在磁盘上：{}",
+        归档后.path
+    );
+    assert_eq!(
+        归档后.sha256, 旧摘要,
+        "归档的是同一份内容，摘要不能变"
+    );
+
+    // **新那件是新的产物**：标识不同，版本号是第二次尝试。
+    let 全部 = 仓储
+        .产物仓储()
+        .list_artifacts("p1", Some(&任务标识))
+        .unwrap();
+    let 母稿产物: Vec<_> = 全部
+        .iter()
+        .filter(|产物| 产物.title.as_deref() == Some("写母稿"))
+        .collect();
+    assert_eq!(母稿产物.len(), 2, "旧的那件留着，这次是新的一件");
+    assert_ne!(
+        母稿产物[0].artifact_id, 母稿产物[1].artifact_id,
+        "两件产物得有两个标识"
+    );
+    let 新件 = 母稿产物
+        .iter()
+        .find(|产物| 产物.artifact_id != 旧产物.artifact_id)
+        .expect("新那件");
+    assert_eq!(新件.version, 2, "新那件是第二次尝试出来的");
+}
+
+#[test]
+fn 重跑两次不会把归档搞坏() {
+    // **归档是复制不是挪走**：重跑第二次时，那一件已经归档过了，
+    // 再拷一遍就是「把文件拷到它自己身上」——那会报错。
+    let (仓储, 目录) = 造仓储();
+    种生效人格(&仓储, "p1");
+    let 供应方 = MockProvider::new();
+    let 作品目录 = 目录.path().join("作品");
+    let 服务 = 创作服务::new(
+        &仓储,
+        假通道组_成片总失败(&作品目录),
+        作品目录.clone(),
+        假引擎(),
+        &供应方,
+    );
+    let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+    assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
+
+    // 成片那一步次次都失败，所以重跑也是失败的——**失败在归档之后**。
+    assert!(服务.重跑步骤("p1", &任务标识, 0).is_err());
+    assert!(服务.重跑步骤("p1", &任务标识, 0).is_err());
+
+    let 全部 = 仓储
+        .产物仓储()
+        .list_artifacts("p1", Some(&任务标识))
+        .unwrap();
+    let 母稿产物: Vec<_> = 全部
+        .iter()
+        .filter(|产物| 产物.title.as_deref() == Some("写母稿"))
+        .collect();
+    assert_eq!(母稿产物.len(), 3, "第一次跑一件、重跑两次各一件");
+    for 产物 in &母稿产物 {
+        assert!(
+            std::path::Path::new(&产物.path).exists(),
+            "每一件的路径都得指着磁盘上真在的那份：{}",
+            产物.path
+        );
+    }
+    // 归档过的两件住在版本目录里，最新那一件还在工作区。
+    let 归档着 = 母稿产物
+        .iter()
+        .filter(|产物| 产物.path.contains("versions"))
+        .count();
+    assert_eq!(归档着, 2, "前两件归档了，最新那件不归档");
 }
 
 #[test]

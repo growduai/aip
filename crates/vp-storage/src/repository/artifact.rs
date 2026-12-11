@@ -25,25 +25,60 @@ impl<'a> SqliteArtifactRepository<'a> {
 
 impl ArtifactRepository for SqliteArtifactRepository<'_> {
     fn save_artifact(&self, artifact: &Artifact) -> Result<(), RepositoryError> {
+        // **产物不可静默覆盖**（`docs/kernel.md` §7.5）：同一个标识已经在库里、
+        // 内容还不一样 —— 那不是同一件东西，是两件。两件得有各自的标识，
+        // 这里要是放行了，旧产物的摘要就成了假的。
+        //
+        // **内容一样就放行**：同一件事登记两次不算错。位置可以变——
+        // 重跑把旧版挪进版本目录时，挪的是同一件东西。
+        if let Some(已有) = self.load_artifact(&artifact.artifact_id)? {
+            if 已有.sha256 != artifact.sha256 {
+                return Err(RepositoryError::产物冲突(format!(
+                    "{}（库里的摘要是 {:?}，这次要写的是 {:?}）",
+                    artifact.artifact_id, 已有.sha256, artifact.sha256
+                )));
+            }
+            self.conn
+                .execute(
+                    "UPDATE artifacts SET
+                        task_id            = ?2,
+                        modality           = ?3,
+                        title              = ?4,
+                        path               = ?5,
+                        size_bytes         = ?6,
+                        mime_type          = ?7,
+                        content_ir_id      = ?8,
+                        source_step_id     = ?9,
+                        parent_artifact_id = ?10,
+                        version            = ?11,
+                        updated_at         = ?12
+                     WHERE artifact_id = ?1",
+                    rusqlite::params![
+                        artifact.artifact_id,
+                        artifact.task_id,
+                        artifact.modality.as_str(),
+                        artifact.title,
+                        artifact.path,
+                        artifact.size_bytes,
+                        artifact.mime_type,
+                        artifact.content_ir_id,
+                        artifact.source_step_id,
+                        artifact.parent_artifact_id,
+                        artifact.version,
+                        format_time(artifact.updated_at),
+                    ],
+                )
+                .map_err(storage_err)?;
+            return Ok(());
+        }
+
         self.conn
             .execute(
                 "INSERT INTO artifacts
                     (artifact_id, person_id, task_id, modality, title, path, sha256,
                      size_bytes, mime_type, content_ir_id, created_at, updated_at,
-                     source_step_id, parent_artifact_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-                 ON CONFLICT(artifact_id) DO UPDATE SET
-                    task_id            = excluded.task_id,
-                    modality           = excluded.modality,
-                    title              = excluded.title,
-                    path               = excluded.path,
-                    sha256             = excluded.sha256,
-                    size_bytes         = excluded.size_bytes,
-                    mime_type          = excluded.mime_type,
-                    content_ir_id      = excluded.content_ir_id,
-                    source_step_id     = excluded.source_step_id,
-                    parent_artifact_id = excluded.parent_artifact_id,
-                    updated_at         = excluded.updated_at",
+                     source_step_id, parent_artifact_id, version)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 rusqlite::params![
                     artifact.artifact_id,
                     artifact.person_id,
@@ -59,6 +94,7 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
                     format_time(artifact.updated_at),
                     artifact.source_step_id,
                     artifact.parent_artifact_id,
+                    artifact.version,
                 ],
             )
             .map_err(storage_err)?;
@@ -71,7 +107,7 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
             .prepare(
                 "SELECT artifact_id, person_id, task_id, modality, title, path, sha256,
                         size_bytes, mime_type, content_ir_id, created_at, updated_at,
-                        source_step_id, parent_artifact_id
+                        source_step_id, parent_artifact_id, version
                  FROM artifacts WHERE artifact_id = ?1",
             )
             .map_err(storage_err)?;
@@ -95,7 +131,7 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
             Some(_) => {
                 "SELECT artifact_id, person_id, task_id, modality, title, path, sha256,
                         size_bytes, mime_type, content_ir_id, created_at, updated_at,
-                        source_step_id, parent_artifact_id
+                        source_step_id, parent_artifact_id, version
                  FROM artifacts
                  WHERE person_id = ?1 AND task_id = ?2
                  ORDER BY created_at DESC, artifact_id"
@@ -103,7 +139,7 @@ impl ArtifactRepository for SqliteArtifactRepository<'_> {
             None => {
                 "SELECT artifact_id, person_id, task_id, modality, title, path, sha256,
                         size_bytes, mime_type, content_ir_id, created_at, updated_at,
-                        source_step_id, parent_artifact_id
+                        source_step_id, parent_artifact_id, version
                  FROM artifacts
                  WHERE person_id = ?1
                  ORDER BY created_at DESC, artifact_id"
@@ -239,6 +275,8 @@ fn read_artifact(row: &rusqlite::Row<'_>) -> Result<Artifact, RepositoryError> {
         // 插在中间的话每个 row.get 的索引都得跟着挪，漏一个就读到别的列。
         source_step_id: row.get(12).map_err(storage_err)?,
         parent_artifact_id: row.get(13).map_err(storage_err)?,
+        // 版本号也是末尾那一列（索引 14）：第几版 = 产出它的那次尝试。
+        version: row.get(14).map_err(storage_err)?,
     })
 }
 

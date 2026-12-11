@@ -23,6 +23,11 @@ use serde::{Deserialize, Serialize};
 /// 键的形状只有这一处定义。
 pub const 外部提交键前缀: &str = "外部提交:";
 
+/// 老数据的尝试号：没有这一列的行都是第一次。
+fn 默认尝试号() -> i64 {
+    1
+}
+
 /// 任务步骤状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -37,6 +42,12 @@ pub enum StepStatus {
     Failed,
     /// 已跳过。
     Skipped,
+    /// 已失效：这一版不算数了。
+    ///
+    /// **不是失败**：失败是「这一步没做完」，已失效是「做完了，但不算数」——
+    /// 输入换过了，它的结果说的是上一次的事。重跑会把被换掉的那几行
+    /// 标成这个状态（`docs/kernel.md` §2.6.2）。
+    Invalidated,
 }
 
 /// 步骤状态字符串解析失败。
@@ -46,13 +57,14 @@ pub struct StepStatusParseError(pub String);
 
 impl StepStatus {
     /// 全部步骤状态。
-    pub fn all() -> [StepStatus; 5] {
+    pub fn all() -> [StepStatus; 6] {
         [
             StepStatus::Pending,
             StepStatus::Running,
             StepStatus::Completed,
             StepStatus::Failed,
             StepStatus::Skipped,
+            StepStatus::Invalidated,
         ]
     }
 
@@ -64,6 +76,7 @@ impl StepStatus {
             StepStatus::Completed => "completed",
             StepStatus::Failed => "failed",
             StepStatus::Skipped => "skipped",
+            StepStatus::Invalidated => "invalidated",
         }
     }
 
@@ -76,8 +89,14 @@ impl StepStatus {
     }
 
     /// 是否为终态：此后不再执行。
+    ///
+    /// **已失效也是终态**：那一版已经被换掉了，再跑它没有意义——
+    /// 要跑就追加一次新尝试。
     pub fn is_terminal(&self) -> bool {
-        matches!(self, StepStatus::Completed | StepStatus::Skipped)
+        matches!(
+            self,
+            StepStatus::Completed | StepStatus::Skipped | StepStatus::Invalidated
+        )
     }
 }
 
@@ -126,6 +145,13 @@ pub struct TaskStep {
     pub task_id: String,
     /// 步骤序号，从 0 开始递增。
     pub seq: i64,
+    /// 第几次尝试。
+    ///
+    /// **一次执行一次尝试**：重跑不覆盖旧的步骤行，同一步骤的第 N 次执行
+    /// 是新的一行，尝试号是 N（`docs/kernel.md` §2.6.2）。
+    /// 老数据没有这一列，按第一次算。
+    #[serde(default = "默认尝试号")]
+    pub attempt: i64,
     pub name: String,
     pub status: StepStatus,
     /// 这一步调的是哪个工具。
@@ -187,6 +213,7 @@ impl TaskStep {
             step_id,
             task_id,
             seq,
+            attempt: 默认尝试号(),
             name,
             status: StepStatus::Pending,
             tool: None,
@@ -198,6 +225,37 @@ impl TaskStep {
             started_at: None,
             finished_at: None,
         })
+    }
+
+    /// 记下这是第几次尝试。
+    ///
+    /// **从 1 起**：第 0 次不存在——没有尝试过的事没有行。
+    pub fn set_attempt(&mut self, attempt: i64) {
+        self.attempt = attempt.max(1);
+    }
+
+    /// 标成「已失效」：这一版不算数了。
+    ///
+    /// **不是失败**：失败是「没做完」，已失效是「做完了，但输入换过了」。
+    /// 重跑某一步时，它**后面**的步骤既有行都要标成这个状态——
+    /// 那些结果说的是上一次的事，不该再被当成这次的事实。
+    ///
+    /// 已经是已失效的再标一次不算错：标两次与标一次是一回事。
+    pub fn invalidate(&mut self) -> Result<(), TaskStepError> {
+        if self.status == StepStatus::Invalidated {
+            return Ok(());
+        }
+        self.status = StepStatus::Invalidated;
+        self.finished_at = Some(Utc::now());
+        Ok(())
+    }
+
+    /// 这一行还算不算数。
+    ///
+    /// **只认没失效的行**：一条任务重跑过之后，同一个步骤名有好几行，
+    /// 失效的那些是历史，不是当前事实。
+    pub fn 是当前事实(&self) -> bool {
+        self.status != StepStatus::Invalidated
     }
 
     /// 记下这一步调的是哪个工具。
@@ -388,5 +446,55 @@ mod tests {
 
         assert!(step.reset().is_err());
         assert_eq!(step.status, StepStatus::Completed);
+    }
+
+    #[test]
+    fn 新步骤的尝试号是一() {
+        let step = TaskStep::new("t-1", "s-1", 0, "检索").unwrap();
+        assert_eq!(step.attempt, 1, "第一次执行就是第一次尝试");
+    }
+
+    #[test]
+    fn 尝试号从一开始() {
+        let mut step = TaskStep::new("t-1", "s-1", 0, "检索").unwrap();
+        step.set_attempt(0);
+        assert_eq!(step.attempt, 1, "第 0 次不存在");
+        step.set_attempt(3);
+        assert_eq!(step.attempt, 3);
+    }
+
+    #[test]
+    fn 失效的行不算当前事实() {
+        let mut step = TaskStep::new("t-1", "s-1", 0, "检索").unwrap();
+        assert!(step.是当前事实());
+
+        step.start().unwrap();
+        step.complete("输出").unwrap();
+        assert!(step.是当前事实());
+
+        step.invalidate().unwrap();
+        assert!(!step.是当前事实(), "输入换过了，这一版不算数");
+        assert_eq!(step.status, StepStatus::Invalidated);
+    }
+
+    #[test]
+    fn 标两次失效不算错() {
+        let mut step = TaskStep::new("t-1", "s-1", 0, "检索").unwrap();
+        step.invalidate().unwrap();
+        step.invalidate().expect("再标一次不该报错");
+        assert_eq!(step.status, StepStatus::Invalidated);
+    }
+
+    #[test]
+    fn 失效是终态() {
+        assert!(StepStatus::Invalidated.is_terminal());
+    }
+
+    #[test]
+    fn 失效的行不能再退() {
+        // 退回去重跑的是「没做完」的步骤；已失效的那版已经被换掉了。
+        let mut step = TaskStep::new("t-1", "s-1", 0, "检索").unwrap();
+        step.invalidate().unwrap();
+        assert!(step.reset().is_err());
     }
 }

@@ -148,7 +148,14 @@ impl Tool<'_> for 生成工具<'_> {
             person_id: context.request.person_id.clone(),
             provider_id: context.request.provider_id.clone(),
             task_id: Some(context.request.task_id.clone()),
-            artifact_id: format!("{}-artifact", context.request.task_id),
+            // **产物标识带唯一后缀**：同一个任务重跑一次，
+            // 标识与文件位置都得是新的——旧的那件不许被悄悄改写
+            // （`docs/kernel.md` §7.5）。
+            artifact_id: format!(
+                "{}-artifact-{}",
+                context.request.task_id,
+                uuid::Uuid::new_v4()
+            ),
             title: None,
             persona_release_id: Some(context.persona.persona_release_id.clone()),
             knowledge_snapshot_id: Some(context.request.knowledge_snapshot_id.clone()),

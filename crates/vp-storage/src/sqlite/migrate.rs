@@ -78,6 +78,11 @@ pub fn migrations() -> &'static [Migration] {
             name: "context_freeze",
             sql: include_str!("../../../../migrations/012_context_freeze.sql"),
         },
+        Migration {
+            version: 13,
+            name: "rerun_attempt",
+            sql: include_str!("../../../../migrations/013_rerun_attempt.sql"),
+        },
     ]
 }
 

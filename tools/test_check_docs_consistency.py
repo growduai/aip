@@ -2328,8 +2328,8 @@ class 作品目录布局(守卫夹具):
         self.造仓库()
         self.改(
             "crates/vp-application/src/services/creation.rs",
-            "use super::layout::身份契约路径;",
-            'use super::layout::身份契约路径;\n    let _手拼 = 作品目录.join("model.json");',
+            "use super::layout::{版本目录, 身份契约路径};",
+            'use super::layout::{版本目录, 身份契约路径};\n    let _手拼 = 作品目录.join("model.json");',
         )
         报告, _ = self.跑这一组()
         self.断言红("代码: 生产代码里没有再自己拼作品目录那几个名字", 报告)
@@ -5782,6 +5782,197 @@ class 外部副作用(守卫夹具):
         self.assertIn(
             "测试: 执行器用例有「通道执行失败也已经把批准用掉了」", 报告.failures
         )
+
+
+class 重跑语义(守卫夹具):
+    """第 117 组判据：一次执行一次尝试、输入换过了后面的结果就不算了、产物不许被静默覆盖。
+
+    **为什么要有这一组**：重跑最容易出的事是**旧账当新账**——
+    输入换过了，后面的结果却还摆在那儿；旧产物的路径被改写成新内容，
+    记录与文件说的不是同一件事。这些都不报错，只是悄悄说假话：
+    用户看到「已完成」，其实那一版已经不算数了。
+
+    注入的每个缺陷都是「只改一处」：把某一处改回旧的做法，
+    守卫就该报红——不然这组判据守的是一个已经修好的东西。
+    """
+
+    文件清单 = (
+        "docs/kernel.md",
+        "docs/ui.md",
+        "crates/vp-domain/src/task/step.rs",
+        "crates/vp-application/src/services/creation.rs",
+        "crates/vp-application/src/services/layout.rs",
+        "crates/vp-application/tests/creation_flow.rs",
+        "crates/vp-storage/src/repository/artifact.rs",
+        "crates/vp-storage/src/sqlite/migrate.rs",
+        "crates/vp-storage/tests/artifact_repository.rs",
+        "crates/vp-task-runtime/src/recovery.rs",
+        "crates/vp-task-runtime/tests/task_recovery.rs",
+        "apps/desktop/src/services/model.ts",
+        "apps/desktop/src/services/task.ts",
+        "migrations/013_rerun_attempt.sql",
+    )
+
+    def 造仓库(self) -> Path:
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_rerun_attempt_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新, 1), encoding="utf-8")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范删掉一次执行一次尝试会红(self) -> None:
+        self.造仓库()
+        self.改("docs/kernel.md", "**一次执行一次尝试。**", "**按顺序执行。**")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §2.6.2 写了「一次执行一次尝试」", 报告.failures)
+
+    def test_规范删掉只认没失效的行会红(self) -> None:
+        self.造仓库()
+        self.改("docs/kernel.md", "**只认没失效的行。**", "**看最新那一行。**")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §2.6.2 写了「只认没失效的行」", 报告.failures)
+
+    def test_规范删掉恢复那条口径会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/kernel.md",
+            "**已失效的行不算做过。**",
+            "**失效的行也算做过。**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "规范: §2.6.3 说已失效的行不算做过、要人工处理", 报告.failures
+        )
+
+    def test_规范删掉产物不许被静默覆盖会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/kernel.md",
+            "### 7.5.2 产物不许被静默覆盖",
+            "### 7.5.2 产物登记",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: docs/kernel.md 有 §7.5.2 产物不许被静默覆盖", 报告.failures)
+
+    def test_界面删掉已失效这一态会红(self) -> None:
+        self.造仓库()
+        self.改("docs/ui.md", "| `invalidated` | 已失效 |", "| `invalidated` | 无效 |")
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "规范: docs/ui.md §3.4 的步骤状态表有 invalidated → 已失效", 报告.failures
+        )
+
+    def test_迁移删掉attempt列会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "migrations/013_rerun_attempt.sql",
+            "ALTER TABLE task_steps ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1;",
+            "-- 这次没加列",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("数据: 迁移给 task_steps 加了 attempt 列", 报告.failures)
+
+    def test_迁移改成加表会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "migrations/013_rerun_attempt.sql",
+            "ALTER TABLE task_steps ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1;",
+            "CREATE TABLE task_attempts (task_id TEXT);",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("数据: 迁移只加列，不加表", 报告.failures)
+
+    def test_存储改成静默覆盖会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-storage/src/repository/artifact.rs",
+            "RepositoryError::产物冲突(",
+            "RepositoryError::其他(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "代码: 产物登记遇到不一样的摘要会拒绝（不静默覆盖）", 报告.failures
+        )
+
+    def test_应用层不作废后继行会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "行.invalidate()",
+            "行.start()",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 重跑把后继做完的行标成已失效", 报告.failures)
+
+    def test_应用层不归档旧产物会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "self.归档产物文件(&产物)",
+            "let _ = &产物;",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 重跑先把旧产物归档（文件被改写前先挪走）", 报告.failures)
+
+    def test_恢复不看失效的行会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-task-runtime/src/recovery.rs",
+            "filter(|行| 行.是当前事实())",
+            "filter(|_| true)",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 恢复决策只看没失效的行", 报告.failures)
+
+    def test_前端删掉invalidated会红(self) -> None:
+        self.造仓库()
+        self.改("apps/desktop/src/services/model.ts", "'invalidated'", "'void'")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("前端: 步骤状态类型里有 invalidated", 报告.failures)
+
+    def test_前端删掉已失效的标签会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "apps/desktop/src/services/model.ts",
+            "invalidated: '已失效'",
+            "invalidated: '无效'",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("前端: 已失效的标签是「已失效」", 报告.failures)
+
+    def test_前端不按尝试号取最新会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "apps/desktop/src/services/task.ts",
+            "export function 分步骤(",
+            "export function 不用分步骤(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("前端: 同名的步骤行按尝试号取最新（重跑追加行）", 报告.failures)
+
+    def test_测试删掉归档那条会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/creation_flow.rs",
+            "fn 重跑会把旧产物归档到版本目录(",
+            "fn 重跑把旧产物归档到版本目录(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("测试: 创作流用例有「重跑会把旧产物归档到版本目录」", 报告.failures)
 
 
 if __name__ == "__main__":

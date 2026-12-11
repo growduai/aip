@@ -126,6 +126,7 @@ function 产物(overrides: Partial<Artifact> = {}): Artifact {
     task_id: 't-1',
     modality: 'text',
     title: '逻辑解码',
+    version: 1,
     path: '/tmp/vpeople/data/assets/artifacts/art-1.txt',
     sha256: 'a'.repeat(64),
     size_bytes: 128,
@@ -192,6 +193,7 @@ function 详情(): TaskDetail {
         step_id: 's-0',
         task_id: 't-1',
         seq: 0,
+        attempt: 1,
         name: '检索知识',
         status: 'completed',
         idempotency_key: null,
@@ -205,6 +207,7 @@ function 详情(): TaskDetail {
         step_id: 's-1',
         task_id: 't-1',
         seq: 1,
+        attempt: 1,
         name: '生成产出',
         status: 'completed',
         idempotency_key: null,
@@ -716,7 +719,40 @@ describe('创作工坊页面', () => {
 
     expect(await screen.findByText('任务详情')).toBeInTheDocument();
     expect(screen.getByText('模型：local / mock-text')).toBeInTheDocument();
-    expect(screen.getByText('第 1 步 · 检索知识：completed')).toBeInTheDocument();
+    expect(screen.getByText('第 1 步 · 检索知识：已完成')).toBeInTheDocument();
+  });
+
+  it('任务详情里重跑过的那一步要看出是第几次尝试', async () => {
+    // **重跑是追加行**：同一个步骤名有好几行，画的是最新那一行，
+    // 还要说清它是第几次跑出来的（`docs/kernel.md` §2.6.2）。
+    const 重跑过的详情: TaskDetail = {
+      ...详情(),
+      steps: [
+        // 第一次跑的那一行：留着，是上一次的事实。
+        { ...详情().steps[0], attempt: 1, seq: 0 },
+        // 重跑追加的那一行：尝试号是 2，画的是这一行。
+        {
+          ...详情().steps[0],
+          step_id: 's-0-rerun',
+          attempt: 2,
+          seq: 3,
+        },
+        { ...详情().steps[1], attempt: 1 },
+      ],
+    };
+    detailMock.mockResolvedValue(重跑过的详情);
+
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: '详情' }));
+
+    expect(await screen.findByText('任务详情')).toBeInTheDocument();
+    expect(screen.getByText('第 1 步 · 检索知识：已完成（第 2 次尝试）')).toBeInTheDocument();
   });
 
   it('任务详情显示这次用了哪个技能版本与哪个工具版本', async () => {

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { rerunCreationStep } from '../../services/creation';
-import type { Artifact, TaskStep } from '../../services/model';
-import { fetchTaskDetail, type TaskDetail } from '../../services/task';
+import { STEP_STATUS_LABELS, type Artifact, type TaskStep } from '../../services/model';
+import { 分步骤, 尝试号, fetchTaskDetail, type TaskDetail } from '../../services/task';
 
 /**
  * 创作流时间线。
@@ -22,44 +22,6 @@ const 连败上限 = 5;
 
 /** 任务到这些状态就不再轮询了。 */
 const 终态 = ['completed', 'failed', 'cancelled'];
-
-/** 一行步骤：展示哪一行，以及它在流水线里的次序。 */
-interface 步骤视图 {
-  /** 展示的那一行：同名的行里 `seq` 最大的那行。 */
-  步: TaskStep;
-  /** 这一步在流水线里的次序（0 起）——重跑要的是它。 */
-  步序: number;
-}
-
-/**
- * 把步骤行按名字分组。
- *
- * **重跑是追加行**：同一个任务里于是有两行「成片」——旧的那行是上一次的
- * 事实，新的那行才是这次的。画之前先按名字分组，每组只留 `seq` 最大的
- * 那行，不然用户看到两个「成片」，不知道哪个是这次的。
- *
- * **次序取这一组最早的那行的行号**：第一次跑时三步的行号就是 0、1、2，
- * 正好是流水线里的次序；重跑追加的行往后排，不影响它。
- */
-function 分组(步们: TaskStep[]): 步骤视图[] {
-  const 表 = new Map<string, { 行: TaskStep; 最早: number }>();
-  for (const 步 of 步们) {
-    const 旧 = 表.get(步.name);
-    if (旧 === undefined) {
-      表.set(步.name, { 行: 步, 最早: 步.seq });
-      continue;
-    }
-    if (步.seq < 旧.最早) {
-      旧.最早 = 步.seq;
-    }
-    if (步.seq > 旧.行.seq) {
-      旧.行 = 步;
-    }
-  }
-  return [...表.values()]
-    .sort((一, 二) => 一.最早 - 二.最早)
-    .map(({ 行, 最早 }) => ({ 步: 行, 步序: 最早 }));
-}
 
 /**
  * 这一步的产物路径。
@@ -152,7 +114,10 @@ export function CreationFlow({
     };
   }, [taskId, 停了, 到终态了, 轮次, 间隔毫秒]);
 
-  const 步骤们 = useMemo(() => 分组(详情?.steps ?? []), [详情]);
+  const 步骤们 = useMemo(
+    () => 分步骤(详情?.steps ?? []).map((组) => ({ 步: 组.行, 步序: 组.步序 })),
+    [详情],
+  );
 
   /** 重跑这一步。 */
   const 重跑这一步 = (步序: number) => {
@@ -192,17 +157,30 @@ export function CreationFlow({
         <ol className="creation-flow-steps">
           {步骤们.map(({ 步, 步序 }) => {
             const 路径 = 步.status === 'completed' ? 产物路径(步, 详情?.artifacts ?? []) : null;
+            const 次数 = 尝试号(步);
             return (
               <li key={步.name} className="creation-flow-step">
                 <span className="creation-flow-step-name">{步.name}</span>
-                <span className="creation-flow-step-status">{步.status}</span>
+                {/* **重跑过的那一步要看出是第几次**：同名的好几行，
+                    界面上只画最新的那一行，得说清它是第几次跑出来的。 */}
+                {次数 > 1 ? (
+                  <span className="creation-flow-step-attempt">第 {次数} 次</span>
+                ) : null}
+                <span className="creation-flow-step-status">
+                  {STEP_STATUS_LABELS[步.status]}
+                </span>
+                {步.status === 'invalidated' ? (
+                  <span className="creation-flow-step-error">
+                    输入换过了，上一版不算数
+                  </span>
+                ) : null}
                 {步.error !== null && 步.error !== '' ? (
                   <span className="creation-flow-step-error">{步.error}</span>
                 ) : null}
                 {路径 === null ? null : (
                   <span className="creation-flow-artifact">产物：{路径}</span>
                 )}
-                {步.status === 'failed' ? (
+                {步.status === 'failed' || 步.status === 'invalidated' ? (
                   <button
                     type="button"
                     className="creation-flow-rerun"

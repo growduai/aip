@@ -34,7 +34,7 @@ use vp_provider::adapter::ModelAdapter;
 use super::channels::引擎路径;
 use super::engine::读提交号;
 use super::executor::执行器工具;
-use super::layout::身份契约路径;
+use super::layout::{版本目录, 身份契约路径};
 
 /// 三条通道跑完的产物。
 ///
@@ -247,7 +247,7 @@ impl<'a> 创作服务<'a> {
 
         // **三步的行先一次性建好**：失败路径上，后面的那一步还是
         // `pending`——跑到才建的话，没跑的那一步压根没有行可看。
-        let 行 = self.建步骤行(任务标识, 0, 0, &上下文)?;
+        let 行 = self.建步骤行(任务标识, 0, 0, &上下文, &[])?;
 
         self.跑步骤段(任务标识, &人格, &上下文, &行, &[], None)
     }
@@ -255,8 +255,16 @@ impl<'a> 创作服务<'a> {
     /// 重跑某一步及它后面的步骤。
     ///
     /// **追加行，不改旧行**：重跑第 3 步，`task_steps` 里就有两行「成片」
-    /// ——旧的那行留着（它是上一次的事实），`seq` 更大的那行是这次的。
+    /// ——旧的那行留着（它是上一次的事实），`seq` 更大的那行是这次的，
+    /// 尝试号也大一号（`docs/kernel.md` §2.6.2）。
     /// 前面已完成的步骤不重跑，它们的输出拿来做这次的输入。
+    ///
+    /// **三件事一起做**（缺一件就有一处说假话）：
+    ///
+    /// 1. **旧版先归档**：重跑会把同一路径上的文件改写，
+    ///    不归档的话旧产物的路径会指向新内容。
+    /// 2. **后继的行标成已失效**：它们的输入换过了，那几版的结果不算数。
+    /// 3. **新行按尝试号排**：同一个步骤的第 N 次是新的一行。
     pub fn 重跑步骤(
         &'a self,
         person_id: &str,
@@ -294,6 +302,15 @@ impl<'a> 创作服务<'a> {
 
         // 前面的步骤不重跑：拿它们上一次跑出来的输出当这次的输入。
         let 旧行 = self.仓储.任务仓储().list_steps(任务标识)?;
+
+        // **旧版先归档**：这次要跑的那几步，上一次留下的文件会被改写。
+        // 归档之后旧产物指向的还是它自己的内容。
+        self.归档旧版产物(person_id, 任务标识, 步序, &旧行)?;
+
+        // **输入换过了，后继的结果就不算了**：第 步序 步之后那几步的
+        // 既有行标成「已失效」——它们说的是上一次的事。
+        self.失效后继行(步序, &旧行)?;
+
         let mut 历史: Vec<String> = Vec::new();
         let mut 上一件产物: Option<String> = None;
         for (序号, 前一步) in 三步[..步序].iter().enumerate() {
@@ -312,8 +329,99 @@ impl<'a> 创作服务<'a> {
 
         // 这次的行接着往下排。
         let 起始seq = 旧行.iter().map(|行| 行.seq).max().unwrap_or(-1) + 1;
-        let 行 = self.建步骤行(任务标识, 步序, 起始seq, &上下文)?;
+        let 行 = self.建步骤行(任务标识, 步序, 起始seq, &上下文, &旧行)?;
         self.跑步骤段(任务标识, &人格, &上下文, &行, &历史, 上一件产物)
+    }
+
+    /// 把后继步骤的既有行标成「已失效」。
+    ///
+    /// **只标第 `步序` 步之后那几步**：重跑换掉的是它们的输入，
+    /// 那些结果说的是上一次的事，不该再被当成这次的事实。
+    /// 第 `步序` 步自己不算失效——它是**又试了一次**，
+    /// 旧行是上一次尝试的事实，由尝试号区分（`docs/kernel.md` §2.6.2）。
+    ///
+    /// **只作废做完了的那几行**：失败与待执行的行本来就没有结果，
+    /// 没什么可作废的——它们留着「上次没做成」这个事实。
+    fn 失效后继行(&self, 步序: usize, 旧行: &[TaskStep]) -> Result<(), 创作错误> {
+        for 行 in 旧行 {
+            let Some(位置) = 三步.iter().position(|步| 步.名字 == 行.name) else {
+                continue;
+            };
+            if 位置 <= 步序 {
+                continue;
+            }
+            if 行.status != StepStatus::Completed {
+                continue;
+            }
+            let mut 行 = 行.clone();
+            行.invalidate().map_err(|错| 创作错误::任务(错.to_string()))?;
+            self.仓储.任务仓储().save_step(&行)?;
+        }
+        Ok(())
+    }
+
+    /// 归档这次要重跑的那几步的旧产物。
+    ///
+    /// **为什么必须归档**：重跑把同一路径上的文件改写了。不归档的话，
+    /// 旧产物记录里的路径指向的是新内容——记录说的是那一版，
+    /// 文件是另一版，溯源就成了假话（`docs/kernel.md` §7.5）。
+    ///
+    /// 归档是**复制**，不是挪走：工作区里那份还得给这次的运行用
+    /// （第 2 步读的是母稿树，第 3 步读的是内容单元目录）。
+    fn 归档旧版产物(
+        &self,
+        person_id: &str,
+        任务标识: &str,
+        步序: usize,
+        旧行: &[TaskStep],
+    ) -> Result<(), 创作错误> {
+        for 步 in 三步[步序..].iter() {
+            let Some(行) = 当前行(旧行, 步.名字) else {
+                continue;
+            };
+            let Some(产物) = self.查步骤产物对象(person_id, 任务标识, &行.step_id) else {
+                continue;
+            };
+            self.归档产物文件(&产物)?;
+        }
+        Ok(())
+    }
+
+    /// 把一件产物的文件复制进版本目录，并把产物记录指过去。
+    ///
+    /// **文件不在就没什么可留存的**：产物登记时核过文件在不在，
+    /// 不在了说明工作区被清过，这时记一条「留过档」的假账更糟。
+    fn 归档产物文件(&self, 产物: &Artifact) -> Result<(), 创作错误> {
+        let 原路径 = PathBuf::from(&产物.path);
+        if !原路径.exists() {
+            return Ok(());
+        }
+
+        let 版本目录 = 版本目录(&self.作品目录, &产物.artifact_id);
+        std::fs::create_dir_all(&版本目录)
+            .map_err(|错| 创作错误::仓储(format!("版本目录建不出来：{错}")))?;
+
+        let 文件名 = 原路径
+            .file_name()
+            .map(|名| 名.to_string_lossy().to_string())
+            .unwrap_or_else(|| 产物.artifact_id.clone());
+        let 目标 = 版本目录.join(文件名);
+
+        // **已经归档过的不再拷一遍**：源与目标是同一个文件时
+        // 拷贝会报错（同一个文件不能拷到自己身上）。
+        if 原路径 == 目标 {
+            return Ok(());
+        }
+
+        复制文件或目录(&原路径, &目标)
+            .map_err(|错| 创作错误::仓储(format!("旧版产物归档失败：{错}")))?;
+
+        // **产物记录改指归档那份**：摘要没变（复制的是同一份内容），
+        // 位置变了——旧版从此有了一个不会被改写的位置。
+        let mut 归档件 = 产物.clone();
+        归档件.path = 目标.to_string_lossy().to_string();
+        self.仓储.产物仓储().save_artifact(&归档件)?;
+        Ok(())
     }
 
     /// 读任务。
@@ -452,18 +560,23 @@ impl<'a> 创作服务<'a> {
     }
 
     /// 建从第 `起始` 步往后的一批行，`seq` 从 `起始seq` 开始排。
+    ///
+    /// **尝试号按步骤名算**：同一个步骤的下一次尝试 = 它历史上的最大尝试号 + 1。
+    /// 第一次跑的时候没有旧行，尝试号就是 1。
     fn 建步骤行(
         &self,
         任务标识: &str,
         起始: usize,
         起始seq: i64,
         上下文: &ExecutionRequest,
+        旧行: &[TaskStep],
     ) -> Result<Vec<TaskStep>, 创作错误> {
         let mut 行 = Vec::new();
         for (偏移, 步) in 三步[起始..].iter().enumerate() {
             let seq = 起始seq + 偏移 as i64;
             let mut 步行 = TaskStep::new(任务标识, format!("{任务标识}-s{seq}"), seq, 步.名字)
                 .map_err(|错| 创作错误::任务(错.to_string()))?;
+            步行.set_attempt(下一次尝试号(旧行, 步.名字));
             步行.set_tool(步.通道);
             步行.input_template = Some(步.输入模板.to_string());
             if 步.有幂等键 {
@@ -561,6 +674,7 @@ impl<'a> 创作服务<'a> {
                         &上下文.person_id,
                         任务标识,
                         &当前.step_id,
+                        当前.attempt,
                         步,
                         人格,
                         上下文,
@@ -619,13 +733,26 @@ impl<'a> 创作服务<'a> {
     /// **按来源步骤查，不按名字猜**：一条任务重跑过之后同名的步骤有好几行，
     /// 每一次跑出来的是不同的产物。
     fn 查步骤产物(&self, person_id: &str, 任务标识: &str, 步骤标识: &str) -> Option<String> {
+        self.查步骤产物对象(person_id, 任务标识, 步骤标识)
+            .map(|产物| 产物.artifact_id)
+    }
+
+    /// 查某一步登记的那件产物本身。
+    ///
+    /// **按来源步骤查**：产物只记来源步骤，不记步骤名——
+    /// 同名的步骤重跑过之后有好几行，光看名字认不出是哪一次跑出来的那件。
+    fn 查步骤产物对象(
+        &self,
+        person_id: &str,
+        任务标识: &str,
+        步骤标识: &str,
+    ) -> Option<Artifact> {
         self.仓储
             .产物仓储()
             .list_artifacts(person_id, Some(任务标识))
             .ok()?
             .into_iter()
             .find(|产物| 产物.source_step_id.as_deref() == Some(步骤标识))
-            .map(|产物| 产物.artifact_id)
     }
 
     /// 把核过的产物登记进去，并写一份溯源。返回新产物的标识。
@@ -638,6 +765,7 @@ impl<'a> 创作服务<'a> {
         person_id: &str,
         任务标识: &str,
         步骤标识: &str,
+        尝试: i64,
         步: &步子,
         人格: &PersonaRuntimeContext,
         上下文: &ExecutionRequest,
@@ -664,6 +792,9 @@ impl<'a> 创作服务<'a> {
         // 它是从哪件来的」。只挂任务不够——重跑之后同名的步骤有好几行。
         产物.source_step_id = Some(步骤标识.to_string());
         产物.parent_artifact_id = 父产物.map(str::to_string);
+        // **版本号 = 产出它的那次尝试**：重跑出来的是新的一件，
+        // 旧的那件留着（`docs/kernel.md` §7.5）。
+        产物.set_version(尝试);
         // **摘要与大小是核出来的，不是通道说的**：通道报路径，平台自己算。
         产物.record_digest(&清单.sha256, 清单.大小);
         self.仓储.产物仓储().save_artifact(&产物)?;
@@ -1112,12 +1243,54 @@ fn 身份契约版本(作品目录: &Path) -> Option<String> {
 
 /// 某个步骤最近一次跑完的那一行。
 ///
-/// **按 `seq` 取最大**：重跑是追加行，旧行留着（`docs/kernel.md` §2.6.3），
-/// 所以「最近一次」是 `seq` 最大的那行，不是查出来的第一行。
+/// **按尝试号取最大**：重跑是追加行，旧行留着（`docs/kernel.md` §2.6.3），
+/// 所以「最近一次」是尝试号最大的那行，不是查出来的第一行。
+///
+/// **已失效的行不算**：输入换过了，那一版的结果说的是上一次的事。
 fn 最近一次完成的行<'a>(行: &'a [TaskStep], 名字: &str) -> Option<&'a TaskStep> {
     行.iter()
-        .filter(|行| 行.name == 名字 && 行.status == StepStatus::Completed)
-        .max_by_key(|行| 行.seq)
+        .filter(|行| 行.name == 名字 && 行.status == StepStatus::Completed && 行.是当前事实())
+        .max_by_key(|行| (行.attempt, 行.seq))
+}
+
+/// 某个步骤当前的那一行：尝试号最大的、没失效的那行。
+///
+/// **「当前」只看没失效的**：失效的那几行是历史，留着供比较与回滚。
+fn 当前行<'a>(行: &'a [TaskStep], 名字: &str) -> Option<&'a TaskStep> {
+    行.iter()
+        .filter(|行| 行.name == 名字 && 行.是当前事实())
+        .max_by_key(|行| (行.attempt, 行.seq))
+}
+
+/// 某个步骤的下一次尝试号。
+///
+/// **按步骤名算**：重跑的是这一步，同名的那一步历史上有几行，
+/// 下一次就是最大的那个 + 1（`docs/kernel.md` §2.6.2）。
+fn 下一次尝试号(行: &[TaskStep], 名字: &str) -> i64 {
+    行.iter()
+        .filter(|行| 行.name == 名字)
+        .map(|行| 行.attempt)
+        .max()
+        .unwrap_or(0)
+        + 1
+}
+
+/// 复制一个文件或一整个目录。
+///
+/// **目录要递归**：成片的产物是一个目录（片子、口播稿、贴片），
+/// 只复制第一层等于没复制。
+fn 复制文件或目录(源: &Path, 目标: &Path) -> std::io::Result<()> {
+    if 源.is_dir() {
+        std::fs::create_dir_all(目标)?;
+        for 项 in std::fs::read_dir(源)? {
+            let 项 = 项?;
+            复制文件或目录(&项.path(), &目标.join(项.file_name()))?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(源, 目标)?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

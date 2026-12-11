@@ -64,14 +64,41 @@ export interface TaskHit {
   executed: boolean;
 }
 
-/** 步骤状态。 */
-export type StepStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
+/**
+ * 步骤状态。
+ *
+ * `invalidated`（已失效）是重跑带来的：**输入换过了，上一版的结果不算数**。
+ */
+export type StepStatus =
+  | 'pending'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'skipped'
+  | 'invalidated';
+
+/** 步骤状态标签（`docs/ui.md` §3.4）。 */
+export const STEP_STATUS_LABELS: Record<StepStatus, string> = {
+  pending: '待执行',
+  running: '运行中',
+  completed: '已完成',
+  failed: '失败',
+  skipped: '已跳过',
+  invalidated: '已失效',
+};
 
 /** 任务步骤。 */
 export interface TaskStep {
   step_id: string;
   task_id: string;
   seq: number;
+  /**
+   * 第几次尝试。
+   *
+   * **重跑是追加行**：同一个步骤名在一条任务里于是有好几行，
+   * 尝试号说清哪一行是第几次跑的（`docs/kernel.md` §2.6.2）。
+   */
+  attempt: number;
   name: string;
   /** 这一步调的是哪个工具（老任务的步骤没有）。 */
   tool?: string | null;
@@ -141,6 +168,13 @@ export interface Artifact {
   task_id: string | null;
   modality: Modality;
   title: string | null;
+  /**
+   * 产出它的那次尝试（第几次尝试出来的）。
+   *
+   * **重跑不改旧产物**：重跑出来的是新的一件（新的标识），
+   * 旧的那件还在，只是路径挪到了版本目录（`docs/kernel.md` §7.5）。
+   */
+  version: number;
   path: string;
   sha256: string | null;
   size_bytes: number | null;

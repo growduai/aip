@@ -40,6 +40,9 @@ fn 步骤(seq: i64, status: StepStatus, 幂等键: Option<&str>) -> TaskStep {
         StepStatus::Skipped => {
             step.skip().unwrap();
         }
+        StepStatus::Invalidated => {
+            step.invalidate().unwrap();
+        }
     }
     step
 }
@@ -224,6 +227,48 @@ fn 找不到当前步骤时退回最后一步() {
             task_id: "t-001".into(),
             next_step: 1,
         }
+    );
+}
+
+#[test]
+fn 已失效的步骤要人工处理() {
+    // **输入换过了，上一版不算数**：机器不替人拍板，
+    // 要重跑它得先有人确认（`docs/kernel.md` §2.6.3）。
+    let mut task = 运行中的任务();
+    task.set_current_step(0).unwrap();
+
+    let decision = decide_recovery(&task, &[步骤(0, StepStatus::Invalidated, None)]);
+    match decision {
+        RecoveryDecision::NeedsHuman { reason, .. } => {
+            assert!(!reason.is_empty(), "要说清楚为什么不能自动重跑");
+            assert!(
+                reason.contains("输入"),
+                "原因要指到「输入换过了」上，实际是：{reason}"
+            );
+        }
+        other => panic!("已失效的步骤应当要求人工处理，实际是 {other:?}"),
+    }
+}
+
+#[test]
+fn 失效的行不参与恢复判断() {
+    // **只认没失效的行**：同一个步骤有两行——上一行失效了、
+    // 这一行做完了。恢复看的是做完的那一行，不看失效的那一行。
+    let mut task = 运行中的任务();
+    task.set_current_step(0).unwrap();
+
+    let 旧行 = 步骤(0, StepStatus::Invalidated, None);
+    let mut 新行 = 步骤(1, StepStatus::Completed, None);
+    新行.set_attempt(2);
+
+    let decision = decide_recovery(&task, &[旧行, 新行]);
+    assert_eq!(
+        decision,
+        RecoveryDecision::Resume {
+            task_id: "t-001".into(),
+            next_step: 2,
+        },
+        "失效的那一行不算做过：从做完的那一行接着走"
     );
 }
 

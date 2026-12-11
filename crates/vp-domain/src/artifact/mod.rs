@@ -120,6 +120,12 @@ pub struct Artifact {
     /// 路径长得像不代表就是那一次的那一份。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_artifact_id: Option<String>,
+    /// 第几版：产出它的那次尝试是第几次。
+    ///
+    /// **旧版本留着**：重跑产生新的一件，版本号 +1。
+    /// 「当前版本」是最新一次尝试登记的那件（`docs/kernel.md` §7.5）。
+    #[serde(default = "默认版本号")]
+    pub version: i64,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -160,6 +166,7 @@ impl Artifact {
             content_ir_id: None,
             source_step_id: None,
             parent_artifact_id: None,
+            version: 默认版本号(),
             created_at: now,
             updated_at: now,
         })
@@ -171,6 +178,16 @@ impl Artifact {
         self.size_bytes = Some(size_bytes);
         self.updated_at = Utc::now();
     }
+
+    /// 记下这是第几版。
+    pub fn set_version(&mut self, version: i64) {
+        self.version = version.max(1);
+    }
+}
+
+/// 老数据的版本号：没有这一列的产物都是第一版。
+fn 默认版本号() -> i64 {
+    1
 }
 
 /// 产物引用的一条知识。

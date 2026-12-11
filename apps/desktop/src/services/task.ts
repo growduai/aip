@@ -52,6 +52,62 @@ export interface RecoveryPlan {
   action: RecoveryAction;
 }
 
+/**
+ * 一步在流水线里的位置，以及它最新的一次尝试。
+ *
+ * **重跑是追加行**：同一个步骤名在一条任务里于是有好几行，
+ * 旧的那几行是上一次的事实（`docs/kernel.md` §2.6.2）。
+ */
+export interface 步骤组 {
+  /** 最新那一行：尝试号最大的那行。 */
+  行: TaskStep;
+  /** 这一步在流水线里的次序（0 起）——重跑要的是它。 */
+  步序: number;
+  /** 这一步名下的所有行，按先后排。 */
+  全部: TaskStep[];
+}
+
+/**
+ * 把步骤行按名字分组，每组留最新的一次尝试。
+ *
+ * **次序取这一组最早的那行的行号**：第一次跑时三步的行号就是 0、1、2，
+ * 正好是流水线里的次序；重跑追加的行往后排，不影响它。
+ */
+export function 分步骤(步们: TaskStep[]): 步骤组[] {
+  const 表 = new Map<string, TaskStep[]>();
+  for (const 步 of 步们) {
+    const 组 = 表.get(步.name);
+    if (组 === undefined) {
+      表.set(步.name, [步]);
+      continue;
+    }
+    组.push(步);
+  }
+  return [...表.entries()]
+    .map(([, 全部]) => {
+      const 排好的 = [...全部].sort(
+        (一, 二) => 尝试号(一) - 尝试号(二) || 一.seq - 二.seq,
+      );
+      const 最新 = 排好的[排好的.length - 1];
+      return {
+        行: 最新,
+        步序: Math.min(...排好的.map((步) => 步.seq)),
+        全部: 排好的,
+      };
+    })
+    .sort((一, 二) => 一.步序 - 二.步序);
+}
+
+/**
+ * 这一行的尝试号。
+ *
+ * **没有这一列的老数据算第一次**：老库的行没有尝试号，
+ * 界面上不该因此空出「第 0 次」这种看不懂的东西。
+ */
+export function 尝试号(步: TaskStep): number {
+  return 步.attempt ?? 1;
+}
+
 /** 列出任务。状态列表为空表示全部。 */
 export async function fetchTasks(statuses?: TaskStatus[]): Promise<Task[]> {
   return await invoke<Task[]>(contract.commands.list, { statuses: statuses ?? null });

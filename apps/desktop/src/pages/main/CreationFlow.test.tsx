@@ -237,4 +237,60 @@ describe('创作流时间线', () => {
     // 拿行号去重跑，后端会当成「没有第几步」。
     await waitFor(() => expect(rerunMock).toHaveBeenCalledWith('t1', 2));
   });
+
+  it('重跑过的那一步要看出是第几次', async () => {
+    detailMock.mockResolvedValue(
+      详情(
+        [
+          { seq: 0, attempt: 1, name: '写母稿', status: 'completed', tool: 'draft.write' },
+          // 重跑追加的那一行：尝试号是 2。
+          { seq: 3, attempt: 2, name: '写母稿', status: 'completed', tool: 'draft.write' },
+        ],
+        'completed',
+      ),
+    );
+
+    render(<CreationFlow taskId="t1" />);
+    expect(await screen.findByText('写母稿')).toBeInTheDocument();
+    // **同名只画一行，但要说得清是第几次**：用户看到的是这一次的结果。
+    expect(screen.getByText('第 2 次')).toBeInTheDocument();
+  });
+
+  it('已失效的步骤说实话：上一版不算数', async () => {
+    detailMock.mockResolvedValue(
+      详情(
+        [
+          { seq: 0, attempt: 1, name: '写母稿', status: 'completed', tool: 'draft.write' },
+          // 输入换过了，图文编译上一版的结果不算数。
+          { seq: 1, attempt: 1, name: '图文编译', status: 'invalidated', tool: 'aid.compile' },
+        ],
+        'running',
+      ),
+    );
+
+    render(<CreationFlow taskId="t1" />);
+    expect(await screen.findByText('图文编译')).toBeInTheDocument();
+    expect(screen.getByText('已失效')).toBeInTheDocument();
+    expect(screen.getByText('输入换过了，上一版不算数')).toBeInTheDocument();
+    // **已失效的那一步也能重跑**：上一版不算数，重跑它才作数。
+    expect(screen.getByRole('button', { name: '重跑这一步' })).toBeInTheDocument();
+  });
+
+  it('画的是最新一次尝试，不是上一版', async () => {
+    detailMock.mockResolvedValue(
+      详情(
+        [
+          { seq: 2, attempt: 1, name: '成片', status: 'failed', tool: 'aiv.render', error: '第一次没做成' },
+          { seq: 5, attempt: 2, name: '成片', status: 'completed', tool: 'aiv.render' },
+        ],
+        'completed',
+      ),
+    );
+
+    render(<CreationFlow taskId="t1" />);
+    expect(await screen.findByText('成片')).toBeInTheDocument();
+    expect(screen.queryByText('第一次没做成')).toBeNull();
+    expect(screen.getByText('已完成')).toBeInTheDocument();
+    expect(screen.getByText('第 2 次')).toBeInTheDocument();
+  });
 });

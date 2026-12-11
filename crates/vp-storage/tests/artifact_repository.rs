@@ -93,7 +93,7 @@ fn 产物可以存取() {
 }
 
 #[test]
-fn 产物覆盖保存() {
+fn 产物不许被静默覆盖() {
     let (_dir, conn) = 数据库();
     let repo = SqliteArtifactRepository::new(&conn);
 
@@ -101,17 +101,64 @@ fn 产物覆盖保存() {
     artifact.record_digest("first", 10);
     repo.save_artifact(&artifact).expect("保存产物应当成功");
 
-    let mut artifact = 产物("art-001", "/tmp/out/b.md");
-    artifact.record_digest("second", 20);
-    repo.save_artifact(&artifact).expect("覆盖保存应当成功");
+    // **同一个标识、内容不一样 → 拒绝**：那是两件东西，
+    // 两件得有各自的标识。这里放行了，旧产物的摘要就成了假的
+    // （`docs/kernel.md` §7.5）。
+    let mut 另一件 = 产物("art-001", "/tmp/out/b.md");
+    另一件.record_digest("second", 20);
+    let 错 = repo
+        .save_artifact(&另一件)
+        .expect_err("内容不一样不该被覆盖");
+    assert!(
+        matches!(错, vp_domain::ports::RepositoryError::产物冲突(_)),
+        "该报产物冲突，实际是：{错}"
+    );
+
+    // 库里那件没被动过。
+    let 读回 = repo
+        .load_artifact("art-001")
+        .expect("读取应当成功")
+        .expect("产物还在");
+    assert_eq!(读回.path, "/tmp/out/a.md");
+    assert_eq!(读回.sha256.as_deref(), Some("first"));
+    assert_eq!(读回.size_bytes, Some(10));
+}
+
+#[test]
+fn 同一件产物登记两次放行() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteArtifactRepository::new(&conn);
+
+    let mut artifact = 产物("art-001", "/tmp/out/a.md");
+    artifact.record_digest("same", 10);
+    repo.save_artifact(&artifact).expect("保存产物应当成功");
+
+    // **同一件事登记两次不算错**：内容一样，幂等重放。
+    repo.save_artifact(&artifact)
+        .expect("同一件产物再登记一次应当放行");
+}
+
+#[test]
+fn 产物位置挪了也算同一件() {
+    let (_dir, conn) = 数据库();
+    let repo = SqliteArtifactRepository::new(&conn);
+
+    let mut artifact = 产物("art-001", "/tmp/out/a.md");
+    artifact.record_digest("same", 10);
+    repo.save_artifact(&artifact).expect("保存产物应当成功");
+
+    // **归档时挪的是同一件东西**：内容没变，位置变了。
+    let mut 挪走的 = artifact.clone();
+    挪走的.path = "/tmp/out/versions/art-001/a.md".to_string();
+    repo.save_artifact(&挪走的)
+        .expect("位置挪了还是同一件，应当放行");
 
     let 读回 = repo
         .load_artifact("art-001")
         .expect("读取应当成功")
         .expect("产物还在");
-    assert_eq!(读回.path, "/tmp/out/b.md");
-    assert_eq!(读回.sha256.as_deref(), Some("second"));
-    assert_eq!(读回.size_bytes, Some(20));
+    assert_eq!(读回.path, "/tmp/out/versions/art-001/a.md");
+    assert_eq!(读回.sha256.as_deref(), Some("same"));
 }
 
 #[test]

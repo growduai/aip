@@ -23,6 +23,8 @@ import {
   fetchRecoveryPlans,
   fetchTaskDetail,
   fetchTasks,
+  分步骤,
+  尝试号,
   pauseTask,
   recoverTask,
   resumeTask,
@@ -31,6 +33,7 @@ import {
   type TaskDetail,
 } from '../../services/task';
 import {
+  STEP_STATUS_LABELS,
   TASK_STATUS_LABELS,
   type Artifact,
   type IdentityAsset,
@@ -662,9 +665,14 @@ export function StudioPage() {
                 )}
               </p>
               <ul className="studio-detail-steps">
-                {detail.steps.map((step) => (
-                  <li key={step.step_id}>
-                    第 {step.seq + 1} 步 · {step.name}：{step.status}
+                {/* **每一步只画最新的一次尝试**：重跑是追加行，
+                    同名的好几行里旧的那些是上一次的事实
+                    （`docs/kernel.md` §2.6.2）。 */}
+                {分步骤(detail.steps).map((组) => (
+                  <li key={组.行.step_id}>
+                    第 {组.步序 + 1} 步 · {组.行.name}：
+                    {STEP_STATUS_LABELS[组.行.status]}
+                    {尝试号(组.行) > 1 ? `（第 ${尝试号(组.行)} 次尝试）` : ''}
                   </li>
                 ))}
               </ul>

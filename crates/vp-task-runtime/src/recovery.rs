@@ -67,15 +67,41 @@ pub enum RecoveryDecision {
 /// - 执行中 → 带对外提交键的结果未知，机器不重发；有普通幂等键才重试；
 ///   没有幂等键就要求人工处理，
 ///   因为重跑一个没有幂等保证的半途步骤可能造成重复副作用。
+///
+/// **只认没失效的行**（`docs/kernel.md` §2.6.2）：一条任务重跑过之后，
+/// 同名的步骤有好几行，标成「已失效」的那些是上一次的事实——
+/// 拿它们当现状，就是拿旧账当新账。
 pub fn decide_recovery(task: &Task, steps: &[TaskStep]) -> RecoveryDecision {
     if !task.status.is_recoverable() {
         return RecoveryDecision::Finished;
     }
 
-    let 当前步 = steps
+    // **当前行 = 没失效的行里尝试号最大的那行**。
+    let 当前行: Vec<&TaskStep> = steps.iter().filter(|行| 行.是当前事实()).collect();
+
+    // **锚行**：行号等于当前步骤的那一行。第一次跑时行号就是次序，
+    // 重跑追加的行往后排——锚行说的是「当前那一步是哪一步」。
+    let 锚 = steps.iter().find(|行| 行.seq == task.current_step);
+
+    // **当前那一步的行全失效了 → 要人工处理**：输入换过了，
+    // 结果没跟着重跑，机器不替人拍板（`docs/kernel.md` §2.6.3）。
+    if let Some(锚) = 锚 {
+        if 锚.status == StepStatus::Invalidated
+            && !当前行.iter().any(|行| 行.name == 锚.name)
+        {
+            return RecoveryDecision::NeedsHuman {
+                task_id: task.task_id.clone(),
+                step_id: 锚.step_id.clone(),
+                step_seq: 锚.seq,
+                reason: "这一步的输入已经换过了（上一版不算数），要重跑它得先确认".into(),
+            };
+        }
+    }
+
+    let 当前步 = 当前行
         .iter()
         .find(|s| s.seq == task.current_step)
-        .or_else(|| steps.iter().max_by_key(|s| s.seq));
+        .or_else(|| 当前行.iter().max_by_key(|s| (s.attempt, s.seq)));
 
     let Some(step) = 当前步 else {
         // 还没有任何步骤：从任务记录的当前步骤开始。
@@ -128,6 +154,14 @@ pub fn decide_recovery(task: &Task, steps: &[TaskStep]) -> RecoveryDecision {
                 }
             }
         }
+        // **已失效的行不算做过**：输入换过了，它的结果说的是上一次的事。
+        // 这一步要么重跑（有人点了重跑），要么等人拍板。
+        StepStatus::Invalidated => RecoveryDecision::NeedsHuman {
+            task_id: task.task_id.clone(),
+            step_id: step.step_id.clone(),
+            step_seq: step.seq,
+            reason: "这一步的输入已经换过了（上一版不算数），要重跑它得先确认".into(),
+        },
     }
 }
 

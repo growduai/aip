@@ -55,6 +55,14 @@ pub enum RepositoryError {
 
     #[error("找不到记录：{entity} {id}")]
     NotFound { entity: &'static str, id: String },
+
+    /// 产物已经在了，内容还不一样。
+    ///
+    /// **产物不可静默覆盖**（`docs/kernel.md` §7.5）：同一个标识登记两次，
+    /// 第二次的内容与第一次不同——那不是同一件东西，是两件，
+    /// 两件得有各自的标识。内容一样才当同一件事（幂等重放）。
+    #[error("产物已存在且内容不同：{0}")]
+    产物冲突(String),
 }
 
 /// 数字人主体仓储。
@@ -201,10 +209,17 @@ pub trait TaskRepository {
     /// 读取任务的执行上下文快照。
     fn load_context(&self, task_id: &str) -> Result<Option<TaskContextSnapshot>, RepositoryError>;
 
-    /// 保存任务步骤。同一个 `step_id` 重复保存是覆盖写入。
+    /// 保存任务步骤。
+    ///
+    /// **按 `step_id` 覆盖**：同一个标识的行重写是改这一行，
+    /// 不是新的一次执行——新的一次执行是**新的一行**（`docs/kernel.md` §2.6.2）。
     fn save_step(&self, step: &TaskStep) -> Result<(), RepositoryError>;
 
     /// 读取某个任务的全部步骤，按步骤序号排列。
+    ///
+    /// **重跑过的任务会有好几行同名的步骤**：既有没失效的当前行，
+    /// 也有标成已失效的历史行。取哪一行是调用方的事
+    /// （见 [`TaskStep::是当前事实`]）。
     fn list_steps(&self, task_id: &str) -> Result<Vec<TaskStep>, RepositoryError>;
 
     /// 按状态列出某个数字人的任务。
@@ -251,7 +266,12 @@ pub trait TaskRepository {
 /// 因此两者放在同一个接口里，由存储层保证「存溯源前产物已经在」，
 /// 避免留下一条追不到出处的溯源记录（`docs/kernel.md` §7.4）。
 pub trait ArtifactRepository {
-    /// 保存产物。同一个 `artifact_id` 重复保存是覆盖写入。
+    /// 保存产物。
+    ///
+    /// **不许静默覆盖**（`docs/kernel.md` §7.5）：同一个 `artifact_id` 已经在了、
+    /// 内容还不一样 → 报 [`RepositoryError::产物冲突`]；
+    /// 内容一样 → 幂等放行（同一件事登记两次不算错）。
+    /// 重跑要产生**新的标识**与新的文件位置。
     fn save_artifact(&self, artifact: &Artifact) -> Result<(), RepositoryError>;
 
     /// 读取产物。

@@ -2353,6 +2353,12 @@ body {
   color: var(--text-secondary);
 }
 
+/* 重跑过的那一步：说清是第几次跑出来的。 */
+.creation-flow-step-attempt {
+  color: var(--text-secondary);
+  font-size: var(--size-caption);
+}
+
 .creation-flow-step-error {
   color: var(--danger);
 }

@@ -53,6 +53,7 @@ function 产物(overrides: Partial<Artifact> = {}): Artifact {
     task_id: null,
     modality: 'text',
     title: '逻辑解码',
+    version: 1,
     path: '/tmp/vpeople/data/assets/artifacts/art-1.txt',
     sha256: 'a'.repeat(64),
     size_bytes: 128,
