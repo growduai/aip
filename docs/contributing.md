@@ -16,12 +16,12 @@
 |---|---|
 | 改领域模型、运行时、数据表或命令 | 先读 `docs/kernel.md`，再读对应 crate 与落地设计 |
 | 改桌面页面和交互 | 先读 `docs/ui.md`，再读页面源码与相关一致性守卫 |
-| 改 aim / aid / aiv 接缝 | 读 `docs/kernel.md` §1.5、§2.12，以及对应引擎 `3rd/<引擎>/AGENTS.md` / REPOS.md |
+| 改 aim / aid / aiv 接缝 | 读 `docs/kernel.md` 的「本仓在链上的位置」与「引擎的获取与体检」两节，以及对应引擎 `3rd/<引擎>/AGENTS.md` / REPOS.md |
 | 跑桌面应用、查环境和排障 | 看 [`ui-debugging-guide.md`](ui-debugging-guide.md) |
 | 理解创作引擎总体/产品化设计 | 看 `docs/superpowers/specs/2026-12-07-创作能力扩展*`；这些是提案，SSOT 优先 |
 | 只想使用软件 | 看 [`user-guide.md`](user-guide.md) |
 
-**建议阅读路径**：本文 → `docs/kernel.md` §8.1 → `docs/contributing.md` 对应章节 → 落地设计 → 源码。`AGENTS.md` 是机器协作速查，不替代 SSOT。
+**建议阅读路径**：本文 → `docs/kernel.md` 的「模块依赖原则」→ 落地设计 → 源码。`AGENTS.md` 是机器协作速查，不替代 SSOT。
 
 ---
 

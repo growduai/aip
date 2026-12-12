@@ -24,7 +24,7 @@
 
 ## 1.1 现在怎么装
 
-**Windows（NSIS `.exe`）与 Linux（`.deb`）安装包由项目发布流程构建。** 请从项目正式发布页或维护者提供的发布渠道获取，并核对该版本的说明与校验信息；CI 工作流的临时 Artifacts 是构建产物，不等同于面向用户的正式发行版。
+**Windows（NSIS `.exe`）与 Linux（`.deb`）安装包由项目发布流程构建。** 请从项目正式发布页或维护者提供的发布渠道获取，并核对该版本的说明与校验信息；CI 工作流的临时 Artifacts 是构建产物，不等同于面向用户的正式发行版。**现阶段去哪儿拿**：流水线每次构建的 Artifacts 里，Windows 的包叫 `desktop-bundle-windows`，Linux 的叫 `desktop-bundle-linux`——在流水线运行页面的 Artifacts 一栏按这两个名字下载。
 
 **它们没有代码签名**——签名要证书，仓库里放不了（Windows 要 Authenticode 证书）。
 没签名的安装包照样能装，只是系统会弹一句「未知发布者」的告警。
