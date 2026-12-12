@@ -3382,7 +3382,7 @@ def check_wechat_publish_contract(root: Path, files: dict[str, str], rep: Report
         )
         rep.check(
             "consume_approval" in 内容,
-            "代码: 执行成功后把批准用掉",
+            "代码: 批准会被用掉（一次性——先标用掉再执行）",
         )
     else:
         rep.check(False, "代码: 存在 crates/vp-application/src/services/executor.rs")

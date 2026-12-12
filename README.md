@@ -418,7 +418,7 @@ V1.0 是否完成，以 `docs/v-people-single-machine-architecture-v1.2.md` §12
 | 清单项 | 状态 | 验收方式与证据 |
 |---|---|---|
 | v-people 桌面应用源代码和可构建工程 | 已完成 | `cargo build --workspace`、`npm run build`（`tsc --noEmit` + `vite build`）通过；`apps/desktop/src-tauri/tauri.conf.json` 的 bundle 配置齐全 |
-| SQLite schema 与 migration | 已完成 | `migrations/` 下的十二个迁移共 36 张表（`001_initial.sql` 31 张 + `005_tools.sql` 2 张 + `006_executor_approvals.sql` 1 张 + `009_user_tools.sql` 1 张 + `010_verification_layer_records.sql` 1 张；`011_artifact_lineage.sql` 与 `012_context_freeze.sql` 只加列不加表）；`crates/vp-storage/tests/schema.rs` 断言表名与裁定清单逐名一致、恰好 36 张；迁移的幂等、失败回滚、不留半截表都有测试 |
+| SQLite schema 与 migration | 已完成 | `migrations/` 下的迁移共 36 张表（`001_initial.sql` 起 31 张，`005_tools.sql` 2 张、`006_executor_approvals.sql`、`009_user_tools.sql`、`010_verification_layer_records.sql` 各 1 张；之后的迁移只加列不加表，迁移数会涨，表数守卫盯着）；`crates/vp-storage/tests/schema.rs` 断言表名与裁定清单逐名一致、恰好 36 张；迁移的幂等、失败回滚、不留半截表都有测试 |
 | 本地文件资产管理模块 | 已完成 | 资产目录 `data/assets/{imports,knowledge,voices,visuals,images,audio,video,artifacts}`；`FileIdentityAssetRepository` 与 `tests/identity_asset.rs`；命令 `list_identity_assets`、`export_artifact`、`import_knowledge_file` |
 | Persona 编辑、版本发布和回滚 | 已完成 | 命令 `save_persona_draft`、`publish_persona`、`rollback_persona`、`list_persona_versions`、`compare_persona_versions`；桌面 9 例 + `persona_service` |
 | Chat 与本地会话历史 | 已完成 | 命令 `create_conversation`、`list_conversations`、`list_messages`、`send_message`；表 `conversations`/`messages`；桌面 11 例 + `chat_service` |
@@ -434,7 +434,7 @@ V1.0 是否完成，以 `docs/v-people-single-machine-architecture-v1.2.md` §12
 | 完整备份、恢复和迁移 | 已完成 | `crates/vp-storage/src/backup.rs`（zip 备份包 + sha256 校验和 + 待恢复区 + 引用完整性检查）与 `migrate.rs`；恢复前查 schema 兼容性，迁移失败给出恢复路径 |
 | 自动化测试、安装说明和用户手册 | 已完成 | `docs/ui-debugging-guide.md` 覆盖环境准备、启动、打包与排障；`docs/user-guide.md` 覆盖安装、配置、使用、隐私、备份与故障排查，并**随应用打包**（顶栏「帮助」直接看） |
 | Linux 桌面安装包（deb） | 已完成 | CI 的打包任务真的打出 `.deb`（`.github/workflows/ci.yml` 的 `release` job，`npm run desktop:build -- --ci --bundles deb`），产物作为 artifact `desktop-bundle-linux` 上传，用 `if-no-files-found: error` 卡住「打不出来也算成功」 |
-| Windows 桌面安装包（NSIS） | **已完成** | 流水线里已经接上了（`ci.yml` 的 `release-windows` job，`npm run desktop:build -- --ci --bundles nsis`，产物作为 artifact `desktop-bundle-windows` 上传，用 `if-no-files-found: error` 卡住「打不出来也算成功」）；**跑出来过真的 `.exe`**：流水线运行 `47648772192`（提交 `e7451f9`）在 `windows-latest` 上打出了 `v-people_0.1.0_x64-setup.exe`，那个 job 还在 Windows 上把桌面壳的用例跑了一遍（success）——「任务写好了」不算证据，**产物与那一轮绿**才算 |
+| Windows 桌面安装包（NSIS） | **已完成** | 流水线里已经接上了（`ci.yml` 的 `release-windows` job，`npm run desktop:build -- --ci --bundles nsis`，产物作为 artifact `desktop-bundle-windows` 上传，用 `if-no-files-found: error` 卡住「打不出来也算成功」）；**跑出来过真的 `.exe`**：这个 job 在 `windows-latest` 上打出过 `x64-setup.exe`，还在 Windows 上把桌面壳的用例跑了一遍（success）——「任务写好了」不算证据，**产物与那一轮绿**才算；具体哪一轮看流水线运行历史，不写死运行号（写死会过期） |
 
 ## 环境要求与构建
 

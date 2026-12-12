@@ -1463,7 +1463,7 @@ L0 的校验项逐条结果**只在失败时看得到**：通过时这一层不�
 作品抽屉里对一件作品能做的事（`apps/desktop/src/components/drawers/ArtifactDrawer.tsx`）：
 
 - 预览：文章类正文直接摊开（Markdown 那一类按 Markdown 排，其余原样摊平）；音频给播放器，图片给图（`ArtifactDrawer.tsx:236-263`）。
-  - 视频产物按文件路径预览（asset 协议，授权范围覆盖数据目录，见 §5.6）；没有真路径就不渲染播放器（`ArtifactDrawer.tsx:265-273`）。
+  - 视频产物按文件路径预览（asset 协议，授权范围覆盖数据目录，见 §5.6）；没有真路径就不渲染播放器（`ArtifactDrawer.tsx:265-273`）。**视频产物目前是分镜清单 + 封面帧，不是真 mp4**——预览给的是路径下已有的东西；真 mp4 要等真实视频供应方（README「已知边界与欠账」有同一句）。
 - 导出：导出到本机路径，成功后显示「已导出到：…」（`ArtifactDrawer.tsx:118-128`、`275-278`）。
 - 编辑作品：见下面的欠债。
 - 发到公众号：先弹确认框，写清「这会把《标题》写进微信公众号的草稿箱——草稿还在草稿箱里，发不发由你在公众号后台决定」，确认后才发（`ArtifactDrawer.tsx:146-160`、`288-300`）。
@@ -1754,7 +1754,7 @@ UI 上：来源在反馈录入处选择（`EvolutionPage.tsx:365-377`）；分�
 - 通道的权限写在同一张工具表里：读本地的是 `read`，走出这个进程的是 `execute`。
 - **审计永远留痕**：通道每次调用都在审计事件里留一条，成了败了都留。
 
-人工确认这一道闸已经有生产实现：从批准表里找批准的确认闸（`crates/vp-application/src/services/executor.rs:110-130`），批准是一次性的，执行成功后把这条批准用掉。发布到公众号那条路挂上了它（`crates/vp-application/src/commands/executor.rs:168-175`）；技能工作流调用的用户工具没挂（`crates/vp-application/src/services/tools.rs:219-238`）。
+人工确认这一道闸已经有生产实现：从批准表里找批准的确认闸（`crates/vp-application/src/services/executor.rs:110-130`），批准是一次性的，**先把批准标成用掉，再执行**——超时、进程被杀、回信没收到这些「结果未知」的情况下，批准已经作废，恢复扫描不会拿它把同一笔对外动作悄悄重发一遍（kernel §2.9.1「先标用掉，再执行」）。发布到公众号那条路挂上了它（`crates/vp-application/src/commands/executor.rs:168-175`）；技能工作流调用的用户工具没挂（`crates/vp-application/src/services/tools.rs:219-238`）。
 
 ### 发布到渠道
 

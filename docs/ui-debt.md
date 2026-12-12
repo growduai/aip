@@ -38,7 +38,7 @@
 | ID | 所在章节 | 文档原承诺 | 实现现状 |
 |---|---|---|---|
 | UI-B01 | 4.1.1 页面目标 | 主界面曾是「派活、提问、批提案」的枢纽，批提案也走唯一输入框 | 输入框只有「派活」与「聊天」两个去处（`apps/desktop/src/pages/main/MainPage.tsx:84`、`357-388`），提案的提交评测、批准与发布都在进化页（`apps/desktop/src/pages/evolution/EvolutionPage.tsx:285-318`） |
-| UI-B02 | 左栏·历史 | 最近活动承诺包含「创建数字人、修改人格、创建记忆」三类 | 后端只汇总会话、知识条目、创作产物与发布记录（`crates/vp-application/src/services/home.rs:30-48`），这三类活动没有落进概览 |
+| UI-B02 | 左栏·历史 | 最近活动承诺包含「创建数字人、修改人格、创建记忆」三类 | **人格发布已落进最近活动**（`home.rs:186-197` 把发布映射为「人格已发布」）；还欠「创建数字人」与「创建记忆」两类（`crates/vp-application/src/services/home.rs:30-48`） |
 | UI-B03 | 对话流 | 主界面的对话流与对话页「一致」，数字人的回复按 Markdown 渲染 | 主界面把回复当纯文本显示（`apps/desktop/src/pages/main/MainPage.tsx:331`），只有对话页走渲染器（`apps/desktop/src/pages/chat/ChatPage.tsx:62-69`） |
 | UI-B04 | 消息交互 | 消息支持「图片和附件」「消息复制」「消息重新生成」 | 消息只有角色、正文与引用三项（`apps/desktop/src/pages/chat/ChatPage.tsx:56-80`），输入框只有一个文本框与发送按钮（`apps/desktop/src/components/layout/GlobalInput.tsx:39-50`） |
 | UI-B05 | 记忆写入 | 候选记忆在对话右侧面板以「待确认」标签呈现，用户可逐条确认、编辑或拒绝 | 对话页右侧只显示上一次执行实际用到的长期记忆（`apps/desktop/src/pages/chat/ChatPage.tsx:112-117`），没有候选列表 |
@@ -56,7 +56,7 @@
 
 | ID | 所在章节 | 文档原承诺 | 实现现状 |
 |---|---|---|---|
-| UI-C01 | 4.3.2 页面布局 | 每类资产独立保存 | 「保存草稿」提交整份契约，没有按类保存的入口（`PersonaPage.tsx:176-188`） |
+| UI-C01 | 4.3.2 页面布局 | 每类资产独立保存 | **独立版本化已落地**：保存一次逐类比校验和、只升变过的那一类，页签带逐类版本号（`PersonaPage.tsx:86-103`、`250-268`；`docs/ui.md` §4.3.2 已按实现改口「只做到后半句」）。还欠的是「只存某一类」的入口——现在仍是整份契约一起存（`PersonaPage.tsx:176-188`） |
 | UI-C02 | 4.3.4 人格版本管理 | 生成变更提案 | 人格页没有提案入口；提案在人格进化页（`apps/desktop/src-tauri/src/governance.rs:184,207`），与人格草稿没有关联 |
 | UI-C03 | 4.3.4 人格版本管理 | 执行人格评测 | 人格页没有评测入口，评测在人格进化页（`apps/desktop/src-tauri/src/governance.rs:257`）；发布时评测记录是手填字符串 |
 | UI-C04 | 4.3.4 人格版本管理 | 版本变更说明 | `PersonaRelease` 只有 release_id / person_id / status / previous_release_id / anchor_snapshot / evaluation_id / approved_by / created_at / published_at / items，没有变更说明字段（`crates/vp-domain/src/persona/release.rs:55-67`） |
@@ -146,5 +146,6 @@
 | UI-P38 | `apps/desktop/src/pages/studio/StudioPage.tsx:660-666` | 任务详情只渲染步骤的序号、名称与状态，`TaskStep` 的 `output` / `error` / `tool` / 时间都不显示（`apps/desktop/src/services/model.ts:71-87`） | 某一步出错时界面上看不到原因 |
 | UI-P39 | `StudioPage.tsx:225-242` | 执行上下文四项只随文本路建任务发出；多模态路（`expressMultimodal`）不收这四项、也不建任务（`crates/vp-application/src/commands/studio.rs:255`）；「使用范围」只发给多模态路 | 同一页上两套上下文口径：用户在多模态路上调的执行上下文不生效 |
 | UI-P40 | `crates/vp-application/src/services/governance.rs:117-131` | 通过率与趋势对**全部**评测计算，存储层列评测没有条数上限（`crates/vp-storage/src/repository/governance.rs:97-114`），没有时间窗 | 评测攒得多了，很早以前的一次失败会一直把通过率往下拽。文档与守卫已按实现改成「全部评测」，这里只记这个口径本身 |
-| UI-P41 | `apps/desktop/src/components/drawers/ArtifactDrawer.tsx:337-360` | 溯源面板只渲染人格版本、知识快照、知识条目、模型、模板版本、评测结果；`provenance` 新加的 `engine_id` / `engine_version`（实际跑这一步的引擎仓与提交号）不显示 | 「这条片子是哪一版引擎做的」在界面上看不到，只能查库 |
-| UI-P42 | `ArtifactDrawer.tsx:337-360` | 产物新记的 `source_step_id` / `parent_artifact_id`（哪一步做的、从哪件来的）界面上无处可看；任务详情的步骤列表也没有产物引用（`StudioPage.tsx:660-666`） | 重跑之后同名的步骤有好几行，界面上认不出这件产物是哪一次跑出来的 |
+| UI-P41 | `apps/desktop/src/services/model.ts:213-227` + `ArtifactDrawer.tsx:337-360` | **缺口断在契约层，不只是界面**：存储层已落 `engine_id` / `engine_version` 两列（`crates/vp-storage/src/repository/artifact.rs:51-52`、`169`），但前端 `Provenance` 类型与契约 JSON 里都没有这两个字段，溯源面板自然也没法渲染 | 「这条片子是哪一版引擎做的」在界面上看不到，只能查库；接界面要先补契约与类型 |
+| UI-P42 | `apps/desktop/src/services/model.ts:213-227` + `ArtifactDrawer.tsx:337-360` | **同上，断在契约层**：产物新记的 `source_step_id` / `parent_artifact_id`（哪一步做的、从哪件来的）存储层已落列（`artifact.rs:51-52`、`184`），前端 `Provenance` 类型与契约 JSON 里都没有；任务详情的步骤列表也没有产物引用（`StudioPage.tsx:660-666`） | 重跑之后同名的步骤有好几行，界面上认不出这件产物是哪一次跑出来的 |
+| UI-P43 | `apps/desktop/contract/executor.json` + `docs/ui.md` §发布到渠道 | ui.md 承诺「批准要留痕：批准了什么、谁批的、什么时候批的」，批准记录也真落了库（`executor_approvals` 表），但契约只有 `approve` / `publishToWechat` 两条命令，前端没有任何查看批准记录的入口 | 留痕只落在库里；「谁批过什么」界面上无从核对，性质同 UI-P41/P42 |

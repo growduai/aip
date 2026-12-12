@@ -2,14 +2,16 @@
 
 | 属性 | 内容 |
 |---|---|
-| 文档类型 | 设计提案（**未实施**，不代表现行界面） |
+| 文档类型 | 设计提案（**核心主张未被采纳**；其阶段 A′ 变体已落地） |
 | 日期 | 2026-11-30 |
 | 范围 | 桌面端界面（`apps/desktop`）与相关规范（`docs/ui.md`、`docs/kernel.md`） |
 | 关联 | `docs/ui.md`（界面 SSOT）、`docs/kernel.md`（领域 SSOT）、`docs/design-alignment-v1.0.md`（裁定记录） |
 | 资产 | `assets/2026-11-30-ui-v1-current-vs-thin.html`、`assets/2026-11-30-ui-v4-empowerment-main.html`、`assets/2026-11-30-ui-v5-backend-mapping.html` |
 
-> **状态说明**：本文是**提案**。现行界面仍以 `docs/ui.md` §2.2 / §2.3 为准，尚未按本文改动。
-> 本文与 `docs/ui.md` 冲突之处，以 `docs/ui.md` 为准，直到本设计被批准并回写规范。
+> **状态说明**：本文是**提案**，整体未被采纳——「砍掉一级导航、审批走唯一输入框」
+> 的主张没有走（提案的审批在进化页）。它的**阶段 A′ 变体已落地**
+> （见 [`2026-11-30-ui-stage-a-prime-landing.md`](2026-11-30-ui-stage-a-prime-landing.md)），
+> 现行界面以 `docs/ui.md` §2.2 / §2.3 为准。
 
 ---
 

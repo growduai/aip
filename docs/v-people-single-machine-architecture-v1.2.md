@@ -71,8 +71,8 @@ V1 不建设：
 | 多租户 / 平台化 | **不建设** | §1、§1.2 |
 | 多数字人继承与分化 | **不建设** | 单实例模型，见 §5.2 |
 | HTTP / REST 接口面 | **不建设**，仅 Tauri Command / Event | `docs/kernel.md` §9 |
-| 直播的实时音视频架构 | **V1 不承诺**，仅保留 Studio 入口 | `docs/design-alignment-v1.0.md` G-03 |
-| Content IR | **P5 引入**，P0–P4 单模态先行 | `docs/kernel.md` §2.10 |
+| 直播的实时音视频架构 | **V1 不承诺**，界面上也没有入口（Studio 不做直播） | `docs/design-alignment-v1.0.md` G-03 |
+| Content IR | **P5 引入，已落地**（多模态表达产 IR） | `docs/kernel.md` §2.10 |
 
 ---
 
@@ -150,7 +150,7 @@ flowchart TB
     PERSONA["Persona Runtime"]
     KNOW["Knowledge & Memory"]
     SKILL["Skill Engine"]
-    CONTENT["Content IR / Content Engine<br/>P5 引入"]
+    CONTENT["Content IR / Content Engine<br/>P5 引入（已落地）"]
     MEDIA["Multimodal Engine"]
     EVOLVE["Evolution & Evaluation"]
     POLICY["Local Governance / Permission"]
@@ -523,15 +523,16 @@ V1.0 是否完成，以以下实际软件产物为准：
 > 打包与签名的说明在 `docs/ui-debugging-guide.md` §3.3。
 >
 > **清单项按证据勾**：Linux 的 `.deb` 每次流水线都真打出来，勾上了；
-> Windows 的 NSIS 包**也打出来过了**：流水线运行 `47648772192`
-> （提交 `e7451f9`）在 `windows-latest` 上真的打出了
-> `target/release/bundle/nsis/v-people_0.1.0_x64-setup.exe`，
+> Windows 的 NSIS 包**也打出来过了**：`release-windows` 这个 job 在
+> `windows-latest` 上真的产出过 `x64-setup.exe`，
 > 那个 job 还在 Windows 上把桌面壳的用例跑了一遍（success）——
 > 「任务写好了」不算证据，**产物与那一轮绿**才算。
+> 具体哪一轮，看仓库的流水线运行历史（产物 artifact 名 `desktop-bundle-windows`），
+> 这里不写死运行号——哪一轮打出过会过期，机制本身不会。
 >
 > **签名仍然是欠着的**：Windows 的 Authenticode 签名同样要证书，
 > 仓库里放不了——所以清单里认的是「打出安装包」，不是「打出已签名的安装包」。
-> 其余 16 项已逐项核验，验收方式与证据见 README 的「V1.0 交付清单验收」。
+> 其余 16 项已逐项核验，验收方式与证据见 README 的「交付清单验收」。
 >
 > **流水线里还有一道「真引擎的跨仓契约」**（不在上面那份清单里）：
 > 平台与 aim / aid / aiv 三个仓之间是文件与 CLI 的缝，仓里的假通道与假引擎仓

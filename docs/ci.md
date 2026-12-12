@@ -176,10 +176,11 @@ push / PR → main
 > 图标缺失、bundle 配置写错、release 下 `generate_context!` 嵌前端出问题，
 > 只能等装到机器上才炸。现在每次 PR 都会真的打一次包。
 >
-> 局限：目前只出 **Linux 的 `.deb`**。本轮的目标平台是 Windows 与 Linux
+> 覆盖：Linux 的 `.deb` 与 Windows 的 NSIS 都在流水线里产出
+> （`release` 与 `release-windows` 两个 job），README 验收表里两条都勾了。
+> 本轮的目标平台是 Windows 与 Linux
 > （首发平台由 macOS 改过来，见 `docs/v-people-single-machine-architecture-v1.2.md` §12），
-> Windows 的安装包还没在 CI 里产出过，README 验收表里「Windows 桌面安装包（NSIS）」
-> 仍然是**未完成**；macOS 不在本轮范围。
+> macOS 不在本轮范围。
 
 ### release-windows —— 桌面安装包打包（Windows）
 

@@ -8,7 +8,7 @@
 |---|---|
 | 适用版本 | v-people 0.1.0 |
 | 文档地位 | **AI 助手作业说明**；架构契约以 `docs/kernel.md` 为准，界面以 `docs/ui.md` 为准 |
-| 更新日期 | 2026-12-03 |
+| 更新日期 | 2026-12-12 |
 
 **先读这份，再读 [`docs/kernel.md`](docs/kernel.md) §8.1（模块依赖原则）与
 [`docs/contributing.md`](docs/contributing.md)。** 本文件不替代那两份。
@@ -54,10 +54,12 @@ React/TypeScript 前端 + Rust workspace（14 个 crate）+ 本地 SQLite。
 阶段划分（P0–P6）与每个阶段的验收标准在 `docs/kernel.md` 的实施路线一节——
 **那里是本仓实施顺序的唯一出处**，本文不复述阶段表。
 现状的权威描述在 [`README.md`](README.md)（含 V1.0 交付清单逐项验收表）。
-**下一轮做什么**在
-[`docs/superpowers/specs/2026-12-01-ui-backend-consistency-fixes.md`](docs/superpowers/specs/2026-12-01-ui-backend-consistency-fixes.md)
-§6.1（发布执行器扩渠道 → 工具配额 → 用户自定义工具 → 按技能查任务 →
-音色参数 → 本地模型链路 → 四类资产独立版本化）。
+**下一轮做什么**在 `docs/superpowers/specs/` 的
+[创作能力扩展与通用引擎框架设计](docs/superpowers/specs/2026-12-07-创作能力扩展与通用引擎框架-design.md)
+与[契约盘点（增量台账，仍在更新）](docs/superpowers/specs/2026-12-07-创作能力扩展-契约盘点.md)——
+后者末尾的「还没做的」就是待办清单。
+（早先那轮 UI 与后台一致性修复的七项下一轮**已全部落地**，那份文档只剩查证价值；
+各 spec 的地位与状态见 [`docs/superpowers/specs/README.md`](docs/superpowers/specs/README.md) 索引。）
 
 > 上面这张表是**快照**，不是契约。判断「某个功能到底做没做」，
 > 去代码里查，别信本文——本文也可能过期。过期了就顺手改它。
@@ -132,7 +134,9 @@ UI → Application → Domain + Runtime → Infrastructure
 | 修一个假承诺 | 先写一条守卫判据证明它现在是红的 → 再修实现 → 反向验证判据能抓得住 |
 
 **最后这类最值钱**：这个仓库刚做完一轮「UI 与后台一致性」审计，
-把 57 处假承诺修掉 24 处，剩下的清单在上面那份落地文档 §6。
+全量核对出 90 处（真 bug 6、数据到位没接 18、前后端都没有 33、语义偏差 6、反向不一致 27），
+本轮修掉 30 处；剩下的清单在上面那份落地文档 §6——
+其中 §6.1 排期的七项**已全部落地**，§6.2 末行（33 处「前后端都没有」）仍逐条等产品决策。
 
 ## 3.3 现在的结构形状（找功能先看这里）
 
@@ -154,6 +158,9 @@ UI → Application → Domain + Runtime → Infrastructure
 | `apps/desktop/src/components/panels/IdentityDoctorPanel.tsx` | 形象体检面板：**直接显示 `aim doctor` 的报告**，不另编一套体检口径 |
 | `apps/desktop/src/app/markdown.tsx` | `渲染正文` 是通用 Markdown 入口（解析 + 渲染），`渲染手册` 是它底下那层 |
 | `apps/desktop/src-tauri/Cargo.toml` | 桌面壳启了 `tauri` 的 `protocol-asset` 特性：**配置里开了资产协议，特性就得跟着开**，两边对不上桌面壳在编译期就编不过（`docs/kernel.md` §9.3，守卫 `check_asset_protocol_contract` §74） |
+| `crates/vp-domain/src/task/step.rs` 的 `依赖表` / `后继闭包` / `上游闭包` | **依赖是显式的**：步骤行带 `depends_on`（迁移 014），重跑波及范围按依赖图算传递闭包，不按位置（kernel §2.6.2「任务执行要求」）——「排在后面」不等于「依赖前面」 |
+| `migrations/013_rerun_attempt.sql` | **一次执行一次尝试**：步骤行带 `attempt`，重跑是追加行不覆盖旧行；配套计划有版本与摘要（`plan_version` / `plan_digest` / `input_digest` 冻进快照） |
+| 恢复决策（kernel §2.6.3「任务恢复」） | **五选一**：对外提交带「尝试过」的幂等键，结果未知（`external_unknown`）**不许自动重发**——结果没回来就重发，等于把同一笔对外动作发两遍 |
 
 还有一条**已知的边界**（不是 bug，是刻意留的）：
 
