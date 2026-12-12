@@ -2,8 +2,8 @@
 
 - 提交：`e64f5776c774fec4f6087a7242098c7ec86a5429`
 - 分支：`main`
-- 运行：48988270087（第 1 次尝试）
-- 时间：2026-12-12T15:03:55Z
+- 运行：48988270087（第 2 次尝试）
+- 时间：2026-12-12T15:31:41Z
 
 | 任务 | 结论 | 关键步骤 |
 |---|---|---|
@@ -14,7 +14,7 @@
 | 依赖审计 | success | cargo audit = success / npm audit = success |
 | 桌面安装包打包（Linux） | success | tauri build = success |
 | 桌面安装包打包（Windows） | success | tauri build = success / 桌面壳用例 = success |
-| 真引擎的跨仓契约 | failure | 拉引擎 = failure / 契约用例 = skipped |
+| 真引擎的跨仓契约 | failure | 拉引擎 = success / 契约用例 = failure |
 
 ## 安装包
 
@@ -239,13 +239,137 @@
 OK: 2147 项检查全部通过
 ```
 
+## engine-contract.log
+```
+[1m[92m   Compiling[0m typed-path v0.13.0
+[1m[92m   Compiling[0m foldhash v0.1.5
+[1m[92m   Compiling[0m rangemap v1.9.0
+[1m[92m   Compiling[0m ttf-parser v0.25.1
+[1m[92m   Compiling[0m weezl v0.1.12
+[1m[92m   Compiling[0m hashbrown v0.15.5
+[1m[92m   Compiling[0m zip v9.8.2
+[1m[92m   Compiling[0m lopdf v0.42.0
+[1m[92m   Compiling[0m type1-encoding-parser v0.1.1
+[1m[92m   Compiling[0m adobe-cmap-parser v0.4.1
+[1m[92m   Compiling[0m vp-persona-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-persona-runtime)
+[1m[92m   Compiling[0m euclid v0.20.14
+[1m[92m   Compiling[0m cff-parser v0.2.0
+[1m[92m   Compiling[0m rustix v1.1.6
+[1m[92m   Compiling[0m postscript v0.14.1
+[1m[92m   Compiling[0m winnow v1.0.5
+[1m[92m   Compiling[0m toml_parser v1.1.7+spec-1.1.0
+[1m[92m   Compiling[0m pdf-extract v0.12.1
+[1m[92m   Compiling[0m hashlink v0.10.0
+[1m[92m   Compiling[0m vp-provider v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-provider)
+[1m[92m   Compiling[0m roxmltree v0.21.2
+[1m[92m   Compiling[0m toml_datetime v0.7.5+spec-1.1.0
+[1m[92m   Compiling[0m serde_spanned v1.1.3
+[1m[92m   Compiling[0m linux-raw-sys v0.12.1
+[1m[92m   Compiling[0m smallvec v1.16.6
+[1m[92m   Compiling[0m fallible-streaming-iterator v0.1.9
+[1m[92m   Compiling[0m toml_writer v1.2.0+spec-1.1.0
+[1m[92m   Compiling[0m fallible-iterator v0.3.0
+[1m[92m   Compiling[0m winnow v0.7.15
+[1m[92m   Compiling[0m rusqlite v0.37.0
+[1m[92m   Compiling[0m toml v0.9.12+spec-1.1.0
+[1m[92m   Compiling[0m vp-expression-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-expression-runtime)
+[1m[92m   Compiling[0m vp-knowledge-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-knowledge-runtime)
+[1m[92m   Compiling[0m vp-agent-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-agent-runtime)
+[1m[92m   Compiling[0m vp-governance-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-governance-runtime)
+[1m[92m   Compiling[0m vp-executor-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-executor-runtime)
+[1m[92m   Compiling[0m vp-memory-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-memory-runtime)
+[1m[92m   Compiling[0m vp-task-runtime v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-task-runtime)
+[1m[92m   Compiling[0m fastrand v2.5.0
+[1m[92m   Compiling[0m base64 v0.22.1
+[1m[92m   Compiling[0m tempfile v3.27.0
+[1m[92m   Compiling[0m vp-application v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-application)
+[1m[92m   Compiling[0m vp-storage v0.1.0 (/home/runner/work/v-people/v-people/crates/vp-storage)
+[1m[92m    Finished[0m `test` profile [unoptimized] target(s) in 1m 08s
+[1m[92m     Running[0m tests/engine_contract.rs (target/debug/build/vp-application/93dee55d03daf2fb/out/engine_contract-93dee55d03daf2fb)
+
+running 38 tests
+test aid改了字段上限平台跟着改 ... ok
+test aid改了判据平台跟着改 ... ok
+test aid改了词表平台跟着改 ... ok
+test aid改了限额平台跟着改 ... ok
+test aid的脚本都认平台给的参数 ... ok
+test aid的能力探针认平台真调的脚本 ... ok
+test aid的闸门认平台的母稿树 ... ok
+test aid的闸门用契约层那套退出码 ... ok
+test aim改了形状版本平台当场就红 ... ok
+test aid能把母稿树编成内容单元 ... ok
+test aim的体检认平台导出的契约 ... ok
+test aim的能力探针探得着体检命令 ... ok
+test aiv改了产物名平台跟着改 ... ok
+test aiv改了字幕的宽度上限平台跟着改 ... ok
+test aiv改了档位词汇平台当场就红 ... ok
+test aiv改了骨架的形状平台当场就红 ... ok
+test aim的体检有它自己那套退出码 ... ok
+test aiv的人格体检有它自己那套退出码 ... ok
+test aiv的每条子命令都认平台给的参数 ... ok
+test aiv的能力目录说得出平台与适配命令 ... FAILED
+test aiv的适配命令探针要有依据 ... FAILED
+test aiv能从骨架派生出口播稿 ... ok
+test aiv的派生用契约层那套退出码 ... ok
+test 两份规则对不上平台当场就停 ... ok
+test 发到微信的限额照aid声明的能力来 ... ok
+test 契约的形状版本照aim声明的来 ... ok
+test aiv能体检平台派生的口播稿 ... ok
+test 平台写出来的稿子合aid声明的字段 ... ok
+test 平台写出来的稿子合aid声明的词表 ... ok
+test 平台写出来的稿子编得出内容单元 ... ok
+test 平台的母稿树照着aid的形状写 ... ok
+test 撞保留名的稿平台自己就拦住 ... ok
+test 字幕的宽度上限照aiv声明的来 ... ok
+test 期目录的产物名照aiv声明的来 ... ok
+test 母稿的字段上限照aid声明的契约来 ... ok
+test 钉住的地址就是钉住的那个仓 ... ok
+test 档位词汇照aiv声明的来 ... ok
+test 骨架的形状照aiv声明的来 ... ok
+
+failures:
+
+---- aiv的能力目录说得出平台与适配命令 stdout ----
+
+thread 'aiv的能力目录说得出平台与适配命令' (4461) panicked at crates/vp-application/tests/engine_contract.rs:2384:13:
+aiv 的能力目录读不出来：/home/runner/work/_temp/engines/aiv/bin/aiv 不在——这个 aiv 还没有「能力目录」这个命令（版本不对）
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: engine_contract::aiv的能力目录说得出平台与适配命令
+   3: engine_contract::aiv的能力目录说得出平台与适配命令::{closure#0}
+   4: <engine_contract::aiv的能力目录说得出平台与适配命令::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+---- aiv的适配命令探针要有依据 stdout ----
+
+thread 'aiv的适配命令探针要有依据' (4462) panicked at crates/vp-application/tests/engine_contract.rs:2469:13:
+aiv 的能力目录读不出来：/home/runner/work/_temp/engines/aiv/bin/aiv 不在——这个 aiv 还没有「能力目录」这个命令（版本不对）
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: engine_contract::aiv的适配命令探针要有依据
+   3: engine_contract::aiv的适配命令探针要有依据::{closure#0}
+   4: <engine_contract::aiv的适配命令探针要有依据::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    aiv的能力目录说得出平台与适配命令
+    aiv的适配命令探针要有依据
+
+test result: FAILED. 36 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.37s
+
+[1m[91merror[0m: test failed, to rerun pass `-p vp-application --test engine_contract`
+```
+
 ## engine-deps.log
 ```
 Requirement already satisfied: pip in /opt/hostedtoolcache/Python/3.11.18/x64/lib/python3.11/site-packages (26.3)
 Collecting pip
   Downloading pip-26.3.1-py3-none-any.whl.metadata (4.6 kB)
 Downloading pip-26.3.1-py3-none-any.whl (2.0 MB)
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.0/2.0 MB 29.1 MB/s  0:00:00
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.0/2.0 MB 153.0 MB/s  0:00:00
 Installing collected packages: pip
   Attempting uninstall: pip
     Found existing installation: pip 26.3
@@ -257,9 +381,9 @@ Collecting pyyaml>=6.0
 Collecting numpy>=1.26
   Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl.metadata (6.6 kB)
 Downloading pyyaml-6.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (828 kB)
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 828.0/828.0 kB 22.6 MB/s  0:00:00
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 828.0/828.0 kB 86.5 MB/s  0:00:00
 Downloading numpy-2.4.6-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (16.9 MB)
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 16.9/16.9 MB 76.5 MB/s  0:00:00
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 16.9/16.9 MB 246.5 MB/s  0:00:00
 Installing collected packages: pyyaml, numpy
 
 Successfully installed numpy-2.4.6 pyyaml-6.0.4
