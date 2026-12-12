@@ -178,6 +178,13 @@ pub struct Task {
     /// 选项跟着任务走，隔一会儿才跑或者重试时用的还是同一份选择。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_options: Option<crate::task::options::TaskExecutionOptions>,
+    /// 计划审批：这条任务的计划批没批。
+    ///
+    /// **记的是「批的是哪一版」**：光记「批过了」不够——
+    /// 计划改了以后，旧的那笔批批的其实是另一份计划
+    /// （`docs/kernel.md` §2.6.4）。老任务没有审批。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_approval: Option<crate::task::plan::计划审批>,
 }
 
 impl Task {
@@ -212,6 +219,7 @@ impl Task {
             started_at: None,
             finished_at: None,
             execution_options: None,
+            plan_approval: None,
         })
     }
 

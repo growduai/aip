@@ -28,84 +28,6 @@ fn 默认尝试号() -> i64 {
     1
 }
 
-/// 步骤之间的依赖：步骤名 → 它依赖的上游步骤名。
-///
-/// **依赖是显式的**：排在后面不等于依赖前面——没有依赖的两步可以并行，
-/// 也不该因为「碰巧排得靠后」就被作废（`docs/kernel.md` §2.6.2）。
-pub type 依赖表 = Vec<(String, Vec<String>)>;
-
-/// 沿依赖图找后继（传递闭包）。
-///
-/// **为什么算闭包而不是一层**：A 依赖上游、B 依赖 A、C 依赖 B——
-/// 动了 A，C 的输入也跟着换过了。只算一层就会漏掉 C，
-/// 让「上一版的结果」继续冒充这次的事实。
-///
-/// **起点自己不在结果里**：重跑的那一步不是后继，它是**又试了一次**
-/// （旧行由尝试号区分，`docs/kernel.md` §2.6.2）。
-///
-/// **有环也不怕**：走过的点不再走，闭包算得完。
-pub fn 后继闭包(依赖: &依赖表, 起点: &str) -> Vec<String> {
-    let mut 结果: Vec<String> = Vec::new();
-    let mut 已看: Vec<String> = vec![起点.to_string()];
-    let mut 待看: Vec<String> = vec![起点.to_string()];
-
-    while let Some(当前) = 待看.pop() {
-        for (名字, 上游) in 依赖 {
-            if 上游.iter().any(|项| 项 == &当前) && !已看.contains(名字) {
-                已看.push(名字.clone());
-                结果.push(名字.clone());
-                待看.push(名字.clone());
-            }
-        }
-    }
-    结果
-}
-
-/// 沿依赖图找上游（传递闭包）。
-///
-/// **方向跟 [`后继闭包`] 相反**：上游是「这一步的输入来自谁」，
-/// 后继是「这一步的输出喂给谁」。重跑一步时，
-/// 上游的产物是这次要用的输入——它们没重跑，结果还是上一次的；
-/// 后继的产物作废了，因为它们的输入换过了（`docs/kernel.md` §2.6.2）。
-///
-/// **起点自己不在结果里**：这一步依赖谁，不等于它依赖自己。
-pub fn 上游闭包(依赖: &依赖表, 起点: &str) -> Vec<String> {
-    let mut 结果: Vec<String> = Vec::new();
-    let mut 已看: Vec<String> = vec![起点.to_string()];
-    let mut 待看: Vec<String> = vec![起点.to_string()];
-
-    while let Some(当前) = 待看.pop() {
-        for (名字, 上游) in 依赖 {
-            if 名字 == &当前 {
-                for 项 in 上游 {
-                    if !已看.contains(项) {
-                        已看.push(项.clone());
-                        结果.push(项.clone());
-                        待看.push(项.clone());
-                    }
-                }
-            }
-        }
-    }
-    结果
-}
-
-/// 计划内容的摘要。
-///
-/// **认的是内容**：步骤或依赖改了，摘要就变；只改版本号，摘要不变——
-/// 摘要说明的是「跑的是哪一套步骤与依赖」，不是「这是第几次改的」。
-///
-/// **算法只有这一处**：别处自己拼一份摘要，两边就会算出不一样的值，
-/// 任务再说不出自己跑的是哪一版计划（`docs/kernel.md` §2.6.2）。
-pub fn 计划摘要(计划: &依赖表) -> String {
-    let 文本 = 计划
-        .iter()
-        .map(|(名字, 上游)| format!("{名字}<-{}", 上游.join(",")))
-        .collect::<Vec<_>>()
-        .join("\n");
-    vp_common::文本摘要(&文本)
-}
-
 /// 任务步骤状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -596,84 +518,9 @@ mod tests {
     }
 
     #[test]
-    fn 后继闭包沿依赖一路走到底() {
-        // 写母稿 → 图文编译 → 成片：动了头一个，后面两个都算后继。
-        let 依赖: 依赖表 = vec![
-            ("写母稿".to_string(), vec![]),
-            ("图文编译".to_string(), vec!["写母稿".to_string()]),
-            ("成片".to_string(), vec!["图文编译".to_string()]),
-        ];
-        let 后继 = 后继闭包(&依赖, "写母稿");
-        assert!(后继.contains(&"图文编译".to_string()));
-        assert!(后继.contains(&"成片".to_string()), "闭包要一路走到底");
-        assert!(!后继.contains(&"写母稿".to_string()), "起点自己不是后继");
-    }
-
-    #[test]
-    fn 不在下游的步骤不算后继() {
-        // 两条支线：动了这边，另一边不受影响。
-        let 依赖: 依赖表 = vec![
-            ("母稿".to_string(), vec![]),
-            ("图文".to_string(), vec!["母稿".to_string()]),
-            ("成片".to_string(), vec!["图文".to_string()]),
-            ("封面".to_string(), vec!["母稿".to_string()]),
-        ];
-        let 后继 = 后继闭包(&依赖, "图文");
-        assert_eq!(后继, vec!["成片".to_string()], "只走这条支线");
-        assert!(!后继.contains(&"封面".to_string()));
-    }
-
-    #[test]
-    fn 依赖成环也算得完() {
-        // 环是不该出现的，但真出现了也不能把程序挂住。
-        let 依赖: 依赖表 = vec![
-            ("甲".to_string(), vec!["乙".to_string()]),
-            ("乙".to_string(), vec!["甲".to_string()]),
-        ];
-        let 后继 = 后继闭包(&依赖, "甲");
-        assert_eq!(后继.len(), 1, "环上的点各算一次");
-    }
-
-    #[test]
     fn 步骤记下依赖() {
         let mut step = TaskStep::new("t-1", "s-1", 1, "图文编译").unwrap();
         step.set_depends_on(vec!["写母稿".to_string()]);
         assert_eq!(step.depends_on, vec!["写母稿".to_string()]);
-    }
-
-    #[test]
-    fn 上游闭包往回走() {
-        // **上游是「输入来自谁」**：成片的输入来自图文编译，
-        // 图文编译的输入来自写母稿——走到底就是写母稿。
-        let 依赖: 依赖表 = vec![
-            ("写母稿".to_string(), vec![]),
-            ("图文编译".to_string(), vec!["写母稿".to_string()]),
-            ("成片".to_string(), vec!["图文编译".to_string()]),
-        ];
-        let 上游 = 上游闭包(&依赖, "成片");
-        assert!(上游.contains(&"图文编译".to_string()));
-        assert!(上游.contains(&"写母稿".to_string()), "闭包要一路走到底");
-        assert!(!上游.contains(&"成片".to_string()), "起点自己不是上游");
-        assert!(
-            上游闭包(&依赖, "写母稿").is_empty(),
-            "头一步没有上游"
-        );
-    }
-
-    #[test]
-    fn 计划摘要认的是内容() {
-        // **改了依赖就是另一版计划**：摘要跟着变。
-        let 甲: 依赖表 = vec![
-            ("写母稿".to_string(), vec![]),
-            ("图文编译".to_string(), vec!["写母稿".to_string()]),
-        ];
-        let 乙: 依赖表 = vec![
-            ("写母稿".to_string(), vec![]),
-            ("图文编译".to_string(), vec![]),
-        ];
-        assert_ne!(计划摘要(&甲), 计划摘要(&乙), "依赖改了摘要就变");
-
-        // **同样的内容摘要一样**：同一版计划算两次得同一个值。
-        assert_eq!(计划摘要(&甲), 计划摘要(&甲.clone()));
     }
 }

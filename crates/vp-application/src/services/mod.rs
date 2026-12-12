@@ -22,6 +22,7 @@ pub mod memory;
 pub mod model_schema;
 pub mod multimodal;
 pub mod persona;
+pub mod plan;
 pub mod retrieval;
 pub mod settings;
 pub mod skill;

@@ -2,7 +2,7 @@
 
 use vp_application::services::channels::引擎路径;
 use vp_application::services::creation::{
-    收尾没跑完的创作任务, 创作仓储组, 创作服务, 通道组,
+    本次计划, 收尾没跑完的创作任务, 创作仓储组, 创作服务, 通道组,
 };
 use vp_domain::persona::{AssetKind, Identity, PersonaContract, PersonaRelease, Stance, Taste, Tone};
 use vp_domain::ports::*;
@@ -479,7 +479,9 @@ fn 快照记着计划版本与输入摘要() {
         .load_context(&任务标识)
         .expect("读快照")
         .expect("创作任务要有快照");
-    assert_eq!(快照.plan_version, 1, "第一次跑的是第一版计划");
+    // **快照记的是这次跑的那一版**：不钉死数字——计划升版是产品的决定，
+    // 测试钉的是「快照与这次跑的计划是同一版」这件事本身。
+    assert_eq!(快照.plan_version, 本次计划().version, "快照记的是这次跑的那一版计划");
     assert!(!快照.plan_digest.is_empty(), "计划摘要不许是空的");
     assert_eq!(
         快照.input_digest,

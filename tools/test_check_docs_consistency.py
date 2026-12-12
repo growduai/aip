@@ -5990,6 +5990,7 @@ class 计划与依赖(守卫夹具):
         "docs/kernel.md",
         "docs/ui.md",
         "crates/vp-domain/src/task/step.rs",
+        "crates/vp-domain/src/task/plan.rs",
         "crates/vp-domain/src/task/context.rs",
         "crates/vp-application/src/services/creation.rs",
         "crates/vp-application/tests/creation_flow.rs",
@@ -6085,7 +6086,9 @@ class 计划与依赖(守卫夹具):
 
     def test_界面删掉计划摘要会红(self) -> None:
         self.造仓库()
-        self.改("docs/ui.md", "计划版本、计划摘要与输入摘要", "计划版本与输入摘要")
+        # **判据是全文搜**：ui.md 里「计划摘要」不止一处（任务详情那节
+        # 与计划审批小节各有一处），只换一处判据照样绿——注入得全换。
+        self.改全部("docs/ui.md", "计划摘要", "计划概要")
         报告, 输出 = self.跑这一组()
         self.assertIn(
             "规范: docs/ui.md 说了界面上要显示计划摘要", 报告.failures
@@ -6112,7 +6115,7 @@ class 计划与依赖(守卫夹具):
     def test_领域删掉上游闭包会红(self) -> None:
         self.造仓库()
         self.改(
-            "crates/vp-domain/src/task/step.rs",
+            "crates/vp-domain/src/task/plan.rs",
             "pub fn 上游闭包(",
             "pub fn 算上游(",
         )
@@ -6124,7 +6127,7 @@ class 计划与依赖(守卫夹具):
     def test_领域删掉计划摘要会红(self) -> None:
         self.造仓库()
         self.改(
-            "crates/vp-domain/src/task/step.rs",
+            "crates/vp-domain/src/task/plan.rs",
             "pub fn 计划摘要(",
             "pub fn 算摘要(",
         )
@@ -6137,7 +6140,7 @@ class 计划与依赖(守卫夹具):
         self.造仓库()
         self.改(
             "crates/vp-application/src/services/creation.rs",
-            "plan_digest: 计划摘要(&依赖表()),",
+            "plan_digest: 计划.digest,",
             "plan_digest: vp_common::文本摘要(\"自己拼的\"),",
         )
         报告, 输出 = self.跑这一组()
@@ -6208,7 +6211,7 @@ class 计划与依赖(守卫夹具):
     def test_领域用例删掉上游闭包会红(self) -> None:
         self.造仓库()
         self.改(
-            "crates/vp-domain/src/task/step.rs",
+            "crates/vp-domain/src/task/plan.rs",
             "fn 上游闭包往回走(",
             "fn 上游闭包不往回走(",
         )
@@ -6228,7 +6231,7 @@ class 计划与依赖(守卫夹具):
     def test_领域删掉后继闭包会红(self) -> None:
         self.造仓库()
         self.改(
-            "crates/vp-domain/src/task/step.rs",
+            "crates/vp-domain/src/task/plan.rs",
             "pub fn 后继闭包(",
             "pub fn 算后继(",
         )
@@ -6337,6 +6340,142 @@ class 计划与依赖(守卫夹具):
         )
         报告, 输出 = self.跑这一组()
         self.assertIn("测试: 任务仓储用例有「步骤的依赖会被保存」", 报告.failures)
+
+
+class 计划审批(守卫夹具):
+    """第 125 组判据：批准了才跑、批的是哪一版、改了就作废。
+
+    **为什么要有这一组**：审批要是只记「批过了」，计划一改，
+    旧的那笔批盖着的其实是另一份计划——「批准」两个字就成了
+    不用看内容的通行证。判据钉住「批的是哪一版」这件事本身。
+
+    注入的每个缺陷都是「只改一处」：把某一处改回旧的做法，
+    守卫就该报红——不然这组判据守的是一个已经修好的东西。
+    """
+
+    文件清单 = (
+        "docs/kernel.md",
+        "docs/ui.md",
+        "docs/ui-debt.md",
+        "crates/vp-domain/src/task/plan.rs",
+        "crates/vp-domain/src/task/status.rs",
+        "crates/vp-application/src/services/plan.rs",
+        "crates/vp-application/src/services/creation.rs",
+        "crates/vp-application/src/commands/creation.rs",
+        "crates/vp-storage/src/repository/task.rs",
+        "crates/vp-storage/src/sqlite/migrate.rs",
+        "migrations/015_plan_approval.sql",
+    )
+
+    def 造仓库(self) -> Path:
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_plan_approval_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新, 1), encoding="utf-8")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范删掉批的是哪一版会红(self) -> None:
+        self.造仓库()
+        # 这句话在 §2.6.4 里出现两处（概述与审批记录那段），只换一处，
+        # 全文搜的判据照样绿——注入就得两处都换。
+        self.改(
+            "docs/kernel.md",
+            "**批准记的是「批的是哪一版」。**",
+            "**批准记的是「批过了」。**",
+        )
+        self.改(
+            "docs/kernel.md",
+            "「这笔计划批没批、批的是哪一版」",
+            "「这笔计划批没批、批过了」",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §2.6.4 写了「批的是哪一版」", 报告.failures)
+
+    def test_规范删掉旧批准作废会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/kernel.md",
+            "**计划改了，旧批准作废。**",
+            "**计划改了，批准继续有效。**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §2.6.4 写了「旧批准作废」", 报告.failures)
+
+    def test_规范删掉整节会红(self) -> None:
+        self.造仓库()
+        self.改("docs/kernel.md", "### 2.6.4 计划先给人看，批准了才跑", "### 2.6.4 已废除")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: docs/kernel.md 有 §2.6.4 计划审批那一节", 报告.failures)
+
+    def test_核批准改回信缓存会红(self) -> None:
+        # **这是真踩过的坑**：拿字段上的缓存对缓存，
+        # 改了对外标记的旧批准还能蒙混过关。
+        self.造仓库()
+        self.改(
+            "crates/vp-domain/src/task/plan.rs",
+            "&& self.plan_digest == 计划摘要(计划)",
+            "&& self.plan_digest == 计划.digest",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 核批准当场重算摘要（不信缓存）", 报告.failures)
+
+    def test_策略批准不留痕会红(self) -> None:
+        self.造仓库()
+        self.改("crates/vp-application/src/services/creation.rs", "pub const 策略批准人", "const 策略批准人")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 按策略自动批的留痕（批准人=产品策略）", 报告.failures)
+
+    def test_驳回不落终态会红(self) -> None:
+        self.造仓库()
+        # 注入点取「判据 + 转移」这一段连续文本：只换第一次出现的
+        # `TaskStatus::Rejected` 会先砸在 import 行上，判据照样绿。
+        self.改(
+            "crates/vp-application/src/services/plan.rs",
+            "if 任务.status != TaskStatus::Rejected {\n"
+            "            任务\n"
+            "                .transition_to(TaskStatus::Rejected)",
+            "if 任务.status != TaskStatus::Cancelled {\n"
+            "            任务\n"
+            "                .transition_to(TaskStatus::Cancelled)",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 驳回把任务落 rejected（终态）", 报告.failures)
+
+    def test_迁移改成加表会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "migrations/015_plan_approval.sql",
+            "ALTER TABLE tasks ADD COLUMN plan_approval",
+            "CREATE TABLE plan_approvals (id TEXT PRIMARY KEY);",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("数据: 迁移给 tasks 加 plan_approval 列", 报告.failures)
+
+    def test_界面没登记欠债会红(self) -> None:
+        self.造仓库()
+        self.改("docs/ui-debt.md", "| UI-D21 |", "| UI-D99 |")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("欠债: 计划审批的界面没接的部分登记在 ui-debt（UI-D21）", 报告.failures)
+
+    def test_命令层删掉预览计划会红(self) -> None:
+        self.造仓库()
+        self.改("crates/vp-application/src/commands/creation.rs", "pub fn 预览计划(", "pub fn 看计划(")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 命令层有 pub fn 预览计划", 报告.failures)
 
 
 if __name__ == "__main__":

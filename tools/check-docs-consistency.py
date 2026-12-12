@@ -4553,6 +4553,7 @@ def main() -> int:
         check_external_submission_contract(root, files, rep)
         check_rerun_attempt_contract(root, files, rep)
         check_plan_dependency_contract(root, files, rep)
+        check_plan_approval_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -12537,7 +12538,9 @@ def check_plan_dependency_contract(root: Path, files: dict, rep: Report) -> None
             f"规范: docs/ui.md 说了界面上要显示{短语}",
         )
 
-    # —— 领域：依赖表、后继闭包、计划与输入摘要 ——
+    # —— 领域：步骤行带依赖；依赖与摘要的算法住 plan.rs ——
+    # **算法从 step.rs 挪进了 plan.rs**（计划是值对象，依赖与摘要跟着它走）；
+    # step.rs 只留步骤行自己的字段。判据跟着算法走，别盯错文件。
     步骤 = root / "crates" / "vp-domain" / "src" / "task" / "step.rs"
     if 步骤.exists():
         内容 = 步骤.read_text(encoding="utf-8")
@@ -12545,6 +12548,12 @@ def check_plan_dependency_contract(root: Path, files: dict, rep: Report) -> None
             "pub depends_on: Vec<String>" in 内容,
             "代码: 步骤行带依赖",
         )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/task/step.rs")
+
+    计划模块 = root / "crates" / "vp-domain" / "src" / "task" / "plan.rs"
+    if 计划模块.exists():
+        内容 = 计划模块.read_text(encoding="utf-8")
         rep.check(
             "pub type 依赖表" in 内容 and "pub fn 后继闭包(" in 内容,
             "代码: 领域层有依赖表与后继闭包（依赖的算法只有一处）",
@@ -12567,7 +12576,7 @@ def check_plan_dependency_contract(root: Path, files: dict, rep: Report) -> None
             "代码: 领域层有计划摘要（摘要的算法只有一处）",
         )
     else:
-        rep.check(False, "代码: 存在 crates/vp-domain/src/task/step.rs")
+        rep.check(False, "代码: 存在 crates/vp-domain/src/task/plan.rs")
 
     上下文 = root / "crates" / "vp-domain" / "src" / "task" / "context.rs"
     if 上下文.exists():
@@ -12654,10 +12663,10 @@ def check_plan_dependency_contract(root: Path, files: dict, rep: Report) -> None
             "代码: 输入摘要是算出来的，不是空字符串",
             "空摘要等于说「输入是空的」——那是句假话",
         )
-        # **计划摘要由领域层一处算**：别处自己拼一份，两边会算出不一样的值，
-        # 任务再说不出自己跑的是哪一版计划。
+        # **计划摘要由领域层一处算**：冻进快照的那串取自计划对象
+        # （`计划::new` 构造时算好的），别处不许自己再拼一份。
         rep.check(
-            bool(冻) and "计划摘要(&依赖表())" in 冻 and "fn 计划摘要(" not in 内容,
+            bool(冻) and "plan_digest: 计划.digest" in 冻 and "fn 计划摘要(" not in 内容,
             "代码: 计划摘要由一处算（别处不许自己拼）",
         )
         # **重跑范围也按依赖图算**：跑的是这一步加上依赖它的那些步，
@@ -12761,18 +12770,195 @@ def check_plan_dependency_contract(root: Path, files: dict, rep: Report) -> None
     else:
         rep.check(False, "测试: 存在 crates/vp-storage/tests/task_repository.rs")
 
-    领域测试 = root / "crates" / "vp-domain" / "src" / "task" / "step.rs"
+    领域测试 = root / "crates" / "vp-domain" / "src" / "task" / "plan.rs"
     if 领域测试.exists():
         内容 = 领域测试.read_text(encoding="utf-8")
         for 名字 in (
             "后继闭包沿依赖一路走到底",
             "不在下游的步骤不算后继",
             "上游闭包往回走",
-            "计划摘要认的是内容",
+            "摘要认的是内容",
         ):
             rep.check(f"fn {名字}(" in 内容, f"测试: 领域用例有「{名字}」")
     else:
-        rep.check(False, "测试: 存在 crates/vp-domain/src/task/step.rs")
+        rep.check(False, "测试: 存在 crates/vp-domain/src/task/plan.rs")
+
+
+def check_plan_approval_contract(root: Path, files: dict, rep: Report) -> None:
+    """计划先给人看，批准了才跑；批的是哪一版，改了就作废。
+
+    依据 `docs/kernel.md` §2.6.4（计划先给人看，批准了才跑）。
+
+    **为什么要有这一组**：计划是「跑之前给人看的那个东西」，任务是
+    「已启动的执行对象」——两件事混在一处，审批就成了走过场：
+    改了计划的旧批准还在，「批过了」三个字盖着的是另一份计划。
+
+    判据盯四头：
+    - **规范**：§2.6.4 的口径（计划与任务是两件事、批的是哪一版、
+      旧批准作废、驳回是终态、审批记录是一个整体）。
+    - **领域**：计划审批结构、核摘要当场重算（不信缓存）。
+    - **数据**：`tasks.plan_approval` 一列（只加列不加表），仓储读写。
+    - **应用**：计划闸（批准/驳回/核批准）、按产品策略自动批留痕、
+      命令层三个入口；界面规范有小节、欠债清单登记着没接的部分。
+    """
+    print("\n[125] 计划审批（批准了才跑、批的是哪一版）")
+    kernel = files.get(KERNEL, "")
+    界面 = files.get("docs/ui.md", "")
+
+    # —— 规范：§2.6.4 的口径 ——
+    审批规范 = section_body(kernel, "### 2.6.4 计划先给人看", "## 2.7 ")
+    rep.check(bool(审批规范), "规范: docs/kernel.md 有 §2.6.4 计划审批那一节")
+    for 短语 in (
+        "计划与任务是两件事",
+        "批的是哪一版",
+        "旧批准作废",
+        "驳回是终态",
+        "产品策略",
+        "tasks.plan_approval",
+    ):
+        rep.check(短语 in 审批规范, f"规范: §2.6.4 写了「{短语}」")
+    # **没获准不是失败**：审批没过的任务停在「处理中」等人，
+    # 落 failed 就把「没批」跟「跑砸了」混成一回事了。
+    rep.check(
+        "没获准不是失败" in 审批规范,
+        "规范: §2.6.4 说清了没获准不是失败",
+    )
+    # **§7.3 不再把审批说成「还没冻结」**：审批记在任务上，不冻进快照。
+    快照节 = section_body(kernel, "### 7.3.1 ", "## 7.4 ")
+    rep.check(
+        "审批结果不冻进快照" in 快照节,
+        "规范: §7.3.1 说清了审批结果记在任务上，不冻进快照",
+    )
+    数据组 = section_body(kernel, "### D. 任务与表达", "### E. ")
+    rep.check(
+        "plan_approval" in 数据组,
+        "规范: §6.1 D 组记着 tasks.plan_approval",
+    )
+
+    # —— 界面规范：计划预览与审批有小节，没接的部分登记欠债 ——
+    rep.check(
+        "计划先给人看" in 界面 and "批准 / 驳回" in 界面,
+        "规范: docs/ui.md 有计划预览与批准 / 驳回的小节",
+    )
+    # **ui-debt 不在 files 字典里**（那里只装六份 SSOT），直接从盘上读。
+    欠债清单路径 = root / "docs" / "ui-debt.md"
+    欠债清单 = 欠债清单路径.read_text(encoding="utf-8") if 欠债清单路径.exists() else ""
+    rep.check(
+        "UI-D21" in 界面 and "UI-D21" in 欠债清单,
+        "欠债: 计划审批的界面没接的部分登记在 ui-debt（UI-D21）",
+        "规范承诺了、界面没有的，得在原处标「尚未实现」并登记——不静默",
+    )
+
+    # —— 领域：计划审批结构，核摘要当场重算 ——
+    计划模块 = root / "crates" / "vp-domain" / "src" / "task" / "plan.rs"
+    if 计划模块.exists():
+        内容 = 计划模块.read_text(encoding="utf-8")
+        rep.check(
+            "pub struct 计划审批" in 内容 and "pub enum 审批决定" in 内容,
+            "代码: 领域层有计划审批与决定",
+        )
+        对上 = 取函数块(内容, "pub fn 对得上(")
+        rep.check(
+            bool(对上) and "计划摘要(计划)" in 对上 and "计划.digest" not in 对上,
+            "代码: 核批准当场重算摘要（不信缓存）",
+            "拿缓存对缓存：改了对外标记的旧批准还能蒙混过关",
+        )
+        rep.check(
+            "pub fn 要人点头(" in 内容,
+            "代码: 要不要人点头口径只有一处",
+        )
+        状态 = root / "crates" / "vp-domain" / "src" / "task" / "status.rs"
+        rep.check(
+            状态.exists() and "pub plan_approval: Option<" in 状态.read_text(encoding="utf-8"),
+            "代码: 任务带着审批记录",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-domain/src/task/plan.rs")
+
+    # —— 数据：只加列，不加表；仓储读写 ——
+    迁移 = root / "migrations" / "015_plan_approval.sql"
+    if 迁移.exists():
+        内容 = 迁移.read_text(encoding="utf-8")
+        rep.check(
+            "ALTER TABLE tasks ADD COLUMN plan_approval" in 内容,
+            "数据: 迁移给 tasks 加 plan_approval 列",
+        )
+        rep.check(
+            "CREATE TABLE" not in 内容.upper(),
+            "数据: 迁移只加列，不加表",
+            "加表要另走一次评审（`docs/kernel.md` §6.1 的表数是数着的）",
+        )
+    else:
+        rep.check(False, "数据: 存在 migrations/015_plan_approval.sql")
+    迁移登记 = root / "crates" / "vp-storage" / "src" / "sqlite" / "migrate.rs"
+    rep.check(
+        迁移登记.exists() and "015_plan_approval.sql" in 迁移登记.read_text(encoding="utf-8"),
+        "数据: 迁移登记了 015 这一笔",
+    )
+    任务仓储 = root / "crates" / "vp-storage" / "src" / "repository" / "task.rs"
+    if 任务仓储.exists():
+        内容 = 任务仓储.read_text(encoding="utf-8")
+        rep.check(
+            "plan_approval" in 内容 and "from_json::<计划审批>" in 内容,
+            "代码: 任务仓储读写审批记录",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/repository/task.rs")
+
+    # —— 应用：计划闸、按策略自动批留痕、命令层入口 ——
+    计划闸 = root / "crates" / "vp-application" / "src" / "services" / "plan.rs"
+    if 计划闸.exists():
+        内容 = 计划闸.read_text(encoding="utf-8")
+        for 函数 in ("pub fn 批准(", "pub fn 驳回(", "pub fn 核批准("):
+            rep.check(函数 in 内容, f"代码: 计划闸有 {函数[:-1]}")
+        驳回块 = 取函数块(内容, "pub fn 驳回(")
+        rep.check(
+            bool(驳回块) and "TaskStatus::Rejected" in 驳回块,
+            "代码: 驳回把任务落 rejected（终态）",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/plan.rs")
+
+    创作 = root / "crates" / "vp-application" / "src" / "services" / "creation.rs"
+    if 创作.exists():
+        内容 = 创作.read_text(encoding="utf-8")
+        rep.check(
+            "pub const 策略批准人" in 内容 and '"产品策略"' in 内容,
+            "代码: 按策略自动批的留痕（批准人=产品策略）",
+        )
+        闸 = 取函数块(内容, "fn 过闸门(")
+        rep.check(
+            bool(闸) and "核批准" in 闸 and "要人点头" in 闸,
+            "代码: 跑之前过计划闸，要人点头的没有自动批这条路",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/services/creation.rs")
+
+    命令 = root / "crates" / "vp-application" / "src" / "commands" / "creation.rs"
+    if 命令.exists():
+        内容 = 命令.read_text(encoding="utf-8")
+        for 函数 in ("pub fn 预览计划(", "pub fn 批准计划(", "pub fn 驳回计划("):
+            rep.check(函数 in 内容, f"代码: 命令层有 {函数[:-1]}")
+        rep.check(
+            "needs_approval" in 内容,
+            "前端词汇: 计划Dto 带要不要人点头",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-application/src/commands/creation.rs")
+
+    # —— 用例钉着口径 ——
+    领域测试 = root / "crates" / "vp-domain" / "src" / "task" / "plan.rs"
+    if 领域测试.exists():
+        内容 = 领域测试.read_text(encoding="utf-8")
+        for 名字 in ("摘要变了旧的批准就对不上", "涨了版本旧的批准就对不上", "驳回的那笔不算批准"):
+            rep.check(f"fn {名字}(" in 内容, f"测试: 领域用例有「{名字}」")
+    服务测试 = root / "crates" / "vp-application" / "src" / "services" / "plan.rs"
+    if 服务测试.exists():
+        内容 = 服务测试.read_text(encoding="utf-8")
+        rep.check(
+            "fn 摘要前十二位不切坏汉字(" in 内容,
+            "测试: 计划闸用例有「摘要前十二位不切坏汉字」",
+        )
 
 
 if __name__ == "__main__":

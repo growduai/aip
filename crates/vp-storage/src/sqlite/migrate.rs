@@ -88,6 +88,11 @@ pub fn migrations() -> &'static [Migration] {
             name: "plan_dependencies",
             sql: include_str!("../../../../migrations/014_plan_dependencies.sql"),
         },
+        Migration {
+            version: 15,
+            name: "plan_approval",
+            sql: include_str!("../../../../migrations/015_plan_approval.sql"),
+        },
     ]
 }
 

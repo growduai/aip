@@ -9,7 +9,7 @@ use rusqlite::Connection;
 use vp_domain::ports::{RepositoryError, TaskRepository};
 use vp_domain::task::{
     EngineCommitRef, MemorySelection, SkillVersionRef, StepStatus, Task, TaskContextSnapshot,
-    TaskExecutionOptions, TaskStatus, TaskStep, ToolVersionRef, 任务命中,
+    TaskExecutionOptions, TaskStatus, TaskStep, ToolVersionRef, 计划审批, 任务命中,
 };
 
 use super::{format_time, from_json, parse_time, storage_err, to_json};
@@ -99,8 +99,9 @@ impl TaskRepository for SqliteTaskRepository<'_> {
             .execute(
                 "INSERT INTO tasks
                     (task_id, person_id, task_type, status, input, current_step, error,
-                     retry_count, created_at, started_at, finished_at, execution_options)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                     retry_count, created_at, started_at, finished_at, execution_options,
+                     plan_approval)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
                  ON CONFLICT(task_id) DO UPDATE SET
                     status       = excluded.status,
                     input        = excluded.input,
@@ -109,7 +110,8 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                     retry_count  = excluded.retry_count,
                     started_at   = excluded.started_at,
                     finished_at  = excluded.finished_at,
-                    execution_options = excluded.execution_options",
+                    execution_options = excluded.execution_options,
+                    plan_approval = excluded.plan_approval",
                 rusqlite::params![
                     task.task_id,
                     task.person_id,
@@ -126,6 +128,7 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                         .as_ref()
                         .map(to_json)
                         .transpose()?,
+                    task.plan_approval.as_ref().map(to_json).transpose()?,
                 ],
             )
             .map_err(storage_err)?;
@@ -137,7 +140,8 @@ impl TaskRepository for SqliteTaskRepository<'_> {
             .conn
             .prepare(
                 "SELECT task_id, person_id, task_type, status, input, current_step, error,
-                        retry_count, created_at, started_at, finished_at, execution_options
+                        retry_count, created_at, started_at, finished_at, execution_options,
+                        plan_approval
                  FROM tasks WHERE task_id = ?1",
             )
             .map_err(storage_err)?;
@@ -152,6 +156,7 @@ impl TaskRepository for SqliteTaskRepository<'_> {
         let started_at: Option<String> = row.get(9).map_err(storage_err)?;
         let finished_at: Option<String> = row.get(10).map_err(storage_err)?;
         let execution_options: Option<String> = row.get(11).map_err(storage_err)?;
+        let plan_approval: Option<String> = row.get(12).map_err(storage_err)?;
 
         Ok(Some(Task {
             task_id: row.get(0).map_err(storage_err)?,
@@ -168,6 +173,10 @@ impl TaskRepository for SqliteTaskRepository<'_> {
             execution_options: execution_options
                 .as_deref()
                 .map(from_json::<TaskExecutionOptions>)
+                .transpose()?,
+            plan_approval: plan_approval
+                .as_deref()
+                .map(from_json::<计划审批>)
                 .transpose()?,
         }))
     }
@@ -402,7 +411,8 @@ impl TaskRepository for SqliteTaskRepository<'_> {
             .conn
             .prepare(
                 "SELECT task_id, person_id, task_type, status, input, current_step, error,
-                        retry_count, created_at, started_at, finished_at, execution_options
+                        retry_count, created_at, started_at, finished_at, execution_options,
+                        plan_approval
                  FROM tasks WHERE person_id = ?1 ORDER BY created_at",
             )
             .map_err(storage_err)?;
@@ -420,6 +430,7 @@ impl TaskRepository for SqliteTaskRepository<'_> {
             let started_at: Option<String> = row.get(9).map_err(storage_err)?;
             let finished_at: Option<String> = row.get(10).map_err(storage_err)?;
             let execution_options: Option<String> = row.get(11).map_err(storage_err)?;
+            let plan_approval: Option<String> = row.get(12).map_err(storage_err)?;
 
             结果.push(Task {
                 task_id: row.get(0).map_err(storage_err)?,
@@ -436,6 +447,10 @@ impl TaskRepository for SqliteTaskRepository<'_> {
                 execution_options: execution_options
                     .as_deref()
                     .map(from_json::<TaskExecutionOptions>)
+                    .transpose()?,
+                plan_approval: plan_approval
+                    .as_deref()
+                    .map(from_json::<计划审批>)
                     .transpose()?,
             });
         }
