@@ -5191,6 +5191,24 @@ def check_engine_contract(root: Path, files: dict[str, str], rep: Report) -> Non
         "规范: §2.12 写明版本只钉核对过的仓",
         "钉一个没核对过的号，就是拿没依据的话当依据",
     )
+    # **体检从「仓在不在」升到「能力可用不可用」**：
+    # aid 与 aim 的能力探针行在表格里，探的全是平台真会调的那条 CLI。
+    rep.check(
+        "| aid 能力探针 |" in 正文 and "| aim 能力探针 |" in 正文,
+        "规范: §2.12.2 的体检表格有 aid 与 aim 的能力探针行",
+        "只查「仓在不在」，引擎挪了入口、命令起不来，体检照样说绿",
+    )
+    # **统一 CLI 形态是目标不是现状**：三个引擎还没有统一入口，
+    # 平台按「能力名 → 旧 CLI 探针」包装——规范得把这个现状说清，
+    # 不许让读的人以为统一入口已经有了。
+    rep.check(
+        "统一 CLI 形态是目标，不是现状" in 正文 and "engine capabilities" in 正文,
+        "规范: §2.12 写明了统一 CLI 形态的目标形状与包装现状",
+    )
+    rep.check(
+        "微信那条适配命令不进体检" in 正文,
+        "规范: §2.12 写明了微信适配探针的边界（探了必红的是环境不是缝）",
+    )
     rep.check(
         "设置页" in 正文,
         "规范: §2.12 写明缺引擎的报错要指路到设置页",
@@ -5235,6 +5253,11 @@ def check_engine_contract(root: Path, files: dict[str, str], rep: Report) -> Non
         "不在安装包里" in 界面,
         "界面: docs/ui.md 写明引擎不在安装包里",
         "界面不许让人以为自带了引擎",
+    )
+    rep.check(
+        "能力探针" in 界面,
+        "界面: docs/ui.md 的体检描述里写了能力探针",
+        "体检报什么，界面就得说清什么——少说一项，用户就不知道那几行是什么",
     )
 
     设置页 = (root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx")
@@ -8969,8 +8992,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     平台这边什么都不会红，等用户装完应用才发现那条流水线跑不通。
 
     盯五件事：
-    - **规范说了要核**：§2.12.6 写着那三十六条用例与「流水线里不许跳过」。
-    - **用例真的在**：测试文件在，三十六条用例在，跑的是真引擎的入口
+    - **规范说了要核**：§2.12.6 写着那三十八条用例与「流水线里不许跳过」。
+    - **用例真的在**：测试文件在，三十八条用例在，跑的是真引擎的入口
       （`validate-tree.py` / `build-content-units.py` / `doctor.py` / `pyv.cli`）。
     - **用例走的是平台自己那条路**：图文编译走 `图文编译通道`、
       身份体检走 `身份导出器`、aiv 那两步走 `aiv流水线` / `派生参数` /
@@ -9008,6 +9031,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aiv的人格体检有它自己那套退出码",
         "aiv的能力目录说得出平台与适配命令",
         "aiv的适配命令探针要有依据",
+        "aid的能力探针认平台真调的脚本",
+        "aim的能力探针探得着体检命令",
         "平台的母稿树照着aid的形状写",
         "平台写出来的稿子编得出内容单元",
         "撞保留名的稿平台自己就拦住",
@@ -9036,7 +9061,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "三十六条缝各有一条用例——少一条就有一条缝没人核",
+            "三十八条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -9096,6 +9121,11 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         # 声明的命令能不能起来——手搓不如走平台的这两个函数。
         "读能力目录",
         "探适配器",
+        # **aid 与 aim 的能力探针**：能力表给命令、探旧cli能力跑探针——
+        # 表里的命令与通道真跑的那条同源，手搓就看不住这件事。
+        "aid能力表",
+        "aim能力表",
+        "探旧cli能力",
         # **aim 的那一份**：aiv 的 `体检参数` 是人格体检，
         # aim 的是 `doctor.py`——用例里用别名分清。
         "aim体检参数",
@@ -9264,6 +9294,26 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "导出器里手搓了一份 argv——用例核的是那个函数，核不到导出器",
     )
 
+    # —— aid 与 aim 的能力表：命令从形状函数取，不自己拼 ——
+    # **表里自己拼一遍的话**：引擎挪了入口，体检与创作就各说各话
+    # ——体检说「能力在」，创作流还是起不来。
+    能表相对 = "crates/vp-application/src/services/engine_capabilities.rs"
+    能表路径 = root / 能表相对
+    能表内容 = 能表路径.read_text(encoding="utf-8") if 能表路径.exists() else ""
+    for 函数 in ("pub fn aid能力表", "pub fn aim能力表", "pub fn 探旧cli能力"):
+        rep.check(
+            函数 in 能表内容,
+            f"代码: {能表相对} 里定义了 {函数}",
+            "能力表的命令要有唯一出处——通道与导出器那几处算出来，表里不另拼",
+        )
+    for 字面量 in ("validate-tree.py", "build-content-units.py", "doctor.py"):
+        rep.check(
+            字面量 not in 能表内容,
+            f"代码: {能表相对} 里没有再写 {字面量}",
+            "入口路径要由平台那几处算出来——表里再写一遍，"
+            "引擎挪了入口，体检就与真正调它的那条路对不上了",
+        )
+
     # 规范里也得写明「形状只有一处」，否则守卫盯的是没写下来的事。
     for 形状 in (
         "aiv流水线",
@@ -9272,6 +9322,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aiv环境",
         "编译器脚本",
         "编译参数",
+        "闸门脚本",
     ):
         rep.check(
             形状 in 正文,

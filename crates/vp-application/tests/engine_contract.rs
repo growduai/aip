@@ -33,11 +33,13 @@ use vp_application::services::content_contract::{读上限, 规则文件};
 // **别名**：aiv 的 `体检参数` 是人格体检，aim 的是 `doctor.py`——
 // 两个都叫「体检参数」，不改名字，用别名分清。
 use vp_application::services::creation::identity_export::{
-    体检参数 as aim体检参数, 身份导出器,
+    体检参数 as aim体检参数, 体检脚本 as aim体检脚本, 身份导出器,
 };
 use vp_application::services::docs_tree::{形状文件, 读形状};
 use vp_application::services::engine::{核对过的仓, 读提交号};
-use vp_application::services::engine_capabilities::{探适配器, 读能力目录};
+use vp_application::services::engine_capabilities::{
+    aid能力表, aim能力表, 探适配器, 探旧cli能力, 读能力目录, 探测结论,
+};
 use vp_application::services::episode_shape::{必需键 as 期目录必需键, 核档位, 读期目录形状};
 use vp_application::services::model_schema::读模型形状;
 use vp_application::services::skeleton_shape::{核骨架形状, 读骨架形状};
@@ -2542,5 +2544,70 @@ fn aiv的适配命令探针要有依据() {
             平台.名称,
             项.iter().map(|一条| 一条.项.clone()).collect::<Vec<_>>()
         );
+    }
+}
+
+
+/// `aid的能力探针认平台真调的脚本`：能力表里的命令与通道真跑的那条
+/// 同源（`闸门脚本`/`编译器脚本`），且对真 aid 逐条跑 `--help` 都能起来。
+///
+/// **探针走平台的 `探旧cli能力`**：手搓 argv 的话，
+/// 平台把命令拼错了这条用例照样绿——缝断在能力表里就测不出来。
+#[test]
+fn aid的能力探针认平台真调的脚本() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 能力们 = aid能力表(&引擎.aid);
+    assert_eq!(能力们.len(), 2, "aid 的能力表：闸门 + 编译器");
+    // **命令与通道同源**：表里的脚本路径就是那两个形状函数算出来的——
+    // 两处各拼一遍，引擎挪了入口，体检与创作就各说各话。
+    assert_eq!(
+        能力们
+            .iter()
+            .find(|能力| 能力.名字 == "母稿树校验")
+            .expect("有母稿树校验")
+            .命令[1],
+        闸门脚本(&引擎.aid).to_string_lossy().into_owned(),
+        "能力表的闸门命令要跟 `闸门脚本` 同源"
+    );
+    assert_eq!(
+        能力们
+            .iter()
+            .find(|能力| 能力.名字 == "图文编译")
+            .expect("有图文编译")
+            .命令[1],
+        编译器脚本(&引擎.aid).to_string_lossy().into_owned(),
+        "能力表的编译命令要跟 `编译器脚本` 同源"
+    );
+    for 能力 in &能力们 {
+        match 探旧cli能力(&引擎.python, 能力, 时限) {
+            探测结论::通过(依据) => println!("  aid {}：{依据}", 能力.名字),
+            探测结论::不通过(依据) => panic!("aid 的{}探不过：{依据}", 能力.名字),
+            探测结论::未知(依据) => {
+                panic!("aid 的{}说不准（超时/被信号打断）：{依据}", 能力.名字)
+            }
+        }
+    }
+}
+
+/// `aim的能力探针探得着体检命令`：能力表里那条就是 `doctor.py`
+/// （`体检脚本` 算出来的），对真 aim 跑 `--help` 能起来。
+#[test]
+fn aim的能力探针探得着体检命令() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 能力们 = aim能力表(&引擎.aim);
+    assert_eq!(能力们.len(), 1, "aim 的能力表：身份契约体检");
+    assert_eq!(
+        能力们[0].命令[1],
+        aim体检脚本(&引擎.aim).to_string_lossy().into_owned(),
+        "能力表的体检命令要跟 `体检脚本` 同源"
+    );
+    match 探旧cli能力(&引擎.python, &能力们[0], 时限) {
+        探测结论::通过(依据) => println!("  aim 身份契约体检：{依据}"),
+        探测结论::不通过(依据) => panic!("aim 的体检命令起不来：{依据}"),
+        探测结论::未知(依据) => panic!("aim 的体检命令说不准：{依据}"),
     }
 }

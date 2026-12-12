@@ -18,13 +18,15 @@
 //! 「能力声明是机器可检验的契约」）。
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Map, Value};
 use vp_executor_runtime::通道错误;
 
 use super::channels::跑python;
+use super::channels::aid::{编译器脚本, 闸门脚本};
+use super::creation::identity_export::体检脚本;
 use super::exit_code::契约层含义;
 
 /// 能力探测的时限。
@@ -424,6 +426,93 @@ fn 是解释器占位(文本: &str) -> bool {
     文本 == "python" || 文本 == "python3"
 }
 
+// ── 旧 CLI 的能力探针（aid 与 aim）─────────────────────────────────────
+
+/// 一条用旧 CLI 包装出来的引擎能力。
+///
+/// **统一 CLI 形态是目标，不是现状**（`docs/kernel.md` §2.12.2）：
+/// 设计想让每个引擎给 `engine capabilities/doctor/run/cancel --format json`
+/// 这样一个统一入口，三个引擎都还没有。平台先按「能力名 → 旧 CLI 探针」
+/// 包装——引擎哪天给了统一入口，换掉的是这张表，不是体检的调用方。
+///
+/// **命令的形状不在本模块拼**：从通道与导出器那几处取
+/// （`闸门脚本` / `编译器脚本` / `体检脚本`）——那是「CLI 形状只有一处」
+/// 的出处，两处各拼一遍，缝就断在两处之间。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct 旧cli能力 {
+    /// 能力名（给人看）：「母稿树校验」。
+    pub 名字: String,
+    /// 探针跑的 argv（`--help` 由探针自己加；第一个元素是解释器占位）。
+    pub 命令: Vec<String>,
+    /// 在哪个目录下跑（与通道真跑它时的 cwd 一致）。
+    pub 目录: PathBuf,
+}
+
+/// 一条脚本能力：`python3 <脚本>`，在仓根下跑——与通道跑它时同一个 cwd。
+fn 脚本能力(名字: &str, 脚本: &Path, 仓: &Path) -> 旧cli能力 {
+    旧cli能力 {
+        名字: 名字.to_string(),
+        命令: vec!["python3".to_string(), 脚本.to_string_lossy().into_owned()],
+        目录: 仓.to_path_buf(),
+    }
+}
+
+/// aid 的能力表：平台**真会调**的那几条旧 CLI。
+///
+/// **微信适配探针不在这张表里**：它的 `--help` 要 `PIL`
+/// （engine 环境没装，探了必红——红在环境不在缝上）。
+/// 微信那条缝的可用性由发布时的真调用与 `capability.toml`
+/// 的限额读法兜着（`channels/wechat.rs`）。
+pub fn aid能力表(aid仓: &Path) -> Vec<旧cli能力> {
+    vec![
+        脚本能力("母稿树校验", &闸门脚本(aid仓), aid仓),
+        脚本能力("图文编译", &编译器脚本(aid仓), aid仓),
+    ]
+}
+
+/// aim 的能力表。
+pub fn aim能力表(aim仓: &Path) -> Vec<旧cli能力> {
+    vec![脚本能力("身份契约体检", &体检脚本(aim仓), aim仓)]
+}
+
+/// 探一条旧 CLI 能力：它能不能被拉起来。
+///
+/// **探的是 `--help`**：只读、不连网、不改文件——与 aiv 适配探针
+/// 同一条路（`让命令能跑`）：超时是未知、退出码非零带引擎自己的话、
+/// 解释器占位换成解析出来的那一个。体检说通过、创作跑不起来的
+/// 那种分裂，不能再造一份。
+pub fn 探旧cli能力(解释器: &str, 能力: &旧cli能力, 时限: Duration) -> 探测结论 {
+    let 命令 = 适配命令(&能力.命令, 解释器);
+    let 名字 = 能力.名字.clone();
+    让命令能跑(&命令, &能力.目录, 时限, move || {
+        format!("{名字} 的探针")
+    })
+}
+
+/// 把一张能力表变成体检项：每条能力一行，四档结论。
+pub fn 引擎能力体检项(
+    解释器: &str,
+    引擎名: &str,
+    能力们: &[旧cli能力],
+    时限: Duration,
+) -> Vec<crate::services::engine::体检项> {
+    能力们
+        .iter()
+        .map(|能力| {
+            let (结论, 依据) = match 探旧cli能力(解释器, 能力, 时限) {
+                探测结论::通过(依据) => (通过, 依据),
+                探测结论::不通过(依据) => (不通过, 依据),
+                探测结论::未知(依据) => (未知, 依据),
+            };
+            crate::services::engine::体检项 {
+                项: format!("{引擎名} 能力 · {}", 能力.名字),
+                结论: 结论.to_string(),
+                详情: 依据,
+            }
+        })
+        .collect()
+}
+
 // ── 解析小件 ───────────────────────────────────────────────────────────
 
 fn 取字符串(对象: &Map<String, Value>, 键: &str, 哪里: &str) -> Result<String, String> {
@@ -606,6 +695,51 @@ mod tests {
         let 目录 = 样例目录.replace("\"channels\"", "\"bilibili\"");
         let 错 = 解析能力目录(&目录).expect_err("重名要报错");
         assert!(错.contains("出现了两次"), "{错}");
+    }
+
+    #[test]
+    fn 能力表从形状函数取命令不自己拼() {
+        // **CLI 形状只有一处**：能力表里的命令与通道真跑的那条
+        // 同源（`闸门脚本`/`编译器脚本`/`体检脚本`）——表里自己再拼一遍，
+        // 引擎挪了入口，体检与创作就各说各话。
+        let 仓 = Path::new("/某/aid");
+        let 表 = aid能力表(仓);
+        assert_eq!(表.len(), 2);
+        assert_eq!(表[0].名字, "母稿树校验");
+        assert_eq!(
+            表[0].命令[1],
+            闸门脚本(仓).to_string_lossy().into_owned(),
+            "闸门那条与通道同源"
+        );
+        assert_eq!(
+            表[1].命令[1],
+            编译器脚本(仓).to_string_lossy().into_owned(),
+            "编译那条与通道同源"
+        );
+        assert_eq!(表[0].目录, PathBuf::from("/某/aid"), "与通道同一个 cwd：仓根");
+
+        let aim仓 = Path::new("/某/aim");
+        let 表 = aim能力表(aim仓);
+        assert_eq!(表.len(), 1);
+        assert_eq!(表[0].名字, "身份契约体检");
+        assert_eq!(
+            表[0].命令[1],
+            体检脚本(aim仓).to_string_lossy().into_owned(),
+            "体检那条与导出器同源"
+        );
+    }
+
+    #[test]
+    fn 微信适配不在能力表里() {
+        // **探了必红的是环境不是缝**：wechat.cli 的 `--help` 要 PIL，
+        // engine 环境没装——这条缝的可用性由发布时的真调用兜着
+        // （`channels/wechat.rs`），体检不替它立一个假靶子。
+        let 表 = aid能力表(Path::new("/某/aid"));
+        assert!(
+            !表.iter().any(|能力| 能力.名字.contains("微信")),
+            "微信适配不该进能力表：{:?}",
+            表.iter().map(|能力| &能力.名字).collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -835,6 +969,48 @@ mod tests {
                 探测结论::不通过(依据) => assert!(依据.contains("没写适配命令"), "{依据}"),
                 别的 => panic!("没写命令不该是 {别的:?}"),
             }
+        }
+
+        #[test]
+        fn 旧cli能力探针跑通了就通过() {
+            let 仓 = tempfile::tempdir().expect("临时目录");
+            let 解释器 = 假解释器(仓.path(), "exit 0");
+            let 能力 = 旧cli能力 {
+                名字: "母稿树校验".into(),
+                命令: vec!["python3".into(), "/某/脚本.py".into()],
+                目录: 仓.path().to_path_buf(),
+            };
+            match 探旧cli能力(解释器.to_str().unwrap(), &能力, Duration::from_secs(5)) {
+                探测结论::通过(依据) => {
+                    assert!(依据.contains("母稿树校验"), "{依据}");
+                    assert!(依据.contains("--help 退出码 0"), "{依据}");
+                }
+                别的 => panic!("探针跑通了该通过，实际是 {别的:?}"),
+            }
+        }
+
+        #[test]
+        fn 引擎能力体检项每条能力一行带引擎名() {
+            let 仓 = tempfile::tempdir().expect("临时目录");
+            let 解释器 = 假解释器(仓.path(), "exit 0");
+            let 能力们 = vec![
+                旧cli能力 {
+                    名字: "母稿树校验".into(),
+                    命令: vec!["python3".into(), "/某/a.py".into()],
+                    目录: 仓.path().to_path_buf(),
+                },
+                旧cli能力 {
+                    名字: "图文编译".into(),
+                    命令: vec!["python3".into(), "/某/b.py".into()],
+                    目录: 仓.path().to_path_buf(),
+                },
+            ];
+            let 项 =
+                引擎能力体检项(解释器.to_str().unwrap(), "aid", &能力们, Duration::from_secs(5));
+            assert_eq!(项.len(), 2, "每条能力一行：{项:?}");
+            assert_eq!(项[0].项, "aid 能力 · 母稿树校验");
+            assert_eq!(项[0].结论, "通过");
+            assert_eq!(项[1].项, "aid 能力 · 图文编译");
         }
 
         #[test]

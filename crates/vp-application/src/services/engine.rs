@@ -443,6 +443,43 @@ impl<'a> 引擎服务<'a> {
                     项.push(这一项);
                 }
             }
+
+            // **aid 与 aim 也从「仓在不在」升到「能力可用不可用」**：
+            // 探的是平台真会调的那几条旧 CLI（§2.12.2 的能力探针）。
+            let aid路径 = 状态.aid.生效.clone();
+            if aid路径.trim().is_empty() {
+                项.push(体检项::提醒(
+                    "aid 能力探针",
+                    "aid 仓没配路径，能力探针没跑",
+                ));
+            } else {
+                let 能力们 = super::engine_capabilities::aid能力表(&PathBuf::from(&aid路径));
+                for 这一项 in super::engine_capabilities::引擎能力体检项(
+                    &解释器,
+                    "aid",
+                    &能力们,
+                    super::engine_capabilities::探测时限,
+                ) {
+                    项.push(这一项);
+                }
+            }
+            let aim路径 = 状态.aim.生效.clone();
+            if aim路径.trim().is_empty() {
+                项.push(体检项::提醒(
+                    "aim 能力探针",
+                    "aim 仓没配路径，能力探针没跑",
+                ));
+            } else {
+                let 能力们 = super::engine_capabilities::aim能力表(&PathBuf::from(&aim路径));
+                for 这一项 in super::engine_capabilities::引擎能力体检项(
+                    &解释器,
+                    "aim",
+                    &能力们,
+                    super::engine_capabilities::探测时限,
+                ) {
+                    项.push(这一项);
+                }
+            }
         }
 
         体检报告 { 项 }

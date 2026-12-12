@@ -1783,6 +1783,9 @@ class 跨仓契约(守卫夹具):
         "crates/vp-application/src/services/channels/aid.rs",
         "crates/vp-application/src/services/channels/aiv.rs",
         "crates/vp-application/src/services/creation/identity_export.rs",
+        # **aid 与 aim 的能力表**：体检探的是平台真会调的那条 CLI——
+        # 表里的命令得从通道与导出器那几处算出来。
+        "crates/vp-application/src/services/engine_capabilities.rs",
     )
 
     def 造仓库(self) -> Path:
@@ -1827,6 +1830,60 @@ class 跨仓契约(守卫夹具):
         )
         报告, 输出 = self.跑这一组()
         self.assertTrue(报告.failures, "少一条用例就有一条缝没人核，守卫必须报红")
+
+    def test_能力探针的用例从规范里删掉会红(self) -> None:
+        # **规范与用例成对**：§2.12.6 少了名字，测试文件里那条就成了没人点的名。
+        self.造仓库()
+        self.改(
+            "docs/kernel.md",
+            "| `aid的能力探针认平台真调的脚本` |",
+            "| 别的用例 |",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "能力探针的用例名没了，守卫必须报红")
+
+    def test_能力探针的用例不走平台函数会红(self) -> None:
+        # **手搓 argv 看不住缝**：平台把命令拼错了，用例照样绿。
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "aid能力表",
+            "aid能力_占位",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(
+            any("用例走的是平台自己的 aid能力表" in f for f in 报告.failures),
+            f"用例不走平台函数要红：{报告.failures}",
+        )
+
+    def test_能力表挪出形状函数会红(self) -> None:
+        # **CLI 形状只有一处**：探针函数改名了，判据得红。
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine_capabilities.rs",
+            "pub fn 探旧cli能力",
+            "pub fn 试旧cli能力",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(
+            any("里定义了 pub fn 探旧cli能力" in f for f in 报告.failures),
+            f"形状函数没了要红：{报告.failures}",
+        )
+
+    def test_能力表里自己写死入口会红(self) -> None:
+        # **这是这条判据守的缺陷本身**：有人图省事把脚本路径写死在表里，
+        # 引擎挪了入口，体检说「能力在」，创作流还是起不来。
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine_capabilities.rs",
+            '脚本能力("母稿树校验", &闸门脚本(aid仓), aid仓),',
+            '脚本能力("母稿树校验", &Path::new("/x/tools/validate-tree.py"), aid仓),',
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(
+            any("里没有再写 validate-tree.py" in f for f in 报告.failures),
+            f"表里写死入口要红：{报告.failures}",
+        )
 
     def test_规范里没写不许跳过会红(self) -> None:
         self.造仓库()
