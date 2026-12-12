@@ -180,12 +180,20 @@ pub fn start_creation_task_with(
 
     // 建任务：主线程的仓储就够（建任务只写一行任务记录）。
     let 仓储 = 造仓储(&数据库)?;
+    // **再造仓储的工厂**：并行分支的每一步线程各造一套自己的仓储
+    // （`docs/kernel.md` §2.6.2）——服务要能反复调的 `Fn`，
+    // 不是 `FnOnce`；本机编不了壳，这个调用点漏改就是 CI 上的 E0061。
+    let 再造 = {
+        let 数据库 = 数据库.clone();
+        move || 造仓储(&数据库).map(|仓储| Box::new(仓储) as Box<dyn 创作仓储组>)
+    };
     let 服务 = 创作服务::new(
         &仓储,
         占位通道组(),
         作品.clone(),
         引擎.clone(),
         &*state.text_provider,
+        &再造,
     );
     let 命令 = 创作命令::new(&服务);
     let dto = 命令

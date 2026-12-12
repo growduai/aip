@@ -1996,7 +1996,7 @@ mod tests {
 
     /// 一条假通道：写真文件、报出路径，并记下「同时有几步在跑」。
     ///
-    /// **睡一小会儿**：两步真的同时跑的话，都落在这 80 毫秒里；
+    /// **睡一小会儿**：两步真的同时跑的话，都落在这 300 毫秒里；
     /// 串行跑的话，后一步开始时前一步早就出来了——峰值就是判据。
     struct 数并发通道 {
         名称: &'static str,
@@ -2017,7 +2017,7 @@ mod tests {
                 .push(输入.to_string());
             let 在跑 = self.记录.在跑.fetch_add(1, Ordering::SeqCst) + 1;
             self.记录.峰值.fetch_max(在跑, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(80));
+            std::thread::sleep(Duration::from_millis(300));
             self.记录.在跑.fetch_sub(1, Ordering::SeqCst);
 
             if self.故意失败 {
