@@ -9161,6 +9161,10 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     aiv内容 = aiv路径.read_text(encoding="utf-8") if aiv路径.exists() else ""
     for 函数 in (
         "pub fn aiv环境",
+        # **人格体检换了入口**：persona check 挪进顶层命令，
+        # 门面（bin/aiv）与期根环境变量是缝的一部分。
+        "pub fn aiv门面",
+        "期根环境变量",
         "pub fn aiv流水线",
         "pub fn 派生参数",
         "pub fn 体检参数",
@@ -9185,6 +9189,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "对齐参数": "&对齐参数(",
         "渲染参数": "&渲染参数(",
         "合成参数": "&合成参数(",
+        "aiv门面": "aiv门面(",
         "aiv流水线": "aiv流水线(&",
         "aiv环境": "aiv环境(&",
     }

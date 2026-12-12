@@ -78,6 +78,25 @@ pub fn aiv入口(aiv仓: &Path) -> PathBuf {
     aiv流水线(aiv仓).join("pyv").join("cli.py")
 }
 
+/// aiv 的门面入口：`<aiv仓>/bin/aiv`。
+///
+/// **引擎把 persona check 从 pyv.cli 挪进了顶层命令**（`aiv script
+/// persona check`）：pyv.cli 那张子命令表里不再有人格体检。
+/// 门面与流水线是**两个入口，各管各的子命令表**——调谁，
+/// 由要跑的那一步说了算，不在这里二合一。
+pub fn aiv门面(aiv仓: &Path) -> PathBuf {
+    aiv仓.join("bin").join("aiv")
+}
+
+/// 期根环境变量的键。
+///
+/// **键名是缝的一部分**：引擎的坐标模块认这个名字
+/// （`script/coord.py` 的 `EPISODES_DIR` 认 `AIV_EPISODES`）——
+/// 平台的期目录住自己的数据目录（`layout::期目录路径`），
+/// 靠它指给引擎；引擎改了键名，平台这边什么都不会红，
+/// 所以收在这里只此一处。
+pub const 期根环境变量: &str = "AIV_EPISODES";
+
 /// 派生口播稿与视觉契约的子命令参数。
 ///
 /// **收在这里是为了只有一处形状**：平台那条路与跨仓契约用例
@@ -96,17 +115,25 @@ pub fn 派生参数(骨架路径: &Path, 档位: &str, 档位目录: &Path) -> V
     ]
 }
 
-/// 人格体检的子命令参数。
+/// 人格体检的子命令参数：`bin/aiv script persona check --ep <四层期号>`。
+///
+/// **形状换过一轮**：引擎把 persona check 从 pyv.cli 挪进了顶层命令，
+/// 期号由顶层解析成期目录；期根由 [`期根环境变量`] 指给引擎——
+/// 平台的期目录住自己的数据目录，不往引擎仓里写。
+/// **cwd 也换了**：门面在仓根（`aiv门面`），不再是 `aiv流水线`。
 ///
 /// **ERROR 行在 stdout 上**：查退出码时 stdout 与 stderr 都要带。
-pub fn 体检参数(口播稿路径: &Path) -> Vec<String> {
+///
+/// **收在这里是为了只有一处形状**：平台那条路与跨仓契约用例
+/// 调的是同一份参数——aiv 改了参数名，本仓就红。
+pub fn 体检参数(aiv仓: &Path, 期号: &str) -> Vec<String> {
     vec![
-        "-m".to_string(),
-        "pyv.cli".to_string(),
+        aiv门面(aiv仓).to_string_lossy().into_owned(),
+        "script".to_string(),
         "persona".to_string(),
         "check".to_string(),
-        "--script".to_string(),
-        口播稿路径.to_string_lossy().into_owned(),
+        "--ep".to_string(),
+        期号.to_string(),
     ]
 }
 
@@ -418,11 +445,18 @@ impl 执行通道 for 成片通道 {
 
         // 5.2 人格体检。**ERROR 行要带出来**——aiv 把明细打在 stdout 上，
         //     只带 stderr 会把真正的原因漏掉。
+        //     **这一步走的是顶层命令**（引擎把 persona check 从 pyv.cli
+        //     挪进了 `aiv script persona check`）：cwd 是**仓根**不是流水线，
+        //     环境带的不是 `AIK_DOCS`/`AIM_MODEL`，而是期根——
+        //     平台的期目录住自己的数据目录，`AIV_EPISODES` 指过去。
+        let 体检期根 = [(期根环境变量, 期目录路径(&self.作品目录))];
+        let 体检借用: Vec<(&str, &Path)> =
+            体检期根.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
         let 体检 = 跑aiv(
             &self.引擎.解释器,
-            &流水线,
-            &体检参数(&口播稿路径),
-            &借用,
+            &self.引擎.aiv,
+            &体检参数(&self.引擎.aiv, &期.档位目录()),
+            &体检借用,
         )?;
         查退出码(&体检, "人格体检", aiv检查含义)?;
 

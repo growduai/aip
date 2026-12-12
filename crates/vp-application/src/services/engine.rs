@@ -72,7 +72,7 @@ pub const 核对过的仓: &[(&str, &str, &str)] = &[
     (
         "aiv",
         "https://github.com/growduai/aiv.git",
-        "794edbaf76bf00c91d4b35646d106197d65ff9df",
+        "71e6a7433229b1690ef52421973358dfdbdfcd52",
     ),
 ];
 

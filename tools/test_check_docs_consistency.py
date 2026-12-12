@@ -2066,8 +2066,8 @@ class 跨仓契约(守卫夹具):
         self.造仓库()
         self.改(
             "crates/vp-application/src/services/channels/aiv.rs",
-            "&体检参数(&口播稿路径)",
-            '&["-m", "pyv.cli", "persona", "check"]',
+            "&体检参数(&self.引擎.aiv, &期.档位目录())",
+            '&["script", "persona", "check"]',
         )
         报告, _ = self.跑这一组()
         self.断言红("代码: 成片通道调的是 体检参数", 报告)

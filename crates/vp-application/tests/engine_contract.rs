@@ -24,8 +24,9 @@ use vp_application::services::channels::aid::{
     编译器脚本, 图文编译通道, 编译参数, 校验参数, 闸门脚本,
 };
 use vp_application::services::channels::aiv::{
-    aiv环境, aiv流水线, 体检参数, 合成参数, 对齐参数, 派生参数, 渲染参数,
+    aiv环境, aiv流水线, 体检参数, 合成参数, 对齐参数, 派生参数, 渲染参数, 期根环境变量,
 };
+use vp_application::services::layout::期目录路径;
 use vp_application::services::channels::draft::写母稿通道;
 use vp_application::services::channels::wechat::{能力文件, 读限额};
 use vp_application::services::channels::{子进程结果, 引擎路径, 跑python};
@@ -509,14 +510,31 @@ fn aiv的每条子命令都认平台给的参数() {
     // **占位路径**：这一步只核参数名，不核文件在不在。
     let 占位 = 现场.作品目录.join("占位");
 
+    // **人格体检不在下面那张表里**：引擎把它从 pyv.cli 挪进了顶层命令
+    // （`aiv script persona check`）——对顶层的 `--help` 核参数。
+    let mut 体检 = 体检参数(&引擎.aiv, &现场.期号);
+    体检.push("--help".into());
+    let 体检引用: Vec<&str> = 体检.iter().map(String::as_str).collect();
+    let 期根 = 期目录路径(&现场.作品目录);
+    let 体检环境 = [(期根环境变量, 期根.as_path())];
+    let 体检帮助 = 跑python(&引擎.python, &引擎.aiv, &体检引用, &体检环境, 时限)
+        .expect("跑人格体检的 --help");
+    assert_eq!(
+        体检帮助.退出码,
+        0,
+        "aiv 顶层的人格体检 --help 跑不起来：\n{}",
+        摊开(&体检帮助)
+    );
+    断言参数都被认(
+        &format!("{}\n{}", 体检帮助.标准输出, 体检帮助.标准错误),
+        &体检,
+        "script persona check",
+    );
+
     let 各条: Vec<(&[&str], Vec<String>)> = vec![
         (
             &["derive"],
             派生参数(&现场.骨架路径, &现场.档位, &现场.档位目录),
-        ),
-        (
-            &["persona", "check"],
-            体检参数(&占位.join("口播稿.md")),
         ),
         (
             &["align"],
@@ -674,6 +692,8 @@ struct 真aiv现场 {
     档位目录: PathBuf,
     骨架路径: PathBuf,
     档位: String,
+    /// 四层期号：顶层命令（`aiv script persona check --ep`）按它找期目录。
+    期号: String,
 }
 
 fn 摆真aiv现场(引擎: &真引擎) -> 真aiv现场 {
@@ -710,6 +730,7 @@ fn 摆真aiv现场(引擎: &真引擎) -> 真aiv现场 {
     真aiv现场 {
         _目录: 目录,
         作品目录,
+        期号: 期.档位目录(),
         档位目录,
         骨架路径,
         档位: 期.档位.clone(),
@@ -724,6 +745,18 @@ fn 跑aiv子命令(引擎: &真引擎, 现场: &真aiv现场, 参数: &[String])
     let 借用: Vec<(&str, &Path)> = 环境.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
     let 引用: Vec<&str> = 参数.iter().map(String::as_str).collect();
     跑python(&引擎.python, &流水线, &引用, &借用, 时限).expect("跑 aiv 的子命令")
+}
+
+/// 跑一条 aiv 的**顶层命令**（`bin/aiv`：cwd 是仓根，期根由平台指）。
+///
+/// **cwd 与环境都走平台自己的函数**（`aiv门面` 给入口、
+/// `期根环境变量` 给环境键、`期目录路径` 给期根）——手搓的话，
+/// 通道把形状拼错了这条用例照样绿。
+fn 跑aiv顶层(引擎: &真引擎, 现场: &真aiv现场, 参数: &[String]) -> 子进程结果 {
+    let 期根 = 期目录路径(&现场.作品目录);
+    let 环境 = [(期根环境变量, 期根.as_path())];
+    let 引用: Vec<&str> = 参数.iter().map(String::as_str).collect();
+    跑python(&引擎.python, &引擎.aiv, &引用, &环境, 时限).expect("跑 aiv 的顶层命令")
 }
 
 #[test]
@@ -780,9 +813,10 @@ fn aiv能体检平台派生的口播稿() {
     assert_eq!(派生.退出码, 0, "aiv 派生不出口播稿：\n{}", 摊开(&派生));
 
     // 再体检：这一步是平台成片通道的第 5.2 步。
+    // **走顶层命令**：期号由引擎解析，期根由平台指（`AIV_EPISODES`）。
     let 口播稿 = 现场.档位目录.join("口播稿.md");
     assert!(口播稿.is_file(), "口播稿没派生出来：{}", 口播稿.display());
-    let 结果 = 跑aiv子命令(&引擎, &现场, &体检参数(&口播稿));
+    let 结果 = 跑aiv顶层(&引擎, &现场, &体检参数(&引擎.aiv, &现场.期号));
     assert_eq!(
         结果.退出码,
         0,
@@ -968,14 +1002,15 @@ fn aiv的人格体检有它自己那套退出码() {
     assert_eq!(派生.退出码, 0, "aiv 派生不出口播稿：\n{}", 摊开(&派生));
     let 口播稿 = 现场.档位目录.join("口播稿.md");
     assert!(口播稿.is_file(), "口播稿没派生出来：{}", 口播稿.display());
-    let 通过 = 跑aiv子命令(&引擎, &现场, &体检参数(&口播稿));
+    let 通过 = 跑aiv顶层(&引擎, &现场, &体检参数(&引擎.aiv, &现场.期号));
     assert_eq!(通过.退出码, 0, "aiv 体检不认平台的口播稿：\n{}", 摊开(&通过));
 
     // 二、稿子有硬约束违规 → **1**。
-    // 「震撼」在 aiv 的营销腔禁词表里（`pyv/persona.py`）。
-    let 坏稿 = 现场.档位目录.join("坏口播稿.md");
-    std::fs::write(&坏稿, "震撼，这个坑我踩过。\n").expect("写坏稿");
-    let 违规 = 跑aiv子命令(&引擎, &现场, &体检参数(&坏稿));
+    // 「震撼」在 aiv 的营销腔禁词表里（契约层 `publishkit.persona`）。
+    // **体检读的是期目录里的口播稿**（按期号找）——把派生出来的那份
+    // 改成违规的，再跑一遍。
+    std::fs::write(&口播稿, "震撼，这个坑我踩过。\n").expect("写坏稿");
+    let 违规 = 跑aiv顶层(&引擎, &现场, &体检参数(&引擎.aiv, &现场.期号));
     assert_eq!(
         违规.退出码,
         1,
