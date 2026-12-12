@@ -120,9 +120,9 @@ impl 执行通道 for 没装上的通道 {
 /// 建任务时占位的三步通道。
 fn 占位通道组() -> 通道组 {
     通道组 {
-        母稿: Box::new(没装上的通道 { 名字: "draft.write" }),
-        图文: Box::new(没装上的通道 { 名字: "aid.compile" }),
-        成片: Box::new(没装上的通道 { 名字: "aiv.render" }),
+        母稿: Arc::new(没装上的通道 { 名字: "draft.write" }),
+        图文: Arc::new(没装上的通道 { 名字: "aid.compile" }),
+        成片: Arc::new(没装上的通道 { 名字: "aiv.render" }),
     }
 }
 
@@ -207,7 +207,7 @@ pub fn start_creation_task_with(
         let 作品 = 作品.clone();
         move || {
             通道组 {
-                母稿: Box::new(写母稿通道::new(
+                母稿: Arc::new(写母稿通道::new(
                     Arc::clone(&模型),
                     人格提示.clone(),
                     作品.clone(),
@@ -215,8 +215,8 @@ pub fn start_creation_task_with(
                     // 分类页叫什么、哪些名字是保留名，都不在这儿写死。
                     引擎.aid.clone(),
                 )),
-                图文: Box::new(图文编译通道::new(引擎.clone(), 作品.clone())),
-                成片: Box::new(成片通道::new(
+                图文: Arc::new(图文编译通道::new(引擎.clone(), 作品.clone())),
+                成片: Arc::new(成片通道::new(
                     引擎.clone(),
                     作品.clone(),
                     音色,
@@ -299,7 +299,7 @@ pub fn rerun_creation_step_with(
         let 作品 = 作品.clone();
         move || {
             通道组 {
-                母稿: Box::new(写母稿通道::new(
+                母稿: Arc::new(写母稿通道::new(
                     Arc::clone(&模型),
                     人格提示.clone(),
                     作品.clone(),
@@ -307,8 +307,8 @@ pub fn rerun_creation_step_with(
                     // 分类页叫什么、哪些名字是保留名，都不在这儿写死。
                     引擎.aid.clone(),
                 )),
-                图文: Box::new(图文编译通道::new(引擎.clone(), 作品.clone())),
-                成片: Box::new(成片通道::new(
+                图文: Arc::new(图文编译通道::new(引擎.clone(), 作品.clone())),
+                成片: Arc::new(成片通道::new(
                     引擎.clone(),
                     作品.clone(),
                     音色,

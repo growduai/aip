@@ -26,7 +26,7 @@ struct 假通道 {
     需确认: bool,
     时限: Duration,
     /// 执行了几次。闸放行了才会加。
-    调用次数: std::cell::Cell<usize>,
+    调用次数: std::sync::atomic::AtomicUsize,
     /// 执行时返回什么。
     结果: String,
     /// 执行时报什么错。设了就不看 `结果`——**动作已经发出去了，
@@ -41,7 +41,7 @@ impl 假通道 {
             权限: vec!["execute"],
             需确认: false,
             时限: Duration::from_secs(5),
-            调用次数: std::cell::Cell::new(0),
+            调用次数: std::sync::atomic::AtomicUsize::new(0),
             结果: "抓到了正文".to_string(),
             失败: None,
         }
@@ -66,7 +66,7 @@ impl 执行通道 for 假通道 {
     }
 
     fn 执行(&self, _: &str) -> Result<String, 通道错误> {
-        self.调用次数.set(self.调用次数.get() + 1);
+        self.调用次数.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if let Some(理由) = &self.失败 {
             return Err(通道错误::Failed {
                 name: self.名称.clone(),

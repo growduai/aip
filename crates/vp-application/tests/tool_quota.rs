@@ -6,8 +6,8 @@
 //!
 //! **计数来源是审计表**：真的插审计行再数，不是界面上记的数。
 
-use std::cell::Cell;
-use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use vp_agent_runtime::{Tool, ToolContext};
@@ -22,11 +22,12 @@ use vp_storage::sqlite::{apply_migrations, open_database};
 
 /// 一个假通道：只管数自己被调了几次。
 ///
-/// **计数用 `Rc` 共享**：通道被搬进执行器之后，测试还要看得见它跑了几次。
+/// **计数用 `Arc<AtomicUsize>` 共享**：通道要过五道闸（并行分支起）
+/// 得能搬进线程——`Rc` 过不了 `Send` 这一关，原子量才搬得动。
 struct 假通道 {
     名称: String,
     权限: Vec<&'static str>,
-    调用次数: Rc<Cell<usize>>,
+    调用次数: Arc<AtomicUsize>,
 }
 
 impl 假通道 {
@@ -34,13 +35,13 @@ impl 假通道 {
         Self {
             名称: 名称.to_string(),
             权限: vec!["execute"],
-            调用次数: Rc::new(Cell::new(0)),
+            调用次数: Arc::new(AtomicUsize::new(0)),
         }
     }
 
     /// 计数器：搬走通道之后还能看它跑了几次。
-    fn 计数器(&self) -> Rc<Cell<usize>> {
-        Rc::clone(&self.调用次数)
+    fn 计数器(&self) -> Arc<AtomicUsize> {
+        Arc::clone(&self.调用次数)
     }
 }
 
@@ -62,7 +63,7 @@ impl 执行通道 for 假通道 {
     }
 
     fn 执行(&self, _: &str) -> Result<String, 通道错误> {
-        self.调用次数.set(self.调用次数.get() + 1);
+        self.调用次数.fetch_add(1, Ordering::SeqCst);
         Ok("抓到了正文".to_string())
     }
 }
@@ -181,7 +182,7 @@ fn 超配额时通道一次都没跑() {
     let _ = 工具.invoke("https://example.com", 上下文());
 
     // **拦住不只是报错**：通道真的一次都不许多跑。
-    assert_eq!(计数.get(), 1, "超配额时通道不该再跑");
+    assert_eq!(计数.load(Ordering::SeqCst), 1, "超配额时通道不该再跑");
 }
 
 #[test]
@@ -200,7 +201,7 @@ fn 限额空就不拦() {
     for _ in 0..5 {
         工具.invoke("https://example.com", 上下文()).expect("不限就该一直放行");
     }
-    assert_eq!(计数.get(), 5);
+    assert_eq!(计数.load(Ordering::SeqCst), 5);
 }
 
 #[test]

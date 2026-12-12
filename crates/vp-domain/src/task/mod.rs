@@ -12,7 +12,8 @@ pub use context::{
 };
 pub use options::{TaskExecutionOptions, TaskOptionsError};
 pub use plan::{
-    上游闭包, 依赖表, 后继闭包, 审批决定, 计划, 计划审批, 计划步骤, 计划摘要,
+    上游闭包, 依赖表, 依赖错误, 后继闭包, 审批决定, 就绪步骤, 计划, 计划审批, 计划步骤, 计划摘要,
+    验证依赖,
 };
 pub use status::{Task, TaskError, TaskStatus, TaskTransitionError};
 pub use step::{

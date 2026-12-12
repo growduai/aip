@@ -1,5 +1,7 @@
 //! 三步流水线的编排：任务、步骤、产物、状态。
 
+use std::sync::Arc;
+
 use vp_application::services::channels::引擎路径;
 use vp_application::services::creation::{
     本次计划, 收尾没跑完的创作任务, 创作仓储组, 创作服务, 通道组,
@@ -85,6 +87,29 @@ fn 造仓储() -> (仓储组, tempfile::TempDir) {
         人: OwnedPersonRepository::open(&库路径).expect("开数字人仓储"),
     };
     (仓储, 目录)
+}
+
+/// 再造一套仓储的工厂：给并行分支的每步线程用。
+///
+/// **指同一个库文件、各开各的连接**：SQLite 开着 WAL，
+/// 多条连接写得进同一个库——这正好是并行分支每步线程的真实处境。
+fn 再造仓储工厂(
+    库路径: std::path::PathBuf,
+) -> impl Fn() -> Result<Box<dyn 创作仓储组>, String> {
+    move || {
+        let 连接 = open_database(&库路径).map_err(|错| 错.to_string())?;
+        apply_migrations(&连接).map_err(|错| 错.to_string())?;
+        Ok(Box::new(仓储组 {
+            任务: OwnedTaskRepository::open(&库路径).map_err(|错| 错.to_string())?,
+            产物: OwnedArtifactRepository::open(&库路径).map_err(|错| 错.to_string())?,
+            技能: OwnedSkillRepository::open(&库路径).map_err(|错| 错.to_string())?,
+            工具: OwnedToolRepository::open(&库路径).map_err(|错| 错.to_string())?,
+            审计: OwnedAuditRepository::open(&库路径).map_err(|错| 错.to_string())?,
+            人格: OwnedPersonaRepository::open(&库路径).map_err(|错| 错.to_string())?,
+            知识: OwnedKnowledgeRepository::open(&库路径).map_err(|错| 错.to_string())?,
+            人: OwnedPersonRepository::open(&库路径).map_err(|错| 错.to_string())?,
+        }))
+    }
 }
 
 /// 假通道：跑一次返回一行 JSON。
@@ -174,12 +199,12 @@ fn 造产物文件(作品目录: &std::path::Path) -> 三件产物 {
 fn 假通道组(作品目录: &std::path::Path, 第二步失败: bool) -> 通道组 {
     let 产物 = 造产物文件(作品目录);
     通道组 {
-        母稿: Box::new(假通道::新(
+        母稿: Arc::new(假通道::新(
             "draft.write",
             format!(r#"{{"doc":{:?}}}"#, 产物.母稿.to_string_lossy()),
             0,
         )),
-        图文: Box::new(假通道::新(
+        图文: Arc::new(假通道::新(
             "aid.compile",
             format!(
                 r#"{{"units":{:?},"引擎":"aid","引擎版本":"b3a66c5"}}"#,
@@ -187,7 +212,7 @@ fn 假通道组(作品目录: &std::path::Path, 第二步失败: bool) -> 通道
             ),
             usize::from(第二步失败),
         )),
-        成片: Box::new(假通道::新(
+        成片: Arc::new(假通道::新(
             "aiv.render",
             format!(
                 r#"{{"片子":{:?},"引擎":"aiv","引擎版本":"6291a55"}}"#,
@@ -204,12 +229,12 @@ fn 假通道组(作品目录: &std::path::Path, 第二步失败: bool) -> 通道
 fn 假通道组_图文只失败一次(作品目录: &std::path::Path) -> 通道组 {
     let 产物 = 造产物文件(作品目录);
     通道组 {
-        母稿: Box::new(假通道::新(
+        母稿: Arc::new(假通道::新(
             "draft.write",
             format!(r#"{{"doc":{:?}}}"#, 产物.母稿.to_string_lossy()),
             0,
         )),
-        图文: Box::new(假通道::新(
+        图文: Arc::new(假通道::新(
             "aid.compile",
             format!(
                 r#"{{"units":{:?},"引擎":"aid","引擎版本":"b3a66c5"}}"#,
@@ -217,7 +242,7 @@ fn 假通道组_图文只失败一次(作品目录: &std::path::Path) -> 通道�
             ),
             1,
         )),
-        成片: Box::new(假通道::新(
+        成片: Arc::new(假通道::新(
             "aiv.render",
             format!(
                 r#"{{"片子":{:?},"引擎":"aiv","引擎版本":"6291a55"}}"#,
@@ -235,12 +260,12 @@ fn 假通道组_图文只失败一次(作品目录: &std::path::Path) -> 通道�
 fn 假通道组_成片只失败一次(作品目录: &std::path::Path) -> 通道组 {
     let 产物 = 造产物文件(作品目录);
     通道组 {
-        母稿: Box::new(假通道::新(
+        母稿: Arc::new(假通道::新(
             "draft.write",
             format!(r#"{{"doc":{:?}}}"#, 产物.母稿.to_string_lossy()),
             0,
         )),
-        图文: Box::new(假通道::新(
+        图文: Arc::new(假通道::新(
             "aid.compile",
             format!(
                 r#"{{"units":{:?},"引擎":"aid","引擎版本":"b3a66c5"}}"#,
@@ -248,7 +273,7 @@ fn 假通道组_成片只失败一次(作品目录: &std::path::Path) -> 通道�
             ),
             0,
         )),
-        成片: Box::new(假通道::新(
+        成片: Arc::new(假通道::新(
             "aiv.render",
             format!(
                 r#"{{"片子":{:?},"引擎":"aiv","引擎版本":"6291a55"}}"#,
@@ -265,12 +290,12 @@ fn 假通道组_成片只失败一次(作品目录: &std::path::Path) -> 通道�
 fn 假通道组_成片总失败(作品目录: &std::path::Path) -> 通道组 {
     let 产物 = 造产物文件(作品目录);
     通道组 {
-        母稿: Box::new(假通道::新(
+        母稿: Arc::new(假通道::新(
             "draft.write",
             format!(r#"{{"doc":{:?}}}"#, 产物.母稿.to_string_lossy()),
             0,
         )),
-        图文: Box::new(假通道::新(
+        图文: Arc::new(假通道::新(
             "aid.compile",
             format!(
                 r#"{{"units":{:?},"引擎":"aid","引擎版本":"b3a66c5"}}"#,
@@ -278,7 +303,7 @@ fn 假通道组_成片总失败(作品目录: &std::path::Path) -> 通道组 {
             ),
             0,
         )),
-        成片: Box::new(假通道::新(
+        成片: Arc::new(假通道::新(
             "aiv.render",
             format!(
                 r#"{{"片子":{:?},"引擎":"aiv","引擎版本":"6291a55"}}"#,
@@ -355,12 +380,14 @@ fn 跑三步会留下三步与产物() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇讲行锁的").expect("建任务");
 
@@ -398,12 +425,14 @@ fn 跑三步会冻结执行上下文() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇讲行锁的").expect("建任务");
     服务.跑三步("p1", &任务标识, "写一篇讲行锁的").expect("跑");
@@ -433,12 +462,14 @@ fn 步骤行记着依赖() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     服务.跑三步("p1", &任务标识, "写一篇").expect("跑");
@@ -464,12 +495,14 @@ fn 快照记着计划版本与输入摘要() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇讲行锁的").expect("建任务");
     服务.跑三步("p1", &任务标识, "写一篇讲行锁的").expect("跑");
@@ -507,12 +540,14 @@ fn 引擎提交读得出来就记上() {
         aid: 仓,
         ..引擎
     };
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         引擎,
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     服务.跑三步("p1", &任务标识, "写一篇").expect("跑");
@@ -530,12 +565,14 @@ fn 重跑不改快照() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组_图文只失败一次(&目录.path().join("作品")),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
@@ -554,12 +591,14 @@ fn 登记的产物按文件说出类型() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇讲行锁的").expect("建任务");
     服务.跑三步("p1", &任务标识, "写一篇讲行锁的").expect("跑");
@@ -595,12 +634,14 @@ fn 中间一步失败任务落失败并且后面的步不跑() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组(&目录.path().join("作品"), true),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
@@ -620,12 +661,14 @@ fn 没有生效人格就不许创作() {
     let (仓储, 目录) = 造仓储();
     种数字人(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
@@ -648,12 +691,14 @@ fn 前两步有幂等键第三步没有() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     服务.跑三步("p1", &任务标识, "写一篇").expect("跑");
@@ -680,12 +725,14 @@ fn 重跑某一步是追加行前面跑完的步骤不重跑() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组_图文只失败一次(&目录.path().join("作品")),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
@@ -714,12 +761,14 @@ fn 重跑的范围是这一步加上依赖它的那些步() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组_成片只失败一次(&目录.path().join("作品")),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err(), "成片第一次失败");
@@ -747,12 +796,14 @@ fn 重跑之后后继步骤做完的那行标成已失效() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组_成片只失败一次(&目录.path().join("作品")),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
@@ -791,12 +842,14 @@ fn 重跑出来的行尝试号加一() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组_成片只失败一次(&目录.path().join("作品")),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
@@ -823,12 +876,14 @@ fn 重跑会把旧产物归档到版本目录() {
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
     let 作品目录 = 目录.path().join("作品");
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组_成片只失败一次(&作品目录),
         作品目录.clone(),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
@@ -894,12 +949,14 @@ fn 重跑两次不会把归档搞坏() {
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
     let 作品目录 = 目录.path().join("作品");
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组_成片总失败(&作品目录),
         作品目录.clone(),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
@@ -939,12 +996,14 @@ fn 跑完了的任务不许重跑() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     服务.跑三步("p1", &任务标识, "写一篇").expect("跑");
@@ -962,12 +1021,14 @@ fn 后台任务被杀后任务落终态() {
     let (仓储, 目录) = 造仓储();
     种数字人(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
 
@@ -1001,17 +1062,17 @@ fn 后台任务被杀后任务落终态() {
 fn 假通道组_成片说谎(作品目录: &std::path::Path) -> 通道组 {
     let 产物 = 造产物文件(作品目录);
     通道组 {
-        母稿: Box::new(假通道::新(
+        母稿: Arc::new(假通道::新(
             "draft.write",
             format!(r#"{{"doc":{:?}}}"#, 产物.母稿.to_string_lossy()),
             0,
         )),
-        图文: Box::new(假通道::新(
+        图文: Arc::new(假通道::新(
             "aid.compile",
             format!(r#"{{"units":{:?}}}"#, 产物.单元目录.to_string_lossy()),
             0,
         )),
-        成片: Box::new(假通道::新(
+        成片: Arc::new(假通道::新(
             "aiv.render",
             format!(
                 r#"{{"片子":{:?}}}"#,
@@ -1029,12 +1090,14 @@ fn 通道说产物在但磁盘上没有就不算成功() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组_成片说谎(&目录.path().join("作品")),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());
@@ -1061,12 +1124,14 @@ fn 产物记着来源步骤与父产物() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     服务.跑三步("p1", &任务标识, "写一篇").expect("跑");
@@ -1110,12 +1175,14 @@ fn 产物记着摘要与实际引擎版本() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组(&目录.path().join("作品"), false),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     服务.跑三步("p1", &任务标识, "写一篇").expect("跑");
@@ -1162,12 +1229,14 @@ fn 重跑出来的产物父产物指向前一步那一件() {
     let (仓储, 目录) = 造仓储();
     种生效人格(&仓储, "p1");
     let 供应方 = MockProvider::new();
+    let 再造 = 再造仓储工厂(目录.path().join("vpeople.sqlite"));
     let 服务 = 创作服务::new(
         &仓储,
         假通道组_图文只失败一次(&目录.path().join("作品")),
         目录.path().join("作品"),
         假引擎(),
         &供应方,
+        &再造,
     );
     let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
     assert!(服务.跑三步("p1", &任务标识, "写一篇").is_err());

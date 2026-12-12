@@ -9,6 +9,7 @@ pub mod skeleton_writer;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,7 +26,7 @@ use vp_domain::ports::{
 };
 use vp_domain::task::{
     EngineCommitRef, SkillVersionRef, StepStatus, Task, TaskContextSnapshot, TaskStatus, TaskStep,
-    上游闭包, 依赖表, 后继闭包, 计划, 计划步骤,
+    上游闭包, 依赖表, 后继闭包, 就绪步骤, 计划, 计划步骤, 验证依赖,
 };
 use vp_executor_runtime::执行通道;
 use vp_persona_runtime::context::PersonaRuntimeContext;
@@ -44,13 +45,17 @@ use super::plan::计划闸;
 /// **不给它加固有方法**（`通道组::假()` 那种写法在集成测试里编译不过：
 /// Rust 的孤儿规则不让集成测试给库里的类型加固有方法，
 /// 而写进库里的 `#[cfg(test)] impl` 只在库自己的单元测试里编译）。
+///
+/// **字段是 `Arc` 不是 `Box`**：并行分支的每一步在自己的线程里调通道，
+/// `Arc` 才能一份声明、几处共享（`docs/kernel.md` §2.6.2——
+/// 没有依赖的两步可以并行）。
 pub struct 通道组 {
     /// 第 1 步：写母稿。
-    pub 母稿: Box<dyn 执行通道>,
+    pub 母稿: Arc<dyn 执行通道>,
     /// 第 2 步：图文编译。
-    pub 图文: Box<dyn 执行通道>,
+    pub 图文: Arc<dyn 执行通道>,
     /// 第 3 步：成片。
-    pub 成片: Box<dyn 执行通道>,
+    pub 成片: Arc<dyn 执行通道>,
 }
 
 /// 创作编排要用的仓储。
@@ -58,7 +63,10 @@ pub struct 通道组 {
 /// **合成一个 trait 而不是收七个参数**：编排要同时用到七个仓储，
 /// 收七个参数的话每个调用点都得摆七个 `&dyn`，
 /// 漏一个编译器也不报错，只是那一处拿不到仓储。
-pub trait 创作仓储组 {
+///
+/// **`Send` 是给并行分支用的**：每一步线程拿一整套自己的仓储
+/// （SQLite 是 WAL，多条连接写得进同一个库），整套仓储要能搬进线程。
+pub trait 创作仓储组: Send {
     /// 任务仓储：任务与步骤落在这儿。
     fn 任务仓储(&self) -> &dyn TaskRepository;
     /// 产物仓储：产物与溯源落在这儿。
@@ -104,6 +112,19 @@ impl From<super::plan::计划错误> for 创作错误 {
     fn from(错: super::plan::计划错误) -> Self {
         创作错误::计划(错.to_string())
     }
+}
+
+/// 重跑时上游已经有的成果：输出与产物都按步骤名对号。
+///
+/// **按名不按位**：重跑范围按依赖图算，上游是哪几步、各拿哪件产物，
+/// 名字说得清，位置说不清（`docs/kernel.md` §2.6.2）。
+/// 互不依赖的分支不在这张表里——它们的输出不进这次重跑的输入。
+#[derive(Debug, Clone, Default)]
+struct 上游成果 {
+    /// 步骤名 → 上一次跑出来的输出文本。
+    输出: BTreeMap<String, String>,
+    /// 步骤名 → 上一次登记的产物标识。
+    产物: BTreeMap<String, String>,
 }
 
 /// 一步是什么。
@@ -247,6 +268,13 @@ pub struct 创作服务<'a> {
     引擎: 引擎路径,
     /// 模型适配器：溯源里的 `provider_id` / `model_id` 从它那儿取。
     模型: &'a dyn ModelAdapter,
+    /// 再造一套仓储的工厂：并行分支的每一步线程各用自己那套。
+    ///
+    /// **线程借不走主服务的仓储**：端口 trait 没有 `Sync`，
+    /// `&dyn` 借不进 `std::thread::scope`。所以仓储给一个**能反复调**的
+    /// 工厂——每步线程现造一套（每套独占一条连接，SQLite 开着 WAL，
+    /// 多条连接写得进同一个库）。
+    再造仓储: &'a (dyn Fn() -> Result<Box<dyn 创作仓储组>, String> + Send + Sync),
 }
 
 impl<'a> 创作服务<'a> {
@@ -257,6 +285,7 @@ impl<'a> 创作服务<'a> {
         作品目录: PathBuf,
         引擎: 引擎路径,
         模型: &'a dyn ModelAdapter,
+        再造仓储: &'a (dyn Fn() -> Result<Box<dyn 创作仓储组>, String> + Send + Sync),
     ) -> Self {
         Self {
             仓储,
@@ -264,6 +293,7 @@ impl<'a> 创作服务<'a> {
             作品目录,
             引擎,
             模型,
+            再造仓储,
         }
     }
 
@@ -398,11 +428,15 @@ impl<'a> 创作服务<'a> {
             return Err(错);
         }
 
+        // **依赖写错的计划连第一步都不起**：上游不在、依赖成环，
+        // 跑到一半才会卡住的计划，上来就验出来（`docs/kernel.md` §2.6.2）。
+        验证依赖(&依赖表()).map_err(|错| 创作错误::任务(错.to_string()))?;
+
         // **三步的行先一次性建好**：失败路径上，后面的那一步还是
         // `pending`——跑到才建的话，没跑的那一步压根没有行可看。
         let 行 = self.建步骤行(任务标识, &计划步骤名(), 0, &上下文, &[])?;
 
-        self.跑步骤段(任务标识, &人格, &上下文, &行, &[], None)
+        self.跑步骤段(任务标识, &人格, &上下文, &行, &上游成果::default())
     }
 
     /// 重跑某一步，以及**依赖它**的那些步。
@@ -481,8 +515,10 @@ impl<'a> 创作服务<'a> {
         // 既有行标成「已失效」——它们说的是上一次的事。
         self.失效后继行(起点名, &旧行)?;
 
-        let mut 历史: Vec<String> = Vec::new();
-        let mut 上一件产物: Option<String> = None;
+        // **上游的成果按步骤名对号**：重跑范围按依赖图算，上游是哪几步、
+        // 各拿哪件产物，名字说得清，位置说不清（`docs/kernel.md` §2.6.2）。
+        // 互不依赖的分支不在这张表里——它们的输出不进这次重跑的输入。
+        let mut 成果 = 上游成果::default();
         for 名 in 上游 {
             let 序号 = 三步
                 .iter()
@@ -496,16 +532,20 @@ impl<'a> 创作服务<'a> {
                     前一步.名字
                 )));
             };
-            历史.push(前一行.output.clone().unwrap_or_default());
-            // **父产物要指到那一步真正登记的那一件**：重跑的是后面的步骤，
+            成果
+                .输出
+                .insert(前一步.名字.to_string(), 前一行.output.clone().unwrap_or_default());
+            // **产物要指到那一步真正登记的那一件**：重跑的是后面的步骤，
             // 前面那步不重跑——它的产物还是上一次那件。
-            上一件产物 = self.查步骤产物(person_id, 任务标识, &前一行.step_id);
+            if let Some(产物) = self.查步骤产物(person_id, 任务标识, &前一行.step_id) {
+                成果.产物.insert(前一步.名字.to_string(), 产物);
+            }
         }
 
         // 这次的行接着往下排。
         let 起始seq = 旧行.iter().map(|行| 行.seq).max().unwrap_or(-1) + 1;
         let 行 = self.建步骤行(任务标识, &要重跑, 起始seq, &上下文, &旧行)?;
-        self.跑步骤段(任务标识, &人格, &上下文, &行, &历史, 上一件产物)
+        self.跑步骤段(任务标识, &人格, &上下文, &行, &成果)
     }
 
     /// 把后继步骤的既有行标成「已失效」。
@@ -789,110 +829,242 @@ impl<'a> 创作服务<'a> {
         Ok(行)
     }
 
-    /// 跑一批步骤。
+    /// 跑一批步骤：**按依赖图调度，不按位置**。
     ///
-    /// `历史` 是跑之前就已经有的输出（重跑时前面几步的结果）；
-    /// `上一件产物` 是这批里第一步的输入产物（重跑时前面那步登记的那件）。
+    /// `行` 是这次要跑的行（都还没跑）；`上游` 是跑之前就已经有的上游成果
+    /// ——重跑时前面几步的输出与产物，按步骤名对号。
+    ///
+    /// **依赖满足了就跑，互不依赖的一波同时跑**（`docs/kernel.md` §2.6.2）：
+    /// 每一波取「依赖全部完成」的那些步骤，各开一个线程、各用自己的仓储；
+    /// 这一步的输入是**它的上游闭包**的输出，不是「排在它前面的所有步骤」
+    /// ——没依赖的分支的输出不进它的输入。
+    ///
+    /// **一步失败只挡依赖它的那些步**：失败分支的后继等不到上游，
+    /// 留在待执行；别的分支照跑。全部步骤到终态，任务才落 `completed`；
+    /// 有分支失败就落 `failed`，错误里说清哪几步没跑起来。
     fn 跑步骤段(
         &'a self,
         任务标识: &str,
         人格: &PersonaRuntimeContext,
         上下文: &ExecutionRequest,
         行: &[TaskStep],
-        历史: &[String],
-        上一件产物: Option<String>,
+        上游: &上游成果,
     ) -> Result<(), 创作错误> {
         let 提示 = system_prompt(人格);
-        let mut 已跑: Vec<String> = 历史.to_vec();
-        let mut 上一件产物 = 上一件产物;
 
-        for 步行 in 行 {
-            let 步序 = 步行.seq;
-            let 步 = 三步
+        // **调度只认行里的依赖**：行是库里的事实，依赖表从行上收出来。
+        // 重跑批次里没有上游的行是正常的——上游不重跑，成果按名对号进来。
+        let 依赖: 依赖表 = 行
+            .iter()
+            .map(|行| (行.name.clone(), 行.depends_on.clone()))
+            .collect();
+
+        // 输出与产物按步骤名对号：上游成果先铺底，这一波跑完的接着放。
+        let mut 输出表: BTreeMap<String, String> = 上游.输出.clone();
+        let mut 产物表: BTreeMap<String, String> = 上游.产物.clone();
+        // 每行的状态本地镜像：线程落库自己的那行，调度看这份镜像。
+        let mut 状态: Vec<StepStatus> = 行.iter().map(|行| 行.status).collect();
+        let mut 失败们: Vec<(usize, 创作错误)> = Vec::new();
+
+        loop {
+            let 待跑: Vec<String> = 行
                 .iter()
-                .find(|步| 步.名字 == 步行.name)
-                .ok_or_else(|| 创作错误::任务(format!("不知道这一步是什么：{}", 步行.name)))?;
-
-            // 那一步的行改成 `running`。
-            let mut 当前 = 步行.clone();
-            当前
-                .start()
-                .map_err(|错| 创作错误::步骤 { 步序, 原因: 错.to_string() })?;
-            当前.payload = Some(步行.input_template.clone().unwrap_or_default());
-            self.仓储.任务仓储().save_step(&当前)?;
-
-            // 输入按模板来：第 1 步是用户原话，后面的是前面几步的输出。
-            let 输入 = if 步.输入模板 == "{request}" {
-                上下文.user_request.clone()
-            } else {
-                已跑.join("\n")
-            };
-
-            let 通道: &dyn 执行通道 = match 步.通道 {
-                "draft.write" => &*self.通道.母稿,
-                "aid.compile" => &*self.通道.图文,
-                _ => &*self.通道.成片,
-            };
-            let 工具 = 执行器工具::借用(通道)
-                .with_registry(self.仓储.工具仓储())
-                .with_skills(self.仓储.技能仓储())
-                .with_audit(self.仓储.审计仓储())
-                .with_timeout_cap(步.时限上限);
-
-            let 工具上下文 = ToolContext {
-                request: 上下文,
-                persona: 人格,
-                history: &已跑,
-                claim_refs: &[],
-                system_prompt: &提示,
-            };
-
-            // **先核产物，核过了这一步才算成功**（`docs/kernel.md` §2.9.1）：
-            // 通道说「成了」只是它自己说，磁盘上得真有那件东西。
-            // 核不过与通道报错走同一条路——这一步落 `failed`。
-            let 跑出来 = match 工具.invoke(&输入, &工具上下文) {
-                Ok(结果) => 核产物(步序, 步, &结果.output, &self.作品目录)
-                    .map(|清单| (结果.output, 清单)),
-                Err(错) => Err(创作错误::步骤 {
-                    步序,
-                    原因: 错.to_string(),
-                }),
-            };
-
-            match 跑出来 {
-                Ok((输出, 清单)) => {
-                    当前
-                        .complete(输出.clone())
-                        .map_err(|错| 创作错误::步骤 { 步序, 原因: 错.to_string() })?;
-                    self.仓储.任务仓储().save_step(&当前)?;
-                    let 新产物 = self.登产物(
-                        &上下文.person_id,
-                        任务标识,
-                        &当前.step_id,
-                        当前.attempt,
-                        步,
-                        人格,
-                        上下文,
-                        清单,
-                        上一件产物.as_deref(),
-                    )?;
-                    上一件产物 = 新产物.or(上一件产物);
-                    已跑.push(输出);
+                .zip(&状态)
+                .filter(|(_, 状态)| **状态 == StepStatus::Pending)
+                .map(|(行, _)| 行.name.clone())
+                .collect();
+            if 待跑.is_empty() {
+                break;
+            }
+            let 已完成: Vec<String> = 输出表.keys().cloned().collect();
+            let 就绪 = 就绪步骤(&依赖, &待跑, &已完成);
+            if 就绪.is_empty() {
+                // 失败挡住了后继：这是预期——错误在下面一起报。
+                if !失败们.is_empty() {
+                    break;
                 }
-                Err(错) => {
-                    // 失败：这一步落 `failed`，任务落 `failed`，
-                    // **后面的步骤不再跑**（那几行还是 `pending`）。
-                    当前
-                        .fail(错.to_string())
-                        .map_err(|错| 创作错误::步骤 { 步序, 原因: 错.to_string() })?;
-                    self.仓储.任务仓储().save_step(&当前)?;
-                    self.落失败(任务标识, &错.to_string())?;
-                    return Err(错);
+                // 没有失败还有步骤等不到上游：依赖图有问题
+                // （入口的 `验证依赖` 没拦住的环）。当场停，别把任务挂死。
+                let 原因 = format!("这些步骤等不到它们的上游：{}", 待跑.join("、"));
+                self.落失败(任务标识, &原因)?;
+                return Err(创作错误::任务(原因));
+            }
+
+            // **这一波要跑的东西 spawn 之前全部备好**：每步的输入、历史、
+            // 父产物、通道与它自己那套仓储——线程之间不共享任何可变状态。
+            let mut 波: Vec<波包> = Vec::new();
+            for 就结名 in &就绪 {
+                let 第几 = 行
+                    .iter()
+                    .position(|行| &行.name == 就结名)
+                    .ok_or_else(|| 创作错误::任务(format!("就绪的步骤不在这一批里：{就结名}")))?;
+                let 步行 = &行[第几];
+                let 步 = 三步
+                    .iter()
+                    .find(|步| 步.名字 == 步行.name)
+                    .ok_or_else(|| 创作错误::任务(format!("不知道这一步是什么：{}", 步行.name)))?;
+
+                // 输入按模板来：`{request}` 是用户原话，其余是**上游闭包**的输出。
+                // **按计划顺序拼**，不用闭包的回溯顺序——同一条链拼出来的输入
+                // 跟串行那时候逐字一样。
+                // **直接按闭包名查表**：上游可能在这一批里（这次也重跑），
+                // 也可能只在上游成果里（上次跑的、这次不重跑）——批次里没有
+                // 上游的行是常态，按批次行过滤会把它们漏掉。
+                let 闭包 = 上游闭包(&依赖, 就结名);
+                let 按计划序 = |名: &str| {
+                    三步.iter()
+                        .position(|步| 步.名字 == 名)
+                        .unwrap_or(usize::MAX)
+                };
+                let mut 闭包名: Vec<&String> = 闭包.iter().collect();
+                闭包名.sort_by_key(|名| 按计划序(名));
+                let 输入 = if 步.输入模板 == "{request}" {
+                    上下文.user_request.clone()
+                } else {
+                    闭包名
+                        .iter()
+                        .filter_map(|名| 输出表.get(*名))
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
+                let 历史: Vec<String> = 闭包名
+                    .iter()
+                    .filter_map(|名| 输出表.get(*名))
+                    .cloned()
+                    .collect();
+                // **父产物 = 上游闭包里（按计划顺序）最后登记了产物的那件**：
+                // 同一条链上就是紧挨着的前一步那件（跟串行那时候一致）。
+                let 父产物 = 闭包名
+                    .iter()
+                    .filter_map(|名| 产物表.get(*名))
+                    .next_back()
+                    .cloned();
+
+                // 每步线程现造一套仓储：端口 trait 没有 `Sync`，主服务的
+                // 那套借不进去；SQLite 开着 WAL，多条连接写得进同一个库。
+                let 仓储 = (self.再造仓储)()
+                    .map_err(|错| 创作错误::任务(format!("这一步造不出自己的仓储：{错}")))?;
+                波.push((第几, 步行.clone(), 步, 输入, 历史, 父产物, 仓储));
+            }
+
+            // **这一波同时跑**：互不依赖的步骤各占一个线程。
+            // join 顺序与波包顺序一致，线程 panic 也能归到是哪一步。
+            //
+            // **spawn 只借 `Sync` 的东西**：通道的 `Arc` 与作品目录先取成
+            // 本地量——`&创作服务` 里有仓储（没有 `Sync`），整个 `&self`
+            // 借不进线程。
+            let 波第几们: Vec<usize> = 波.iter().map(|(第几, ..)| *第几).collect();
+            let 母稿通道 = Arc::clone(&self.通道.母稿);
+            let 图文通道 = Arc::clone(&self.通道.图文);
+            let 成片通道 = Arc::clone(&self.通道.成片);
+            let 目录 = &self.作品目录;
+            // `&str` 是 Copy 的：spawn 的 move 闭包抄走引用本身，不动那串提示。
+            let 提示面: &str = 提示.as_str();
+            let 结果们: Vec<(usize, Option<单步成果>, Option<String>)> =
+                std::thread::scope(|一线程| {
+                    let 把手: Vec<_> = 波
+                        .into_iter()
+                        .map(|(第几, 步行, 步, 输入, 历史, 父产物, 仓储)| {
+                            let 通道: Arc<dyn 执行通道> = match 步.通道 {
+                                "draft.write" => Arc::clone(&母稿通道),
+                                "aid.compile" => Arc::clone(&图文通道),
+                                _ => Arc::clone(&成片通道),
+                            };
+                            一线程.spawn(move || {
+                                (
+                                    第几,
+                                    跑一步(
+                                        仓储.as_ref(),
+                                        通道.as_ref(),
+                                        步,
+                                        &步行,
+                                        &输入,
+                                        &历史,
+                                        提示面,
+                                        人格,
+                                        上下文,
+                                        目录,
+                                        父产物.as_deref(),
+                                    ),
+                                )
+                            })
+                        })
+                        .collect();
+                    把手
+                        .into_iter()
+                        .zip(&波第几们)
+                        .map(|(把手, 第几)| match 把手.join() {
+                            Ok((返回的第几, 成果)) => (返回的第几, Some(成果), None),
+                            Err(炸) => {
+                                // 线程自己挂了（panic）也是这一步没做成——
+                                // 说一句人话，别把 panic 的字面量甩给用户。
+                                (
+                                    *第几,
+                                    None,
+                                    Some(format!("这一步的线程挂了：{炸:?}")),
+                                )
+                            }
+                        })
+                        .collect()
+                });
+
+            for (第几, 成果, 炸) in 结果们 {
+                let 名 = 行[第几].name.clone();
+                match (成果, 炸) {
+                    (Some(Ok((输出, 产物))), _) => {
+                        状态[第几] = StepStatus::Completed;
+                        输出表.insert(名, 输出);
+                        if let Some(产物) = 产物 {
+                            产物表.insert(行[第几].name.clone(), 产物);
+                        }
+                    }
+                    (Some(Err(错)), _) => {
+                        状态[第几] = StepStatus::Failed;
+                        失败们.push((第几, 错));
+                    }
+                    (None, Some(话)) => {
+                        // 线程 panic：那行还停在 `running`，把它落成 failed——
+                        // 不然这一行永远停在「执行中」，恢复也认不出它。
+                        let mut 当前 = 行[第几].clone();
+                        let _ = 当前.fail(话.clone());
+                        let _ = self.仓储.任务仓储().save_step(&当前);
+                        状态[第几] = StepStatus::Failed;
+                        失败们.push((第几, 创作错误::步骤 {
+                            步序: 行[第几].seq,
+                            原因: 话,
+                        }));
+                    }
+                    (None, None) => unreachable!("join 的结果必有其一"),
                 }
             }
         }
 
-        // 三步都成：任务落 `completed`。
+        if !失败们.is_empty() {
+            // **失败按计划顺序报第一个**（跟串行那时候的错误口径一致），
+            // 全部原因进任务；被挡住的步骤说清是谁挡的。
+            失败们.sort_by_key(|(第几, _)| *第几);
+            let 没跑: Vec<&str> = 行
+                .iter()
+                .zip(&状态)
+                .filter(|(_, 状态)| **状态 == StepStatus::Pending)
+                .map(|(行, _)| 行.name.as_str())
+                .collect();
+            let mut 原因 = 失败们
+                .iter()
+                .map(|(_, 错)| 错.to_string())
+                .collect::<Vec<_>>()
+                .join("；");
+            if !没跑.is_empty() {
+                原因.push_str(&format!("（{} 的上游失败了，这几步没跑）", 没跑.join("、")));
+            }
+            self.落失败(任务标识, &原因)?;
+            let (_, 第一个) = 失败们.swap_remove(0);
+            return Err(第一个);
+        }
+
+        // 全部步骤到终态：任务才落 `completed`。
+
         self.落完成(任务标识)
     }
 
@@ -949,79 +1121,189 @@ impl<'a> 创作服务<'a> {
             .into_iter()
             .find(|产物| 产物.source_step_id.as_deref() == Some(步骤标识))
     }
+}
 
-    /// 把核过的产物登记进去，并写一份溯源。返回新产物的标识。
-    ///
-    /// **登记的是核过的那件**（[`核产物`]）：路径在磁盘上真有、
-    /// 摘要已经算好。登记一个指向空处的产物是骗人。
-    #[allow(clippy::too_many_arguments)]
-    fn 登产物(
-        &self,
-        person_id: &str,
-        任务标识: &str,
-        步骤标识: &str,
-        尝试: i64,
-        步: &步子,
-        人格: &PersonaRuntimeContext,
-        上下文: &ExecutionRequest,
-        清单: 产物清单,
-        父产物: Option<&str>,
-    ) -> Result<Option<String>, 创作错误> {
-        let 产物标识 = format!("artifact-{}", uuid::Uuid::new_v4());
-        let mut 产物 = Artifact::new(
-            person_id,
-            产物标识.clone(),
-            步.模态,
-            清单.路径.to_string_lossy(),
-        )
-        .map_err(|错| 创作错误::仓储(错.to_string()))?;
-        // **产物要挂在任务上**：不填的话「按任务查产物」查出来是空的。
-        产物.task_id = Some(任务标识.to_string());
-        产物.title = Some(步.名字.to_string());
-        // **类型要按文件说**：产物是文件，文件类型就写在扩展名里。
-        // 不写的话界面分不出正文与二进制——母稿是 Markdown，
-        // 抽屉里就只能给一个下载链接，正文一个字也看不见
-        // （`docs/ui.md` §5.6「正文 / 播放 / 导出」）。
-        产物.mime_type = Some(产物类型(&清单.路径));
-        // **来源步骤与父产物**：事后要答得出「这件是哪一步做的、
-        // 它是从哪件来的」。只挂任务不够——重跑之后同名的步骤有好几行。
-        产物.source_step_id = Some(步骤标识.to_string());
-        产物.parent_artifact_id = 父产物.map(str::to_string);
-        // **版本号 = 产出它的那次尝试**：重跑出来的是新的一件，
-        // 旧的那件留着（`docs/kernel.md` §7.5）。
-        产物.set_version(尝试);
-        // **摘要与大小是核出来的，不是通道说的**：通道报路径，平台自己算。
-        产物.record_digest(&清单.sha256, 清单.大小);
-        self.仓储.产物仓储().save_artifact(&产物)?;
+/// 单步线程跑完拿回来的东西：输出文本与登记的产物标识。
+type 单步成果 = Result<(String, Option<String>), 创作错误>;
 
-        let 溯源 = Provenance {
-            artifact_id: 产物标识.clone(),
-            persona_release_id: Some(人格.persona_release_id.clone()),
-            knowledge_snapshot_id: None,
-            memory_selection: None,
-            skill_version_id: Some("creation@1".to_string()),
-            prompt_template_version: Some(上下文.prompt_template_version.clone()),
-            provider_id: Some(上下文.provider_id.clone()),
-            model_id: Some(上下文.model_id.clone()),
-            model_version: None,
-            model_parameters: None,
-            claim_refs: Vec::new(),
-            evaluation_id: None,
-            identity_contract_version: 身份契约版本(&self.作品目录),
-            // **实际跑的引擎与提交号**：由通道在跑完那一步时报出来，
-            // 平台自己写死「产品核对过的那一版」是骗人的。
-            engine_id: 清单.引擎,
-            engine_version: 清单.引擎版本,
-            created_at: chrono::Utc::now(),
-        };
-        // **溯源的四项必填一个都不能空**：缺了就报错，
-        // 不许把一份空的溯源存进库——那份溯源是假的。
-        溯源
-            .validate()
-            .map_err(|错| 创作错误::仓储(错.to_string()))?;
-        self.仓储.产物仓储().save_provenance(&溯源)?;
-        Ok(Some(产物标识))
+/// 一波里一步要跑的全部东西。
+///
+/// **spawn 之前备齐**：行、步骤元数据、输入、历史、父产物、通道与
+/// 它自己那套仓储——线程之间不共享任何可变状态。
+type 波包<'a> = (
+    usize,
+    TaskStep,
+    &'a 步子,
+    String,
+    Vec<String>,
+    Option<String>,
+    Box<dyn 创作仓储组>,
+);
+
+/// 在自己的线程里跑一步：过五道闸、调通道、核产物、落库、登产物。
+///
+/// **仓储是这一步自己那套**：并行分支的每步线程各开一条连接，
+/// 线程之间不共享任何可变状态（`docs/kernel.md` §2.6.2）。
+///
+/// 失败时这一步的行落 `failed` 再把错带回去——落库用的也是这一步
+/// 自己的仓储，跟成功那条路对称。任务的大账（`failed`/`completed`）
+/// 由调度那一波收完之后再算：别的分支可能还在跑。
+#[allow(clippy::too_many_arguments)]
+fn 跑一步(
+    仓储: &dyn 创作仓储组,
+    通道: &dyn 执行通道,
+    步: &步子,
+    步行: &TaskStep,
+    输入: &str,
+    历史: &[String],
+    提示: &str,
+    人格: &PersonaRuntimeContext,
+    上下文: &ExecutionRequest,
+    作品目录: &Path,
+    父产物: Option<&str>,
+) -> 单步成果 {
+    let 步序 = 步行.seq;
+
+    // 那一步的行改成 `running`。
+    let mut 当前 = 步行.clone();
+    当前
+        .start()
+        .map_err(|错| 创作错误::步骤 { 步序, 原因: 错.to_string() })?;
+    当前.payload = Some(步行.input_template.clone().unwrap_or_default());
+    仓储.任务仓储().save_step(&当前)?;
+
+    let 工具 = 执行器工具::借用(通道)
+        .with_registry(仓储.工具仓储())
+        .with_skills(仓储.技能仓储())
+        .with_audit(仓储.审计仓储())
+        .with_timeout_cap(步.时限上限);
+
+    let 工具上下文 = ToolContext {
+        request: 上下文,
+        persona: 人格,
+        history: 历史,
+        claim_refs: &[],
+        system_prompt: 提示,
+    };
+
+    // **先核产物，核过了这一步才算成功**（`docs/kernel.md` §2.9.1）：
+    // 通道说「成了」只是它自己说，磁盘上得真有那件东西。
+    // 核不过与通道报错走同一条路——这一步落 `failed`。
+    let 跑出来 = match 工具.invoke(输入, &工具上下文) {
+        Ok(结果) => 核产物(步序, 步, &结果.output, 作品目录)
+            .map(|清单| (结果.output, 清单)),
+        Err(错) => Err(创作错误::步骤 {
+            步序,
+            原因: 错.to_string(),
+        }),
+    };
+
+    match 跑出来 {
+        Ok((输出, 清单)) => {
+            当前
+                .complete(输出.clone())
+                .map_err(|错| 创作错误::步骤 { 步序, 原因: 错.to_string() })?;
+            仓储.任务仓储().save_step(&当前)?;
+            let 产物 = 登记产物(
+                仓储.产物仓储(),
+                作品目录,
+                &上下文.person_id,
+                &步行.task_id,
+                &当前.step_id,
+                当前.attempt,
+                步,
+                人格,
+                上下文,
+                清单,
+                父产物,
+            )?;
+            Ok((输出, 产物))
+        }
+        Err(错) => {
+            当前
+                .fail(错.to_string())
+                .map_err(|错| 创作错误::步骤 { 步序, 原因: 错.to_string() })?;
+            仓储.任务仓储().save_step(&当前)?;
+            Err(错)
+        }
     }
+}
+
+/// 把核过的产物登记进去，并写一份溯源。返回新产物的标识。
+///
+/// **登记的是核过的那件**（[`核产物`]）：路径在磁盘上真有、
+/// 摘要已经算好。登记一个指向空处的产物是骗人。
+///
+/// **是自由函数不是方法**：并行分支的每一步线程用自己的那套仓储调它，
+/// 不借主服务的 `&self`（端口 trait 没有 `Sync`，借不进线程）。
+#[allow(clippy::too_many_arguments)]
+fn 登记产物(
+    产物仓储: &dyn ArtifactRepository,
+    作品目录: &Path,
+    person_id: &str,
+    任务标识: &str,
+    步骤标识: &str,
+    尝试: i64,
+    步: &步子,
+    人格: &PersonaRuntimeContext,
+    上下文: &ExecutionRequest,
+    清单: 产物清单,
+    父产物: Option<&str>,
+) -> Result<Option<String>, 创作错误> {
+    let 产物标识 = format!("artifact-{}", uuid::Uuid::new_v4());
+    let mut 产物 = Artifact::new(
+        person_id,
+        产物标识.clone(),
+        步.模态,
+        清单.路径.to_string_lossy(),
+    )
+    .map_err(|错| 创作错误::仓储(错.to_string()))?;
+    // **产物要挂在任务上**：不填的话「按任务查产物」查出来是空的。
+    产物.task_id = Some(任务标识.to_string());
+    产物.title = Some(步.名字.to_string());
+    // **类型要按文件说**：产物是文件，文件类型就写在扩展名里。
+    // 不写的话界面分不出正文与二进制——母稿是 Markdown，
+    // 抽屉里就只能给一个下载链接，正文一个字也看不见
+    // （`docs/ui.md` §5.6「正文 / 播放 / 导出」）。
+    产物.mime_type = Some(产物类型(&清单.路径));
+    // **来源步骤与父产物**：事后要答得出「这件是哪一步做的、
+    // 它是从哪件来的」。只挂任务不够——重跑之后同名的步骤有好几行。
+    产物.source_step_id = Some(步骤标识.to_string());
+    产物.parent_artifact_id = 父产物.map(str::to_string);
+    // **版本号 = 产出它的那次尝试**：重跑出来的是新的一件，
+    // 旧的那件留着（`docs/kernel.md` §7.5）。
+    产物.set_version(尝试);
+    // **摘要与大小是核出来的，不是通道说的**：通道报路径，平台自己算。
+    产物.record_digest(&清单.sha256, 清单.大小);
+    产物仓储.save_artifact(&产物)?;
+
+    let 溯源 = Provenance {
+        artifact_id: 产物标识.clone(),
+        persona_release_id: Some(人格.persona_release_id.clone()),
+        knowledge_snapshot_id: None,
+        memory_selection: None,
+        skill_version_id: Some("creation@1".to_string()),
+        prompt_template_version: Some(上下文.prompt_template_version.clone()),
+        provider_id: Some(上下文.provider_id.clone()),
+        model_id: Some(上下文.model_id.clone()),
+        model_version: None,
+        model_parameters: None,
+        claim_refs: Vec::new(),
+        evaluation_id: None,
+        identity_contract_version: 身份契约版本(作品目录),
+        // **实际跑的引擎与提交号**：由通道在跑完那一步时报出来，
+        // 平台自己写死「产品核对过的那一版」是骗人的。
+        engine_id: 清单.引擎,
+        engine_version: 清单.引擎版本,
+        created_at: chrono::Utc::now(),
+    };
+    // **溯源的四项必填一个都不能空**：缺了就报错，
+    // 不许把一份空的溯源存进库——那份溯源是假的。
+    溯源
+        .validate()
+        .map_err(|错| 创作错误::仓储(错.to_string()))?;
+    产物仓储.save_provenance(&溯源)?;
+    Ok(Some(产物标识))
 }
 
 /// 冻一份引擎提交：启动那一刻三个仓在盘上的提交号。
@@ -1212,7 +1494,7 @@ pub fn 起后台线程<T, F>(
     造通道: impl FnOnce() -> 通道组 + Send + 'static,
 ) -> std::thread::JoinHandle<Result<(), String>>
 where
-    F: FnOnce() -> Result<T, String> + Send + 'static,
+    F: Fn() -> Result<T, String> + Send + Sync + 'static,
     T: 创作仓储组 + 'static,
 {
     let 创建任务参数 {
@@ -1234,6 +1516,10 @@ where
 /// 主线程的仓储借不进去（`vp-storage` 是 dev-dependency，
 /// 应用层造不出仓储来）。`造仓储` 由组合根给。
 ///
+/// **`造仓储` 是 `Fn` 不是 `FnOnce`**：并行分支的每一步线程还要
+/// 再造一套自己的仓储（`docs/kernel.md` §2.6.2——没有依赖的两步
+/// 可以并行），工厂得能反复调。
+///
 /// `干活` 拿到服务自己跑：跑三步与重跑某一步都走它。
 ///
 /// **服务借给 `干活` 的那一下，借的是服务自己的 `'a`**：
@@ -1247,13 +1533,17 @@ pub fn 起后台线程跑<T, F, W>(
     干活: W,
 ) -> std::thread::JoinHandle<Result<(), String>>
 where
-    F: FnOnce() -> Result<T, String> + Send + 'static,
+    F: Fn() -> Result<T, String> + Send + Sync + 'static,
     T: 创作仓储组 + 'static,
     W: for<'x> FnOnce(&'x 创作服务<'x>) -> Result<(), 创作错误> + Send + 'static,
 {
     std::thread::spawn(move || {
         let 仓储 = 造仓储()?;
-        let 服务 = 创作服务::new(&仓储, 造通道(), 作品目录, 引擎, &*模型);
+        // **工厂再包一层**：服务要的是「能反复调、吐 `Box<dyn>`」的那一个，
+        // 组合根给的 `T` 是具体类型——在这里统一收口。
+        let 再造仓储 =
+            move || 造仓储().map(|仓储| Box::new(仓储) as Box<dyn 创作仓储组>);
+        let 服务 = 创作服务::new(&仓储, 造通道(), 作品目录, 引擎, &*模型, &再造仓储);
         干活(&服务).map_err(|错| 错.to_string())
     })
 }
@@ -1678,5 +1968,444 @@ mod tests {
         let 依赖 = 依赖表();
         assert_eq!(依赖.len(), 3);
         assert_eq!(依赖[1], ("图文编译".to_string(), vec!["写母稿".to_string()]));
+    }
+
+    // ── 并行分支：调度只认依赖图，不按位置 ──────────────────────────────
+    //
+    // 行上的依赖是调度唯一认的东西——下面两条用例故意把行上的依赖改掉
+    // （图文编译不依赖写母稿），调度器就得让它们同时跑；
+    // 串行的 for 循环做不到这一点，峰值计数就是判据。
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    use vp_executor_runtime::通道错误;
+    use vp_storage::repository::{
+        OwnedArtifactRepository, OwnedAuditRepository, OwnedKnowledgeRepository,
+        OwnedPersonRepository, OwnedPersonaRepository, OwnedSkillRepository, OwnedTaskRepository,
+        OwnedToolRepository,
+    };
+    use vp_storage::sqlite::{apply_migrations, open_database};
+
+    /// 通道被并发调用的记录：此刻在跑几步、峰值到过几步。
+    #[derive(Default)]
+    struct 并发记录 {
+        在跑: AtomicUsize,
+        峰值: AtomicUsize,
+    }
+
+    /// 一条假通道：写真文件、报出路径，并记下「同时有几步在跑」。
+    ///
+    /// **睡一小会儿**：两步真的同时跑的话，都落在这 80 毫秒里；
+    /// 串行跑的话，后一步开始时前一步早就出来了——峰值就是判据。
+    struct 数并发通道 {
+        名称: &'static str,
+        输出键: &'static str,
+        产物路径: PathBuf,
+        是目录: bool,
+        故意失败: bool,
+        记录: Arc<并发记录>,
+        /// 每次执行收到的输入：调度给它什么，它就收什么。
+        收到的输入: Mutex<Vec<String>>,
+    }
+
+    impl 数并发通道 {
+        fn 执行体(&self, 输入: &str) -> Result<String, 通道错误> {
+            self.收到的输入
+                .lock()
+                .expect("锁")
+                .push(输入.to_string());
+            let 在跑 = self.记录.在跑.fetch_add(1, Ordering::SeqCst) + 1;
+            self.记录.峰值.fetch_max(在跑, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(80));
+            self.记录.在跑.fetch_sub(1, Ordering::SeqCst);
+
+            if self.故意失败 {
+                return Err(通道错误::Failed {
+                    name: self.名称.to_string(),
+                    reason: "故意失败".to_string(),
+                });
+            }
+            if self.是目录 {
+                std::fs::create_dir_all(&self.产物路径).expect("建产物目录");
+                std::fs::write(self.产物路径.join("unit-1.md"), "内容").expect("写产物");
+            } else {
+                if let Some(父) = self.产物路径.parent() {
+                    std::fs::create_dir_all(父).expect("建产物父目录");
+                }
+                std::fs::write(&self.产物路径, "内容").expect("写产物");
+            }
+            Ok(format!(
+                r#"{{"{}":{:?}}}"#,
+                self.输出键,
+                self.产物路径.to_string_lossy()
+            ))
+        }
+    }
+
+    impl 执行通道 for 数并发通道 {
+        fn 名称(&self) -> &str {
+            self.名称
+        }
+
+        fn 权限(&self) -> &[&str] {
+            &[]
+        }
+
+        fn 时限(&self) -> Duration {
+            Duration::from_secs(60)
+        }
+
+        fn 执行(&self, 输入: &str) -> Result<String, 通道错误> {
+            self.执行体(输入)
+        }
+    }
+
+    /// 单元测试自己的仓储组：`Owned*` 各开一条连接，指同一个 sqlite 文件。
+    struct 单测仓储组 {
+        人: OwnedPersonRepository,
+        任务: OwnedTaskRepository,
+        产物: OwnedArtifactRepository,
+        技能: OwnedSkillRepository,
+        工具: OwnedToolRepository,
+        审计: OwnedAuditRepository,
+        人格: OwnedPersonaRepository,
+        知识: OwnedKnowledgeRepository,
+    }
+
+    impl 创作仓储组 for 单测仓储组 {
+        fn 任务仓储(&self) -> &dyn TaskRepository {
+            &self.任务
+        }
+        fn 产物仓储(&self) -> &dyn ArtifactRepository {
+            &self.产物
+        }
+        fn 技能仓储(&self) -> &dyn SkillRepository {
+            &self.技能
+        }
+        fn 工具仓储(&self) -> &dyn ToolRepository {
+            &self.工具
+        }
+        fn 审计仓储(&self) -> &dyn AuditRepository {
+            &self.审计
+        }
+        fn 人格仓储(&self) -> &dyn PersonaRepository {
+            &self.人格
+        }
+        fn 知识仓储(&self) -> &dyn KnowledgeRepository {
+            &self.知识
+        }
+    }
+
+    /// 造一只空的实例库。返回仓储、临时目录与库路径（工厂要用）。
+    fn 单测仓储() -> (单测仓储组, tempfile::TempDir, PathBuf) {
+        let 目录 = tempfile::tempdir().expect("创建临时目录");
+        let 库路径 = 目录.path().join("vpeople.sqlite");
+        let 连接 = open_database(&库路径).expect("打开数据库");
+        apply_migrations(&连接).expect("执行迁移");
+        let 仓储 = 单测仓储组 {
+            人: OwnedPersonRepository::open(&库路径).expect("开数字人仓储"),
+            任务: OwnedTaskRepository::open(&库路径).expect("开任务仓储"),
+            产物: OwnedArtifactRepository::open(&库路径).expect("开产物仓储"),
+            技能: OwnedSkillRepository::open(&库路径).expect("开技能仓储"),
+            工具: OwnedToolRepository::open(&库路径).expect("开工具仓储"),
+            审计: OwnedAuditRepository::open(&库路径).expect("开审计仓储"),
+            人格: OwnedPersonaRepository::open(&库路径).expect("开人格仓储"),
+            知识: OwnedKnowledgeRepository::open(&库路径).expect("开知识仓储"),
+        };
+        (仓储, 目录, 库路径)
+    }
+
+    /// 再造一套仓储的工厂：并行分支的每步线程各用一套（同一个库文件）。
+    fn 再造工厂(
+        库路径: PathBuf,
+    ) -> impl Fn() -> Result<Box<dyn 创作仓储组>, String> + Send + Sync {
+        move || {
+            let 连接 = open_database(&库路径).map_err(|错| 错.to_string())?;
+            apply_migrations(&连接).map_err(|错| 错.to_string())?;
+            Ok(Box::new(单测仓储组 {
+                人: OwnedPersonRepository::open(&库路径).map_err(|错| 错.to_string())?,
+                任务: OwnedTaskRepository::open(&库路径).map_err(|错| 错.to_string())?,
+                产物: OwnedArtifactRepository::open(&库路径).map_err(|错| 错.to_string())?,
+                技能: OwnedSkillRepository::open(&库路径).map_err(|错| 错.to_string())?,
+                工具: OwnedToolRepository::open(&库路径).map_err(|错| 错.to_string())?,
+                审计: OwnedAuditRepository::open(&库路径).map_err(|错| 错.to_string())?,
+                人格: OwnedPersonaRepository::open(&库路径).map_err(|错| 错.to_string())?,
+                知识: OwnedKnowledgeRepository::open(&库路径).map_err(|错| 错.to_string())?,
+            }))
+        }
+    }
+
+    /// 造一条步骤行：名字认通道，依赖显式给。
+    fn 一行(任务: &str, 名字: &str, 依赖: &[&str], 序: i64) -> TaskStep {
+        let mut 步行 = TaskStep::new(任务, format!("{任务}-s{序}"), 序, 名字).expect("建行");
+        步行.set_depends_on(依赖.iter().map(|名| 名.to_string()).collect());
+        步行.set_tool(match 名字 {
+            "写母稿" => "draft.write",
+            "图文编译" => "aid.compile",
+            _ => "aiv.render",
+        });
+        步行.input_template =
+            Some(if 名字 == "写母稿" { "{request}" } else { "{history}" }.to_string());
+        步行
+    }
+
+    /// 造一份执行请求。
+    fn 请求(person: &str, 任务: &str) -> ExecutionRequest {
+        ExecutionRequest {
+            person_id: person.into(),
+            task_id: 任务.into(),
+            task_type: "creation".into(),
+            user_request: "写一篇".into(),
+            persona_release_id: None,
+            knowledge_snapshot_id: String::new(),
+            prompt_template_version: "v1".into(),
+            provider_id: "fake".into(),
+            model_id: "fake".into(),
+            model_version: None,
+            parameters: BTreeMap::new(),
+            memory_selection: Vec::new(),
+            knowledge_scope: Vec::new(),
+            memory_context: Vec::new(),
+            skill_versions: Vec::new(),
+            tool_versions: Vec::new(),
+            privacy_policy_version: "v1".into(),
+            content_ir_id: None,
+            plan_override: None,
+        }
+    }
+
+    /// 种一个数字人：任务表的外键指着它。
+    fn 种数字人(仓储: &单测仓储组, person_id: &str) {
+        use vp_domain::ports::PersonRepository as _;
+        仓储
+            .人
+            .upsert_person(&vp_domain::ports::VPerson {
+                person_id: person_id.to_string(),
+                display_name: "测试数字人".into(),
+                positioning: "写测试的".into(),
+                instance_id: "inst-001".into(),
+                created_at: chrono::Utc::now(),
+                updated_at: chrono::Utc::now(),
+            })
+            .expect("建数字人");
+    }
+
+    /// 三条数并发的通道：两文件一目录，共享同一份并发记录。
+    fn 三通道(
+        作品: &Path,
+        记录: &Arc<并发记录>,
+        母稿失败: bool,
+    ) -> [Arc<数并发通道>; 3] {
+        [
+            Arc::new(数并发通道 {
+                名称: "draft.write",
+                输出键: "路径",
+                产物路径: 作品.join("母稿.md"),
+                是目录: false,
+                故意失败: 母稿失败,
+                记录: Arc::clone(记录),
+                收到的输入: Mutex::new(Vec::new()),
+            }),
+            Arc::new(数并发通道 {
+                名称: "aid.compile",
+                输出键: "units",
+                产物路径: 作品.join("单元"),
+                是目录: true,
+                故意失败: false,
+                记录: Arc::clone(记录),
+                收到的输入: Mutex::new(Vec::new()),
+            }),
+            Arc::new(数并发通道 {
+                名称: "aiv.render",
+                输出键: "片子",
+                产物路径: 作品.join("片子.mp4"),
+                是目录: false,
+                故意失败: false,
+                记录: Arc::clone(记录),
+                收到的输入: Mutex::new(Vec::new()),
+            }),
+        ]
+    }
+
+    fn 假引擎路径() -> 引擎路径 {
+        引擎路径 {
+            aim: PathBuf::from("/tmp/不存在的-aim"),
+            aid: PathBuf::from("/tmp/不存在的-aid"),
+            aiv: PathBuf::from("/tmp/不存在的-aiv"),
+            解释器: "python3".to_string(),
+        }
+    }
+
+    #[test]
+    fn 互不依赖的步骤同时跑() {
+        let (仓储, 目录, 库路径) = 单测仓储();
+        种数字人(&仓储, "p1");
+        let 作品 = 目录.path().join("作品");
+        let 记录 = Arc::new(并发记录::default());
+        let [母稿, 图文, 成片] = 三通道(&作品, &记录, false);
+        let 造 = 再造工厂(库路径);
+        let 模型 = test_support::假模型("无所谓".to_string());
+        let 服务 = 创作服务::new(
+            &仓储,
+            通道组 {
+                母稿,
+                图文: Arc::clone(&图文) as Arc<dyn 执行通道>,
+                成片: Arc::clone(&成片) as Arc<dyn 执行通道>,
+            },
+            作品,
+            假引擎路径(),
+            &模型,
+            &造,
+        );
+        let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+        let mut 任务 = 服务.载任务(&任务标识).expect("载任务");
+        推到运行中(&mut 任务).expect("推到运行中");
+        仓储.任务仓储().save_task(&任务).expect("存任务");
+
+        // **行上的依赖是调度唯一认的东西**：图文编译不依赖写母稿，
+        // 它俩就该同时跑；成片依赖两步，等下一波。
+        let 行 = vec![
+            一行(&任务标识, "写母稿", &[], 0),
+            一行(&任务标识, "图文编译", &[], 1),
+            一行(
+                &任务标识,
+                "成片",
+                &["写母稿", "图文编译"],
+                2,
+            ),
+        ];
+        for 步行 in &行 {
+            仓储.任务仓储().save_step(步行).expect("存行");
+        }
+        服务.跑步骤段(
+            &任务标识,
+            &人格上下文(),
+            &请求("p1", &任务标识),
+            &行,
+            &上游成果::default(),
+        )
+        .expect("跑完");
+
+        assert_eq!(
+            记录.峰值.load(Ordering::SeqCst),
+            2,
+            "互不依赖的两步该同时跑——串行的 for 循环峰值只有 1"
+        );
+        assert_eq!(图文.收到的输入.lock().expect("锁")[0], "", "没有依赖就没有上游输入");
+        // 成片的输入是**它的上游闭包**的输出，按计划顺序拼成一段。
+        let 成片输入 = 成片.收到的输入.lock().expect("锁");
+        assert_eq!(成片输入.len(), 1, "成片只该跑一次");
+        let 行的输出: Vec<String> = 行
+            .iter()
+            .take(2)
+            .map(|步行| {
+                仓储.任务仓储()
+                    .list_steps(&任务标识)
+                    .expect("查行")
+                    .into_iter()
+                    .find(|行| 行.name == 步行.name && 行.status == StepStatus::Completed)
+                    .expect("完成的行")
+                    .output
+                    .expect("有输出")
+            })
+            .collect();
+        assert_eq!(
+            *成片输入,
+            vec![行的输出.join("\n")],
+            "成片的输入是两路上游按计划顺序拼的一段"
+        );
+
+        // 任务与全部行都到终态：completed。
+        let 任务 = 服务.载任务(&任务标识).expect("载任务");
+        assert_eq!(任务.status, TaskStatus::Completed);
+        let 步骤 = 仓储.任务仓储().list_steps(&任务标识).expect("查行");
+        for 名 in ["写母稿", "图文编译", "成片"] {
+            assert!(
+                步骤.iter()
+                    .any(|行| 行.name == 名 && 行.status == StepStatus::Completed),
+                "{名} 该完成"
+            );
+        }
+    }
+
+    #[test]
+    fn 一步失败只挡依赖它的分支() {
+        // **写母稿失败、图文编译与它互不依赖**：图文编译照样跑完、
+        // 产物照样登记；成片（依赖写母稿）停在待执行；
+        // 任务落 failed，错误说清谁挡了谁。
+        let (仓储, 目录, 库路径) = 单测仓储();
+        种数字人(&仓储, "p1");
+        let 作品 = 目录.path().join("作品");
+        let 记录 = Arc::new(并发记录::default());
+        let [母稿, 图文, 成片] = 三通道(&作品, &记录, true);
+        let 造 = 再造工厂(库路径);
+        let 模型 = test_support::假模型("无所谓".to_string());
+        let 服务 = 创作服务::new(
+            &仓储,
+            通道组 {
+                母稿,
+                图文: Arc::clone(&图文) as Arc<dyn 执行通道>,
+                成片: Arc::clone(&成片) as Arc<dyn 执行通道>,
+            },
+            作品,
+            假引擎路径(),
+            &模型,
+            &造,
+        );
+        let 任务标识 = 服务.建任务("p1", "写一篇").expect("建任务");
+        let mut 任务 = 服务.载任务(&任务标识).expect("载任务");
+        推到运行中(&mut 任务).expect("推到运行中");
+        仓储.任务仓储().save_task(&任务).expect("存任务");
+
+        let 行 = vec![
+            一行(&任务标识, "写母稿", &[], 0),
+            一行(&任务标识, "图文编译", &[], 1),
+            一行(&任务标识, "成片", &["写母稿", "图文编译"], 2),
+        ];
+        for 步行 in &行 {
+            仓储.任务仓储().save_step(步行).expect("存行");
+        }
+        let 结果 = 服务.跑步骤段(
+            &任务标识,
+            &人格上下文(),
+            &请求("p1", &任务标识),
+            &行,
+            &上游成果::default(),
+        );
+        assert!(结果.is_err(), "有分支失败，任务该失败");
+
+        // **别的分支没被拖着陪葬**：图文编译完成、产物登记了。
+        let 步骤 = 仓储.任务仓储().list_steps(&任务标识).expect("查行");
+        let 找 = |名字: &str| {
+            步骤.iter()
+                .find(|行| 行.name == 名字)
+                .unwrap_or_else(|| panic!("找不到 {名字} 的行"))
+        };
+        assert_eq!(找("写母稿").status, StepStatus::Failed);
+        assert_eq!(找("图文编译").status, StepStatus::Completed);
+        assert_eq!(找("成片").status, StepStatus::Pending, "上游失败，它没跑");
+
+        let 产物 = 仓储
+            .产物仓储()
+            .list_artifacts("p1", Some(&任务标识))
+            .expect("查产物");
+        assert!(
+            产物.iter().any(|物| 物.path.ends_with("单元")),
+            "并行分支完成的那步，产物照样登记"
+        );
+        assert!(
+            成片.收到的输入.lock().expect("锁").is_empty(),
+            "上游失败的步骤不该被调"
+        );
+
+        // 任务落 failed，错误里说清没跑起来的那一步是被谁挡的。
+        // （步骤错误的口径是「第 N 步没做成」，被挡的步骤报名字。）
+        let 任务 = 服务.载任务(&任务标识).expect("载任务");
+        assert_eq!(任务.status, TaskStatus::Failed);
+        let 错误 = 任务.error.unwrap_or_default();
+        assert!(错误.contains("第 0 步没做成"), "失败原因要在：{错误}");
+        assert!(错误.contains("故意失败"), "通道的话要带出来：{错误}");
+        assert!(错误.contains("成片"), "被挡住的那步要说清：{错误}");
     }
 }

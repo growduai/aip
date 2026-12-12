@@ -19,7 +19,13 @@ fn 运行中的任务() -> Task {
 }
 
 fn 步骤(seq: i64, status: StepStatus, 幂等键: Option<&str>) -> TaskStep {
-    let mut step = TaskStep::new("t-001", format!("step-{seq}"), seq, "检索知识")
+    命名步骤(seq, "检索知识", status, 幂等键)
+}
+
+/// 一条**指定名字**的步骤行：并行分支的每步各有各的名字，
+/// 「当前那一步」不止一个，决策得看全部没做完的分支。
+fn 命名步骤(seq: i64, 名字: &str, status: StepStatus, 幂等键: Option<&str>) -> TaskStep {
+    let mut step = TaskStep::new("t-001", format!("step-{seq}"), seq, 名字)
         .expect("步骤参数应当合法");
     if let Some(键) = 幂等键 {
         step.set_idempotency_key(键);
@@ -327,4 +333,117 @@ fn 扫描只看当前数字人的任务() {
     let 扫描 = scan_recoverable(&repo, "v-people-growdu").expect("扫描应当成功");
     assert_eq!(扫描.len(), 1);
     assert_eq!(扫描[0].0.task_id, "t-001");
+}
+
+// ── 并行分支：恢复决策看全部没做完的分支，安全优先 ────────────────────
+
+#[test]
+fn 并行分支停在执行中没键的照样要人工处理() {
+    // **这是旧判据的盲区**：只看「当前那一步」（按 seq 挑最大）的话，
+    // 那条没键的分支会被排在前面的待执行行盖过去，机器就接着跑了。
+    let mut task = 运行中的任务();
+    task.set_current_step(1).unwrap();
+
+    let steps = vec![
+        命名步骤(0, "画封面", StepStatus::Running, None),
+        命名步骤(1, "写正文", StepStatus::Pending, None),
+    ];
+    match decide_recovery(&task, &steps) {
+        RecoveryDecision::NeedsHuman { step_seq, reason, .. } => {
+            assert_eq!(step_seq, 0, "挡人的是那条没键的分支");
+            assert!(reason.contains("幂等键"), "{reason}");
+        }
+        other => panic!("没键的执行中分支要人工处理，实际是 {other:?}"),
+    }
+}
+
+#[test]
+fn 并行分支里对外提交的结果未知压过别的分支() {
+    // 另一条分支已经完成也不行：结果未知的那条没核实之前，
+    // 机器不许动这个任务。
+    let mut task = 运行中的任务();
+    task.set_current_step(1).unwrap();
+
+    let 键 = TaskStep::外部提交键("wechat.draft", "abc");
+    let steps = vec![
+        命名步骤(0, "发草稿", StepStatus::Running, Some(&键)),
+        命名步骤(1, "写正文", StepStatus::Completed, None),
+    ];
+    match decide_recovery(&task, &steps) {
+        RecoveryDecision::ExternalUnknown { step_seq, .. } => assert_eq!(step_seq, 0),
+        other => panic!("结果未知不该被完成的分支盖过去，实际是 {other:?}"),
+    }
+}
+
+#[test]
+fn 并行分支一条失败另一条完成了要重试失败那条() {
+    let mut task = 运行中的任务();
+    task.set_current_step(1).unwrap();
+
+    let steps = vec![
+        命名步骤(0, "画封面", StepStatus::Failed, None),
+        命名步骤(1, "写正文", StepStatus::Completed, None),
+    ];
+    assert_eq!(
+        decide_recovery(&task, &steps),
+        RecoveryDecision::Retry {
+            task_id: "t-001".into(),
+            step_id: "step-0".into(),
+            step_seq: 0,
+        }
+    );
+}
+
+#[test]
+fn 并行分支多条失败取序号最小的那条重试() {
+    // **结论不随扫描顺序漂**：两条都可重试，取 seq 最小的，说得出是哪条。
+    let mut task = 运行中的任务();
+    task.set_current_step(1).unwrap();
+
+    let steps = vec![
+        命名步骤(0, "画封面", StepStatus::Failed, None),
+        命名步骤(1, "写正文", StepStatus::Failed, None),
+    ];
+    match decide_recovery(&task, &steps) {
+        RecoveryDecision::Retry { step_seq, .. } => assert_eq!(step_seq, 0),
+        other => panic!("该重试最早失败的那条，实际是 {other:?}"),
+    }
+}
+
+#[test]
+fn 并行分支下别的步骤只剩已失效的行也要人工处理() {
+    // **逐个名字看**：写正文已完成、画封面只剩已失效的行——
+    // 画封面的输入换过了、结果没跟着重跑，机器不替人拍板。
+    let mut task = 运行中的任务();
+    task.set_current_step(1).unwrap();
+
+    let steps = vec![
+        命名步骤(0, "画封面", StepStatus::Invalidated, None),
+        命名步骤(1, "写正文", StepStatus::Completed, None),
+    ];
+    match decide_recovery(&task, &steps) {
+        RecoveryDecision::NeedsHuman { step_id, reason, .. } => {
+            assert_eq!(step_id, "step-0");
+            assert!(reason.contains("换过了"), "{reason}");
+        }
+        other => panic!("只剩已失效的行该要人工处理，实际是 {other:?}"),
+    }
+}
+
+#[test]
+fn 并行分支只待执行的从最早那条接着跑() {
+    let mut task = 运行中的任务();
+    task.set_current_step(1).unwrap();
+
+    let steps = vec![
+        命名步骤(0, "画封面", StepStatus::Pending, None),
+        命名步骤(1, "写正文", StepStatus::Pending, None),
+    ];
+    assert_eq!(
+        decide_recovery(&task, &steps),
+        RecoveryDecision::Resume {
+            task_id: "t-001".into(),
+            next_step: 0,
+        }
+    );
 }

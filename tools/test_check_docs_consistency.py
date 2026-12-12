@@ -5519,13 +5519,13 @@ class 产物登记不留假成功(守卫夹具):
         self.造仓库()
         路径 = self.根 / "crates/vp-application/src/services/creation.rs"
         内容 = 路径.read_text(encoding="utf-8")
-        核 = "核产物(步序, 步, &结果.output, &self.作品目录)"
-        登 = "self.登产物("
+        核 = "核产物(步序, 步, &结果.output, 作品目录)"
+        登 = "let 产物 = 登记产物("
         self.assertIn(核, 内容)
         self.assertIn(登, 内容)
-        路径.write_text(内容.replace(核, "清单占位(步序)").replace(登, "let _ = 清单占位(步序); self.登产物("), encoding="utf-8")
+        路径.write_text(内容.replace(核, "清单占位(步序)").replace(登, "let _ = 清单占位(步序); " + 登), encoding="utf-8")
         报告, 输出 = self.跑这一组()
-        self.assertIn("代码: 跑步骤段里先核产物再登记", 报告.failures)
+        self.assertIn("代码: 跑一步里先核产物再登记", 报告.failures)
 
     def test_迁移少加一列会红(self) -> None:
         self.造仓库()
@@ -6476,6 +6476,193 @@ class 计划审批(守卫夹具):
         self.改("crates/vp-application/src/commands/creation.rs", "pub fn 预览计划(", "pub fn 看计划(")
         报告, 输出 = self.跑这一组()
         self.assertIn("代码: 命令层有 pub fn 预览计划", 报告.failures)
+
+
+class 并行分支(守卫夹具):
+    """第 126 组判据：调度按依赖图、互不依赖同时跑、恢复看全部分支。
+
+    **为什么要有这一组**：「可以并行」先写进了规范（作废范围那段），
+    执行循环要是还按列表顺序跑，那句话就不是执行的事实。
+    判据钉住三件事：调度只认行上的依赖（就绪判定只有一处）、
+    一波真的同时跑（每步线程各用自己那套仓储）、
+    恢复决策看全部没做完的分支。
+
+    注入的每个缺陷都是「只改一处」：把某一处改回旧的做法，
+    守卫就该报红——不然这组判据守的是一个已经修好的东西。
+    """
+
+    文件清单 = (
+        "docs/kernel.md",
+        "docs/ui.md",
+        "docs/superpowers/specs/2026-12-07-创作能力扩展-契约盘点.md",
+        "crates/vp-domain/src/task/plan.rs",
+        "crates/vp-executor-runtime/src/channel.rs",
+        "crates/vp-application/src/services/creation.rs",
+        "crates/vp-task-runtime/src/recovery.rs",
+        "crates/vp-task-runtime/tests/task_recovery.rs",
+        "apps/desktop/src-tauri/src/creation.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_parallel_branch_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        # **全量替换**：壳里同一句构造出现两处、注释里也有同名串——
+        # 只换一处，判据照样绿，注入就白做了。
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_规范删掉调度条款会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/kernel.md",
+            "**调度按依赖图，不按位置。**",
+            "**按列表顺序挨个跑。**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §2.6.2 写了「调度按依赖图，不按位置」", 报告.failures)
+
+    def test_规范删掉恢复的多分支条款会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/kernel.md",
+            "并行分支下「当前那一步」不止一个",
+            "并行分支下当前那一步还是只有一个",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("规范: §2.6.3 写了并行分支下的恢复决策看全部当前行", 报告.failures)
+
+    def test_界面改回轮次说法会红(self) -> None:
+        # **并行调度下没有「轮到」**：没跑是因为上游没齐。
+        self.造仓库()
+        self.改(
+            "docs/ui.md",
+            "| `pending` | 待执行 | 上游没跑完，还不能跑 |",
+            "| `pending` | 待执行 | 还没轮到 |",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("界面: docs/ui.md 步骤状态的 pending 说的是上游，不是轮次", 报告.failures)
+        self.assertIn("界面: docs/ui.md 不再说「还没轮到」", 报告.failures)
+
+    def test_就绪判定挪出领域层会红(self) -> None:
+        # **算法只有一处**：调度器自己再数一遍位置，「可以并行」就名存实亡。
+        self.造仓库()
+        self.改("crates/vp-domain/src/task/plan.rs", "pub fn 就绪步骤(", "fn 就绪步骤(")
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 领域层有 就绪步骤 与 验证依赖（调度与验证只有一处）", 报告.failures)
+
+    def test_通道trait去掉线程界会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-executor-runtime/src/channel.rs",
+            "pub trait 执行通道: Send + Sync",
+            "pub trait 执行通道",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 通道 trait 带 Send + Sync（每步线程各借一份）", 报告.failures)
+
+    def test_通道组改回Box会红(self) -> None:
+        # **Box 借不进第二个线程**：并行分支同用一条通道时就得抢所有权。
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "pub 母稿: Arc<dyn 执行通道>",
+            "pub 母稿: Box<dyn 执行通道>",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 通道组是 Arc 不是 Box（一份声明几处共享）", 报告.failures)
+
+    def test_输入改回按位置拼会红(self) -> None:
+        # **这是这次改造的要害**：输入按「前面所有输出拼一段」的话，
+        # 互不相关的分支就在互相喂输出。
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "上游闭包(&依赖, 就结名)",
+            "上游闭包(&依赖, \"占位\")",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 调度只认行上的依赖，输入按上游闭包取", 报告.failures)
+
+    def test_调度器改回串行会红(self) -> None:
+        self.造仓库()
+        # 全文件只有调度器这一处 thread::scope——后台线程用的是 spawn。
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "std::thread::scope",
+            "串行占位",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 互不依赖的一波同时跑，每步线程各造一套仓储", 报告.failures)
+
+    def test_壳的通道改回Box会红(self) -> None:
+        # **壳本机编不了**：构造形状对不对得上，靠守卫盯着。
+        self.造仓库()
+        self.改(
+            "apps/desktop/src-tauri/src/creation.rs",
+            "Arc::new(写母稿通道::new(",
+            "Box::new(写母稿通道::new(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 桌面壳的通道构造用 Arc（与通道组的字段对上）", 报告.failures)
+
+    def test_被挡说明删掉会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation.rs",
+            "的上游失败了",
+            "的上游没跑成",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 被挡住的步骤说清是谁挡的", 报告.failures)
+
+    def test_恢复决策改回先判幂等键会红(self) -> None:
+        # **顺序就是语义**：带「外部提交」键的步骤先判键就落进 Retry 被重发了。
+        self.造仓库()
+        self.改(
+            "crates/vp-task-runtime/src/recovery.rs",
+            "是对外提交()",
+            "是外部提交()",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn(
+            "代码: 恢复决策里对外提交先于普通幂等键判",
+            报告.failures,
+        )
+
+    def test_恢复的多分支用例删掉会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-task-runtime/tests/task_recovery.rs",
+            "fn 并行分支停在执行中没键的照样要人工处理(",
+            "fn 已删除(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("代码: 恢复的多分支用例钉着（旧判据只看锚行会漏）", 报告.failures)
+
+    def test_台账没记这两片会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/superpowers/specs/2026-12-07-创作能力扩展-契约盘点.md",
+            "**增量 6 已落地**",
+            "**增量 6 计划中**",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertIn("台账: 契约盘点的增量 6 记着计划闸与并行分支", 报告.failures)
 
 
 if __name__ == "__main__":

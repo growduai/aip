@@ -4554,6 +4554,7 @@ def main() -> int:
         check_rerun_attempt_contract(root, files, rep)
         check_plan_dependency_contract(root, files, rep)
         check_plan_approval_contract(root, files, rep)
+        check_parallel_branch_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -8064,7 +8065,7 @@ def check_markdown_body_contract(root: Path, files: dict[str, str], rep: Report)
             "代码: 产物类型按扩展名把母稿说成 Markdown",
             "类型不按文件说，界面就分不出正文与二进制",
         )
-        块 = 取函数块(内容, "fn 登产物(")
+        块 = 取函数块(内容, "fn 登记产物(")
         rep.check(
             "产物.mime_type = Some(产物类型(&清单.路径));" in 块,
             "代码: 登记产物时把类型记上",
@@ -11638,11 +11639,13 @@ def check_artifact_registration_contract(root: Path, files: dict, rep: Report) -
     编排 = root / "crates" / "vp-application" / "src" / "services" / "creation.rs"
     if 编排.exists():
         内容 = 编排.read_text(encoding="utf-8")
-        核 = 内容.find("核产物(步序, 步, &结果.output, &self.作品目录)")
-        登 = 内容.find("self.登产物(")
+        # **单步执行挪进了自由函数 跑一步**（并行分支的每步线程各调它），
+        # 顺序判的是文件里的先后：核在前、登记在后。
+        核 = 内容.find("核产物(步序, 步, &结果.output, 作品目录)")
+        登 = 内容.find("登记产物(")
         rep.check(
             0 <= 核 < 登,
-            "代码: 跑步骤段里先核产物再登记",
+            "代码: 跑一步里先核产物再登记",
             f"实际位置 核={核} 登={登}——先登记后核，核不过也已经记进库了",
         )
         rep.check(
@@ -12136,19 +12139,20 @@ def check_external_submission_contract(root: Path, files: dict, rep: Report) -> 
             bool(决策) and "是对外提交()" in 决策,
             "代码: 恢复决策认键的前缀，不看工具名",
         )
-        # 只比「执行中」这一个分支里的顺序——Failed 分支也落 Retry，
-        # 那是对的（失败＝没发出去），别把它算进来。
-        执行中 = 决策.find("StepStatus::Running =>") if 决策 else -1
-        分支 = 决策[执行中:] if 执行中 >= 0 else ""
-        对外 = 分支.find("是对外提交()")
-        重试 = 分支.find("RecoveryDecision::Retry {")
+        # **并行分支下决策不再是一个 match**：看全部当前行、按安全优先。
+        # 顺序判的是「谁先出现」——对外提交的结果未知必须排在
+        # 普通幂等键与 Retry 之前，带「外部提交」键的步骤先判键
+        # 就落进 Retry 被重发了。
+        对外 = 决策.find("是对外提交()")
+        没键 = 决策.find("!行.has_idempotency_key()")
+        重试 = 决策.find("RecoveryDecision::Retry {")
         rep.check(
-            bool(分支) and 0 <= 对外 < 重试,
+            bool(决策) and 0 <= 对外 < 没键 and 对外 < 重试,
             "代码: 执行中分支里对外提交的判断在普通幂等键之前"
             "（不然带键就先落进 Retry 了）",
         )
         rep.check(
-            bool(分支) and "ExternalUnknown" in 分支,
+            bool(决策) and "ExternalUnknown" in 决策,
             "代码: 执行中的对外提交落 ExternalUnknown，不自动重发",
         )
     else:
@@ -12802,6 +12806,7 @@ def check_plan_approval_contract(root: Path, files: dict, rep: Report) -> None:
       命令层三个入口；界面规范有小节、欠债清单登记着没接的部分。
     """
     print("\n[125] 计划审批（批准了才跑、批的是哪一版）")
+    print("\n[126] 并行分支（调度按依赖图、互不依赖同时跑、恢复看全部分支）")
     kernel = files.get(KERNEL, "")
     界面 = files.get("docs/ui.md", "")
 
@@ -12961,7 +12966,162 @@ def check_plan_approval_contract(root: Path, files: dict, rep: Report) -> None:
         )
 
 
+def check_parallel_branch_contract(root: Path, files: dict, rep: Report) -> None:
+    """第 126 组判据：调度按依赖图，不按位置。
+
+    **为什么要有这一组**：「没有依赖的两步可以并行」这句话先写进了规范
+    （作废范围那段），可执行循环要是还按列表顺序跑，「可以并行」就只是
+    作废范围的免责声明，不是执行的事实。判据钉住三件事：
+    调度只认行上的依赖（就绪判定只有一处，在领域层）、互不依赖的步骤
+    真的同时跑（每步线程各用自己那套仓储）、恢复决策看全部没做完的分支。
+
+    注入的每个缺陷都是「只改一处」：把某一处改回旧的做法，
+    守卫就该报红——不然这组判据守的是一个已经修好的东西。
+    """
+    kernel = files.get(KERNEL, "")
+    界面 = files.get("docs/ui.md", "")
+
+    # —— 规范：§2.6.2 的调度口径 ——
+    rep.check(
+        "调度按依赖图，不按位置" in kernel,
+        "规范: §2.6.2 写了「调度按依赖图，不按位置」",
+    )
+    for 短语 in (
+        "互不依赖的步骤**同时跑**",
+        "它的上游闭包**的输出",
+        "就绪判定与依赖验证的算法只有一处",
+        "全部步骤到终态，任务才落 `completed`",
+    ):
+        rep.check(短语 in kernel, f"规范: §2.6.2 写了「{短语}」")
+    # **恢复决策的多分支口径**：并行分支下「当前那一步」不止一个。
+    rep.check(
+        "并行分支下「当前那一步」不止一个" in kernel,
+        "规范: §2.6.3 写了并行分支下的恢复决策看全部当前行",
+    )
+    rep.check(
+        "取 seq 最小的" in kernel,
+        "规范: §2.6.3 说清了多条可重试取 seq 最小的（结论不随扫描顺序漂）",
+    )
+
+    # —— 界面规范：待执行的含义是「上游没跑完」，不是「还没轮到」 ——
+    rep.check(
+        "| `pending` | 待执行 | 上游没跑完，还不能跑 |" in 界面,
+        "界面: docs/ui.md 步骤状态的 pending 说的是上游，不是轮次",
+        "并行调度下没有「轮到」——没跑是因为上游没齐，按轮次说就是撒谎",
+    )
+    rep.check(
+        "还没轮到" not in 界面,
+        "界面: docs/ui.md 不再说「还没轮到」",
+    )
+
+    # —— 领域：就绪判定与依赖验证，算法只有一处 ——
+    计划模块 = root / "crates" / "vp-domain" / "src" / "task" / "plan.rs"
+    领域 = 计划模块.read_text(encoding="utf-8") if 计划模块.exists() else ""
+    rep.check(
+        "pub fn 就绪步骤(" in 领域 and "pub fn 验证依赖(" in 领域,
+        "代码: 领域层有 就绪步骤 与 验证依赖（调度与验证只有一处）",
+        "调度器自己再数一遍位置，「可以并行」就名存实亡",
+    )
+    rep.check(
+        "pub enum 依赖错误" in 领域 and "上游不在计划" in 领域 and "成环(String)" in 领域,
+        "代码: 依赖写错的两种报法（上游不在、成环）",
+    )
+    rep.check(
+        "fn 就绪步骤只看依赖不看位置(" in 领域 and "fn 依赖成环就报错(" in 领域,
+        "代码: 领域层的用例钉着「只看依赖」与「成环报错」",
+    )
+
+    # —— 通道与仓储能进线程 ——
+    通道文件 = root / "crates" / "vp-executor-runtime" / "src" / "channel.rs"
+    通道 = 通道文件.read_text(encoding="utf-8") if 通道文件.exists() else ""
+    rep.check(
+        "pub trait 执行通道: Send + Sync" in 通道,
+        "代码: 通道 trait 带 Send + Sync（每步线程各借一份）",
+        "通道进不了线程，并行就只剩一个名字",
+    )
+    编排文件 = root / "crates" / "vp-application" / "src" / "services" / "creation.rs"
+    编排 = 编排文件.read_text(encoding="utf-8") if 编排文件.exists() else ""
+    rep.check(
+        "pub trait 创作仓储组: Send" in 编排,
+        "代码: 仓储组 trait 带 Send（每步线程搬一整套自己的仓储）",
+    )
+    rep.check(
+        "pub 母稿: Arc<dyn 执行通道>" in 编排,
+        "代码: 通道组是 Arc 不是 Box（一份声明几处共享）",
+        "Box 借不进第二个线程：并行分支同用一条通道时就得抢所有权",
+    )
+    # 壳里的通道构造也得跟着 Arc——壳本机编不了，靠守卫盯着。
+    壳文件 = root / "apps" / "desktop" / "src-tauri" / "src" / "creation.rs"
+    壳 = 壳文件.read_text(encoding="utf-8") if 壳文件.exists() else ""
+    rep.check(
+        "Arc::new(写母稿通道::new(" in 壳 and "Arc::new(没装上的通道" in 壳,
+        "代码: 桌面壳的通道构造用 Arc（与通道组的字段对上）",
+    )
+
+    # —— 调度器：只认行上的依赖，波次并发 ——
+    调度 = 取函数块(编排, "fn 跑步骤段(")
+    rep.check(bool(调度), "代码: 跑步骤段 在")
+    if 调度:
+        rep.check(
+            "就绪步骤(&依赖" in 调度 and "上游闭包(&依赖, 就结名)" in 调度,
+            "代码: 调度只认行上的依赖，输入按上游闭包取",
+            "输入改回「前面所有输出拼一段」，互不相关的分支就在互相喂输出",
+        )
+        rep.check(
+            "std::thread::scope" in 调度 and "(self.再造仓储)()" in 调度,
+            "代码: 互不依赖的一波同时跑，每步线程各造一套仓储",
+            "端口 trait 没有 Sync，主服务的仓储借不进线程",
+        )
+        rep.check(
+            "的上游失败了" in 编排,
+            "代码: 被挡住的步骤说清是谁挡的",
+            "任务失败只说「有一步失败」的话，被挡住的分支就成了没头没脑的 pending",
+        )
+        rep.check(
+            "fn 互不依赖的步骤同时跑(" in 编排
+            and "fn 一步失败只挡依赖它的分支(" in 编排,
+            "代码: 用例钉着「同时跑」与「失败只挡依赖」",
+            "峰值计数就是判据：串行的 for 循环峰值只有 1",
+        )
+
+    # —— 恢复决策：看全部当前行，安全优先 ——
+    恢复文件 = root / "crates" / "vp-task-runtime" / "src" / "recovery.rs"
+    恢复文件测试 = root / "crates" / "vp-task-runtime" / "tests" / "task_recovery.rs"
+    恢复 = 恢复文件.read_text(encoding="utf-8") if 恢复文件.exists() else ""
+    决策 = 取函数块(恢复, "pub fn decide_recovery(")
+    rep.check(bool(决策), "代码: decide_recovery 在")
+    if 决策:
+        对外键判 = 决策.find("是对外提交()")
+        普通键判 = 决策.find("has_idempotency_key()")
+        rep.check(
+            0 <= 对外键判 < 普通键判,
+            "代码: 恢复决策里对外提交先于普通幂等键判",
+            "先判键的话，带「外部提交」键的步骤就落进 retry 被重发了",
+        )
+        # **逐个名字看失效**：只看一个锚行，别的分支失效了它也看不见。
+        rep.check(
+            "for 名 in 名字们" in 决策 and "行.status == StepStatus::Invalidated" in 决策,
+            "代码: 只剩已失效的分支逐个名字看（不靠单个锚行）",
+        )
+    if 恢复文件测试.exists():
+        测试 = 恢复文件测试.read_text(encoding="utf-8")
+        rep.check(
+            "fn 并行分支停在执行中没键的照样要人工处理(" in 测试
+            and "fn 并行分支里对外提交的结果未知压过别的分支(" in 测试,
+            "代码: 恢复的多分支用例钉着（旧判据只看锚行会漏）",
+        )
+
+    # —— 台账：增量 6 记着这两片 ——
+    台账路径 = (
+        root / "docs" / "superpowers" / "specs"
+        / "2026-12-07-创作能力扩展-契约盘点.md"
+    )
+    台账 = 台账路径.read_text(encoding="utf-8") if 台账路径.exists() else ""
+    rep.check(
+        "**增量 6 已落地**" in 台账 and "DAG 的并行分支" in 台账,
+        "台账: 契约盘点的增量 6 记着计划闸与并行分支",
+    )
+
+
 if __name__ == "__main__":
     sys.exit(main())
-
-

@@ -46,6 +46,77 @@ pub fn 后继闭包(依赖: &依赖表, 起点: &str) -> Vec<String> {
     结果
 }
 
+/// 依赖表不合规矩。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum 依赖错误 {
+    /// 这一步依赖的上游不在计划里：它永远等不到那个上游完成。
+    #[error("步骤「{步骤}」依赖的「{上游}」不在计划里")]
+    上游不在计划 { 步骤: String, 上游: String },
+    /// 依赖成环：环上的每一步都在等别人，谁也不会先动。
+    #[error("步骤依赖成环，「{0}」在环上")]
+    成环(String),
+}
+
+/// 验证一份依赖表：上游都得在计划里，且不许成环。
+///
+/// **为什么在跑之前验**：依赖写错的计划，跑到一半才暴露——某一步永远
+/// 等不到它的上游，任务就卡在「还有步骤没跑」。上来先验一遍，
+/// 错的计划连第一步都不该起。
+///
+/// **环怎么找**：从每个步骤沿上游往回走，走回自己就是环；
+/// 走过的点不再走，有环也算得完。
+pub fn 验证依赖(依赖: &依赖表) -> Result<(), 依赖错误> {
+    for (名, 上游) in 依赖 {
+        for 项 in 上游 {
+            if !依赖.iter().any(|(名, _)| 名 == 项) {
+                return Err(依赖错误::上游不在计划 {
+                    步骤: 名.clone(),
+                    上游: 项.clone(),
+                });
+            }
+        }
+    }
+    for (名, 上游) in 依赖 {
+        let mut 已看: Vec<&str> = vec![名];
+        let mut 待看: Vec<&str> = 上游.iter().map(String::as_str).collect();
+        while let Some(当前) = 待看.pop() {
+            if 当前 == 名.as_str() {
+                return Err(依赖错误::成环(名.clone()));
+            }
+            if 已看.contains(&当前) {
+                continue;
+            }
+            已看.push(当前);
+            if let Some((_, 再上游)) = 依赖.iter().find(|(名, _)| 名 == 当前) {
+                待看.extend(再上游.iter().map(String::as_str));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 按依赖图挑出**现在就能跑**的步骤。
+///
+/// **「能跑」只认依赖，不认位置**：排在前面的步骤没完成，
+/// 不挡不依赖它的步骤——没有依赖的两步可以并行
+/// （`docs/kernel.md` §2.6.2）。调度器拿它决定这一波跑哪几步，
+/// **算法只有这一处**：调度器自己再数一遍位置，并行就名存实亡。
+///
+/// `待跑` 是还没跑的步骤名（按要跑的顺序给）；`已完成` 是已经有结果的
+/// 步骤名。返回 `待跑` 里依赖全部满足的那些，保持给的顺序。
+/// 依赖表里没有的步骤当没有依赖——缺条目的表按「谁都不挡」算，
+/// 挡不挡是表里写得清的事。
+pub fn 就绪步骤(依赖: &依赖表, 待跑: &[String], 已完成: &[String]) -> Vec<String> {
+    待跑
+        .iter()
+        .filter(|名| match 依赖.iter().find(|(表名, _)| 表名 == *名) {
+            Some((_, 上游)) => 上游.iter().all(|项| 已完成.contains(项)),
+            None => true,
+        })
+        .cloned()
+        .collect()
+}
+
 /// 沿依赖图找上游（传递闭包）。
 ///
 /// **方向跟 [`后继闭包`] 相反**：上游是「这一步的输入来自谁」，
@@ -382,6 +453,81 @@ mod tests {
         let mut 有对外 = 计划样例();
         有对外.steps[2].external = true;
         assert!(有对外.要人点头(), "有一步发出去就要人点头");
+    }
+
+    #[test]
+    fn 依赖的上游不在计划里就报错() {
+        // 「封面」依赖「母稿」，但表里没有「母稿」——它永远等不到上游。
+        let 依赖: 依赖表 = vec![("封面".to_string(), vec!["母稿".to_string()])];
+        let 错 = 验证依赖(&依赖).expect_err("缺上游要报错");
+        assert!(
+            错.to_string().contains("母稿") && 错.to_string().contains("封面"),
+            "{错}"
+        );
+    }
+
+    #[test]
+    fn 依赖成环就报错() {
+        let 依赖: 依赖表 = vec![
+            ("甲".to_string(), vec!["乙".to_string()]),
+            ("乙".to_string(), vec!["甲".to_string()]),
+        ];
+        let 错 = 验证依赖(&依赖).expect_err("成环要报错");
+        assert!(错.to_string().contains("成环"), "{错}");
+
+        // 自己依赖自己也是环。
+        let 依赖: 依赖表 = vec![("甲".to_string(), vec!["甲".to_string()])];
+        assert!(验证依赖(&依赖).is_err(), "自依赖也是环");
+    }
+
+    #[test]
+    fn 好的依赖表验得过() {
+        assert!(验证依赖(&计划样例().依赖表()).is_ok(), "一条链验得过");
+        // 两条支线也验得过。
+        let 依赖: 依赖表 = vec![
+            ("母稿".to_string(), vec![]),
+            ("图文".to_string(), vec!["母稿".to_string()]),
+            ("封面".to_string(), vec!["母稿".to_string()]),
+        ];
+        assert!(验证依赖(&依赖).is_ok(), "两条支线验得过");
+    }
+
+    #[test]
+    fn 就绪步骤只看依赖不看位置() {
+        // 两条支线：图文与封面都只依赖母稿。母稿完成之后，
+        // 两支的下一步**同时**就绪——排在后面的成片反而不就绪。
+        let 依赖: 依赖表 = vec![
+            ("母稿".to_string(), vec![]),
+            ("图文".to_string(), vec!["母稿".to_string()]),
+            ("成片".to_string(), vec!["图文".to_string()]),
+            ("封面".to_string(), vec!["母稿".to_string()]),
+        ];
+        let 就绪 = 就绪步骤(
+            &依赖,
+            &["图文".to_string(), "成片".to_string(), "封面".to_string()],
+            &["母稿".to_string()],
+        );
+        assert_eq!(就绪, vec!["图文".to_string(), "封面".to_string()]);
+    }
+
+    #[test]
+    fn 上游没完成的不就绪() {
+        let 依赖 = 计划样例().依赖表();
+        // 什么都还没完成：只有头一步就绪。
+        let 就绪 = 就绪步骤(
+            &依赖,
+            &["写母稿".to_string(), "图文编译".to_string(), "成片".to_string()],
+            &[],
+        );
+        assert_eq!(就绪, vec!["写母稿".to_string()]);
+    }
+
+    #[test]
+    fn 依赖表里没有的步骤当没有依赖() {
+        // 表里没写它：按「谁都不挡」算——挡不挡是表里写得清的事。
+        let 依赖: 依赖表 = vec![];
+        let 就绪 = 就绪步骤(&依赖, &["孤步".to_string()], &[]);
+        assert_eq!(就绪, vec!["孤步".to_string()]);
     }
 
     #[test]

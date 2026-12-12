@@ -162,6 +162,7 @@ UI → Application → Domain + Runtime → Infrastructure
 | `migrations/013_rerun_attempt.sql` | **一次执行一次尝试**：步骤行带 `attempt`，重跑是追加行不覆盖旧行；配套计划有版本与摘要（`plan_version` / `plan_digest` / `input_digest` 冻进快照） |
 | 恢复决策（kernel §2.6.3「任务恢复」） | **五选一**：对外提交带「尝试过」的幂等键，结果未知（`external_unknown`）**不许自动重发**——结果没回来就重发，等于把同一笔对外动作发两遍 |
 | `crates/vp-application/src/services/plan.rs` 的 `计划闸` | **批准了才跑**（kernel §2.6.4）：批的是哪一版（摘要当场重算 + 版本号），改了计划旧批准自动作废；全本地步骤按产品策略自动批但留痕（批准人=「产品策略」），驳回是终态且理由必填 |
+| `crates/vp-application/src/services/creation.rs` 的 `跑步骤段` | **调度按依赖图，不按位置**（kernel §2.6.2）：依赖齐了就跑，互不依赖的步骤**同时跑**（每步线程各用自己那套仓储；通道 trait 是 `Send + Sync`）；输入是上游闭包的输出，不是「前面所有输出拼一段」；一步失败只挡依赖它的分支。就绪判定 `就绪步骤` 与依赖验证 `验证依赖` 在领域层，算法只有一处 |
 
 还有一条**已知的边界**（不是 bug，是刻意留的）：
 
