@@ -2791,3 +2791,128 @@ fn aid的运行信封交得出状态与产物() {
         "诊断要说不接受：{诊断:?}"
     );
 }
+
+/// `aim的运行信封交得出体检报告`：aim 的 `run`（§2.12.7）——
+/// **目录里声明接受信封的能力，对真 aim 跑得出机器可读的结果**：
+/// doctor 的体检结论是产出不是失败（码 1 缺素材 → status ok、
+/// 结论在 `report`）；请求坏了也交 `usage` 结果；
+/// 生成类（耗额度）不走信封。
+///
+/// **跑的是真 aim 的统一入口**：信封的规矩断一条，
+/// 平台将来迁体检通道时接的就是沙子。
+#[test]
+fn aim的运行信封交得出体检报告() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 入口 = 引擎.aim.join(形象统一入口);
+
+    // **目录先答话**：doctor 得在 aim 的目录里声明接受信封——
+    // 平台按目录发现能力，不靠口头约定。
+    let 目录结论 = 读引擎能力目录(&引擎.python, &引擎.aim, 形象统一入口, 时限);
+    let 通用目录结论::读到了(能力们) = 目录结论 else {
+        panic!("aim 的能力目录读不出来：{目录结论:?}");
+    };
+    let doctor = 按标识挑(&能力们, "doctor")
+        .unwrap_or_else(|| panic!("平台要用的 doctor 不在 aim 的能力目录里"));
+    assert_eq!(
+        doctor.接受信封,
+        Some(true),
+        "体检那条缝要迁信封，doctor 得在目录里声明 run: true"
+    );
+
+    let 跑信封 = |请求: &std::path::Path, 结果: &std::path::Path| {
+        跑python(
+            &引擎.python,
+            &引擎.aim,
+            &[
+                入口.to_string_lossy().as_ref(),
+                "run",
+                "--request",
+                请求.to_string_lossy().as_ref(),
+                "--result",
+                结果.to_string_lossy().as_ref(),
+            ],
+            &[],
+            时限,
+        )
+        .expect("跑 aim 的运行信封")
+    };
+    let 读结果 = |结果: &std::path::Path| -> serde_json::Value {
+        let 文本 = std::fs::read_to_string(结果)
+            .unwrap_or_else(|错| panic!("结果文件不在：{错}——信封保证有结果"));
+        serde_json::from_str(&文本).expect("结果要是一份合法 JSON")
+    };
+
+    // 一、doctor 走信封：**走平台自己的导出器**写出契约——
+    // 信封的输入（契约）就是平台将来真会递的那份。
+    let 导出器 = 身份导出器::new(目录.path().to_path_buf(), 引擎.aim.clone())
+        .带解释器(引擎.python.clone());
+    导出器
+        .导出身份(&假人格(), &[声音资产()])
+        .expect("导出身份");
+    let 契约路径 = 目录.path().join("model.json");
+    let 请求 = 目录.path().join("request.json");
+    std::fs::write(
+        &请求,
+        serde_json::to_string(&serde_json::json!({
+            "schema": "engine.run/1",
+            "engine": "aim",
+            "capability": "doctor",
+            "inputs": [{"name": "契约", "path": 契约路径}],
+        }))
+        .expect("请求序列化"),
+    )
+    .expect("写请求");
+    let 结果路径 = 目录.path().join("result.json");
+    let 结果 = 跑信封(&请求, &结果路径);
+    assert_eq!(结果.退出码, 1, "素材不在，doctor 该退 1：{}", 摊开(&结果));
+    let 信封 = 读结果(&结果路径);
+    assert_eq!(信封["status"], "ok", "**码 1 是体检结论（缺素材），不是跑挂了**：{信封}");
+    assert_eq!(信封["exit_code"], 1, "码要原样——调用方按 aim 自己那份口径读它");
+    assert_eq!(信封["artifacts"].as_array().map(Vec::len), Some(0), "体检只读不写");
+    assert_eq!(信封["diagnostics"].as_array().map(Vec::len), Some(0), "跑完了就没有诊断");
+    let 报告 = 信封["report"].as_array().expect("报告类能力要有 report");
+    assert!(!报告.is_empty(), "体检的产出不许是空的：{信封}");
+
+    // 二、请求全错也交一份 usage 结果——不许让调用方对着空文件猜。
+    let 坏请求 = 目录.path().join("坏.json");
+    std::fs::write(&坏请求, "不是 JSON").expect("写坏请求");
+    let 坏结果 = 目录.path().join("坏-result.json");
+    let 结果 = 跑信封(&坏请求, &坏结果);
+    assert_eq!(结果.退出码, 1, "坏请求该退 1（用法错）");
+    let 信封 = 读结果(&坏结果);
+    assert_eq!(信封["status"], "usage");
+    assert!(
+        信封["diagnostics"].as_array().is_some_and(|行| !行.is_empty()),
+        "坏了要说清坏在哪儿：{信封}"
+    );
+
+    // 三、生成类不走信封：耗额度的动作不给「一条请求就跑」的入口。
+    let 生成请求 = 目录.path().join("生成.json");
+    std::fs::write(
+        &生成请求,
+        serde_json::to_string(&serde_json::json!({
+            "schema": "engine.run/1",
+            "engine": "aim",
+            "capability": "character generate",
+            "inputs": [{"name": "契约", "path": 契约路径}],
+        }))
+        .expect("请求序列化"),
+    )
+    .expect("写请求");
+    let 生成结果 = 目录.path().join("生成-result.json");
+    let 结果 = 跑信封(&生成请求, &生成结果);
+    assert_eq!(结果.退出码, 1, "生成类不走信封：该退 1");
+    let 信封 = 读结果(&生成结果);
+    assert_eq!(信封["status"], "usage");
+    let 诊断 = 信封["diagnostics"]
+        .as_array()
+        .map(|行| 行.iter().map(|v| v.as_str().unwrap_or("")).collect::<Vec<_>>())
+        .unwrap_or_default();
+    assert!(
+        诊断.iter().any(|行| 行.contains("不接受运行信封")),
+        "诊断要说不接受：{诊断:?}"
+    );
+}

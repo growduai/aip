@@ -5229,8 +5229,8 @@ def check_engine_contract(root: Path, files: dict[str, str], rep: Report) -> Non
         "规范: §2.12.7 写明信封的四条规矩（坏请求交结果、产物先验存在等）",
     )
     rep.check(
-        "副作用能力不走信封" in 正文 and "同步阻塞" in 正文,
-        "规范: §2.12.7 写明副作用不走信封与不做 job 登记的边界",
+        "副作用与耗额度的能力不走信封" in 正文 and "同步阻塞" in 正文,
+        "规范: §2.12.7 写明副作用与耗额度不走信封与不做 job 登记的边界",
     )
     # **通道迁没迁是缝的现状**：图文编译那条已走信封（§2.12.7），
     # 其余的还没迁——规范不说清，读的人不知道产物登记走的是哪条路。
@@ -9025,8 +9025,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     平台这边什么都不会红，等用户装完应用才发现那条流水线跑不通。
 
     盯五件事：
-    - **规范说了要核**：§2.12.6 写着那三十九条用例与「流水线里不许跳过」。
-    - **用例真的在**：测试文件在，三十九条用例在，跑的是真引擎的入口
+    - **规范说了要核**：§2.12.6 写着那四十条用例与「流水线里不许跳过」。
+    - **用例真的在**：测试文件在，四十条用例在，跑的是真引擎的入口
       （`validate-tree.py` / `build-content-units.py` / `doctor.py` / `pyv.cli`）。
     - **用例走的是平台自己那条路**：图文编译走 `图文编译通道`、
       身份体检走 `身份导出器`、aiv 那两步走 `aiv流水线` / `派生参数` /
@@ -9067,6 +9067,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aid的能力探针认平台真调的脚本",
         "aim的能力探针探得着体检命令",
         "aid的运行信封交得出状态与产物",
+        "aim的运行信封交得出体检报告",
         "平台的母稿树照着aid的形状写",
         "平台写出来的稿子编得出内容单元",
         "撞保留名的稿平台自己就拦住",
@@ -9095,7 +9096,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "三十九条缝各有一条用例——少一条就有一条缝没人核",
+            "四十条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(

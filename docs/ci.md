@@ -217,7 +217,7 @@ push / PR → main
 - runner：`ubuntu-latest`，超时 30 分钟。
 - **它核什么**：平台与 aim / aid / aiv 的缝——平台写出的母稿树、
   身份契约与骨架，要能被**真的引擎**认；引擎的退出码，
-  平台也得按各自那份口径说话。三十九条用例：
+  平台也得按各自那份口径说话。四十条用例：
   aid 的闸门认母稿树、aid 编得出内容单元、aid 的脚本认平台给的参数、
   aid 的闸门用契约层那套退出码、aim 的体检读得懂 `model.json`、
   aim 的体检有它自己那套退出码、aiv 派生得出口播稿、
@@ -226,6 +226,7 @@ push / PR → main
   aiv 的能力目录说得出平台与适配命令、aiv 的适配命令探针要有依据、
   aid 的能力探针认平台真调的脚本、aim 的能力探针探得着体检命令、
   aid 的运行信封交得出状态与产物、
+  aim 的运行信封交得出体检报告、
   平台的母稿树照着 aid 的形状写、平台写出来的稿子编得出内容单元、
   撞保留名的稿平台自己就拦住、aid 改了判据平台跟着改、
   两份规则对不上平台当场就停、平台写出来的稿子合 aid 声明的字段、
@@ -333,6 +334,8 @@ npm run desktop:build -- --ci --bundles nsis
 # 真引擎的跨仓契约（CI 的 engine-contract job）
 # 四个变量都配了才跑；缺了就跳过并打印一句「没跑」。
 # 想要「缺了就红」，再加 VP_ENGINE_CONTRACT=必须。
+# VP_PYTHON 得带引擎脚本要的依赖（PyYAML、numpy 等）——
+# 缺依赖时引擎把 ImportError 退出 1 报成 usage，红得像是请求拼错了。
 VP_AIM_DIR=/path/to/aim \
 VP_AID_DIR=/path/to/aid \
 VP_AIV_DIR=/path/to/aiv \
