@@ -7,7 +7,7 @@
 | 属性 | 内容 |
 |---|---|
 | 适用版本 | v-people 0.1.0（应用标识 `cn.growduai.vpeople`） |
-| 平台 | Windows、Linux（macOS 不在本轮范围） |
+| 平台 | Windows、Linux（macOS 不在交付范围） |
 | 文档地位 | 用户操作说明；功能契约以 `docs/kernel.md` 与 `docs/ui.md` 为准 |
 | 在哪看 | **随应用打包**：顶栏「帮助」打开的就是这份 |
 | 更新日期 | 2026-12-12 |
@@ -28,7 +28,7 @@
 
 **它们没有代码签名**——签名要证书，仓库里放不了（Windows 要 Authenticode 证书）。
 没签名的安装包照样能装，只是系统会弹一句「未知发布者」的告警。
-macOS 不在本轮范围：那边的安装包要签名与公证，证书放不进仓库。
+macOS 不在交付范围：那边的安装包要签名与公证，证书放不进仓库。
 
 也可以**从源码跑起来**：
 
@@ -104,7 +104,7 @@ npm --prefix apps/desktop run tauri:dev
 
 ```text
 env:变量名                ← 读环境变量
-keychain:服务名:账号名     ← 读系统钥匙串（仅 macOS 有实现，本轮的两个平台解析不出来）
+keychain:服务名:账号名     ← 读系统钥匙串（仅 macOS 有实现，交付的两个平台解析不出来）
 ```
 
 或者直接写在凭据文件里：
@@ -117,7 +117,7 @@ base_url = "https://api.minimax.io/v1"
 model = "MiniMax-M3.1-Flash"
 ```
 
-存进钥匙串（macOS 的实现，本轮的两个平台不走这条）：
+存进钥匙串（macOS 的实现，交付的两个平台不走这条）：
 
 ```bash
 security add-generic-password -s minimax -a owner -w 'sk-...'
@@ -598,7 +598,7 @@ CARGO_PROFILE_DEV_DEBUG=0 cargo run -p v-people-desktop --example vpeople_live
 | 限制 | 说明 |
 |---|---|
 | 安装包没有签名 | Windows 要 Authenticode 证书，仓库里放不了——装的时候会看到「未知发布者」的告警 |
-| macOS 不在本轮范围 | 流水线里没有 macOS runner，macOS 的安装包没打过；本轮只出 Windows 与 Linux |
+| macOS 不在交付范围 | 流水线里没有 macOS runner，没打过它的安装包；交付只出 Windows 与 Linux |
 | 手册随包分发，不随文档改动自动更新 | 改了 `docs/user-guide.md` 要重新编译打包才看得到 |
 | 对话不是流式 | 一次生成完才显示 |
 | 知识导入只支持四种格式 | 图片、音频、视频、URL 还不支持 |

@@ -91,9 +91,9 @@ push / PR → main
 必须逐名对齐，章节交叉引用必须指向真实存在的章节，README 验收表里勾上的每一项在源码里
 必须能找到对应的东西。
 
-**守卫自己也要有人验**。守卫是 8000 行 Python，是仓库里最复杂的单个文件，
-它一度零测试——它一旦有 bug，就变成"永远通过"的假守卫。2026-12-05 那次合并在 README
-里留下一行冲突标记，1120 项守卫全绿，一点都没报，就是这么漏过去的。
+**守卫自己也要有人验**。守卫是 8000 行 Python，是仓库里最复杂的单个文件；
+它没有测试的话，自己有 bug 就变成"永远通过"的假守卫——README 里混进一行
+冲突标记，守卫也照样全绿，假的绿比没有守卫更误事。
 
 > **测试这道不能省**：`unittest discover` 找不到用例时报的是 `Ran 0 tests` 加一个 `OK`
 > ——**绿灯**。测试文件被删掉，跑测试照样"通过"。所以"跑测试"不等于"有测试"，
@@ -172,14 +172,15 @@ push / PR → main
   没打出安装包就当失败，不会悄悄放过。
 - 打包日志单独上传（artifact 名 `release-log`）。
 
-> 这条 job 是 2026-11-30 加的。在那之前，**交付给用户的二进制在 CI 里一次都没被构建过**：
-> 图标缺失、bundle 配置写错、release 下 `generate_context!` 嵌前端出问题，
-> 只能等装到机器上才炸。现在每次 PR 都会真的打一次包。
+> **交付给用户的二进制每次 PR 都要真的构建一次**：图标缺失、bundle 配置写错、
+> release 下 `generate_context!` 嵌前端出问题，这类毛病只会在真打包时炸——
+> 等装到机器上才发现就晚了。
 >
 > 覆盖：Linux 的 `.deb` 与 Windows 的 NSIS 都在流水线里产出
 > （`release` 与 `release-windows` 两个 job），README 验收表里两条都勾了。
-> 本轮的目标平台是 Windows 与 Linux
-> （首发平台由 macOS 改过来，见 `docs/v-people-single-machine-architecture-v1.2.md` §12），
+> 目标平台是 Windows 与 Linux
+> （见 `docs/v-people-single-machine-architecture-v1.2.md` §12：macOS 要签名与公证，
+> 证书进不了仓库，不是交付目标），
 > macOS 不在本轮范围。
 
 ### release-windows —— 桌面安装包打包（Windows）
@@ -349,7 +350,7 @@ cargo test -p vp-application --test engine_contract
 
 1. **安装包没有签名。** Windows 的 Authenticode 签名要证书，仓库里放不了——
    不签名也能装，只是系统会弹一句「未知发布者」。macOS 的公证同样要证书，
-   而 macOS 已经不在本轮范围了。
+   而 macOS 不在交付范围。
 2. **Rust 全量测试仍只跑 ubuntu-latest。** 桌面壳的用例在 Windows 上也跑
    （`release-windows` job），但其余 13 个 crate 的用例只有 Linux 一份。
    前端测试跑在 jsdom 上，碰不到真实 WebView 的差异。
@@ -379,9 +380,9 @@ cargo test -p vp-application --test engine_contract
 
 ## 改流水线时的注意事项
 
-- **加 `tee` 的教训**：日志一定要 `tee` 到文件再上传。
-  `npm run build 2>&1 | vite-build.log` 会把日志文件当成命令去执行——
-  2026-11-28 踩过一次，CI 当场红了。
+- **日志一定要 `tee` 到文件再上传**：
+  `npm run build 2>&1 | vite-build.log` 会把日志文件当成命令去执行，
+  CI 当场就红。
 - **step 必须有 `id`**：`report` 依赖 `steps.<id>.outcome` 汇总结论，
   新增步骤想要出现在报告里，得给它加 `id` 并在 job 的 `outputs` 里透出来。
 - **占位目录**：新增前端产物依赖时，记得同步 `apps/desktop/dist` 占位那一步，
