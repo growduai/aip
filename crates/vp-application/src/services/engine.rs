@@ -67,7 +67,7 @@ pub const 核对过的仓: &[(&str, &str, &str)] = &[
     (
         "aid",
         "https://github.com/growduai/aid.git",
-        "5339b6d89acb6a3bdea9f0f74d4355c897bd6cc8",
+        "2b8f59f7948915054c2e72ea4fcad2d29c35a2f5",
     ),
     (
         "aiv",

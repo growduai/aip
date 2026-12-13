@@ -26,7 +26,7 @@ use vp_application::services::channels::aid::{
 use vp_application::services::channels::aiv::{
     aiv环境, aiv流水线, 体检参数, 合成参数, 对齐参数, 派生参数, 渲染参数, 期根环境变量,
 };
-use vp_application::services::layout::期目录路径;
+use vp_application::services::layout::{母稿树路径, 期目录路径};
 use vp_application::services::channels::draft::写母稿通道;
 use vp_application::services::channels::wechat::{能力文件, 读限额};
 use vp_application::services::channels::{子进程结果, 引擎路径, 跑python};
@@ -2661,4 +2661,123 @@ fn aim的能力探针探得着体检命令() {
         探测结论::不通过(依据) => panic!("aim 的体检命令起不来：{依据}"),
         探测结论::未知(依据) => panic!("aim 的体检命令说不准：{依据}"),
     }
+}
+
+/// `aid的运行信封交得出状态与产物`：aid 的 `run`（§2.12.7）——
+/// 编出内容单元时，结果里声明的产物目录**真实存在**；任务关联只回显；
+/// 请求坏了也交一份 `usage` 结果；`schedule`（副作用）不走信封。
+///
+/// **跑的是真 aid 的统一入口**，不是替身：信封的四条规矩
+/// （坏请求交结果、产物先验存在、严进、副作用不走）断了一条，
+/// 平台的产物登记与步骤状态就建在沙子上。
+#[test]
+fn aid的运行信封交得出状态与产物() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 目录 = tempfile::tempdir().expect("临时目录");
+    let 作品目录 = 目录.path().to_path_buf();
+    造母稿树(&作品目录, &引擎.aid);
+    let 母稿树 = 母稿树路径(&作品目录);
+    let 单元目录 = 作品目录.join("units");
+    let 入口 = 引擎.aid.join(图文统一入口);
+
+    let 跑信封 = |请求: &std::path::Path, 结果: &std::path::Path| {
+        跑python(
+            &引擎.python,
+            &引擎.aid,
+            &[
+                入口.to_string_lossy().as_ref(),
+                "run",
+                "--request",
+                请求.to_string_lossy().as_ref(),
+                "--result",
+                结果.to_string_lossy().as_ref(),
+            ],
+            &[],
+            时限,
+        )
+        .expect("跑 aid 的运行信封")
+    };
+    let 读结果 = |结果: &std::path::Path| -> serde_json::Value {
+        let 文本 = std::fs::read_to_string(结果)
+            .unwrap_or_else(|错| panic!("结果文件不在：{错}——信封保证有结果"));
+        serde_json::from_str(&文本).expect("结果要是一份合法 JSON")
+    };
+
+    // 一、编译：状态 ok、产物声明**真实存在**、任务关联原样回显。
+    let 请求 = 目录.path().join("request.json");
+    std::fs::write(
+        &请求,
+        serde_json::to_string(&serde_json::json!({
+            "schema": "engine.run/1",
+            "engine": "aid",
+            "capability": "units build",
+            "inputs": [{"name": "母稿树", "path": 母稿树}],
+            "output_dir": 单元目录,
+            "task": {"id": "t-contract", "step": "compile"},
+        }))
+        .expect("请求序列化"),
+    )
+    .expect("写请求");
+    let 结果路径 = 目录.path().join("result.json");
+    let 结果 = 跑信封(&请求, &结果路径);
+    assert_eq!(结果.退出码, 0, "信封该跑通：{}", 摊开(&结果));
+    let 信封 = 读结果(&结果路径);
+    assert_eq!(信封["status"], "ok", "信封状态：{信封}");
+    assert_eq!(信封["exit_code"], 0);
+    assert_eq!(信封["task"]["id"], "t-contract", "任务关联只回显不解释");
+    let 产物们 = 信封["artifacts"]
+        .as_array()
+        .expect("artifacts 要是数组");
+    assert_eq!(产物们.len(), 1, "编译声明一条产物：{产物们:?}");
+    let 声明路径 = std::path::Path::new(
+        产物们[0]["path"].as_str().expect("产物要有 path"),
+    );
+    assert_eq!(声明路径, 单元目录, "声明的就是编译的产物目录");
+    assert!(
+        声明路径.is_dir(),
+        "**产物声明前先验存在**——声明的目录得真的在：{}",
+        声明路径.display()
+    );
+
+    // 二、请求全错也交一份 usage 结果——不许让调用方对着空文件猜。
+    let 坏请求 = 目录.path().join("坏.json");
+    std::fs::write(&坏请求, "不是 JSON").expect("写坏请求");
+    let 坏结果 = 目录.path().join("坏-result.json");
+    let 结果 = 跑信封(&坏请求, &坏结果);
+    assert_eq!(结果.退出码, 1, "坏请求该退 1（用法错）");
+    let 信封 = 读结果(&坏结果);
+    assert_eq!(信封["status"], "usage");
+    assert!(
+        信封["diagnostics"].as_array().is_some_and(|行| !行.is_empty()),
+        "坏了要说清坏在哪儿：{信封}"
+    );
+
+    // 三、副作用能力不走信封：schedule 不给「一条请求就发出去」的入口。
+    let 发布请求 = 目录.path().join("发布.json");
+    std::fs::write(
+        &发布请求,
+        serde_json::to_string(&serde_json::json!({
+            "schema": "engine.run/1",
+            "engine": "aid",
+            "capability": "schedule",
+            "inputs": [],
+        }))
+        .expect("请求序列化"),
+    )
+    .expect("写请求");
+    let 发布结果 = 目录.path().join("发布-result.json");
+    let 结果 = 跑信封(&发布请求, &发布结果);
+    assert_eq!(结果.退出码, 1, "副作用能力不走信封：该退 1");
+    let 信封 = 读结果(&发布结果);
+    assert_eq!(信封["status"], "usage");
+    let 诊断 = 信封["diagnostics"]
+        .as_array()
+        .map(|行| 行.iter().map(|v| v.as_str().unwrap_or("")).collect::<Vec<_>>())
+        .unwrap_or_default();
+    assert!(
+        诊断.iter().any(|行| 行.contains("不接受运行信封")),
+        "诊断要说不接受：{诊断:?}"
+    );
 }

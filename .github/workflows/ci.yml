@@ -553,7 +553,7 @@ jobs:
           git clone --quiet https://github.com/growduai/aiv.git aiv
           # 拉的是「产品核对过的那一版」，不是各仓的 main。
           git -C aim checkout --quiet cebdec1ce9896171a42f788ae70eafbe5e6fa71a
-          git -C aid checkout --quiet 5339b6d89acb6a3bdea9f0f74d4355c897bd6cc8
+          git -C aid checkout --quiet 2b8f59f7948915054c2e72ea4fcad2d29c35a2f5
           git -C aiv checkout --quiet e2f27f5b77bd4c8a47e6f301af4704afde431076
           git -C aim rev-parse HEAD
           git -C aid rev-parse HEAD

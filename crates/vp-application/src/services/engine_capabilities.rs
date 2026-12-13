@@ -462,6 +462,10 @@ pub struct 通用能力 {
     pub 目录: String,
     /// 证据：这条能力指回引擎的哪个文件（引擎报的绝对路径）。
     pub 证据: String,
+    /// 接不接受运行信封（`run --request/--result`，§2.12.7）。**选填**：
+    /// 没声明就是「不知道」——aim/aiv 的目录还没这个字段，
+    /// 拿缺失当 false 等于替引擎说「不能」，那是没依据的话。
+    pub 接受信封: Option<bool>,
 }
 
 /// 读引擎统一入口能力目录的结论。与 aiv 那套三档同义：
@@ -549,6 +553,11 @@ pub fn 解析通用能力目录(文本: &str) -> Result<Vec<通用能力>, Strin
             命令
         };
         let 证据 = 取字符串(对象, "path", &哪里)?;
+        let 接受信封 = match 对象.get("run") {
+            None | Some(Value::Null) => None,
+            Some(Value::Bool(值)) => Some(*值),
+            Some(_) => return Err(format!("{哪里}的 run 要是布尔值")),
+        };
         能力们.push(通用能力 {
             标识,
             名称,
@@ -556,6 +565,7 @@ pub fn 解析通用能力目录(文本: &str) -> Result<Vec<通用能力>, Strin
             命令,
             目录,
             证据,
+            接受信封,
         });
     }
 
@@ -905,7 +915,8 @@ mod tests {
           "summary": "校验母稿树的层级结构与文档格式",
           "command": ["python3", "tools/validate-tree.py"],
           "cwd": ".",
-          "path": "/某/aid/tools/validate-tree.py"
+          "path": "/某/aid/tools/validate-tree.py",
+          "run": true
         },
         {
           "id": "units build",
@@ -921,7 +932,8 @@ mod tests {
           "summary": "调度层的命令行",
           "command": ["python3", "-m", "publishkit.cli"],
           "cwd": "publish",
-          "path": "/某/aid/publish/publishkit"
+          "path": "/某/aid/publish/publishkit",
+          "run": false
         }
       ]
     }"#;
@@ -940,6 +952,18 @@ mod tests {
         let 调度 = &能力们[2];
         assert_eq!(调度.目录, "publish");
         assert_eq!(调度.命令, vec!["python3", "-m", "publishkit.cli"]);
+        // run 标志：闸门接受信封，发布调度（副作用）不接受。
+        assert_eq!(闸门.接受信封, Some(true));
+        assert_eq!(调度.接受信封, Some(false));
+    }
+
+    #[test]
+    fn 目录里没有run字段就是不知道() {
+        // **选填**：aim/aiv 的目录还没这个字段——缺失是「不知道」，
+        // 拿缺失当 false 等于替引擎说「不能」，那是没依据的话。
+        let 能力们 = 解析通用能力目录(样例通用目录).expect("样例目录要能读");
+        let 编译 = 按标识挑(&能力们, "units build").expect("样例里有编译");
+        assert_eq!(编译.接受信封, None);
     }
 
     #[test]
@@ -1251,6 +1275,7 @@ mod tests {
                 命令: vec!["python3".into(), "tools/闸门.py".into()],
                 目录: ".".into(),
                 证据: "/某/aid/tools/闸门.py".into(),
+                接受信封: Some(true),
             };
             match 探通用能力(解释器.to_str().unwrap(), 仓.path(), &能力, Duration::from_secs(5)) {
                 探测结论::通过(依据) => {
@@ -1280,6 +1305,7 @@ mod tests {
                 命令: vec!["python3".into(), "-m".into(), "publishkit.cli".into()],
                 目录: "publish".into(),
                 证据: "/某/aid/publish/publishkit".into(),
+                接受信封: Some(false),
             };
             match 探通用能力(解释器.to_str().unwrap(), 仓.path(), &能力, Duration::from_secs(5)) {
                 探测结论::通过(_) => {}
@@ -1299,6 +1325,7 @@ mod tests {
                 命令: vec!["python3".into(), "-m".into(), "publishkit.cli".into()],
                 目录: "publish".into(),
                 证据: "/某/aid/publish/publishkit".into(),
+                接受信封: Some(false),
             };
             match 探通用能力(解释器.to_str().unwrap(), 仓.path(), &能力, Duration::from_secs(5)) {
                 探测结论::不通过(依据) => {
