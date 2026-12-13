@@ -152,6 +152,7 @@ UI → Application → Domain + Runtime → Infrastructure
 | `crates/vp-persona-runtime/src/anchor.rs` 的 `check_output` | **不再是死代码**：`PersonaRuntime::检查产出` 包一层，智能体运行时在**最后一步**的产出上调用，违反禁语就判任务失败（`docs/kernel.md` §2.1.3 第 6 条） |
 | `crates/vp-agent-runtime/src/runtime.rs` 的 `content_ir_id` | **不再是恒 `None`**：多模态表达会把 IR 标识写进执行上下文快照。单体模态（对话、常规创作）没有共享中间层，留空是事实 |
 | `crates/vp-application/src/services/creation/` | **「数字创作人」这条流水线**：写母稿 → 图文编译 → 成片，三步固定。后台线程跑，任务与步骤落在库里，失败那一步能单独重跑（重跑是**追加行**） |
+| `crates/vp-application/src/services/channels/aid.rs` 的 `校验请求` / `编译请求` / `跑信封` | **图文编译通道走 aid 的运行信封**（`docs/kernel.md` §2.12.7）：不再手拼脚本的 argv——写一份 `engine.run/1` 请求、跑 aid 统一入口的 `run`、读一份 `engine.result/1` 结果，产物路径从结果的 `artifacts` 取（引擎声明、登记时平台再核）。请求与 argv 的形状各只有一处，守卫判据盯着通道调的是它们 |
 | `crates/vp-domain/src/creation/` | 形象契约与**骨架判据**（`骨架::体检()` 是形状判据的唯一定义处，应用层只许调它，不许自己再实现一遍） |
 | `crates/vp-storage/src/bootstrap.rs` 的 `WORKS_DIRECTORY` | 作品根 `data/works/`：母稿树、身份契约、期节目录都在它下面 |
 | `apps/desktop/src/pages/main/CreationFlow.tsx` | 创作流时间线：三步画在**对话流区域**里（不新增区域），失败那一步能单独重跑 |
