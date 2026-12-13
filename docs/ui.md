@@ -1115,7 +1115,8 @@ L1 / L2 / L3 的「提案 + 评测」在人格页没有落地（见 §4.3.4 的�
 
 - 核验记录：展开或收起逐层核验面板。
 - 通过 / 驳回：只在核验状态为 `flagged` 时出现。
-- 删除。
+- 删除：先确认——对话框说清删的是哪一条、删了找不回，确认才删；
+  完成后提示「知识条目已删除」。
 
 #### 页面级操作
 
@@ -1441,7 +1442,7 @@ L0 的校验项逐条结果**只在失败时看得到**：通过时这一层不�
 - 创建时间。
 - **当前状态**（标签见 §3.4，12 态）。
 
-每条任务的操作按钮是：详情、暂停、继续、取消、重试、删除（`StudioPage.tsx:614-631`）；操作失败把原因写在提示条里（`StudioPage.tsx:296-309`）。
+每条任务的操作按钮是：详情、暂停、继续、取消、重试、删除（`StudioPage.tsx:621-640`）；操作失败把原因写在提示条里（`StudioPage.tsx:299-307`）。**删除先确认**：对话框说清删的是哪一条任务、删了找不回（任务期间落盘的产物文件不受影响），确认才删，完成后提示「任务记录已删除」。
 
 「详情」在列表下方展开「任务详情」（`StudioPage.tsx:646-698`），显示：
 
@@ -1731,7 +1732,7 @@ UI 上：来源在反馈录入处选择（`EvolutionPage.tsx:365-377`）；分�
 - 地址。
 - 时限（秒），上限 30。
 - 密钥引用（`env:变量名`）。
-- 已注册的列表与删除入口：列表里显示显示名、说明、标识 · 方法 · 地址 · 时限、密钥引用（只显示引用）；写方法加「写方法 · 要人点头」标记。
+- 已注册的列表与删除入口：列表里显示显示名、说明、标识 · 方法 · 地址 · 时限、密钥引用（只显示引用）；写方法加「写方法 · 要人点头」标记。**删除先确认**：对话框说清删的是哪一个工具、权限闸从此不再认它，确认才删。
 
 **形态只有一个：HTTP**（方法 + 地址 + 超时）——别的形态不做。
 
@@ -1857,7 +1858,7 @@ UI 上：来源在反馈录入处选择（`EvolutionPage.tsx:365-377`）；分�
 
 - 创建备份。
 - 查看备份记录：备份标识、创建时间、数据库字节数、资产与配置字节数。
-- 恢复备份：每份备份一个「恢复这份备份」；界面写明恢复要重启应用后才生效——应用开着数据库的时候把它换掉，连接会拿着旧文件继续跑。
+- 恢复备份：每份备份一个「恢复这份备份」；**先确认**——对话框说清会把数据目录换回那一时点、现在库里的数据会被覆盖、要重启应用后才生效，确认才恢复。应用开着数据库的时候把它换掉，连接会拿着旧文件继续跑。
 
 > **尚未实现**（欠债 UI-D19）：导出实例。现状：前后端都没有这个功能，备份相关的命令只有创建、列表、恢复与读恢复结果（`apps/desktop/src-tauri/src/backup.rs:14-57`）。
 
@@ -1938,21 +1939,28 @@ UI 上：来源在反馈录入处选择（`EvolutionPage.tsx:365-377`）；分�
 
 > **尚未实现**（欠债 UI-B07）：统一使用 Toast 提示。现状：没有 Toast 组件，反馈是各页面自己的提示段落（`apps/desktop/src/styles/theme.css` 里没有 toast 类）。
 
-不可逆操作的确认只有三处：设置页开启 L2 语义核验的确认框
-（`SettingsPage.tsx:1342-1365`）、进化页回滚的页内确认（`EvolutionPage.tsx:208`、
-`488-489`）、作品抽屉发到公众号的页内确认（`ArtifactDrawer.tsx:299-315`）。
-
-> **尚未实现**（欠债 UI-B08）：不可逆操作一律用确认对话框。现状：删除知识条目（`apps/desktop/src/pages/knowledge/KnowledgePage.tsx:452-453`）、删除用户自定义工具（`apps/desktop/src/pages/settings/SettingsPage.tsx:1293-1295`）、删除任务记录（`apps/desktop/src/pages/studio/StudioPage.tsx:630`）、恢复备份（`apps/desktop/src/pages/settings/SettingsPage.tsx:719-721`）都是点一下直接执行。
+不可逆操作一律**先确认**：对话框说清操作对象与后果，确认键才执行，
+点遮罩或「取消」什么都不做（`components/common/ConfirmDialog.tsx`，
+`role="alertdialog"`）。确认的落点有六处：设置页开启 L2 语义核验的确认框
+（`SettingsPage.tsx`）、进化页回滚的页内确认（`EvolutionPage.tsx`）、作品抽屉
+发到公众号的页内确认（`ArtifactDrawer.tsx`），以及共享对话框的四处——
+删除知识条目（`KnowledgePage.tsx`）、删除用户自定义工具与恢复备份
+（`SettingsPage.tsx`）、删除任务记录（`StudioPage.tsx`）。
+删除类动作的确认键用危险色、写成动词（「删除」「恢复」）——
+错过它的代价应该比错过取消键大。
 
 ## 5.2 弹窗规范
 
-界面上真正以对话框语义渲染的只有四个：
+界面上真正以对话框语义渲染的只有五个：
 
 - 首次启动向导（`components/setup/SetupWizard.tsx:136-137`）。
 - 作品抽屉（`components/drawers/ArtifactDrawer.tsx:177`）。
 - 用户手册面板（`components/help/UserGuidePanel.tsx:60`）。
 - 设置页开启 L2 语义核验的确认框（`role="alertdialog"`，
   `SettingsPage.tsx:1343`）。
+- 不可逆操作的确认对话框（`role="alertdialog"`，
+  `components/common/ConfirmDialog.tsx`——知识条目、用户工具、
+  任务记录的删除与备份的恢复走它）。
 
 > **尚未实现**（欠债 UI-B09）：新增知识、新增记忆、新建任务、创建人格变更提案、删除数据、发布人格版本、恢复备份都用弹窗，并说明操作对象与后果。现状：这七类操作全是页内表单或按钮，没有弹窗（`apps/desktop/src/pages/knowledge/KnowledgePage.tsx:520-572`、`apps/desktop/src/pages/evolution/EvolutionPage.tsx:320-357`、`apps/desktop/src/pages/persona/PersonaPage.tsx:355`、`apps/desktop/src/pages/settings/SettingsPage.tsx:706-727`）。
 

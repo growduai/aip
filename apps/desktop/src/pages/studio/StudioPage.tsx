@@ -17,6 +17,7 @@ import { fetchPersonaVersions, type PersonaVersion } from '../../services/person
 import { fetchKnowledgeItems } from '../../services/knowledge';
 import { listModelProfiles } from '../../services/settings';
 import { useTaskEvents } from '../../hooks/useTaskEvents';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import {
   cancelTask,
   deleteTask,
@@ -132,6 +133,9 @@ export function StudioPage() {
   const [input, setInput] = useState('');
   const [running, setRunning] = useState(false);
   const [notice, setNotice] = useState('');
+  // **删除不可逆，先确认**（docs/ui.md §5.1）：任务记录删了，
+  // 它的输出与溯源在列表里就没了——先说清删的是哪一条。
+  const [待删任务, set待删任务] = useState<Task | null>(null);
   const [run, setRun] = useState<StudioRun | null>(null);
   const [multimodal, setMultimodal] = useState<MultimodalRun | null>(null);
   const [detail, setDetail] = useState<TaskDetail | null>(null);
@@ -304,6 +308,17 @@ export function StudioPage() {
     } catch (错误) {
       setNotice(`操作失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
     }
+  }
+
+  /** 对话框里点了「删除」才走这里；失败时 操作 已把原因写进提示条。 */
+  async function 确认删除任务() {
+    const 任务 = 待删任务;
+    set待删任务(null);
+    if (!任务) {
+      return;
+    }
+    await 操作(() => deleteTask(任务.task_id));
+    setNotice('任务记录已删除');
   }
 
   /**
@@ -487,6 +502,21 @@ export function StudioPage() {
           </div>
 
           {notice !== '' ? <p className="studio-notice">{notice}</p> : null}
+          {待删任务 ? (
+            <ConfirmDialog
+              标题="删除任务记录"
+              确认文案="删除"
+              on取消={() => set待删任务(null)}
+              on确认={() => void 确认删除任务()}
+              说明={
+                <>
+                  将删除任务「{待删任务.task_id}」的记录。列表与详情里
+                  就再也看不到它了，<strong>删了找不回</strong>
+                  （任务期间落盘的产物文件不受影响）。
+                </>
+              }
+            />
+          ) : null}
 
           {run ? (
             <div className="studio-output">
@@ -634,7 +664,7 @@ export function StudioPage() {
                   <button type="button" onClick={() => void 操作(() => retryTask(task.task_id))}>
                     重试
                   </button>
-                  <button type="button" onClick={() => void 操作(() => deleteTask(task.task_id))}>
+                  <button type="button" onClick={() => set待删任务(task)}>
                     删除
                   </button>
                 </div>

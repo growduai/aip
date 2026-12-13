@@ -6837,6 +6837,14 @@ class 不可逆先确认(守卫夹具):
     def 跑这一组(self) -> tuple["守卫模块.Report", str]:
         return self.跑检查("check_irreversible_confirm_contract")
 
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红。
+
+        **不只看「有红的」**：别的判据跟着红也算过，
+        但那样就不知道这一条判据自己还管不管用。
+        """
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
     def 改(self, 相对: str, 旧: str, 新: str) -> None:
         路径 = self.根 / 相对
         内容 = 路径.read_text(encoding="utf-8")

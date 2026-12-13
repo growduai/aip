@@ -18,6 +18,7 @@ import {
 import { listSkills, listSkillVersions, toggleSkill, type SkillView } from '../../services/skill';
 import { fetchTasksByTool } from '../../services/task';
 import type { TaskHit } from '../../services/model';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import {
   deleteUserTool,
   listTools,
@@ -182,6 +183,10 @@ export function SettingsPage() {
   });
   const [notice, setNotice] = useState('');
   const [待确认L2, set待确认L2] = useState(false);
+  // **不可逆操作先确认**（docs/ui.md §5.1）：删除工具与恢复备份
+  // 都不是能「点错了再点回来」的动作，先弹框说清对象与后果。
+  const [待删工具, set待删工具] = useState<UserTool | null>(null);
+  const [待恢复备份, set待恢复备份] = useState<string | null>(null);
 
   /**
    * 引擎配置的表单值。
@@ -716,7 +721,7 @@ export function SettingsPage() {
                   {备份.created_at} · 数据库 {备份.database_bytes} 字节 · 资产与配置{' '}
                   {备份.asset_bytes} 字节
                 </p>
-                <button type="button" onClick={() => void 恢复备份(备份.backup_id)}>
+                <button type="button" onClick={() => set待恢复备份(备份.backup_id)}>
                   恢复这份备份
                 </button>
               </li>
@@ -1290,7 +1295,7 @@ export function SettingsPage() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => void 删除用户工具(工具.tool_id)}
+                  onClick={() => set待删工具(工具)}
                 >
                   删除
                 </button>
@@ -1368,6 +1373,47 @@ export function SettingsPage() {
           ) : null}
 
           {notice !== '' ? <p className="settings-notice">{notice}</p> : null}
+          {待删工具 ? (
+            <ConfirmDialog
+              标题="删除用户自定义工具"
+              确认文案="删除"
+              on取消={() => set待删工具(null)}
+              on确认={() => {
+                const 工具 = 待删工具;
+                set待删工具(null);
+                if (工具) {
+                  void 删除用户工具(工具.tool_id);
+                }
+              }}
+              说明={
+                <>
+                  将删除工具「{待删工具.display_name}」的注册信息。之后权限闸不再认它，
+                  平台也调不到它了，<strong>删了找不回</strong>（要再用得重新注册）。
+                </>
+              }
+            />
+          ) : null}
+          {待恢复备份 ? (
+            <ConfirmDialog
+              标题="恢复备份"
+              确认文案="恢复"
+              on取消={() => set待恢复备份(null)}
+              on确认={() => {
+                const 标识 = 待恢复备份;
+                set待恢复备份(null);
+                if (标识) {
+                  void 恢复备份(标识);
+                }
+              }}
+              说明={
+                <>
+                  将把数据目录换回备份「{待恢复备份}」那一时点的样子——
+                  <strong>现在库里的数据会被覆盖</strong>。
+                  恢复要重启应用后才生效。
+                </>
+              }
+            />
+          ) : null}
         </section>
 
         <section className="page-region" aria-label="隐私配置">

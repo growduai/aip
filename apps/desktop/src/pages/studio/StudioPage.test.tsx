@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -883,6 +883,13 @@ describe('创作工坊页面', () => {
     });
 
     await userEvent.click(screen.getByRole('button', { name: '删除' }));
+
+    // **删除不可逆，先确认**（docs/ui.md §5.1）：对话框说清删的是哪一条。
+    const 对话框 = await screen.findByRole('alertdialog', { name: '删除任务记录' });
+    expect(within(对话框).getByText(/t-1/)).toBeInTheDocument();
+    expect(deleteMock).not.toHaveBeenCalled();
+
+    await userEvent.click(within(对话框).getByRole('button', { name: '删除' }));
     await waitFor(() => {
       expect(deleteMock).toHaveBeenCalledWith('t-1');
     });

@@ -417,7 +417,7 @@ describe('设置页', () => {
     });
   });
 
-  it('恢复备份会明说要重启才生效', async () => {
+  it('恢复备份前先确认，说清后果；取消不恢复，确认才恢复', async () => {
     const 备份: BackupInfo = {
       backup_id: 'backup-1',
       created_at: '2026-01-01T00:00:00Z',
@@ -427,14 +427,29 @@ describe('设置页', () => {
       path: '/tmp/vpeople/data/backups/backup-1',
     };
     listBackupsMock.mockResolvedValue([备份]);
+    restoreBackupMock.mockResolvedValue('已恢复备份，重启应用后生效');
 
     render(<SettingsPage />);
     await userEvent.click(await screen.findByRole('button', { name: '恢复这份备份' }));
 
+    // **先确认**（docs/ui.md §5.1）：对话框说清覆盖什么、什么时候生效；
+    // 不点确认就不动。
+    const 对话框 = await screen.findByRole('alertdialog', { name: '恢复备份' });
+    expect(within(对话框).getByText(/现在库里的数据会被覆盖/)).toBeInTheDocument();
+    expect(within(对话框).getByText(/重启应用后才生效/)).toBeInTheDocument();
+    expect(restoreBackupMock).not.toHaveBeenCalled();
+
+    await userEvent.click(within(对话框).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('alertdialog', { name: '恢复备份' })).not.toBeInTheDocument();
+    expect(restoreBackupMock).not.toHaveBeenCalled();
+
+    // 再点一次，这次确认——才真的恢复。
+    await userEvent.click(await screen.findByRole('button', { name: '恢复这份备份' }));
+    await userEvent.click(screen.getByRole('button', { name: '恢复' }));
     await waitFor(() => {
       expect(restoreBackupMock).toHaveBeenCalledWith('backup-1');
     });
-    expect(await screen.findByText(/重启应用后恢复生效/)).toBeInTheDocument();
+    expect(await screen.findByText(/重启应用后生效/)).toBeInTheDocument();
   });
 
   it('备份恢复说明备份含什么与什么时候生效', async () => {
@@ -1086,7 +1101,7 @@ describe('用户自定义工具', () => {
     expect(registerUserToolMock).not.toHaveBeenCalled();
   });
 
-  it('能删掉一个用户工具', async () => {
+  it('能删掉一个用户工具，删除前先确认', async () => {
     listUserToolsMock.mockResolvedValue([用户工具()]);
     deleteUserToolMock.mockResolvedValue(undefined);
 
@@ -1094,6 +1109,12 @@ describe('用户自定义工具', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: '删除' }));
 
+    // **先确认**：对话框说清删的是哪一条，确认键才真删。
+    const 对话框 = await screen.findByRole('alertdialog', { name: '删除用户自定义工具' });
+    expect(within(对话框).getByText(/我的接口/)).toBeInTheDocument();
+    expect(deleteUserToolMock).not.toHaveBeenCalled();
+
+    await userEvent.click(within(对话框).getByRole('button', { name: '删除' }));
     await waitFor(() => {
       expect(deleteUserToolMock).toHaveBeenCalledWith('my.api');
     });

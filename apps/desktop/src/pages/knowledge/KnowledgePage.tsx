@@ -12,6 +12,7 @@ import {
   type SearchHit,
 } from '../../services/knowledge';
 import { getCapabilityConfig } from '../../services/settings';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 
 /** 能力名：知识核验（`docs/ui.md` §4.8）。 */
 const 能力_知识核验 = 'knowledge_verification';
@@ -204,6 +205,9 @@ export function KnowledgePage() {
   const [待导入文件, set待导入文件] = useState<File | null>(null);
   const [文件类型, set文件类型] = useState('技术笔记');
   const [notice, setNotice] = useState('');
+  // **删除不可逆，先确认**（docs/ui.md §5.1）：点「删除」先把整条记下来，
+  // 对话框说清删的是哪一条、找不回，确认键才真删。
+  const [待删条目, set待删条目] = useState<KnowledgeItem | null>(null);
   /**
    * 语义核验这一批要不要做。
    *
@@ -317,9 +321,21 @@ export function KnowledgePage() {
     setItems(await fetchKnowledgeItems());
   }
 
-  async function 删除(knowledgeId: string) {
-    await deleteKnowledge(knowledgeId);
-    setItems(await fetchKnowledgeItems());
+  /** 对话框里点了「删除」才走到这里；取消在组件里就地结束。 */
+  async function 确认删除条目() {
+    const 条目 = 待删条目;
+    set待删条目(null);
+    if (!条目) {
+      return;
+    }
+    setNotice('');
+    try {
+      await deleteKnowledge(条目.knowledge_id);
+      setItems(await fetchKnowledgeItems());
+      setNotice('知识条目已删除');
+    } catch (错误) {
+      setNotice(`操作失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
+    }
   }
 
   /**
@@ -396,6 +412,20 @@ export function KnowledgePage() {
           </form>
 
           {notice !== '' ? <p className="knowledge-notice">{notice}</p> : null}
+          {待删条目 ? (
+            <ConfirmDialog
+              标题="删除知识条目"
+              确认文案="删除"
+              on取消={() => set待删条目(null)}
+              on确认={() => void 确认删除条目()}
+              说明={
+                <>
+                  将删除「{待删条目.title}」。这条知识与它的检索索引一起消失，
+                  <strong>删了找不回</strong>。
+                </>
+              }
+            />
+          ) : null}
 
           {hits ? (
             <ul className="knowledge-list">
@@ -449,7 +479,7 @@ export function KnowledgePage() {
                         </button>
                       </>
                     ) : null}
-                    <button type="button" onClick={() => void 删除(item.knowledge_id)}>
+                    <button type="button" onClick={() => set待删条目(item)}>
                       删除
                     </button>
                   </div>
