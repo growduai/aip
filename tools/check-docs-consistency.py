@@ -28,7 +28,7 @@ from pathlib import Path
 KERNEL = "docs/kernel.md"
 UI = "docs/ui.md"
 SINGLE = "docs/v-people-single-machine-architecture-v1.2.md"
-ALIGN = "docs/design-alignment-v1.0.md"
+ALIGN = "docs/superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md"
 README = "README.md"
 GUIDE = "docs/ui-debugging-guide.md"
 
@@ -517,7 +517,7 @@ def check_legacy_gone(root: Path, files: dict[str, str], rep: Report) -> None:
       点进去是 404——按它找依据的人扑空。
 
     **为什么盯全仓而不只是那六份文档**：指着它的多半是
-    `docs/design-alignment-v1.0.md` 这类历史留痕稿，
+    `docs/superpowers/specs/` 下的历史留痕稿，
     它们不在守卫读的清单里。
     """
     print("\n[10] 旧稿删干净了")
@@ -925,7 +925,7 @@ def check_m7_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """M7 契约：单实例与首次启动向导要在 SSOT 与用户文档里写全。
 
     依据 `docs/kernel.md` §13.7 的 P6 交付、`docs/v-people-single-machine-architecture-v1.2.md`
-    §5.2（实例锁）与 §13（交付清单），以及 `docs/design-alignment-v1.0.md` G-08。
+    §5.2（实例锁）与 §13（交付清单），以及裁定记录（过程记录区 `docs/superpowers/specs/`）G-08。
 
     这一组检查还要把**文档与代码**钉在一起：文档里写的锁文件名，
     必须就是代码里真的那个——不然用户按手册去删文件会删错。
@@ -11372,13 +11372,20 @@ def check_repo_root_layout_contract(root: Path, files: dict[str, str], rep: Repo
         (KERNEL, "领域 SSOT"),
         (UI, "界面 SSOT"),
         (SINGLE, "产品约束"),
-        (ALIGN, "跨文档裁定记录"),
     ):
         rep.check(
             (root / 相对).exists(),
             f"docs/ 下有 {相对}（{为什么}）",
             "搬家之后文件得在新地方——旧的路径读不到",
         )
+    # **裁定记录归过程记录区**：docs/ 只描述最新设计，
+    # 裁定与理由是过程记录，住 docs/superpowers/specs/。
+    rep.check(
+        (root / ALIGN).exists(),
+        f"裁定记录在过程记录区（{ALIGN}）",
+        "docs/ 只留最新设计；裁定记录搬走了就得在新地方——"
+        "旧的 docs/design-alignment-v1.0.md 路径不该再回来",
+    )
     for 旧 in ("kernel.md", "ui.md", "v-people-architecture-v1.0.md", "image.png"):
         rep.check(
             not (root / 旧).exists(),
@@ -11388,7 +11395,8 @@ def check_repo_root_layout_contract(root: Path, files: dict[str, str], rep: Repo
         )
 
     # —— 守卫自己的清单指向真文件 ——
-    for 名, 相对 in (("KERNEL", KERNEL), ("UI", UI), ("SINGLE", SINGLE), ("ALIGN", ALIGN)):
+    # （ALIGN 不在本循环里：它已归过程记录区，不在 docs/ 直下，见上。）
+    for 名, 相对 in (("KERNEL", KERNEL), ("UI", UI), ("SINGLE", SINGLE)):
         rep.check(
             相对.startswith("docs/"),
             f"守卫: {名} 指向 docs/ 下的路径",
@@ -11421,7 +11429,7 @@ def check_repo_root_layout_contract(root: Path, files: dict[str, str], rep: Repo
     #
     # **为什么按所在目录解析**：链接目标是相对于**写它的那份文件**的，
     # 不是相对于仓库根。判据若按根算，`docs/kernel.md` 里的
-    # `](design-alignment-v1.0.md)` 会被算成 `docs/docs/…`，
+    # `](superpowers/specs/…)` 会被算成 `docs/docs/…`，
     # 一条好链接被判成断的。
     链接式 = re.compile(r"\]\(([^)]*)\)")
     断链 = []
@@ -11577,7 +11585,7 @@ def check_cross_reference_budget_contract(root: Path, files: dict[str, str], rep
     }
     引用式 = re.compile(
         r"(kernel\.md|ui\.md|v-people-single-machine-architecture-v1\.2\.md"
-        r"|design-alignment-v1\.0\.md|ui-debugging-guide\.md|user-guide\.md"
+        r"|2026-11-27-设计对齐与canonical定义V1\.0\.md|ui-debugging-guide\.md|user-guide\.md"
         r"|contributing\.md|ci\.md)`?\s*§"
     )
     for 相对, 顶 in 上限.items():

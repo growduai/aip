@@ -34,7 +34,7 @@
 | 1 | [`docs/kernel.md`](kernel.md) | **领域 SSOT**：人格契约、任务状态机、数据表、模块依赖原则。它定义「是什么」 |
 | 2 | [`docs/ui.md`](ui.md) | **界面 SSOT**：一级导航、页面布局、视觉规范。它定义「长什么样」 |
 | 3 | [`docs/v-people-single-machine-architecture-v1.2.md`](v-people-single-machine-architecture-v1.2.md) | 产品约束：单机部署、数据目录、隐私边界、交付清单 |
-| 4 | [`docs/design-alignment-v1.0.md`](design-alignment-v1.0.md) | 跨文档裁定记录 C-01~C-20 与待决项 D-1~D-5。**两边文档打架时看这里** |
+| 4 | [`docs/superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md`](superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md) | 跨文档裁定记录 C-01~C-20 与待决项 D-1~D-5（过程记录区）。**两边文档打架时看这里** |
 | 5 | [`docs/superpowers/specs/`](superpowers/specs/) | 设计与落地文档：每条设计决定为什么这么定、落地到什么程度 |
 
 还有几份手册，用到时再读：用户手册 [`user-guide.md`](user-guide.md)、
@@ -366,4 +366,4 @@ git commit -C <原提交>        # 保留原提交信息
 | [`ui-debugging-guide.md`](ui-debugging-guide.md) | 开发调试：环境准备、启动、打包、查数据、排障 |
 | [`docs/kernel.md`](kernel.md) | 领域 SSOT |
 | [`docs/ui.md`](ui.md) | 界面 SSOT |
-| [`design-alignment-v1.0.md`](design-alignment-v1.0.md) | 跨文档裁定记录 |
+| [`docs/superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md`](superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md) | 跨文档裁定记录（过程记录区） |

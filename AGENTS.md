@@ -73,7 +73,7 @@ React/TypeScript 前端 + Rust workspace（14 个 crate）+ 本地 SQLite。
 | 1 | [`docs/kernel.md`](docs/kernel.md) | **领域 SSOT**：人格契约、任务 12 态、数据表、模块依赖原则。它定义「是什么」 |
 | 2 | [`docs/ui.md`](docs/ui.md) | **界面 SSOT**：一级导航、页面布局、视觉规范。它定义「长什么样」 |
 | 3 | [`docs/v-people-single-machine-architecture-v1.2.md`](docs/v-people-single-machine-architecture-v1.2.md) | 产品约束：单机部署、数据目录、隐私边界、交付清单 |
-| 4 | [`docs/design-alignment-v1.0.md`](docs/design-alignment-v1.0.md) | 跨文档裁定记录 C-01~C-20 与待决项 D-1~D-5。**两边文档打架时看这里** |
+| 4 | [`docs/superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md`](docs/superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md) | 跨文档裁定记录 C-01~C-20 与待决项 D-1~D-5（过程记录区）。**两边文档打架时看这里** |
 | 5 | [`docs/ui-debt.md`](docs/ui-debt.md) | `docs/ui.md` 的附属清单：文档承诺过、界面上还没有的欠债，与实现自身的毛病 |
 | 6 | [`docs/superpowers/specs/`](docs/superpowers/specs/) | 设计与落地文档：每条设计决定为什么这么定、落地到什么程度 |
 
@@ -443,5 +443,5 @@ git commit -C <原提交>        # 保留原提交信息
 | [`docs/contributing.md`](docs/contributing.md) | 贡献手册（人读版，规矩一致） |
 | [`docs/user-guide.md`](docs/user-guide.md) | 用户手册（随应用打包） |
 | [`docs/ui-debugging-guide.md`](docs/ui-debugging-guide.md) | 开发调试手册：环境准备、启动、打包、排障 |
-| [`docs/design-alignment-v1.0.md`](docs/design-alignment-v1.0.md) | 跨文档裁定记录 |
+| [`docs/superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md`](docs/superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md) | 跨文档裁定记录（过程记录区） |
 | [`docs/v-people-single-machine-architecture-v1.2.md`](docs/v-people-single-machine-architecture-v1.2.md) | 产品约束：单机部署、数据目录、隐私 |

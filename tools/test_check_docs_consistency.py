@@ -37,7 +37,7 @@ from pathlib import Path
     "docs/kernel.md",
     "docs/ui.md",
     "docs/v-people-single-machine-architecture-v1.2.md",
-    "docs/design-alignment-v1.0.md",
+    "docs/superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md",
     "README.md",
     "docs/ui-debugging-guide.md",
 ]
@@ -4957,7 +4957,7 @@ class 章节引用命中(守卫夹具):
             "docs/v-people-single-machine-architecture-v1.2.md": (
                 "# 单机约束\n\n见 `docs/kernel.md` §2.6.1\n"
             ),
-            "docs/design-alignment-v1.0.md": (
+            "docs/superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md": (
                 "# 裁定记录\n\n见 `docs/kernel.md` §2.6.1\n"
             ),
             "README.md": "# 读我\n\n见 `docs/kernel.md` §2.6.1\n",
@@ -5116,7 +5116,7 @@ class 根目录布局(守卫夹具):
         "docs/kernel.md",
         "docs/ui.md",
         "docs/v-people-single-machine-architecture-v1.2.md",
-        "docs/design-alignment-v1.0.md",
+        "docs/superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md",
     )
 
     def 造仓库(self) -> Path:
@@ -5225,22 +5225,24 @@ class 根目录布局(守卫夹具):
         self.造仓库()
         self.改(
             "docs/kernel.md",
-            "](design-alignment-v1.0.md)",
-            "](docs/design-alignment-v1.0.md)",
+            "](superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md)",
+            "](docs/superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md)",
         )
         报告, _ = self.跑这一组()
         self.断言红("文档: 相对链接都指得到", 报告)
 
     def test_链接按所在目录解析(self) -> None:
-        """`docs/kernel.md` 里的 `](design-alignment-v1.0.md)` 指的是
-        `docs/design-alignment-v1.0.md`——按仓库根算就会把它判成断的。
+        """`docs/kernel.md` 里的 `](superpowers/specs/2026-11-27-…V1.0.md)`
+        指的是 `docs/superpowers/specs/2026-11-27-…V1.0.md`——按仓库根算
+        就会把它判成断的。
 
         **为什么单列一条**：这条判据算错了方向，就会把**好**链接判成断的，
         然后有人为了让守卫变绿，去把好链接改成坏链接。
         """
         self.造仓库()
         (self.根 / "docs" / "kernel.md").write_text(
-            "# 领域规范\n\n见 [裁定](design-alignment-v1.0.md)\n", encoding="utf-8"
+            "# 领域规范\n\n见 [裁定](superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md)\n",
+            encoding="utf-8",
         )
         报告, 输出 = self.跑这一组()
         self.assertNotIn(
@@ -5556,7 +5558,7 @@ class 交叉引用有上限(守卫夹具):
     def test_裁定记录不在上限里(self) -> None:
         """裁定记录指着旧稿的章节是它的职责，不该被这条判据卡住。"""
         self.造仓库()
-        路径 = self.根 / "docs" / "design-alignment-v1.0.md"
+        路径 = self.根 / "docs" / "superpowers" / "specs" / "2026-11-27-设计对齐与canonical定义V1.0.md"
         路径.parent.mkdir(parents=True, exist_ok=True)
         路径.write_text(
             "# 裁定记录\n\n见 docs/kernel.md §2.1、§2.2、§2.3、§2.4、§2.5。\n",

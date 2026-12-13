@@ -12,7 +12,7 @@
 | 前端技术 | React + TypeScript |
 | 桌面框架 | Tauri 2 |
 | 文档状态 | 与实现对齐后的现状描述：正文只写界面上真有的东西 |
-| 对齐基线 | [`docs/design-alignment-v1.0.md`](design-alignment-v1.0.md) 裁定 C-04 / C-05 / C-07 / C-08 / C-09 / C-10 / C-13 / C-15 |
+| 对齐基线 | [裁定记录](superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md)（过程记录区）裁定 C-04 / C-05 / C-07 / C-08 / C-09 / C-10 / C-13 / C-15 |
 
 > **阅读约定**
 >

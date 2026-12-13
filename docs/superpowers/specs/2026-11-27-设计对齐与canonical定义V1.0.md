@@ -3,11 +3,12 @@
 | 属性 | 内容 |
 |---|---|
 | 项目 | v-people |
-| 文档类型 | 跨文档冲突裁定 / 单一事实来源（SSOT）规范 |
+| 文档类型 | 跨文档冲突裁定（**过程记录**） |
 | 版本 | V1.0 |
 | 日期 | 2026-11-27 |
 | 状态 | **已执行**（2026-11-27 完成 C-01 ~ C-20 的落盘改写；D-1 ~ D-5 见 §7） |
-| 覆盖文档 | `docs/v-people-single-machine-architecture-v1.2.md`、`docs/kernel.md`、`docs/ui.md`（原 `v-people-architecture-v1.0.md` 已于 2026-12-07 删除，见下） |
+| 位置 | 2026-12-13 起归入过程记录区 `docs/superpowers/specs/`：最新设计看 `docs/kernel.md` / `docs/ui.md` / `docs/v-people-single-machine-architecture-v1.2.md`，这里只留裁定与理由 |
+| 覆盖文档 | `docs/v-people-single-machine-architecture-v1.2.md`、`docs/kernel.md`、`docs/ui.md`（原 `v-people-architecture-v1.0.md` 已删除，见下与 git 历史） |
 
 ---
 

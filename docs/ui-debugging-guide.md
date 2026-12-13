@@ -1161,5 +1161,5 @@ python tools/check-docs-consistency.py --cross   # 契约守卫（项数随上�
 | `docs/kernel.md` | 领域 SSOT：人格契约、任务状态机、数据表、架构约束 |
 | `docs/ui.md` | 界面 SSOT：一级导航、页面布局、视觉规范 |
 | `docs/v-people-single-machine-architecture-v1.2.md` | 产品约束：单机部署、数据目录、隐私 |
-| `docs/design-alignment-v1.0.md` | 跨文档裁定记录（C-01~C-20） |
+| `docs/superpowers/specs/2026-11-27-设计对齐与canonical定义V1.0.md` | 跨文档裁定记录（C-01~C-20；过程记录区） |
 | `README.md` | 架构总览：这是什么、与三个引擎仓的关系、能力与实现状态 |
