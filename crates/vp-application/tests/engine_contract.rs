@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use vp_application::services::channels::aid::{
-    编译器脚本, 图文编译通道, 编译参数, 校验参数, 闸门脚本,
+    编译请求, 编译器脚本, 图文编译通道, 编译参数, 校验参数, 闸门脚本, 信封参数,
 };
 use vp_application::services::channels::aiv::{
     aiv环境, aiv流水线, 体检参数, 合成参数, 对齐参数, 派生参数, 渲染参数, 期根环境变量,
@@ -426,6 +426,18 @@ fn aid的闸门认平台的母稿树() {
         .expect("读内容单元目录")
         .count();
     assert!(条目数 > 0, "内容单元目录是空的——编译跑过了却什么都没编出来");
+
+    // **校验没过要带着引擎的话回来**：把树弄坏（摘掉分类页），
+    // 通道该报「母稿树校验没过」，并带 aid 自己的诊断——
+    // 不是一句光秃秃的「退出码 2」。信封的 diagnostics 就是干这个的。
+    let 分类页 = 母稿树.join("技术").join("_index.md");
+    std::fs::remove_file(&分类页).expect("摘分类页");
+    let 错 = 通道
+        .执行(&输入)
+        .expect_err("分类页没了，校验该不过");
+    let 文案 = 错.to_string();
+    assert!(文案.contains("母稿树校验没过"), "{文案}");
+    assert!(文案.contains("_index"), "引擎的诊断要带出来：{文案}");
 }
 
 #[test]
@@ -2620,6 +2632,13 @@ fn aid的能力探针认平台真调的脚本() {
             应在,
             "目录里 {标识:?} 的证据要落在通道那条脚本上（{应在:?}）"
         );
+        // **图文通道走运行信封**（§2.12.7）：在用的这两条得声明接受信封——
+        // 目录里说了不收，通道那条路就是断的，这条契约就该红。
+        assert_eq!(
+            能力.接受信封,
+            Some(true),
+            "图文编译走运行信封，{标识:?} 得在目录里声明 run: true"
+        );
         match 探通用能力(&引擎.python, &引擎.aid, 能力, 时限) {
             探测结论::通过(依据) => println!("  aid {}：{依据}", 能力.名称),
             探测结论::不通过(依据) => panic!("aid 的{}探不过：{依据}", 能力.名称),
@@ -2664,12 +2683,15 @@ fn aim的能力探针探得着体检命令() {
 }
 
 /// `aid的运行信封交得出状态与产物`：aid 的 `run`（§2.12.7）——
-/// 编出内容单元时，结果里声明的产物目录**真实存在**；任务关联只回显；
-/// 请求坏了也交一份 `usage` 结果；`schedule`（副作用）不走信封。
+/// **平台自己造的那份请求**（`编译请求` / `信封参数`）从真引擎换回来
+/// 状态 ok 与**真实存在**的产物目录；请求坏了也交一份 `usage` 结果；
+/// `schedule`（副作用）不走信封。
 ///
 /// **跑的是真 aid 的统一入口**，不是替身：信封的四条规矩
 /// （坏请求交结果、产物先验存在、严进、副作用不走）断了一条，
-/// 平台的产物登记与步骤状态就建在沙子上。
+/// 平台的产物登记与步骤状态就建在沙子上。**请求与 argv 都走平台的
+/// 那两个形状函数**：平台把请求拼错了，这条照样绿的话，
+/// 它核的就不是平台要发出去的东西。
 #[test]
 fn aid的运行信封交得出状态与产物() {
     let Some(引擎) = 真引擎环境() else {
@@ -2680,24 +2702,11 @@ fn aid的运行信封交得出状态与产物() {
     造母稿树(&作品目录, &引擎.aid);
     let 母稿树 = 母稿树路径(&作品目录);
     let 单元目录 = 作品目录.join("units");
-    let 入口 = 引擎.aid.join(图文统一入口);
 
     let 跑信封 = |请求: &std::path::Path, 结果: &std::path::Path| {
-        跑python(
-            &引擎.python,
-            &引擎.aid,
-            &[
-                入口.to_string_lossy().as_ref(),
-                "run",
-                "--request",
-                请求.to_string_lossy().as_ref(),
-                "--result",
-                结果.to_string_lossy().as_ref(),
-            ],
-            &[],
-            时限,
-        )
-        .expect("跑 aid 的运行信封")
+        let 参数 = 信封参数(请求, 结果);
+        let 引用: Vec<&str> = 参数.iter().map(|项| 项.as_str()).collect();
+        跑python(&引擎.python, &引擎.aid, &引用, &[], 时限).expect("跑 aid 的运行信封")
     };
     let 读结果 = |结果: &std::path::Path| -> serde_json::Value {
         let 文本 = std::fs::read_to_string(结果)
@@ -2705,19 +2714,11 @@ fn aid的运行信封交得出状态与产物() {
         serde_json::from_str(&文本).expect("结果要是一份合法 JSON")
     };
 
-    // 一、编译：状态 ok、产物声明**真实存在**、任务关联原样回显。
+    // 一、编译：平台造的请求，换回状态 ok 与**真实存在**的产物目录。
     let 请求 = 目录.path().join("request.json");
     std::fs::write(
         &请求,
-        serde_json::to_string(&serde_json::json!({
-            "schema": "engine.run/1",
-            "engine": "aid",
-            "capability": "units build",
-            "inputs": [{"name": "母稿树", "path": 母稿树}],
-            "output_dir": 单元目录,
-            "task": {"id": "t-contract", "step": "compile"},
-        }))
-        .expect("请求序列化"),
+        serde_json::to_string(&编译请求(&母稿树, &单元目录)).expect("请求序列化"),
     )
     .expect("写请求");
     let 结果路径 = 目录.path().join("result.json");
@@ -2726,7 +2727,6 @@ fn aid的运行信封交得出状态与产物() {
     let 信封 = 读结果(&结果路径);
     assert_eq!(信封["status"], "ok", "信封状态：{信封}");
     assert_eq!(信封["exit_code"], 0);
-    assert_eq!(信封["task"]["id"], "t-contract", "任务关联只回显不解释");
     let 产物们 = 信封["artifacts"]
         .as_array()
         .expect("artifacts 要是数组");

@@ -5225,6 +5225,12 @@ def check_engine_contract(root: Path, files: dict[str, str], rep: Report) -> Non
         "副作用能力不走信封" in 正文 and "同步阻塞" in 正文,
         "规范: §2.12.7 写明副作用不走信封与不做 job 登记的边界",
     )
+    # **通道迁没迁是缝的现状**：图文编译那条已走信封（§2.12.7），
+    # 其余的还没迁——规范不说清，读的人不知道产物登记走的是哪条路。
+    rep.check(
+        "图文编译通道已走信封" in 正文 and "其余通道还没迁" in 正文,
+        "规范: §2.12.7 写明图文编译通道已迁到信封、其余还没迁",
+    )
     rep.check(
         "微信那条适配命令不进体检" in 正文,
         "规范: §2.12 写明了微信适配探针的边界（探了必红的是环境不是缝）",
@@ -9012,8 +9018,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     平台这边什么都不会红，等用户装完应用才发现那条流水线跑不通。
 
     盯五件事：
-    - **规范说了要核**：§2.12.6 写着那三十八条用例与「流水线里不许跳过」。
-    - **用例真的在**：测试文件在，三十八条用例在，跑的是真引擎的入口
+    - **规范说了要核**：§2.12.6 写着那三十九条用例与「流水线里不许跳过」。
+    - **用例真的在**：测试文件在，三十九条用例在，跑的是真引擎的入口
       （`validate-tree.py` / `build-content-units.py` / `doctor.py` / `pyv.cli`）。
     - **用例走的是平台自己那条路**：图文编译走 `图文编译通道`、
       身份体检走 `身份导出器`、aiv 那两步走 `aiv流水线` / `派生参数` /
@@ -9082,7 +9088,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "三十八条缝各有一条用例——少一条就有一条缝没人核",
+            "三十九条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -9149,7 +9155,11 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "按标识挑",
         "探通用能力",
         # **运行信封**：用例从统一入口进（§2.12.7），不走手搓的脚本路径。
+        # 请求与 argv 用平台的两个形状函数——手搓一份，
+        # 「平台真发出去的请求」就没人核了。
         "图文统一入口",
+        "信封参数",
+        "编译请求",
         # **aim 的那一份**：aiv 的 `体检参数` 是人格体检，
         # aim 的是 `doctor.py`——用例里用别名分清。
         "aim体检参数",
@@ -9296,14 +9306,17 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
             f"代码: {相对} 里真的有引擎的 {入口}",
             "参数函数在，但里面没有那个入口——拼出来的形状对不上真引擎",
         )
+    # **通道走运行信封（§2.12.7）**：请求与跑信封的参数都从唯一出处取——
+    # 通道里手搓请求 JSON 或自己拼 argv，用例核的是那些函数，核不到通道。
     for 函数, 样子 in (
-        ("校验参数", "校验参数(&self.引擎.aid"),
-        ("编译参数", "编译参数(&self.引擎.aid"),
+        ("校验请求", "校验请求(&母稿树)"),
+        ("编译请求", "编译请求(&母稿树, &单元目录)"),
+        ("跑信封", "跑信封(&self.引擎.解释器"),
     ):
         rep.check(
             样子 in aid内容,
             f"代码: 图文编译通道调的是 {函数}",
-            "通道里手搓了一份 argv——用例核的是那些函数，核不到通道",
+            "通道手搓了请求或 argv——用例核的是那些函数，核不到通道",
         )
 
     # —— aim 的 CLI 形状同样只有一处 ——
@@ -9638,8 +9651,11 @@ def check_exit_code_contract(root: Path, files: dict[str, str], rep: Report) -> 
     # **用错一份比不用更糟**：把「内容不合格」说成「命令写错了」。
     调用点 = {
         "crates/vp-application/src/services/channels/aid.rs": (
-            '失败说明(&校验, 契约层含义)',
-            '失败说明(&编译, 契约层含义)',
+            # **通道走信封之后**：失败的话从结果的 status 与 diagnostics
+            # 来（`信封没过的说法`），人话仍按契约层那份说；
+            # 结果没交出来时按进程的账说（`失败说明`）。
+            '失败说明(&跑, 契约层含义)',
+            '契约层含义(结果.退出码)',
         ),
         "crates/vp-application/src/services/channels/aiv.rs": (
             '查退出码(&派生, "派生口播稿", 契约层含义)',
