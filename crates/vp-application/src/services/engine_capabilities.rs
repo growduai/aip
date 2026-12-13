@@ -18,15 +18,13 @@
 //! 「能力声明是机器可检验的契约」）。
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
 use vp_executor_runtime::通道错误;
 
 use super::channels::跑python;
-use super::channels::aid::{编译器脚本, 闸门脚本};
-use super::creation::identity_export::体检脚本;
 use super::exit_code::契约层含义;
 
 /// 能力探测的时限。
@@ -426,91 +424,287 @@ fn 是解释器占位(文本: &str) -> bool {
     文本 == "python" || 文本 == "python3"
 }
 
-// ── 旧 CLI 的能力探针（aid 与 aim）─────────────────────────────────────
+// ── 统一入口的能力目录（aid 与 aim）─────────────────────────────────────
 
-/// 一条用旧 CLI 包装出来的引擎能力。
+/// aid 的统一入口（仓根的 `./aid`；门面自己定位仓根，cwd 给仓根就行）。
+pub const 图文统一入口: &str = "aid";
+/// aim 的统一入口（仓根的 `./aim`）。
+pub const 形象统一入口: &str = "aim";
+
+/// 平台真会调的 aid 能力（**引擎能力目录里的 id**）。
 ///
-/// **统一 CLI 形态是目标，不是现状**（`docs/kernel.md` §2.12.2）：
-/// 设计想让每个引擎给 `engine capabilities/doctor/run/cancel --format json`
-/// 这样一个统一入口，三个引擎都还没有。平台先按「能力名 → 旧 CLI 探针」
-/// 包装——引擎哪天给了统一入口，换掉的是这张表，不是体检的调用方。
+/// **目录列的是引擎的全表，平台挑自己用的探**：aid 还声明了内容契约闸门
+/// 与发布调度，平台今天不调它们（§2.12.2 里这条缝就是闸门与编译器）；
+/// aim 的表里生成类脚本 import 时就读模型，没指着模型连 `--help`
+/// 都答不了。拿全表立靶子，探针环境缺引擎的依赖就红一片——
+/// 红在环境不在缝上。要扩缝（比如接 `contract check`），改这张清单，
+/// 探针与契约用例跟着目录走。
+pub const 图文在用的能力: &[&str] = &["tree validate", "units build"];
+/// 平台真会调的 aim 能力（体检那条缝）。
+pub const 形象在用的能力: &[&str] = &["doctor"];
+
+/// 一条引擎统一入口声明的能力（aid/aim `capabilities --json` 的一条）。
 ///
-/// **命令的形状不在本模块拼**：从通道与导出器那几处取
-/// （`闸门脚本` / `编译器脚本` / `体检脚本`）——那是「CLI 形状只有一处」
-/// 的出处，两处各拼一遍，缝就断在两处之间。
+/// 只收**本仓真要用**的那些字段：id（按它挑平台在用的）、名称与说明
+/// （给人看的证据）、命令与运行目录（探针拼 argv 用）、声明位置
+/// （证据指回引擎的哪个文件）。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct 旧cli能力 {
-    /// 能力名（给人看）：「母稿树校验」。
-    pub 名字: String,
-    /// 探针跑的 argv（`--help` 由探针自己加；第一个元素是解释器占位）。
+pub struct 通用能力 {
+    /// 能力的 id（引擎 CLI 上的名字，如 `tree validate`）。
+    pub 标识: String,
+    /// 中文短名。
+    pub 名称: String,
+    /// 一句话说明。
+    pub 说明: String,
+    /// argv 模板（第一位是解释器占位，探针换成本机解析的那个）。
     pub 命令: Vec<String>,
-    /// 在哪个目录下跑（与通道真跑它时的 cwd 一致）。
-    pub 目录: PathBuf,
+    /// 相对**引擎仓根**的运行目录（`-m` 类能力靠它找得到包）。
+    pub 目录: String,
+    /// 证据：这条能力指回引擎的哪个文件（引擎报的绝对路径）。
+    pub 证据: String,
 }
 
-/// 一条脚本能力：`python3 <脚本>`，在仓根下跑——与通道跑它时同一个 cwd。
-fn 脚本能力(名字: &str, 脚本: &Path, 仓: &Path) -> 旧cli能力 {
-    旧cli能力 {
-        名字: 名字.to_string(),
-        命令: vec!["python3".to_string(), 脚本.to_string_lossy().into_owned()],
-        目录: 仓.to_path_buf(),
+/// 读引擎统一入口能力目录的结论。与 aiv 那套三档同义：
+/// 读到了（可能是空目录）/ 说成功但读不出来或入口不在（不通过）/
+/// 超时或被信号打断（未知——**未知不得当通过**）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum 通用目录结论 {
+    /// 读到了目录。
+    读到了(Vec<通用能力>),
+    /// 入口不在、退出码非零、输出不是合法 JSON、声明不合规。
+    /// **这些都不能当成「引擎没有能力」**——那是两件事。
+    不通过(String),
+    /// 超时或进程被信号打断：**说不准**。
+    未知(String),
+}
+
+/// 读一个引擎的统一入口能力目录（`<仓>/<入口> capabilities --json`）。
+///
+/// **cwd 给引擎仓根**：门面自己从入口文件的位置推仓根，跟调用方站在哪儿
+/// 无关；给仓根是与 aiv 的 `读能力目录` 同一个口径。
+pub fn 读引擎能力目录(
+    解释器: &str,
+    仓: &Path,
+    入口: &str,
+    时限: Duration,
+) -> 通用目录结论 {
+    let 入口路径 = 仓.join(入口);
+    if !入口路径.is_file() {
+        return 通用目录结论::不通过(format!(
+            "{} 不在——这个引擎还没有统一入口（版本不对）",
+            入口路径.display()
+        ));
+    }
+    let 入口文本 = 入口路径.to_string_lossy().into_owned();
+    let 参数 = [入口文本.as_str(), "capabilities", "--json"];
+    match 跑python(解释器, 仓, &参数, &[], 时限) {
+        Err(通道错误::Timeout { .. }) => 通用目录结论::未知(format!(
+            "{} 秒内没跑完，能力目录没查出来——不能当作它有",
+            时限.as_secs()
+        )),
+        Err(错) => 通用目录结论::不通过(format!("跑不了引擎的能力目录：{错}")),
+        Ok(结果) if 结果.退出码 != 0 => 通用目录结论::不通过(format!(
+            "引擎的能力目录退出码 {}（{}）：{}",
+            结果.退出码,
+            契约层含义(结果.退出码),
+            摘要(&结果.标准错误, 400)
+        )),
+        Ok(结果) => match 解析通用能力目录(&结果.标准输出) {
+            Ok(能力们) => 通用目录结论::读到了(能力们),
+            Err(错) => 通用目录结论::不通过(format!(
+                "引擎说成功，但能力目录读不出来：{错}"
+            )),
+        },
     }
 }
 
-/// aid 的能力表：平台**真会调**的那几条旧 CLI。
+/// 解析引擎 `capabilities --json` 的输出（aid 与 aim 同一种信封）。
 ///
-/// **微信适配探针不在这张表里**：它的 `--help` 要 `PIL`
-/// （engine 环境没装，探了必红——红在环境不在缝上）。
-/// 微信那条缝的可用性由发布时的真调用与 `capability.toml`
-/// 的限额读法兜着（`channels/wechat.rs`）。
-pub fn aid能力表(aid仓: &Path) -> Vec<旧cli能力> {
-    vec![
-        脚本能力("母稿树校验", &闸门脚本(aid仓), aid仓),
-        脚本能力("图文编译", &编译器脚本(aid仓), aid仓),
-    ]
+/// **引擎输出是不可信输入**：每个字段都验形状；`cwd` 要拼进探针的
+/// 运行目录，`..` 与绝对路径当场拒绝；id 重了，按 id 挑能力就会挑错行。
+pub fn 解析通用能力目录(文本: &str) -> Result<Vec<通用能力>, String> {
+    let 值: Value = serde_json::from_str(文本)
+        .map_err(|错| format!("引擎的能力目录不是合法 JSON：{错}"))?;
+    let 对象 = 值
+        .as_object()
+        .ok_or_else(|| "引擎的能力目录不是一个键值映射".to_string())?;
+    let Some(Value::Array(条目们)) = 对象.get("capabilities") else {
+        return Err("引擎的能力目录缺 capabilities（它得是一个数组）".to_string());
+    };
+    let mut 能力们: Vec<通用能力> = Vec::with_capacity(条目们.len());
+    for (序, 条目) in 条目们.iter().enumerate() {
+        let 哪里 = format!("能力目录第 {} 条", 序 + 1);
+        let 对象 = 条目
+            .as_object()
+            .ok_or_else(|| format!("{哪里}不是一个键值映射"))?;
+        let 标识 = 取字符串(对象, "id", &哪里)?;
+        let 名称 = 取字符串(对象, "name", &哪里)?;
+        let 说明 = 取字符串(对象, "summary", &哪里)?;
+        let 目录 = 取cwd(对象, &哪里)?;
+        let 命令 = {
+            let 命令 = 取字符串数组(对象, "command", &哪里)?;
+            if 命令.is_empty() {
+                return Err(format!("{哪里}的 command 是空的"));
+            }
+            命令
+        };
+        let 证据 = 取字符串(对象, "path", &哪里)?;
+        能力们.push(通用能力 {
+            标识,
+            名称,
+            说明,
+            命令,
+            目录,
+            证据,
+        });
+    }
+
+    // **id 不许重**：平台按 id 挑自己要用的能力，重了就挑错行。
+    let mut 见过: BTreeMap<&str, usize> = BTreeMap::new();
+    for (序, 能力) in 能力们.iter().enumerate() {
+        if let Some(先) = 见过.insert(能力.标识.as_str(), 序) {
+            return Err(format!(
+                "能力目录里 {} 出现了两次（第 {} 条与第 {} 条）",
+                能力.标识,
+                先 + 1,
+                序 + 1
+            ));
+        }
+    }
+    Ok(能力们)
 }
 
-/// aim 的能力表。
-pub fn aim能力表(aim仓: &Path) -> Vec<旧cli能力> {
-    vec![脚本能力("身份契约体检", &体检脚本(aim仓), aim仓)]
+/// 取并验「相对引擎仓根的运行目录」。
+///
+/// **这是要拼进路径的不可信输入**：绝对路径、`..`、空串都能把探针
+/// 指到引擎仓外面去，当场拒绝。
+fn 取cwd(对象: &Map<String, Value>, 哪里: &str) -> Result<String, String> {
+    let 目录 = 取字符串(对象, "cwd", 哪里)?;
+    let 路径 = Path::new(&目录);
+    if 路径.is_absolute() {
+        return Err(format!("{哪里}的 cwd 要是相对引擎仓根的：{目录:?}"));
+    }
+    if 路径.components().any(|段| 段.as_os_str() == "..") {
+        return Err(format!("{哪里}的 cwd 不许往上跳（..）：{目录:?}"));
+    }
+    Ok(目录)
 }
 
-/// 探一条旧 CLI 能力：它能不能被拉起来。
+/// 探一条目录里声明的能力：它能不能被拉起来。
 ///
 /// **探的是 `--help`**：只读、不连网、不改文件——与 aiv 适配探针
 /// 同一条路（`让命令能跑`）：超时是未知、退出码非零带引擎自己的话、
-/// 解释器占位换成解析出来的那一个。体检说通过、创作跑不起来的
-/// 那种分裂，不能再造一份。
-pub fn 探旧cli能力(解释器: &str, 能力: &旧cli能力, 时限: Duration) -> 探测结论 {
+/// 解释器占位换成解析出来的那一个、cwd 用引擎自己声明的那个。
+pub fn 探通用能力(
+    解释器: &str,
+    仓: &Path,
+    能力: &通用能力,
+    时限: Duration,
+) -> 探测结论 {
     let 命令 = 适配命令(&能力.命令, 解释器);
-    let 名字 = 能力.名字.clone();
-    让命令能跑(&命令, &能力.目录, 时限, move || {
+    let 运行目录 = 仓.join(&能力.目录);
+    if !运行目录.is_dir() {
+        return 探测结论::不通过(format!(
+            "{} 不在——引擎声明的运行目录（cwd）对不上它的仓",
+            运行目录.display()
+        ));
+    }
+    let 名字 = 能力.名称.clone();
+    让命令能跑(&命令, &运行目录, 时限, move || {
         format!("{名字} 的探针")
     })
 }
 
-/// 把一张能力表变成体检项：每条能力一行，四档结论。
-pub fn 引擎能力体检项(
+/// 从目录里按 id 挑一条能力。
+pub fn 按标识挑<'a>(
+    能力们: &'a [通用能力],
+    标识: &str,
+) -> Option<&'a 通用能力> {
+    能力们.iter().find(|能力| 能力.标识 == 标识)
+}
+
+/// 把一个引擎的统一入口目录变成体检项：目录一行，平台在用的能力各一行。
+///
+/// **平台要用的 id 不在目录里，是**不通过**不是「跳过」**：缝的形状
+/// 对不上，体检说绿灯就是在拿没依据的话放行（§9.1）。
+pub fn 引擎目录体检项(
     解释器: &str,
     引擎名: &str,
-    能力们: &[旧cli能力],
+    仓: &Path,
+    入口: &str,
+    在用的: &[&str],
     时限: Duration,
 ) -> Vec<crate::services::engine::体检项> {
-    能力们
-        .iter()
-        .map(|能力| {
-            let (结论, 依据) = match 探旧cli能力(解释器, 能力, 时限) {
-                探测结论::通过(依据) => (通过, 依据),
-                探测结论::不通过(依据) => (不通过, 依据),
-                探测结论::未知(依据) => (未知, 依据),
-            };
-            crate::services::engine::体检项 {
-                项: format!("{引擎名} 能力 · {}", 能力.名字),
-                结论: 结论.to_string(),
+    let mut 项: Vec<crate::services::engine::体检项> = Vec::new();
+    let 目录结论 = 读引擎能力目录(解释器, 仓, 入口, 时限);
+    let 能力们 = match 目录结论 {
+        通用目录结论::读到了(能力们) => {
+            项.push(crate::services::engine::体检项 {
+                项: format!("{引擎名} 能力目录"),
+                结论: 通过.to_string(),
+                详情: format!(
+                    "{} 声明了 {} 条能力（{}）",
+                    引擎名,
+                    能力们.len(),
+                    能力们
+                        .iter()
+                        .map(|能力| 能力.标识.as_str())
+                        .collect::<Vec<_>>()
+                        .join("、")
+                ),
+            });
+            能力们
+        }
+        通用目录结论::不通过(依据) => {
+            项.push(crate::services::engine::体检项 {
+                项: format!("{引擎名} 能力目录"),
+                结论: 不通过.to_string(),
                 详情: 依据,
-            }
-        })
-        .collect()
+            });
+            return 项;
+        }
+        通用目录结论::未知(依据) => {
+            项.push(crate::services::engine::体检项 {
+                项: format!("{引擎名} 能力目录"),
+                结论: 未知.to_string(),
+                详情: 依据,
+            });
+            return 项;
+        }
+    };
+
+    for 标识 in 在用的 {
+        let Some(能力) = 按标识挑(&能力们, 标识) else {
+            项.push(crate::services::engine::体检项 {
+                项: format!("{引擎名} 能力 · {标识}"),
+                结论: 不通过.to_string(),
+                详情: format!(
+                    "平台要用的能力 {标识:?} 不在引擎的能力目录里——\
+                     这一版引擎与平台的缝对不上"
+                ),
+            });
+            continue;
+        };
+        // **把声明一起报出来**：探针只说「能起来」，说明与运行目录
+        // 也是这条缝的形状（§2.12.2「体检要报出实际用的是哪一档」的同一口径）。
+        let 声明 = format!(
+            "{}；cwd={}；声明在 {}",
+            能力.说明,
+            能力.目录,
+            摘要(&能力.证据, 200)
+        );
+        let (结论, 依据) = match 探通用能力(解释器, 仓, 能力, 时限) {
+            探测结论::通过(依据) => (通过, 依据),
+            探测结论::不通过(依据) => (不通过, 依据),
+            探测结论::未知(依据) => (未知, 依据),
+        };
+        项.push(crate::services::engine::体检项 {
+            项: format!("{引擎名} 能力 · {}", 能力.名称),
+            结论: 结论.to_string(),
+            详情: format!("{依据}；{声明}"),
+        });
+    }
+    项
 }
 
 // ── 解析小件 ───────────────────────────────────────────────────────────
@@ -618,6 +812,7 @@ fn 摘要(文本: &str, 上限: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::channels::aid::{编译器脚本, 闸门脚本};
 
     /// 一份照 aiv 真输出抄的目录（三平台、一条坏不了）。
     ///
@@ -697,48 +892,122 @@ mod tests {
         assert!(错.contains("出现了两次"), "{错}");
     }
 
-    #[test]
-    fn 能力表从形状函数取命令不自己拼() {
-        // **CLI 形状只有一处**：能力表里的命令与通道真跑的那条
-        // 同源（`闸门脚本`/`编译器脚本`/`体检脚本`）——表里自己再拼一遍，
-        // 引擎挪了入口，体检与创作就各说各话。
-        let 仓 = Path::new("/某/aid");
-        let 表 = aid能力表(仓);
-        assert_eq!(表.len(), 2);
-        assert_eq!(表[0].名字, "母稿树校验");
-        assert_eq!(
-            表[0].命令[1],
-            闸门脚本(仓).to_string_lossy().into_owned(),
-            "闸门那条与通道同源"
-        );
-        assert_eq!(
-            表[1].命令[1],
-            编译器脚本(仓).to_string_lossy().into_owned(),
-            "编译那条与通道同源"
-        );
-        assert_eq!(表[0].目录, PathBuf::from("/某/aid"), "与通道同一个 cwd：仓根");
+    /// 一份照 aid 真输出抄的目录（两条 CLI 能力 + 一条 `-m` 能力）。
+    ///
+    /// **照抄而不是随手编**：字段名都是 aid 门面 `aidkit/cli.py`
+    /// `_capabilities()` 的真实形状——编一份「差不多」的，
+    /// 解析器对了、真输出对不上也不知道。
+    const 样例通用目录: &str = r#"{
+      "capabilities": [
+        {
+          "id": "tree validate",
+          "name": "母稿树闸门",
+          "summary": "校验母稿树的层级结构与文档格式",
+          "command": ["python3", "tools/validate-tree.py"],
+          "cwd": ".",
+          "path": "/某/aid/tools/validate-tree.py"
+        },
+        {
+          "id": "units build",
+          "name": "图文编译",
+          "summary": "把母稿树编译成内容单元",
+          "command": ["python3", "tools/build-content-units.py"],
+          "cwd": ".",
+          "path": "/某/aid/tools/build-content-units.py"
+        },
+        {
+          "id": "schedule",
+          "name": "发布调度",
+          "summary": "调度层的命令行",
+          "command": ["python3", "-m", "publishkit.cli"],
+          "cwd": "publish",
+          "path": "/某/aid/publish/publishkit"
+        }
+      ]
+    }"#;
 
-        let aim仓 = Path::new("/某/aim");
-        let 表 = aim能力表(aim仓);
-        assert_eq!(表.len(), 1);
-        assert_eq!(表[0].名字, "身份契约体检");
-        assert_eq!(
-            表[0].命令[1],
-            体检脚本(aim仓).to_string_lossy().into_owned(),
-            "体检那条与导出器同源"
-        );
+    #[test]
+    fn 解析出通用能力的关键字段() {
+        let 能力们 = 解析通用能力目录(样例通用目录).expect("样例目录要能读");
+        assert_eq!(能力们.len(), 3);
+        let 闸门 = &能力们[0];
+        assert_eq!(闸门.标识, "tree validate");
+        assert_eq!(闸门.名称, "母稿树闸门");
+        assert_eq!(闸门.命令, vec!["python3", "tools/validate-tree.py"]);
+        assert_eq!(闸门.目录, ".");
+        assert_eq!(闸门.证据, "/某/aid/tools/validate-tree.py");
+        // `-m` 类能力：cwd 是它自己的包目录，探针照它切运行目录。
+        let 调度 = &能力们[2];
+        assert_eq!(调度.目录, "publish");
+        assert_eq!(调度.命令, vec!["python3", "-m", "publishkit.cli"]);
     }
 
     #[test]
-    fn 微信适配不在能力表里() {
-        // **探了必红的是环境不是缝**：wechat.cli 的 `--help` 要 PIL，
-        // engine 环境没装——这条缝的可用性由发布时的真调用兜着
-        // （`channels/wechat.rs`），体检不替它立一个假靶子。
-        let 表 = aid能力表(Path::new("/某/aid"));
-        assert!(
-            !表.iter().any(|能力| 能力.名字.contains("微信")),
-            "微信适配不该进能力表：{:?}",
-            表.iter().map(|能力| &能力.名字).collect::<Vec<_>>()
+    fn 通用目录缺capabilities就报错() {
+        let 错 = 解析通用能力目录(r#"{"tools": []}"#).expect_err("缺字段要报错");
+        assert!(错.contains("capabilities"), "{错}");
+        let 错 = 解析通用能力目录("不是 JSON").expect_err("坏 JSON 要报错");
+        assert!(错.contains("不是合法 JSON"), "{错}");
+    }
+
+    #[test]
+    fn 通用目录缺任一契约字段就报错() {
+        // 平台按这些字段拼探针：缺一个，能力就从目录里"消失"了。
+        for 缺 in ["id", "name", "summary", "command", "cwd", "path"] {
+            let 目录 = 样例通用目录.replace(&format!("\"{缺}\":"), "\"没了\":");
+            let 错 = 解析通用能力目录(&目录)
+                .expect_err(&format!("缺 {缺} 要报错"));
+            assert!(错.contains(缺), "报错要点名缺的字段（{缺}）：{错}");
+        }
+    }
+
+    #[test]
+    fn 通用目录的cwd不能把探针指到仓外() {
+        // **这是不可信输入进了路径拼接**：绝对路径与 `..` 都能指出去。
+        for 坏cwd in ["/etc", "../外面", "a/../../外面"] {
+            let 目录 = 样例通用目录.replace("\"cwd\": \".\"", &format!("\"cwd\": \"{坏cwd}\""));
+            let 错 = 解析通用能力目录(&目录)
+                .expect_err(&format!("cwd {坏cwd:?} 不该收"));
+            assert!(错.contains("cwd"), "{错}");
+        }
+    }
+
+    #[test]
+    fn 重复的能力标识要报错() {
+        let 目录 = 样例通用目录.replace("\"units build\"", "\"tree validate\"");
+        let 错 = 解析通用能力目录(&目录).expect_err("重名要报错");
+        assert!(错.contains("出现了两次"), "{错}");
+    }
+
+    #[test]
+    fn 平台在用的清单里没有引擎环境撑不起的靶子() {
+        // **探了必红的是环境不是缝**：aid 的发布调度与内容契约闸门
+        // 平台今天不调，aim 的生成类脚本没指着模型连 --help 都答不了——
+        // 拿全表立靶子，探针环境缺引擎的依赖就红一片。
+        // 要扩缝，改清单并对着真引擎核，不许顺手把全表塞进来。
+        assert_eq!(图文在用的能力, &["tree validate", "units build"]);
+        assert_eq!(形象在用的能力, &["doctor"]);
+    }
+
+    #[test]
+    fn 平台在用的id在真形状函数指的同一批实现上() {
+        // **缝的形状只有一处**：目录里的证据路径（引擎自己声明的）
+        // 必须落在平台形状函数算出的同一条上——引擎挪了实现位置，
+        // 目录跟着变，探针跟着目录走；通道那边的形状函数变了没同步，
+        // 这条当场红。（用假的仓根构造形状函数的输出，只核对「同源」逻辑。）
+        let 能力们 = 解析通用能力目录(样例通用目录).expect("样例目录要能读");
+        let 仓 = Path::new("/某/aid");
+        let 闸门 = 按标识挑(&能力们, "tree validate").expect("样例里有闸门");
+        assert_eq!(
+            Path::new(&闸门.证据),
+            闸门脚本(仓),
+            "目录里的闸门证据要落在通道那条脚本上"
+        );
+        let 编译 = 按标识挑(&能力们, "units build").expect("样例里有编译");
+        assert_eq!(
+            Path::new(&编译.证据),
+            编译器脚本(仓),
+            "目录里的编译证据要落在通道那条脚本上"
         );
     }
 
@@ -972,17 +1241,20 @@ mod tests {
         }
 
         #[test]
-        fn 旧cli能力探针跑通了就通过() {
+        fn 探通用能力跑通了就通过() {
             let 仓 = tempfile::tempdir().expect("临时目录");
             let 解释器 = 假解释器(仓.path(), "exit 0");
-            let 能力 = 旧cli能力 {
-                名字: "母稿树校验".into(),
-                命令: vec!["python3".into(), "/某/脚本.py".into()],
-                目录: 仓.path().to_path_buf(),
+            let 能力 = 通用能力 {
+                标识: "tree validate".into(),
+                名称: "母稿树闸门".into(),
+                说明: "校验母稿树".into(),
+                命令: vec!["python3".into(), "tools/闸门.py".into()],
+                目录: ".".into(),
+                证据: "/某/aid/tools/闸门.py".into(),
             };
-            match 探旧cli能力(解释器.to_str().unwrap(), &能力, Duration::from_secs(5)) {
+            match 探通用能力(解释器.to_str().unwrap(), 仓.path(), &能力, Duration::from_secs(5)) {
                 探测结论::通过(依据) => {
-                    assert!(依据.contains("母稿树校验"), "{依据}");
+                    assert!(依据.contains("母稿树闸门"), "{依据}");
                     assert!(依据.contains("--help 退出码 0"), "{依据}");
                 }
                 别的 => panic!("探针跑通了该通过，实际是 {别的:?}"),
@@ -990,27 +1262,139 @@ mod tests {
         }
 
         #[test]
-        fn 引擎能力体检项每条能力一行带引擎名() {
+        fn 探通用能力按声明的cwd切运行目录() {
+            // `-m` 类能力的实现住在子目录里：探针要按引擎声明的 cwd 跑，
+            // 在仓根跑 `-m publishkit.cli` 只会 ModuleNotFoundError。
+            // 假解释器查的是**相对 cwd** 的一个标记文件——cwd 没切过来就找不到。
+            let 仓 = tempfile::tempdir().expect("临时目录");
+            std::fs::create_dir_all(仓.path().join("publish")).expect("建 publish");
+            std::fs::write(仓.path().join("publish").join("包在"), "").expect("写标记");
+            let 解释器 = 假解释器(
+                仓.path(),
+                "test -f 包在 && exit 0 || { echo 'cwd 不对' >&2; exit 1; }",
+            );
+            let 能力 = 通用能力 {
+                标识: "schedule".into(),
+                名称: "发布调度".into(),
+                说明: "调度层的命令行".into(),
+                命令: vec!["python3".into(), "-m".into(), "publishkit.cli".into()],
+                目录: "publish".into(),
+                证据: "/某/aid/publish/publishkit".into(),
+            };
+            match 探通用能力(解释器.to_str().unwrap(), 仓.path(), &能力, Duration::from_secs(5)) {
+                探测结论::通过(_) => {}
+                别的 => panic!("cwd 对了该通过，实际是 {别的:?}"),
+            }
+        }
+
+        #[test]
+        fn 运行目录不在就不通过() {
+            // 引擎声明的 cwd 与它的仓对不上：这一版引擎坏了，不是探针环境坏了。
             let 仓 = tempfile::tempdir().expect("临时目录");
             let 解释器 = 假解释器(仓.path(), "exit 0");
-            let 能力们 = vec![
-                旧cli能力 {
-                    名字: "母稿树校验".into(),
-                    命令: vec!["python3".into(), "/某/a.py".into()],
-                    目录: 仓.path().to_path_buf(),
-                },
-                旧cli能力 {
-                    名字: "图文编译".into(),
-                    命令: vec!["python3".into(), "/某/b.py".into()],
-                    目录: 仓.path().to_path_buf(),
-                },
-            ];
-            let 项 =
-                引擎能力体检项(解释器.to_str().unwrap(), "aid", &能力们, Duration::from_secs(5));
-            assert_eq!(项.len(), 2, "每条能力一行：{项:?}");
-            assert_eq!(项[0].项, "aid 能力 · 母稿树校验");
+            let 能力 = 通用能力 {
+                标识: "schedule".into(),
+                名称: "发布调度".into(),
+                说明: "调度层的命令行".into(),
+                命令: vec!["python3".into(), "-m".into(), "publishkit.cli".into()],
+                目录: "publish".into(),
+                证据: "/某/aid/publish/publishkit".into(),
+            };
+            match 探通用能力(解释器.to_str().unwrap(), 仓.path(), &能力, Duration::from_secs(5)) {
+                探测结论::不通过(依据) => {
+                    assert!(依据.contains("运行目录"), "{依据}");
+                }
+                别的 => panic!("运行目录不在不该是 {别的:?}"),
+            }
+        }
+
+        /// 造一个假引擎仓：统一入口文件在、假解释器答目录与探针。
+        fn 假引擎仓(json: &str) -> (tempfile::TempDir, String) {
+            let 仓 = tempfile::tempdir().expect("临时目录");
+            std::fs::write(仓.path().join("aid"), "# 假入口\n").expect("写入口");
+            // 目录请求给 JSON，能力探针（--help）成功退出——两种请求一个脚本分不开，
+            // 靠参数里的 capabilities --json 区分。
+            let 解释器 = 假解释器(
+                仓.path(),
+                &format!(
+                    "case \"$*\" in *capabilities*--json*) printf '%s' '{}' ;; *) exit 0 ;; esac",
+                    json.replace('\n', " ")
+                ),
+            );
+            (仓, 解释器.to_str().unwrap().to_string())
+        }
+
+        #[test]
+        fn 引擎目录体检项目录一行在用的各一行() {
+            let (仓, 解释器) = 假引擎仓(样例通用目录);
+            let 项 = 引擎目录体检项(
+                &解释器,
+                "aid",
+                仓.path(),
+                "aid",
+                图文在用的能力,
+                Duration::from_secs(5),
+            );
+            assert_eq!(项.len(), 3, "目录一行 + 两条在用的能力：{项:?}");
+            assert_eq!(项[0].项, "aid 能力目录");
             assert_eq!(项[0].结论, "通过");
-            assert_eq!(项[1].项, "aid 能力 · 图文编译");
+            assert!(项[0].详情.contains("3 条能力"), "{}", 项[0].详情);
+            assert!(项[0].详情.contains("tree validate"), "{}", 项[0].详情);
+            assert_eq!(项[1].项, "aid 能力 · 母稿树闸门");
+            assert_eq!(项[1].结论, "通过");
+            // 能力那一项把声明一起报出来（说明、cwd、证据位置）。
+            assert!(项[1].详情.contains("cwd=."), "{}", 项[1].详情);
+            assert_eq!(项[2].项, "aid 能力 · 图文编译");
+        }
+
+        #[test]
+        fn 平台要用的id不在目录里就是不通过() {
+            // **缝对不上不是「跳过」**：体检说绿灯就是在拿没依据的话放行。
+            let (仓, 解释器) = 假引擎仓(样例通用目录);
+            let 项 = 引擎目录体检项(
+                &解释器,
+                "aid",
+                仓.path(),
+                "aid",
+                &["tree validate", "没有这能力"],
+                Duration::from_secs(5),
+            );
+            assert_eq!(项.len(), 3, "{项:?}");
+            assert_eq!(项[2].项, "aid 能力 · 没有这能力");
+            assert_eq!(项[2].结论, "不通过");
+            assert!(项[2].详情.contains("不在引擎的能力目录里"), "{}", 项[2].详情);
+        }
+
+        #[test]
+        fn 目录读不出来就只有一行不通过() {
+            let (仓, 解释器) = 假引擎仓("不是 JSON");
+            let 项 = 引擎目录体检项(
+                &解释器,
+                "aid",
+                仓.path(),
+                "aid",
+                图文在用的能力,
+                Duration::from_secs(5),
+            );
+            assert_eq!(项.len(), 1, "目录坏了就没有「逐条能力」可报：{项:?}");
+            assert_eq!(项[0].结论, "不通过");
+            assert!(项[0].详情.contains("读不出来"), "{}", 项[0].详情);
+        }
+
+        #[test]
+        fn 入口不在的引擎目录体检项只有一行不通过() {
+            let 仓 = tempfile::tempdir().expect("临时目录");
+            let 项 = 引擎目录体检项(
+                "python3",
+                "aid",
+                仓.path(),
+                "aid",
+                图文在用的能力,
+                Duration::from_secs(5),
+            );
+            assert_eq!(项.len(), 1, "{项:?}");
+            assert_eq!(项[0].结论, "不通过");
+            assert!(项[0].详情.contains("统一入口"), "{}", 项[0].详情);
         }
 
         #[test]

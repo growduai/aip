@@ -1783,8 +1783,8 @@ class 跨仓契约(守卫夹具):
         "crates/vp-application/src/services/channels/aid.rs",
         "crates/vp-application/src/services/channels/aiv.rs",
         "crates/vp-application/src/services/creation/identity_export.rs",
-        # **aid 与 aim 的能力表**：体检探的是平台真会调的那条 CLI——
-        # 表里的命令得从通道与导出器那几处算出来。
+        # **aid 与 aim 的能力目录**：体检读引擎自己声明的目录、
+        # 按 id 挑平台在用的——命令从引擎的目录取，不自己拼。
         "crates/vp-application/src/services/engine_capabilities.rs",
     )
 
@@ -1844,45 +1844,48 @@ class 跨仓契约(守卫夹具):
 
     def test_能力探针的用例不走平台函数会红(self) -> None:
         # **手搓 argv 看不住缝**：平台把命令拼错了，用例照样绿。
+        # 用例按 id 从引擎目录里挑能力（`按标识挑`），不走它就不看住「同源」。
         self.造仓库()
         self.改(
             "crates/vp-application/tests/engine_contract.rs",
-            "aid能力表",
-            "aid能力_占位",
+            "按标识挑",
+            "按标识_占位",
         )
         报告, 输出 = self.跑这一组()
         self.assertTrue(
-            any("用例走的是平台自己的 aid能力表" in f for f in 报告.failures),
+            any("用例走的是平台自己的 按标识挑" in f for f in 报告.failures),
             f"用例不走平台函数要红：{报告.failures}",
         )
 
-    def test_能力表挪出形状函数会红(self) -> None:
-        # **CLI 形状只有一处**：探针函数改名了，判据得红。
+    def test_能力目录的函数挪没了会红(self) -> None:
+        # **CLI 形状只有一处**：目录读取的函数改名了，判据得红。
         self.造仓库()
         self.改(
             "crates/vp-application/src/services/engine_capabilities.rs",
-            "pub fn 探旧cli能力",
-            "pub fn 试旧cli能力",
+            "pub fn 读引擎能力目录",
+            "pub fn 试读引擎能力目录",
         )
         报告, 输出 = self.跑这一组()
         self.assertTrue(
-            any("里定义了 pub fn 探旧cli能力" in f for f in 报告.failures),
+            any("里定义了 pub fn 读引擎能力目录" in f for f in 报告.failures),
             f"形状函数没了要红：{报告.failures}",
         )
 
-    def test_能力表里自己写死入口会红(self) -> None:
-        # **这是这条判据守的缺陷本身**：有人图省事把脚本路径写死在表里，
-        # 引擎挪了入口，体检说「能力在」，创作流还是起不来。
+    def test_源码里自己写死引擎入口会红(self) -> None:
+        # **这是这条判据守的缺陷本身**：有人图省事把引擎脚本的路径
+        # 写死在平台源码里——引擎挪了实现位置，体检说「能力在」，
+        # 创作流还是起不来。（源码=`#[cfg(test)]` 之前那截；
+        # 测试样例照引擎的真输出抄，引用引擎声明的路径是证据，不算写死。）
         self.造仓库()
         self.改(
             "crates/vp-application/src/services/engine_capabilities.rs",
-            '脚本能力("母稿树校验", &闸门脚本(aid仓), aid仓),',
-            '脚本能力("母稿树校验", &Path::new("/x/tools/validate-tree.py"), aid仓),',
+            'pub const 形象统一入口: &str = "aim";',
+            'pub const 形象统一入口: &str = "aim"; // scripts/doctor.py',
         )
         报告, 输出 = self.跑这一组()
         self.assertTrue(
-            any("里没有再写 validate-tree.py" in f for f in 报告.failures),
-            f"表里写死入口要红：{报告.failures}",
+            any("源码里没有再写 doctor.py" in f for f in 报告.failures),
+            f"源码里写死引擎入口要红：{报告.failures}",
         )
 
     def test_规范里没写不许跳过会红(self) -> None:

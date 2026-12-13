@@ -62,17 +62,17 @@ pub const 核对过的仓: &[(&str, &str, &str)] = &[
     (
         "aim",
         "https://github.com/growduai/aim.git",
-        "47e9a62d1f07fe5c679409b376c19138c3e4fa10",
+        "cebdec1ce9896171a42f788ae70eafbe5e6fa71a",
     ),
     (
         "aid",
         "https://github.com/growduai/aid.git",
-        "5944a10089ad7b1b42b905f9fb35d34d8c097bf7",
+        "5339b6d89acb6a3bdea9f0f74d4355c897bd6cc8",
     ),
     (
         "aiv",
         "https://github.com/growduai/aiv.git",
-        "71e6a7433229b1690ef52421973358dfdbdfcd52",
+        "e2f27f5b77bd4c8a47e6f301af4704afde431076",
     ),
 ];
 
@@ -444,20 +444,23 @@ impl<'a> 引擎服务<'a> {
                 }
             }
 
-            // **aid 与 aim 也从「仓在不在」升到「能力可用不可用」**：
-            // 探的是平台真会调的那几条旧 CLI（§2.12.2 的能力探针）。
+            // **aid 与 aim 走统一入口的能力目录**（§2.12.2）：
+            // 跑 `<仓>/aid capabilities --json`（aim 同理）读引擎自己声明的目录，
+            // 平台只探自己真会调的那几条——命令与运行目录都从目录取，
+            // 平台不再自己维护一张「能力名 → 旧 CLI」的表。
             let aid路径 = 状态.aid.生效.clone();
             if aid路径.trim().is_empty() {
                 项.push(体检项::提醒(
-                    "aid 能力探针",
-                    "aid 仓没配路径，能力探针没跑",
+                    "aid 能力目录",
+                    "aid 仓没配路径，能力目录没读",
                 ));
             } else {
-                let 能力们 = super::engine_capabilities::aid能力表(&PathBuf::from(&aid路径));
-                for 这一项 in super::engine_capabilities::引擎能力体检项(
+                for 这一项 in super::engine_capabilities::引擎目录体检项(
                     &解释器,
                     "aid",
-                    &能力们,
+                    &PathBuf::from(&aid路径),
+                    super::engine_capabilities::图文统一入口,
+                    super::engine_capabilities::图文在用的能力,
                     super::engine_capabilities::探测时限,
                 ) {
                     项.push(这一项);
@@ -466,15 +469,16 @@ impl<'a> 引擎服务<'a> {
             let aim路径 = 状态.aim.生效.clone();
             if aim路径.trim().is_empty() {
                 项.push(体检项::提醒(
-                    "aim 能力探针",
-                    "aim 仓没配路径，能力探针没跑",
+                    "aim 能力目录",
+                    "aim 仓没配路径，能力目录没读",
                 ));
             } else {
-                let 能力们 = super::engine_capabilities::aim能力表(&PathBuf::from(&aim路径));
-                for 这一项 in super::engine_capabilities::引擎能力体检项(
+                for 这一项 in super::engine_capabilities::引擎目录体检项(
                     &解释器,
                     "aim",
-                    &能力们,
+                    &PathBuf::from(&aim路径),
+                    super::engine_capabilities::形象统一入口,
+                    super::engine_capabilities::形象在用的能力,
                     super::engine_capabilities::探测时限,
                 ) {
                     项.push(这一项);

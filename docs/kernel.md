@@ -1522,8 +1522,8 @@ SQLite 和本地文件系统是两个不同的持久化资源。
 | 三个仓 | 目录在不在 + 关键入口文件在不在（**入口路径从平台自己那几处取**，§2.12.6） | 「…/pyv/cli.py 不在（不是那个仓，或版本不对）」 |
 | aiv 能力目录 | 跑 `aiv top capabilities --json`（**接缝是 CLI，不解析它的 TOML**） | 「aiv 的能力目录退出码 N（…）：…」 |
 | aiv 适配 | 逐平台在该仓的 `platform/` 下跑声明的适配命令的 `--help`（**只读探针**） | 「… 起不来：退出码 N；…」 |
-| aid 能力探针 | 逐条跑 aid 的闸门与编译器脚本的 `--help`（**只读探针**；命令从平台的 `闸门脚本`/`编译器脚本` 取） | 「… 起不来：退出码 N；…」 |
-| aim 能力探针 | 跑 aim 的体检脚本 `doctor.py` 的 `--help`（**只读探针**；命令从平台的 `体检脚本` 取） | 「… 起不来：退出码 N；…」 |
+| aid 能力目录 | 跑 `aid capabilities --json` 读引擎自己声明的目录，再挑平台在用的那几条（`图文在用的能力`）逐条探 `--help`（**只读探针**；命令与 cwd 从目录取） | 「… 不在引擎的能力目录里——这一版引擎与平台的缝对不上」「… 起不来：退出码 N；…」 |
+| aim 能力目录 | 跑 `aim capabilities --json` 读引擎自己声明的目录，再挑平台在用的（`形象在用的能力`）探 `--help`（**只读探针**；命令与 cwd 从目录取） | 同上 |
 | 版本 | 读各仓的提交号，与产品钉住的值比 | 「你手上是 X，产品核对过的是 Y」 |
 
 - 体检**只读**：不装东西、不改仓库、不写用户的引擎目录。
@@ -1534,12 +1534,19 @@ SQLite 和本地文件系统是两个不同的持久化资源。
 - **微信那条适配命令不进体检**：它的 `--help` 要 `PIL`，探针环境没装就必红
   ——红在环境不在缝上。微信那条缝的可用性由发布时的真调用与
   `capability.toml` 的限额读法兜着。
-- **统一 CLI 形态是目标，不是现状**：设计想让每个引擎给
-  `engine capabilities/doctor/run/cancel --format json` 这样一个统一入口
-  （上位设计 §6.2），三个引擎都还没有。平台先按「能力名 → 旧 CLI 探针」
-  包装——表在 `engine_capabilities.rs`，命令从通道与导出器那几处取
-  （`闸门脚本` / `编译器脚本` / `体检脚本`，**不在表里另拼一份**）；
-  引擎哪天给了统一入口，换掉的是那张表，不是体检的调用方。
+- **统一 CLI 形态：capabilities 已经是现状，run/cancel 还是目标**：
+  三个引擎都有统一入口与机器可读的能力目录了（aiv `bin/aiv top capabilities
+  --json`、aid `./aid capabilities --json`、aim `./aim capabilities --json`）。
+  机器读的体检 aiv 与 aim 有（`top doctor` / `doctor.py --format json`），
+  aid 还没有体检命令——它的「可用不可用」就是目录加探针。
+  aid 与 aim 的体检探针走的就是目录：读引擎自己声明的清单，按
+  「平台在用的 id」（`图文在用的能力` / `形象在用的能力`，在
+  `engine_capabilities.rs`）挑出来探——平台不再自己维护
+  「能力名 → 旧命令」的表；目录里声明的证据路径要落在通道形状函数
+  （`闸门脚本` / `编译器脚本` / `体检脚本`）指的同一条实现上，
+  由跨仓契约用例盯着（§2.12.6）。
+  `engine run/cancel --request/--job`（上位设计 §6.2）还没有引擎实现，
+  引擎给了入口平台再接。
 - 结论分四档：**通过 / 不通过 / 提醒 / 未知**。版本对不上是**提醒**不是「不通过」——
   把它算成「不通过」会让人以为流水线跑不了；探针超时是**未知**不是「通过」——
   拿说不准的结果去点发布，第一步就卡住。
@@ -1555,9 +1562,9 @@ SQLite 和本地文件系统是两个不同的持久化资源。
 
 | 仓 | 仓库 | 提交号 |
 |---|---|---|
-| aim | `https://github.com/growduai/aim.git` | `47e9a62d1f07fe5c679409b376c19138c3e4fa10` |
-| aid | `https://github.com/growduai/aid.git` | `5944a10089ad7b1b42b905f9fb35d34d8c097bf7` |
-| aiv | `https://github.com/growduai/aiv.git` | `71e6a7433229b1690ef52421973358dfdbdfcd52` |
+| aim | `https://github.com/growduai/aim.git` | `cebdec1ce9896171a42f788ae70eafbe5e6fa71a` |
+| aid | `https://github.com/growduai/aid.git` | `5339b6d89acb6a3bdea9f0f74d4355c897bd6cc8` |
+| aiv | `https://github.com/growduai/aiv.git` | `e2f27f5b77bd4c8a47e6f301af4704afde431076` |
 
 这三个号有两个用处：体检拿它当标准（§2.12.2），流水线拿它拉引擎（§2.12.6）。
 **改了任何一个，体检与流水线的口径要一起改**——两边说的不是同一个号，
