@@ -5206,6 +5206,13 @@ def check_engine_contract(root: Path, files: dict[str, str], rep: Report) -> Non
         "| aid 运行信封 |" in 正文 and "声明了不接受信封或没声明" in 正文,
         "规范: §2.12.2 写明体检核信封的声明与应答",
     )
+    # **三条缝的探针都要在表里**：aim 的行核声明，aiv 的行说清
+    # 「发布平台目录没有 run 字段可核，应答由探针保」。
+    rep.check(
+        "| aim 运行信封 |" in 正文 and "| aiv 运行信封 |" in 正文,
+        "规范: §2.12.2 的表有 aim 与 aiv 的运行信封行",
+        "少一条缝的探针行，那条缝断在信封上体检就看不见",
+    )
     # **统一 CLI 形态：capabilities 已是现状，run/cancel 还是目标**——
     # 规范得把这个现状说清：不许让读的人以为 run/cancel 已经有了，
     # 也不许让读的人以为平台还在自己维护「能力名 → 旧命令」的表。
@@ -9030,8 +9037,9 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     - **用例真的在**：测试文件在，四十一条用例在，跑的是真引擎的入口
       （`validate-tree.py` / `build-content-units.py` / `doctor.py` / `pyv.cli`）。
     - **用例走的是平台自己那条路**：图文编译走 `图文编译通道`、
-      身份体检走 `身份导出器`、aiv 那两步走 `aiv流水线` / `派生参数` /
-      `体检参数` / `aiv环境`——手搓一遍 argv 的话，
+      身份体检走 `身份导出器`、aiv 那两步走信封的请求与参数
+      （`派生请求` / `人格体检请求` / `出片信封参数` / `aiv环境`）——
+      手搓一遍 argv 的话，
       通道把参数拼错了用例照样绿。
     - **CLI 形状只有一处**：`aid.rs` 与 `aiv.rs` 里那些参数函数
       是各自唯一的出处，通道与契约用例都从这里取。
@@ -9148,8 +9156,9 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "闸门脚本",
         "校验参数",
         "aiv流水线",
-        "派生参数",
-        "体检参数",
+        "派生请求",
+        "人格体检请求",
+        "出片信封参数",
         "对齐参数",
         "渲染参数",
         "合成参数",
@@ -9158,6 +9167,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         # 声明的命令能不能起来——手搓不如走平台的这两个函数。
         "读能力目录",
         "探适配器",
+        # **aiv 的信封探针**：argv 由平台的出片信封参数拼。
+        "出片信封参数",
         # **aid 与 aim 的能力目录**：读引擎自己声明的清单、按 id 挑
         # 平台在用的、探通用能力跑探针——命令从引擎的目录取，
         # 手搓 argv 就看不住「目录与通道同源」这件事。
@@ -9211,8 +9222,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "pub fn aiv门面",
         "期根环境变量",
         "pub fn aiv流水线",
-        "pub fn 派生参数",
-        "pub fn 体检参数",
+        "pub fn 派生请求",
+        "pub fn 人格体检请求",
         "pub fn 对齐参数",
         "pub fn 渲染参数",
         "pub fn 合成参数",
@@ -9229,8 +9240,10 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     )
     # **通道自己也得走那些函数**：定义了不用等于没有。
     通道调用 = {
-        "派生参数": "&派生参数(",
-        "体检参数": "&体检参数(",
+        "派生请求": "&派生请求(&骨架路径",
+        "人格体检请求": "&人格体检请求(&期",
+        "跑信封": "self.跑信封(&派生请求(",
+        "跑信封体检": "self.跑信封(&人格体检请求(",
         "对齐参数": "&对齐参数(",
         "渲染参数": "&渲染参数(",
         "合成参数": "&合成参数(",
@@ -9405,12 +9418,20 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "代码: 体检把 aim 的信封空转探针推进报告",
         "aim 的身份体检不说清信封应不应答，用户就得点开创作再撞一次错",
     )
+    # **aiv 的那条缝同理**：出片的只读检查收了信封，体检也要探应答——
+    # 它的目录是发布平台目录、没有 run 字段可核，探针就是那条缝的闸。
+    rep.check(
+        "aiv 运行信封" in 体检内容 and "出片信封参数" in 体检内容,
+        "代码: 体检把 aiv 的信封空转探针推进报告",
+        "aiv 的信封应不应答没人探，出片的只读检查断在信封上就没人看见",
+    )
 
     # 规范里也得写明「形状只有一处」，否则守卫盯的是没写下来的事。
     for 形状 in (
         "aiv流水线",
-        "派生参数",
-        "体检参数",
+        "派生请求",
+        "人格体检请求",
+        "出片信封参数",
         "aiv环境",
         "编译器脚本",
         "编译参数",
@@ -9696,8 +9717,13 @@ def check_exit_code_contract(root: Path, files: dict[str, str], rep: Report) -> 
             '契约层含义(结果.退出码)',
         ),
         "crates/vp-application/src/services/channels/aiv.rs": (
-            '查退出码(&派生, "派生口播稿", 契约层含义)',
-            '查退出码(&体检, "人格体检", aiv检查含义)',
+            # **派生与人格体检走信封之后**：失败的口径在跑信封那两处给
+            # （derive 契约层、persona check 它自己那份），直调的三条
+            # 仍是各自的查退出码。
+            # **口径随调用给**：derive 契约层、persona check 它自己那份——
+            # 换成别份的口径，这两条当场红。
+            "self.跑信封(&派生请求(",
+            "self.跑信封(&人格体检请求(&期.档位目录()), aiv检查含义)",
             '查退出码(&对齐, "对齐分镜", 通用含义)',
             '查退出码(&渲染, "渲染片段", 通用含义)',
             '查退出码(&合成, "合成成片", 通用含义)',
@@ -10349,11 +10375,13 @@ def check_episode_shape_contract(root: Path, files: dict[str, str], rep: Report)
     通道内容 = 生产部分(通道路径.read_text(encoding="utf-8")) if 通道路径.exists() else ""
     for 样子 in (
         "读期目录形状(",
-        "形状.口播稿名",
-        "形状.契约名",
         "形状.配音名",
         "形状.分镜名",
         "形状.骨架名",
+        # **派生走信封之后**：口播稿与契约的路径从结果的 artifacts 取
+        # （引擎声明、声明前验存在）——按名字取，名字还是引擎的账。
+        "取产物(\"口播稿\")",
+        "取产物(\"契约\")",
     ):
         rep.check(
             样子 in 通道内容,

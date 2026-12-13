@@ -2005,16 +2005,17 @@ class 跨仓契约(守卫夹具):
         报告, _ = self.跑这一组()
         self.断言红("代码: 用例文件里有「aiv能体检平台派生的口播稿」这条用例", 报告)
 
-    def test_用例手搓aiv的参数会红(self) -> None:
-        """手搓 argv 的话，通道把 CLI 形状拼错了用例照样绿。"""
+    def test_用例手搓aiv的请求会红(self) -> None:
+        """手搓请求 JSON 的话，通道把信封形状拼错了用例照样绿。"""
         self.造仓库()
+        # **注入要摘掉钉住的子串**：换名不换串是假注入（§5.2 的坑）。
         self.改(
             "crates/vp-application/tests/engine_contract.rs",
-            "派生参数",
-            "手搓参数",
+            "派生请求",
+            "手搓请求",
         )
         报告, _ = self.跑这一组()
-        self.断言红("代码: 用例走的是平台自己的 派生参数", 报告)
+        self.断言红("代码: 用例走的是平台自己的 派生请求", 报告)
 
     def test_用例自己找流水线会红(self) -> None:
         self.造仓库()
@@ -2037,17 +2038,17 @@ class 跨仓契约(守卫夹具):
         报告, _ = self.跑这一组()
         self.断言红("代码: 用例走的是平台自己的 aiv环境", 报告)
 
-    def test_平台那几处少一个参数函数会红(self) -> None:
-        """CLI 形状要有唯一出处——散着拼迟早拼出两套。"""
+    def test_平台那几处少一个请求函数会红(self) -> None:
+        """信封的请求形状要有唯一出处——散着拼迟早拼出两套。"""
         self.造仓库()
         self.改(
             "crates/vp-application/src/services/channels/aiv.rs",
-            "pub fn 派生参数(",
-            "pub fn 没了派生参数(",
+            "pub fn 派生请求(",
+            "pub fn 没了派生请求(",
         )
         报告, _ = self.跑这一组()
         self.断言红(
-            "代码: crates/vp-application/src/services/channels/aiv.rs 里定义了 pub fn 派生参数",
+            "代码: crates/vp-application/src/services/channels/aiv.rs 里定义了 pub fn 派生请求",
             报告,
         )
 
@@ -2064,16 +2065,29 @@ class 跨仓契约(守卫夹具):
             报告,
         )
 
-    def test_通道手搓argv会红(self) -> None:
-        """定义了参数函数却不用——等于没有，用例核不到通道。"""
+    def test_通道手搓信封请求会红(self) -> None:
+        """通道走了信封，请求还手搓——用例核的是那些函数，核不到通道。"""
+        self.造仓库()
+        # **注入要摘掉钉住的子串**：换名不换串的话判据照样绿——假注入。
+        self.改(
+            "crates/vp-application/src/services/channels/aiv.rs",
+            "self.跑信封(&派生请求(",
+            "self.另起一套信封调用(&手搓的请求(",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 成片通道调的是 派生请求", 报告)
+        self.断言红("代码: 成片通道调的是 跑信封", 报告)
+
+    def test_通道手搓体检请求会红(self) -> None:
+        """人格体检那份请求也一样：形状函数在，通道不用就等于没有。"""
         self.造仓库()
         self.改(
             "crates/vp-application/src/services/channels/aiv.rs",
-            "&体检参数(&self.引擎.aiv, &期.档位目录())",
-            '&["script", "persona", "check"]',
+            "self.跑信封(&人格体检请求(",
+            "self.跑信封(&手搓的体检请求(",
         )
         报告, _ = self.跑这一组()
-        self.断言红("代码: 成片通道调的是 体检参数", 报告)
+        self.断言红("代码: 成片通道调的是 人格体检请求", 报告)
 
     def test_规范里不说形状只有一处会红(self) -> None:
         self.造仓库()
@@ -2334,6 +2348,17 @@ class 跨仓契约(守卫夹具):
         )
         报告, _ = self.跑这一组()
         self.断言红("代码: 体检把 aim 的信封空转探针推进报告", 报告)
+
+    def test_体检不探aiv信封的应答会红(self) -> None:
+        """出片的只读检查收了信封，体检不探 aiv 的应答——同样没人看见。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine.rs",
+            '"aiv 运行信封"',
+            '"aiv 信封占位"',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 体检把 aiv 的信封空转探针推进报告", 报告)
 
     def test_规范里少写那条退出码用例会红(self) -> None:
         self.造仓库()
@@ -2607,14 +2632,16 @@ class 退出码口径(守卫夹具):
     def test_通道用错口径会红(self) -> None:
         """用错一份比不用更糟：把「内容不合格」说成「命令写错了」。"""
         self.造仓库()
+        # **走信封之后口径随调用给**（跑信封的第二个参数）——
+        # 把 persona check 的口径换成契约层那份，钉子当场红。
         self.改(
             "crates/vp-application/src/services/channels/aiv.rs",
-            '查退出码(&体检, "人格体检", aiv检查含义)',
-            '查退出码(&体检, "人格体检", 契约层含义)',
+            "self.跑信封(&人格体检请求(&期.档位目录()), aiv检查含义)",
+            "self.跑信封(&人格体检请求(&期.档位目录()), 契约层含义)",
         )
         报告, _ = self.跑这一组()
         self.断言红(
-            '代码: crates/vp-application/src/services/channels/aiv.rs 用的是 查退出码(&体检, "人格体检", aiv检查含义)',
+            "代码: crates/vp-application/src/services/channels/aiv.rs 用的是 self.跑信封(&人格体检请求(&期.档位目录()), aiv检查含义)",
             报告,
         )
 
@@ -3725,12 +3752,11 @@ class 期目录产物名(守卫夹具):
         self.造仓库()
         self.改(
             "crates/vp-application/src/services/channels/aiv.rs",
-            "        let 口播稿路径 = 档位目录.join(&形状.口播稿名);",
-            '        const 口播稿名: &str = "口播稿.md";\n'
-            "        let 口播稿路径 = 档位目录.join(&形状.口播稿名);",
+            '取产物("口播稿")',
+            '取产物("口播稿.md")',
         )
         报告, _ = self.跑这一组()
-        self.断言红("代码: 生产代码里没有再自己写死期目录的产物名", 报告)
+        self.断言红("代码: crates/vp-application/src/services/channels/aiv.rs 用的是 取产物(\"口播稿\")", 报告)
 
     def test_调用点不用读期目录形状会红(self) -> None:
         self.造仓库()

@@ -442,6 +442,17 @@ impl<'a> 引擎服务<'a> {
                 ) {
                     项.push(这一项);
                 }
+                // **aiv 的信封空转探针**：与 aid / aim 同一条路——出片的
+                // 只读检查（derive / persona check）已收进信封，体检先说清
+                // 信封应不应答。**aiv 的目录是发布平台目录**（没有 run 字段
+                // 可核），信封收了哪些能力由引擎的适配表说，应答由这条探针保。
+                项.push(super::engine_capabilities::信封空转体检项(
+                    &解释器,
+                    &aiv仓,
+                    super::engine_capabilities::探测时限,
+                    "aiv 运行信封",
+                    |请求, 结果| super::channels::aiv::出片信封参数(&aiv仓, 请求, 结果),
+                ));
             }
 
             // **aid 与 aim 走统一入口的能力目录**（§2.12.2）：

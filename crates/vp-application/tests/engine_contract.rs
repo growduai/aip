@@ -24,16 +24,16 @@ use vp_application::services::channels::aid::{
     编译请求, 编译器脚本, 图文编译通道, 编译参数, 校验参数, 闸门脚本, 信封参数,
 };
 use vp_application::services::channels::aiv::{
-    aiv门面, aiv环境, aiv流水线, 体检参数, 合成参数, 对齐参数, 派生参数, 渲染参数,
-    期根环境变量,
+    aiv环境, aiv流水线, 出片信封参数, 人格体检请求, 合成参数, 对齐参数, 派生请求,
+    渲染参数, 期根环境变量,
 };
 use vp_application::services::layout::{母稿树路径, 期目录路径};
 use vp_application::services::channels::draft::写母稿通道;
 use vp_application::services::channels::wechat::{能力文件, 读限额};
 use vp_application::services::channels::{子进程结果, 引擎路径, 跑python};
 use vp_application::services::content_contract::{读上限, 规则文件};
-// **别名**：aiv 的 `体检参数` 是人格体检；aim 那条缝走运行信封，
-// 形状是 `体检请求` / `形象信封参数`——名字不撞，不用别名。
+// **aim 那条缝走运行信封**，形状是 `体检请求` / `形象信封参数`——
+// aiv 的对应形状是 `派生请求` / `人格体检请求` / `出片信封参数`。
 use vp_application::services::creation::identity_export::{
     形象信封参数, 体检请求, 体检脚本 as aim体检脚本, 导出错误, 身份导出器,
 };
@@ -525,32 +525,11 @@ fn aiv的每条子命令都认平台给的参数() {
     // **占位路径**：这一步只核参数名，不核文件在不在。
     let 占位 = 现场.作品目录.join("占位");
 
-    // **人格体检不在下面那张表里**：引擎把它从 pyv.cli 挪进了顶层命令
-    // （`aiv script persona check`）——对顶层的 `--help` 核参数。
-    let mut 体检 = 体检参数(&引擎.aiv, &现场.期号);
-    体检.push("--help".into());
-    let 体检引用: Vec<&str> = 体检.iter().map(String::as_str).collect();
-    let 期根 = 期目录路径(&现场.作品目录);
-    let 体检环境 = [(期根环境变量, 期根.as_path())];
-    let 体检帮助 = 跑python(&引擎.python, &引擎.aiv, &体检引用, &体检环境, 时限)
-        .expect("跑人格体检的 --help");
-    assert_eq!(
-        体检帮助.退出码,
-        0,
-        "aiv 顶层的人格体检 --help 跑不起来：\n{}",
-        摊开(&体检帮助)
-    );
-    断言参数都被认(
-        &format!("{}\n{}", 体检帮助.标准输出, 体检帮助.标准错误),
-        &体检,
-        "script persona check",
-    );
-
+    // **派生与人格体检不在下面那张表里**：那两条已走运行信封（§2.12.7）——
+    // 平台的形状是请求 JSON（`派生请求` / `人格体检请求`），argv 由
+    // 引擎的适配表拼；「平台真发的东西引擎认不认」由
+    // `aiv的运行信封交得出派生与结论` 对真引擎核。
     let 各条: Vec<(&[&str], Vec<String>)> = vec![
-        (
-            &["derive"],
-            派生参数(&现场.骨架路径, &现场.档位, &现场.档位目录),
-        ),
         (
             &["align"],
             对齐参数(
@@ -696,7 +675,7 @@ fn aim的体检认平台导出的契约() {
 /// **返回 (作品目录, 档位目录)**：口播稿是 aiv 的 derive 派生出来的，
 /// 这里还没有。
 ///
-/// **参数与环境变量都走平台自己的函数**（`派生参数` / `aiv环境`）：
+/// **参数与环境变量都走平台自己的函数**（`派生请求` / `aiv环境`）：
 /// 手搓一遍的话，平台把 CLI 形状拼错了这个用例照样绿——
 /// 缝断在通道里，测不出来。
 struct 真aiv现场 {
@@ -752,26 +731,38 @@ fn 摆真aiv现场(引擎: &真引擎) -> 真aiv现场 {
     }
 }
 
-/// 跑一条 aiv 的子命令（平台那条路：工作目录与参数都走平台自己的函数）。
-fn 跑aiv子命令(引擎: &真引擎, 现场: &真aiv现场, 参数: &[String]) -> 子进程结果 {
-    let 流水线 = aiv流水线(&引擎.aiv);
-    // **缝是两个环境变量，一条都不许少**（`aiv环境` 就是这个口径）。
-    let 环境 = aiv环境(&现场.作品目录);
-    let 借用: Vec<(&str, &Path)> = 环境.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
+/// 跑一次 aiv 的**运行信封**（§2.12.7）。
+///
+/// **请求与 argv 都走平台自己那份**（`派生请求` / `人格体检请求` /
+/// `出片信封参数`，环境是三条缝的并集——与成片通道的客户端同一个口径）：
+/// 手搓的话，平台把请求拼错了这条用例照样绿。
+fn 跑aiv信封(
+    引擎: &真引擎,
+    现场: &真aiv现场,
+    请求: &serde_json::Value,
+) -> 子进程结果 {
+    let 请求文件 = 现场.作品目录.join("信封请求.json");
+    let 结果文件 = 现场.作品目录.join("信封结果.json");
+    std::fs::write(
+        &请求文件,
+        serde_json::to_string(请求).expect("请求序列化"),
+    )
+    .expect("写请求");
+    let 期根 = 期目录路径(&现场.作品目录);
+    let mut 环境 = aiv环境(&现场.作品目录);
+    环境.push((期根环境变量, 期根));
+    let 借用: Vec<(&str, &Path)> =
+        环境.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
+    let 参数 = 出片信封参数(&引擎.aiv, &请求文件, &结果文件);
     let 引用: Vec<&str> = 参数.iter().map(String::as_str).collect();
-    跑python(&引擎.python, &流水线, &引用, &借用, 时限).expect("跑 aiv 的子命令")
+    跑python(&引擎.python, &引擎.aiv, &引用, &借用, 时限).expect("跑 aiv 的运行信封")
 }
 
-/// 跑一条 aiv 的**顶层命令**（`bin/aiv`：cwd 是仓根，期根由平台指）。
-///
-/// **cwd 与环境都走平台自己的函数**（`aiv门面` 给入口、
-/// `期根环境变量` 给环境键、`期目录路径` 给期根）——手搓的话，
-/// 通道把形状拼错了这条用例照样绿。
-fn 跑aiv顶层(引擎: &真引擎, 现场: &真aiv现场, 参数: &[String]) -> 子进程结果 {
-    let 期根 = 期目录路径(&现场.作品目录);
-    let 环境 = [(期根环境变量, 期根.as_path())];
-    let 引用: Vec<&str> = 参数.iter().map(String::as_str).collect();
-    跑python(&引擎.python, &引擎.aiv, &引用, &环境, 时限).expect("跑 aiv 的顶层命令")
+/// 读信封的结果文件（路径与 [`跑aiv信封`] 写的位置一致）。
+fn 读aiv信封(现场: &真aiv现场) -> serde_json::Value {
+    let 文本 = std::fs::read_to_string(现场.作品目录.join("信封结果.json"))
+        .expect("结果文件不在——信封保证有结果");
+    serde_json::from_str(&文本).expect("结果要是一份合法 JSON")
 }
 
 #[test]
@@ -781,17 +772,10 @@ fn aiv能从骨架派生出口播稿() {
     };
     let 现场 = 摆真aiv现场(&引擎);
 
-    let 流水线 = aiv流水线(&引擎.aiv);
-    assert!(
-        流水线.join("pyv").join("cli.py").is_file(),
-        "aiv 仓里没有 video/pipeline/pyv/cli.py：{}",
-        流水线.display()
-    );
-
-    let 结果 = 跑aiv子命令(
+    let 结果 = 跑aiv信封(
         &引擎,
         &现场,
-        &派生参数(&现场.骨架路径, &现场.档位, &现场.档位目录),
+        &派生请求(&现场.骨架路径, &现场.档位, &现场.档位目录),
     );
 
     assert_eq!(
@@ -800,6 +784,15 @@ fn aiv能从骨架派生出口播稿() {
         "aiv 派生不出口播稿：\n{}",
         摊开(&结果)
     );
+    let 信封 = 读aiv信封(&现场);
+    assert_eq!(信封["status"], "ok", "信封状态：{信封}");
+    // **产物声明前验存在**：声明的那两份真的在，名字与位置都是引擎说的。
+    let 产物们 = 信封["artifacts"].as_array().expect("artifacts 要是数组");
+    assert_eq!(产物们.len(), 2, "口播稿与契约各声明一份：{产物们:?}");
+    for 一件 in 产物们 {
+        let 路径 = std::path::Path::new(一件["path"].as_str().expect("产物要有 path"));
+        assert!(路径.is_file(), "声明的产物得真的在：{}", 路径.display());
+    }
     assert!(
         现场.档位目录.join("口播稿.md").is_file(),
         "aiv 没写出口播稿：{}",
@@ -819,25 +812,25 @@ fn aiv能体检平台派生的口播稿() {
     };
     let 现场 = 摆真aiv现场(&引擎);
 
-    // 先派生：人格体检读的是派生出来的口播稿。
-    let 派生 = 跑aiv子命令(
+    // 先派生：人格体检读的是派生出来的口播稿（走信封）。
+    let 派生 = 跑aiv信封(
         &引擎,
         &现场,
-        &派生参数(&现场.骨架路径, &现场.档位, &现场.档位目录),
+        &派生请求(&现场.骨架路径, &现场.档位, &现场.档位目录),
     );
     assert_eq!(派生.退出码, 0, "aiv 派生不出口播稿：\n{}", 摊开(&派生));
 
-    // 再体检：这一步是平台成片通道的第 5.2 步。
-    // **走顶层命令**：期号由引擎解析，期根由平台指（`AIV_EPISODES`）。
+    // 再体检：这一步是平台成片通道的第 5.2 步（走信封）。
     let 口播稿 = 现场.档位目录.join("口播稿.md");
     assert!(口播稿.is_file(), "口播稿没派生出来：{}", 口播稿.display());
-    let 结果 = 跑aiv顶层(&引擎, &现场, &体检参数(&引擎.aiv, &现场.期号));
+    let 结果 = 跑aiv信封(&引擎, &现场, &人格体检请求(&现场.期号));
     assert_eq!(
         结果.退出码,
         0,
         "aiv 体检不认平台的口播稿：\n{}",
         摊开(&结果)
     );
+    assert_eq!(读aiv信封(&现场)["status"], "ok");
 }
 
 /// aid 的闸门用**契约层那套**退出码。
@@ -902,19 +895,20 @@ fn aiv的派生用契约层那套退出码() {
     };
     let 现场 = 摆真aiv现场(&引擎);
 
-    // 一、好骨架 → 成功。
-    let 好 = 跑aiv子命令(
+    // 一、好骨架 → 成功（状态 ok，码 0）。
+    let 好 = 跑aiv信封(
         &引擎,
         &现场,
-        &派生参数(&现场.骨架路径, &现场.档位, &现场.档位目录),
+        &派生请求(&现场.骨架路径, &现场.档位, &现场.档位目录),
     );
     assert_eq!(好.退出码, 0, "aiv 派生不出口播稿：\n{}", 摊开(&好));
+    assert_eq!(读aiv信封(&现场)["status"], "ok");
 
-    // 二、档位不认识 → **用法错**（1）。
-    let 错档位 = 跑aiv子命令(
+    // 二、档位不认识 → **用法错**（1，状态 usage）。
+    let 错档位 = 跑aiv信封(
         &引擎,
         &现场,
-        &派生参数(&现场.骨架路径, "不是档位", &现场.档位目录),
+        &派生请求(&现场.骨架路径, "不是档位", &现场.档位目录),
     );
     assert_eq!(
         错档位.退出码,
@@ -927,13 +921,14 @@ fn aiv的派生用契约层那套退出码() {
         "用法错：命令或参数写错了",
         "平台的说法与引擎的码对不上——引擎改了这套码，平台要跟着改"
     );
+    assert_eq!(读aiv信封(&现场)["status"], "usage");
 
-    // 三、骨架不在 → **做事失败**（3）。
+    // 三、骨架不在 → **做事失败**（3，状态 failed）。
     // 不是 2：骨架路径没写错，是那样一个文件真的不在。
-    let 不在 = 跑aiv子命令(
+    let 不在 = 跑aiv信封(
         &引擎,
         &现场,
-        &派生参数(
+        &派生请求(
             &现场.作品目录.join("不在的骨架.yaml"),
             &现场.档位,
             &现场.档位目录,
@@ -945,6 +940,7 @@ fn aiv的派生用契约层那套退出码() {
         "骨架不在该是「做事失败」（3）：\n{}",
         摊开(&不在)
     );
+    assert_eq!(读aiv信封(&现场)["status"], "failed");
 }
 
 /// aim 的体检有**它自己那套**退出码——**不跟契约层一样**。
@@ -1044,24 +1040,26 @@ fn aiv的人格体检有它自己那套退出码() {
     };
     let 现场 = 摆真aiv现场(&引擎);
 
-    // 一、合格的稿子 → 通过（0）。
-    let 派生 = 跑aiv子命令(
+    // 一、合格的稿子 → 通过（0，状态 ok）。
+    let 派生 = 跑aiv信封(
         &引擎,
         &现场,
-        &派生参数(&现场.骨架路径, &现场.档位, &现场.档位目录),
+        &派生请求(&现场.骨架路径, &现场.档位, &现场.档位目录),
     );
     assert_eq!(派生.退出码, 0, "aiv 派生不出口播稿：\n{}", 摊开(&派生));
     let 口播稿 = 现场.档位目录.join("口播稿.md");
     assert!(口播稿.is_file(), "口播稿没派生出来：{}", 口播稿.display());
-    let 通过 = 跑aiv顶层(&引擎, &现场, &体检参数(&引擎.aiv, &现场.期号));
+    let 通过 = 跑aiv信封(&引擎, &现场, &人格体检请求(&现场.期号));
     assert_eq!(通过.退出码, 0, "aiv 体检不认平台的口播稿：\n{}", 摊开(&通过));
+    assert_eq!(读aiv信封(&现场)["status"], "ok");
 
-    // 二、稿子有硬约束违规 → **1**。
+    // 二、稿子有硬约束违规 → **1**，但**信封说 ok**——
+    // 检查的结论是产出不是失败（状态与码是两截，§2.12.7）。
     // 「震撼」在 aiv 的营销腔禁词表里（契约层 `publishkit.persona`）。
     // **体检读的是期目录里的口播稿**（按期号找）——把派生出来的那份
     // 改成违规的，再跑一遍。
     std::fs::write(&口播稿, "震撼，这个坑我踩过。\n").expect("写坏稿");
-    let 违规 = 跑aiv顶层(&引擎, &现场, &体检参数(&引擎.aiv, &现场.期号));
+    let 违规 = 跑aiv信封(&引擎, &现场, &人格体检请求(&现场.期号));
     assert_eq!(
         违规.退出码,
         1,
@@ -1073,6 +1071,13 @@ fn aiv的人格体检有它自己那套退出码() {
         "有硬约束违规：内容不合格",
         "平台的说法与引擎的码对不上——aiv 改了码，平台要跟着改"
     );
+    let 信封 = 读aiv信封(&现场);
+    assert_eq!(
+        信封["status"], "ok",
+        "**码 1 是检查的结论，不是这次跑挂了**：{信封}"
+    );
+    let 报告 = 信封["report"].as_array().expect("报告类能力要有 report");
+    assert!(!报告.is_empty(), "违规的逐条结论在 report 里：{信封}");
 }
 
 /// 平台的母稿树照着 **aid 的规则文件**写：形状只有一份。
@@ -2955,47 +2960,15 @@ fn aiv的运行信封交得出派生与结论() {
     };
     let 现场 = 摆真aiv现场(&引擎);
 
-    let 跑信封 = |请求: serde_json::Value, 结果: &std::path::Path| {
-        let 请求文件 = 现场.作品目录.join("信封请求.json");
-        std::fs::write(
-            &请求文件,
-            serde_json::to_string(&请求).expect("请求序列化"),
-        )
-        .expect("写请求");
-        跑aiv顶层(
-            &引擎,
-            &现场,
-            &[
-                aiv门面(&引擎.aiv).to_string_lossy().into_owned(),
-                "run".to_string(),
-                "--request".to_string(),
-                请求文件.to_string_lossy().into_owned(),
-                "--result".to_string(),
-                结果.to_string_lossy().into_owned(),
-            ],
-        )
-    };
-    let 读结果 = |结果: &std::path::Path| -> serde_json::Value {
-        let 文本 = std::fs::read_to_string(结果)
-            .unwrap_or_else(|错| panic!("结果文件不在：{错}——信封保证有结果"));
-        serde_json::from_str(&文本).expect("结果要是一份合法 JSON")
-    };
-
     // 一、derive 走信封：状态 ok、口播稿与契约**声明前验存在**。
-    let 结果路径 = 现场.作品目录.join("派生-result.json");
-    let 结果 = 跑信封(
-        serde_json::json!({
-            "schema": "engine.run/1",
-            "engine": "aiv",
-            "capability": "derive",
-            "inputs": [{"name": "骨架", "path": 现场.骨架路径}],
-            "params": {"tier": 现场.档位},
-            "output_dir": 现场.档位目录,
-        }),
-        &结果路径,
+    // **请求由平台自己的 `派生请求` 造**——核的就是平台真发的东西。
+    let 结果 = 跑aiv信封(
+        &引擎,
+        &现场,
+        &派生请求(&现场.骨架路径, &现场.档位, &现场.档位目录),
     );
     assert_eq!(结果.退出码, 0, "派生该过：{}", 摊开(&结果));
-    let 信封 = 读结果(&结果路径);
+    let 信封 = 读aiv信封(&现场);
     assert_eq!(信封["status"], "ok", "信封状态：{信封}");
     assert_eq!(信封["exit_code"], 0);
     let 产物们 = 信封["artifacts"].as_array().expect("artifacts 要是数组");
@@ -3011,22 +2984,13 @@ fn aiv的运行信封交得出派生与结论() {
 
     // 二、persona check 的**结论是产出不是失败**：派生出的口播稿在，
     // 检查跑得动——0（通过）或 1（有硬约束违规）都映成 ok，码原样。
-    let 结论路径 = 现场.作品目录.join("结论-result.json");
-    let 结果 = 跑信封(
-        serde_json::json!({
-            "schema": "engine.run/1",
-            "engine": "aiv",
-            "capability": "persona check",
-            "params": {"ep": 现场.期号},
-        }),
-        &结论路径,
-    );
+    let 结果 = 跑aiv信封(&引擎, &现场, &人格体检请求(&现场.期号));
     assert!(
         结果.退出码 == 0 || 结果.退出码 == 1,
         "人格体检只有 0/1/2 有说法：{}",
         摊开(&结果)
     );
-    let 信封 = 读结果(&结论路径);
+    let 信封 = 读aiv信封(&现场);
     assert_eq!(
         信封["status"], "ok",
         "**码 1 是检查的结论（有硬约束违规），不是这次跑挂了**：{信封}"
@@ -3041,53 +3005,47 @@ fn aiv的运行信封交得出派生与结论() {
     let 各层: Vec<&str> = 现场.期号.split('/').collect();
     let (_末层, 前几层) = 各层.split_last().expect("期号是四层");
     let 前三层 = 前几层.join("/");
-    let 缺稿路径 = 现场.作品目录.join("缺稿-result.json");
-    let 结果 = 跑信封(
-        serde_json::json!({
-            "schema": "engine.run/1",
-            "engine": "aiv",
-            "capability": "persona check",
-            "params": {"ep": format!("{前三层}/{别档}")},
-        }),
-        &缺稿路径,
+    let 结果 = 跑aiv信封(
+        &引擎,
+        &现场,
+        &人格体检请求(&format!("{前三层}/{别档}")),
     );
     assert_eq!(结果.退出码, 2, "缺口播稿该退 2：{}", 摊开(&结果));
-    let 信封 = 读结果(&缺稿路径);
+    let 信封 = 读aiv信封(&现场);
     assert_eq!(信封["status"], "precondition");
     assert!(信封["diagnostics"].as_array().is_some_and(|行| !行.is_empty()));
 
     // 四、严进：persona check 不收输入；render / compose 不走信封。
-    let 严进路径 = 现场.作品目录.join("严进-result.json");
-    let 结果 = 跑信封(
-        serde_json::json!({
+    // **故意手搓一份坏请求**（给了不收的 inputs）——严进考的就是它。
+    let 结果 = 跑aiv信封(
+        &引擎,
+        &现场,
+        &serde_json::json!({
             "schema": "engine.run/1",
             "engine": "aiv",
             "capability": "persona check",
             "inputs": [{"name": "口播稿", "path": 现场.档位目录}],
             "params": {"ep": 现场.期号},
         }),
-        &严进路径,
     );
     assert_eq!(结果.退出码, 1, "给了不收的输入该退 1");
-    let 信封 = 读结果(&严进路径);
+    let 信封 = 读aiv信封(&现场);
     assert_eq!(信封["status"], "usage");
 
     for 能力 in ["video render", "video compose", "platform submit"] {
-        let 拒绝路径 = 现场.作品目录.join(format!(
-            "拒绝-{}.json",
-            能力.replace(' ', "-")
-        ));
-        let 结果 = 跑信封(
-            serde_json::json!({
+        // **故意手搓**：耗额度与对外写的能力，请求给全了也该被拒。
+        let 结果 = 跑aiv信封(
+            &引擎,
+            &现场,
+            &serde_json::json!({
                 "schema": "engine.run/1",
                 "engine": "aiv",
                 "capability": 能力,
                 "params": {},
             }),
-            &拒绝路径,
         );
         assert_eq!(结果.退出码, 1, "{能力} 不走信封：该退 1");
-        let 信封 = 读结果(&拒绝路径);
+        let 信封 = 读aiv信封(&现场);
         assert_eq!(信封["status"], "usage");
         let 诊断 = 信封["diagnostics"]
             .as_array()
@@ -3098,4 +3056,17 @@ fn aiv的运行信封交得出派生与结论() {
             "{能力} 的拒绝要说清：{诊断:?}"
         );
     }
+
+    // 五、**空转探针**：体检对 aiv 信封应答的核——坏请求换 usage，
+    // 与 aid / aim 同一条路（`信封空转体检项`，探针的 argv 由平台的
+    // `出片信封参数` 拼）。
+    let 探针 = 信封空转体检项(
+        &引擎.python,
+        &引擎.aiv,
+        时限,
+        "aiv 运行信封",
+        |请求, 结果| 出片信封参数(&引擎.aiv, 请求, 结果),
+    );
+    assert_eq!(探针.结论, "通过", "信封应不应答：{}", 探针.详情);
+    assert_eq!(探针.项, "aiv 运行信封");
 }

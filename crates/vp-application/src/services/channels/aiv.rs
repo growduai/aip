@@ -3,7 +3,9 @@
 //! **这是三步流水线的第 3 步**：平台把母稿变成一条片子。
 //! 中间五道活儿（派生、人格体检、配音、分镜、渲染合成）**一半在 aiv 里、
 //! 一半在平台里**：配音平台自己做（音色是平台的人设资产，
-//! 走的是平台的 TTS 适配器），其余四道调 aiv 的 CLI。
+//! 走的是平台的 TTS 适配器）。**派生与人格体检走运行信封**（§2.12.7），
+//! 对齐与渲染合成仍直调 aiv 的 CLI——那两道有配音花钱、又是长活，
+//! 保持显式命令加人工批准的形状（kernel §2.12.7 的裁定）。
 //!
 //! **平台与 aiv 的缝是两个环境变量**（设计的 §5.3）：
 //! `AIK_DOCS` 指 `<作品目录>/docs`、`AIM_MODEL` 指 `<作品目录>/model.json`——
@@ -20,11 +22,12 @@ use vp_executor_runtime::{执行通道, 通道错误};
 use vp_provider::adapter::ModelAdapter;
 use vp_provider::tts::{TtsAdapter, 配音请求};
 
-use super::{子进程结果, 单行json, 引擎路径, 解析历史, 跑python};
+use super::{失败说明, 子进程结果, 单行json, 引擎路径, 解析历史, 跑python};
 use crate::services::creation::identity_export::{
     导出结果, 导出错误, 导出错误文案, 身份来源, 身份导出器,
 };
 use crate::services::creation::skeleton_writer::骨架生成器;
+use crate::services::envelope::{信封请求版本, 信封结果, 解信封结果};
 use crate::services::episode_shape::{核档位, 读期目录形状};
 use crate::services::engine::读提交号;
 use crate::services::exit_code::{aiv检查含义, 契约层含义, 通用含义};
@@ -88,6 +91,23 @@ pub fn aiv门面(aiv仓: &Path) -> PathBuf {
     aiv仓.join("bin").join("aiv")
 }
 
+/// 跑一次出片信封的参数：aiv 统一入口 + `run` + 请求与结果两个文件。
+///
+/// **统一入口用门面那一个函数**（`aiv门面`）：入口挪了位置，
+/// 体检探针与将来的通道迁移要一起红，不能一个知道一个不知道。
+/// cwd 是 aiv 仓根（`跑python` 的目录参数）——坏请求的应答不需要
+/// 期根环境变量，探针不用带账。
+pub fn 出片信封参数(aiv仓: &Path, 请求文件: &Path, 结果文件: &Path) -> Vec<String> {
+    vec![
+        aiv门面(aiv仓).to_string_lossy().into_owned(),
+        "run".to_string(),
+        "--request".to_string(),
+        请求文件.to_string_lossy().into_owned(),
+        "--result".to_string(),
+        结果文件.to_string_lossy().into_owned(),
+    ]
+}
+
 /// 期根环境变量的键。
 ///
 /// **键名是缝的一部分**：引擎的坐标模块认这个名字
@@ -97,44 +117,31 @@ pub fn aiv门面(aiv仓: &Path) -> PathBuf {
 /// 所以收在这里只此一处。
 pub const 期根环境变量: &str = "AIV_EPISODES";
 
-/// 派生口播稿与视觉契约的子命令参数。
+/// 派生口播稿与视觉契约的运行信封请求（`engine.run/1`，§2.12.7）。
 ///
-/// **收在这里是为了只有一处形状**：平台那条路与跨仓契约用例
-/// 调的是同一份参数——aiv 改了参数名，本仓就红。
-pub fn 派生参数(骨架路径: &Path, 档位: &str, 档位目录: &Path) -> Vec<String> {
-    vec![
-        "-m".to_string(),
-        "pyv.cli".to_string(),
-        "derive".to_string(),
-        "--skeleton".to_string(),
-        骨架路径.to_string_lossy().into_owned(),
-        "--tier".to_string(),
-        档位.to_string(),
-        "--out".to_string(),
-        档位目录.to_string_lossy().into_owned(),
-    ]
+/// **params 是这一版的格子**：aiv 的能力带坐标参数（derive 的 `tier`），
+/// 引擎的适配表认这些键，多了少了都用法错。
+/// **通道与跨仓契约用例都从这里造请求**——两处各写一份，
+/// aiv 改了格子就只有一处红，另一处还在装跑通。
+pub fn 派生请求(骨架路径: &Path, 档位: &str, 档位目录: &Path) -> serde_json::Value {
+    serde_json::json!({
+        "schema": 信封请求版本,
+        "engine": "aiv",
+        "capability": "derive",
+        "inputs": [{ "name": "骨架", "path": 骨架路径.to_string_lossy() }],
+        "params": { "tier": 档位 },
+        "output_dir": 档位目录.to_string_lossy(),
+    })
 }
 
-/// 人格体检的子命令参数：`bin/aiv script persona check --ep <四层期号>`。
-///
-/// **形状换过一轮**：引擎把 persona check 从 pyv.cli 挪进了顶层命令，
-/// 期号由顶层解析成期目录；期根由 [`期根环境变量`] 指给引擎——
-/// 平台的期目录住自己的数据目录，不往引擎仓里写。
-/// **cwd 也换了**：门面在仓根（`aiv门面`），不再是 `aiv流水线`。
-///
-/// **ERROR 行在 stdout 上**：查退出码时 stdout 与 stderr 都要带。
-///
-/// **收在这里是为了只有一处形状**：平台那条路与跨仓契约用例
-/// 调的是同一份参数——aiv 改了参数名，本仓就红。
-pub fn 体检参数(aiv仓: &Path, 期号: &str) -> Vec<String> {
-    vec![
-        aiv门面(aiv仓).to_string_lossy().into_owned(),
-        "script".to_string(),
-        "persona".to_string(),
-        "check".to_string(),
-        "--ep".to_string(),
-        期号.to_string(),
-    ]
+/// 人格体检的运行信封请求：persona check **认期号不认路径**。
+pub fn 人格体检请求(期号: &str) -> serde_json::Value {
+    serde_json::json!({
+        "schema": 信封请求版本,
+        "engine": "aiv",
+        "capability": "persona check",
+        "params": { "ep": 期号 },
+    })
 }
 
 /// 对齐分镜的子命令参数：音频 + 口播稿 → 分镜。
@@ -262,6 +269,35 @@ impl 成片通道 {
     /// 期目录的根：`<作品目录>/episodes/`。
     pub fn 期根(&self) -> PathBuf {
         期目录路径(&self.作品目录)
+    }
+
+    /// 跑一次 aiv 的运行信封（§2.12.7）：请求落盘 → 统一入口 → 读结果。
+    ///
+    /// **cwd 是仓根、环境是三条缝的并集**：derive 要 `AIK_DOCS`/`AIM_MODEL`
+    /// （`aiv环境`），persona check 要 `AIV_EPISODES`（期根）——信封那条
+    /// 命令在引擎内部自己派发，环境原样继承下去；三条都带，各能力各取。
+    ///
+    /// **`含义` 是这条能力的码口径**：derive 用契约层那份，
+    /// persona check 用它自己那份——两套词汇不许混，
+    /// 失败的话按调用方给的口径说人话。
+    ///
+    /// **引擎没交结果就是没交**：跑挂了按进程的账说，
+    /// 跑成了也不许把「没交结果」当成功——结果信封是流程的唯一凭据。
+    fn 跑信封(
+        &self,
+        请求: &serde_json::Value,
+        含义: fn(i32) -> &'static str,
+    ) -> Result<信封结果, 通道错误> {
+        let 临时 =
+            std::env::temp_dir().join(format!("vp-aiv-run-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&临时).map_err(|错| 通道错误::Failed {
+            name: "成片".into(),
+            reason: format!("信封的临时目录建不出来（{}）：{错}", 临时.display()),
+        })?;
+        let 结果 = 跑信封在(&临时, &self.引擎, &self.作品目录, 请求, 含义);
+        // **错也要清**：失败路径上留一地临时文件，跑多了把临时目录堆满。
+        let _ = std::fs::remove_dir_all(&临时);
+        结果
     }
 
     /// 导出身份契约：跑 aiv 之前把 `model.json` 写出来。
@@ -431,34 +467,50 @@ impl 执行通道 for 成片通道 {
         let 环境 = aiv环境(&self.作品目录);
         let 借用: Vec<(&str, &Path)> = 环境.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
 
-        // 5.1 派生：骨架 → 口播稿 + 视觉契约。
-        let 派生 = 跑aiv(
-            &self.引擎.解释器,
-            &流水线,
-            &派生参数(&骨架路径, &期.档位, &档位目录),
-            &借用,
-        )?;
-        查退出码(&派生, "派生口播稿", 契约层含义)?;
+        // 5.1 派生走信封（§2.12.7）：请求由 `派生请求` 造（形状只有一处），
+        //     **口播稿与契约的路径从结果的 artifacts 取**——引擎声明、
+        //     声明前验过存在，不再是平台按规则文件名自己拼
+        //     （下面的配音/对齐/渲染用的就是这两条引擎给的路径）。
+        //     失败时状态与诊断从结果里来，退出码仍按契约层那份解释。
+        let 派生结果 = self.跑信封(&派生请求(&骨架路径, &期.档位, &档位目录), 契约层含义)?;
+        if 派生结果.退出码 != 0 {
+            // derive 的 ok 只认退出码 0（契约层一对一）——
+            // 状态说 ok 码却不是 0，是引擎的信封坏了，照实说。
+            return Err(通道错误::Failed {
+                name: "成片".into(),
+                reason: format!(
+                    "信封自相矛盾：状态是 ok，退出码却是 {}（{}）",
+                    派生结果.退出码,
+                    契约层含义(派生结果.退出码)
+                ),
+            });
+        }
+        let 取产物 = |名字: &str| {
+            派生结果.产物.iter().find(|产| 产.名字 == 名字).map(|产| 产.路径.clone()).ok_or_else(|| {
+                通道错误::Failed {
+                    name: "成片".into(),
+                    reason: format!("派生说成了，但没声明{}——没有产物可往下走的成功不算成功", 名字),
+                }
+            })
+        };
+        let 口播稿路径 = 取产物("口播稿")?;
+        let 分镜契约路径 = 取产物("契约")?;
 
-        let 口播稿路径 = 档位目录.join(&形状.口播稿名);
-        let 分镜契约路径 = 档位目录.join(&形状.契约名);
-
-        // 5.2 人格体检。**ERROR 行要带出来**——aiv 把明细打在 stdout 上，
-        //     只带 stderr 会把真正的原因漏掉。
-        //     **这一步走的是顶层命令**（引擎把 persona check 从 pyv.cli
-        //     挪进了 `aiv script persona check`）：cwd 是**仓根**不是流水线，
-        //     环境带的不是 `AIK_DOCS`/`AIM_MODEL`，而是期根——
-        //     平台的期目录住自己的数据目录，`AIV_EPISODES` 指过去。
-        let 体检期根 = [(期根环境变量, 期目录路径(&self.作品目录))];
-        let 体检借用: Vec<(&str, &Path)> =
-            体检期根.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
-        let 体检 = 跑aiv(
-            &self.引擎.解释器,
-            &self.引擎.aiv,
-            &体检参数(&self.引擎.aiv, &期.档位目录()),
-            &体检借用,
-        )?;
-        查退出码(&体检, "人格体检", aiv检查含义)?;
+        // 5.2 人格体检走信封：**结论是产出不是失败**——
+        //     有硬约束违规（码 1）→ 状态 ok、逐条结论在 report 里；
+        //     配音要花钱，这一步没过就不许往下走（明细原样带出来，
+        //     稿子要改哪几条，人得看得见）。
+        let 体检结果 = self.跑信封(&人格体检请求(&期.档位目录()), aiv检查含义)?;
+        if 体检结果.退出码 != 0 {
+            return Err(通道错误::Failed {
+                name: "成片".into(),
+                reason: format!(
+                    "人格体检没过（{}）：{}",
+                    aiv检查含义(体检结果.退出码),
+                    体检结果.报告.join("；")
+                ),
+            });
+        }
 
         // 5.3 配音：**平台自己做**——音色是平台的人设资产。
         let 配音路径 = 档位目录.join(&形状.配音名);
@@ -530,7 +582,89 @@ fn 读身份契约(作品目录: &Path) -> Result<身份契约, String> {
     身份契约::from_json(&文本).map_err(|错| format!("身份契约读不了：{err}", err = 错))
 }
 
-/// 跑一条 aiv 命令。
+/// [`成片通道::跑信封`] 的实体：临时目录建好之后的那段。
+fn 跑信封在(
+    临时: &Path,
+    引擎: &引擎路径,
+    作品目录: &Path,
+    请求: &serde_json::Value,
+    含义: fn(i32) -> &'static str,
+) -> Result<信封结果, 通道错误> {
+    let 请求文件 = 临时.join("request.json");
+    let 请求文本 = serde_json::to_string(请求).map_err(|错| 通道错误::Failed {
+        name: "成片".into(),
+        reason: format!("请求序列化不了：{错}"),
+    })?;
+    std::fs::write(&请求文件, 请求文本).map_err(|错| 通道错误::Failed {
+        name: "成片".into(),
+        reason: format!("请求写不进去（{}）：{错}", 请求文件.display()),
+    })?;
+
+    let 结果文件 = 临时.join("result.json");
+    // **环境是三条缝的并集**（`aiv环境` 两条 + 期根一条）：
+    // derive 读前两条，persona check 读最后一条，信封原样继承下去。
+    let mut 环境 = aiv环境(作品目录);
+    环境.push((期根环境变量, 期目录路径(作品目录)));
+    let 环境借用: Vec<(&str, &Path)> =
+        环境.iter().map(|(键, 值)| (*键, 值.as_path())).collect();
+    let 参数 = 出片信封参数(&引擎.aiv, &请求文件, &结果文件);
+    let 参数引用: Vec<&str> = 参数.iter().map(|项| 项.as_str()).collect();
+    let 跑 = 跑python(&引擎.解释器, &引擎.aiv, &参数引用, &环境借用, 时限)?;
+
+    let 信封 = match std::fs::read_to_string(&结果文件) {
+        Ok(文本) => Some(解信封结果(&文本).map_err(|原因| 通道错误::Failed {
+            name: "成片".into(),
+            reason: format!("结果信封读不了（{}）——{}", 结果文件.display(), 原因),
+        })?),
+        Err(_) => None,
+    };
+    let Some(信封) = 信封 else {
+        return Err(通道错误::Failed {
+            name: "成片".into(),
+            reason: if 跑.退出码 == 0 {
+                format!(
+                    "退出码是 0，但结果信封没交出来（{}）——流程以 result 为准，这个成功认不了",
+                    结果文件.display()
+                )
+            } else {
+                format!(
+                    "结果信封没交出来（{}）——{}",
+                    结果文件.display(),
+                    失败说明(&跑, 含义)
+                )
+            },
+        });
+    };
+    if 信封.状态 != "ok" {
+        return Err(通道错误::Failed {
+            name: "成片".into(),
+            reason: 信封没过的说法(&信封, 含义),
+        });
+    }
+    Ok(信封)
+}
+
+/// 信封说没成时给人看的那句话。
+///
+/// **状态词原样带上，人话按调用方给的口径说**：derive 用契约层那份，
+/// persona check 用它自己那份——`含义` 由调用方按 capability 给，
+/// 两套词汇不许混（那份映射在 `services/exit_code.rs`，只有一处）。
+fn 信封没过的说法(结果: &信封结果, 含义: fn(i32) -> &'static str) -> String {
+    let mut 出 = format!(
+        "信封说 {}（退出码 {}，{}）",
+        结果.状态,
+        结果.退出码,
+        含义(结果.退出码)
+    );
+    if !结果.诊断.is_empty() {
+        出.push('：');
+        出.push_str(&结果.诊断.join("；"));
+    }
+    出
+}
+
+/// 跑一条 aiv 命令（**对齐/渲染/合成这三条直调的还走它**；
+/// 派生与人格体检已走信封，见 [`成片通道::跑信封`]）。
 ///
 /// **工作目录一律是 `<aiv仓>/video/pipeline`**：`python -m pyv.cli` 要那个 cwd
 /// （`pyv` 包在那儿），而且 `pyv/__init__.py` 会自己把契约层挂进 `sys.path`。
