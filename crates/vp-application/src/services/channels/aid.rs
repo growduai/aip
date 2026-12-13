@@ -174,7 +174,10 @@ pub struct 信封结果 {
 ///
 /// **schema 也要核**：引擎升了信封的版本，平台要当场红——
 /// 似是而非地读下去，产物登记就建在两套版本之间。
-fn 解信封结果(文本: &str) -> Result<信封结果, String> {
+///
+/// **pub 是因为体检的探针也读它**（`engine_capabilities` 的信封空转）：
+/// 两处各解一份，早晚解出两套语义。
+pub fn 解信封结果(文本: &str) -> Result<信封结果, String> {
     let 值: serde_json::Value =
         serde_json::from_str(文本).map_err(|错| format!("结果不是合法 JSON：{错}"))?;
     let 实际schema = 值.get("schema").and_then(|项| 项.as_str());

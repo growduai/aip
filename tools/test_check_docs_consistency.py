@@ -2202,6 +2202,33 @@ class 跨仓契约(守卫夹具):
         报告, _ = self.跑这一组()
         self.断言红("规范: §2.12.6 写了 体检脚本", 报告)
 
+    def test_体检不探信封的应答会红(self) -> None:
+        """图文通道走信封，体检不探应答——缝断在信封上没人看见。"""
+        self.造仓库()
+        # **注入要摘掉钉住的子串**：只换个名字但保留
+        # "信封空转体检项(" 的话，判据照样绿——那是假注入。
+        self.改(
+            "crates/vp-application/src/services/engine.rs",
+            "信封空转体检项(",
+            "信封空转占位(",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 体检把信封空转探针推进报告", 报告)
+
+    def test_体检不核run声明会红(self) -> None:
+        """目录说了不收（或没说），体检照样绿灯——看着能用其实不能。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine_capabilities.rs",
+            "要信封: bool",
+            "核信封占位: bool",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/engine_capabilities.rs 里定义了 信封空转体检项 与 要信封",
+            报告,
+        )
+
     def test_体检里再写一遍入口路径会红(self) -> None:
         """体检里再写一遍：引擎挪了入口，体检就与真正调它的那条路对不上。"""
         self.造仓库()

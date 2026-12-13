@@ -461,10 +461,20 @@ impl<'a> 引擎服务<'a> {
                     &PathBuf::from(&aid路径),
                     super::engine_capabilities::图文统一入口,
                     super::engine_capabilities::图文在用的能力,
+                    // **图文编译通道走信封**（§2.12.7）：在用的能力得
+                    // 声明接受信封，说了不收（或没说）体检就不放行。
+                    true,
                     super::engine_capabilities::探测时限,
                 ) {
                     项.push(这一项);
                 }
+                // **信封空转探针**：递坏请求换 usage 结果——通道走的就是
+                // 这条路，通道报错之前体检先说清信封应不应答。
+                项.push(super::engine_capabilities::信封空转体检项(
+                    &解释器,
+                    &PathBuf::from(&aid路径),
+                    super::engine_capabilities::探测时限,
+                ));
             }
             let aim路径 = 状态.aim.生效.clone();
             if aim路径.trim().is_empty() {
@@ -479,6 +489,9 @@ impl<'a> 引擎服务<'a> {
                     &PathBuf::from(&aim路径),
                     super::engine_capabilities::形象统一入口,
                     super::engine_capabilities::形象在用的能力,
+                    // **aim 还没有 run**（§2.12.7）：目录里没有 run 字段
+                    // 是「不知道」，不是「不能」——只探命令，不核声明。
+                    false,
                     super::engine_capabilities::探测时限,
                 ) {
                     项.push(这一项);

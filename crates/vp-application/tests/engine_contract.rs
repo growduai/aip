@@ -39,8 +39,8 @@ use vp_application::services::creation::identity_export::{
 use vp_application::services::docs_tree::{形状文件, 读形状};
 use vp_application::services::engine::{核对过的仓, 读提交号};
 use vp_application::services::engine_capabilities::{
-    图文统一入口, 图文在用的能力, 形象统一入口, 形象在用的能力, 按标识挑, 探适配器, 探通用能力,
-    读能力目录, 读引擎能力目录, 通用目录结论, 探测结论,
+    图文统一入口, 信封空转体检项, 图文在用的能力, 形象统一入口, 形象在用的能力, 按标识挑,
+    探适配器, 探通用能力, 读能力目录, 读引擎能力目录, 通用目录结论, 探测结论,
 };
 use vp_application::services::episode_shape::{必需键 as 期目录必需键, 核档位, 读期目录形状};
 use vp_application::services::model_schema::读模型形状;
@@ -2647,6 +2647,16 @@ fn aid的能力探针认平台真调的脚本() {
             }
         }
     }
+
+    // **体检也得看得见信封应不应答**（§2.12.2）：图文编译通道走的就是
+    // 信封——体检的空转探针（坏请求换 usage 结果）对真 aid 该说通过。
+    let 探针 = 信封空转体检项(&引擎.python, &引擎.aid, 时限);
+    assert_eq!(
+        探针.结论, "通过",
+        "aid 的信封空转探针该过：{}",
+        探针.详情
+    );
+    assert!(探针.详情.contains("usage"), "{}", 探针.详情);
 }
 
 /// `aim的能力探针探得着体检命令`：平台在用的 `doctor` 能从 aim 统一入口的

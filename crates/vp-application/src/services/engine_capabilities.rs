@@ -24,6 +24,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 use vp_executor_runtime::通道错误;
 
+use super::channels::aid::{解信封结果, 信封参数};
 use super::channels::跑python;
 use super::exit_code::契约层含义;
 
@@ -637,12 +638,18 @@ pub fn 按标识挑<'a>(
 ///
 /// **平台要用的 id 不在目录里，是**不通过**不是「跳过」**：缝的形状
 /// 对不上，体检说绿灯就是在拿没依据的话放行（§9.1）。
+///
+/// **`要信封` 是「这条缝跑在不在信封上」**：图文编译通道走信封
+/// （§2.12.7），aid 在用的能力得在目录里声明 `run: true`——
+/// 说了不收（或没说）就是缝断了，`--help` 起得来也不放行。
+/// aim 还没有 run，传 `false`，只探不核。
 pub fn 引擎目录体检项(
     解释器: &str,
     引擎名: &str,
     仓: &Path,
     入口: &str,
     在用的: &[&str],
+    要信封: bool,
     时限: Duration,
 ) -> Vec<crate::services::engine::体检项> {
     let mut 项: Vec<crate::services::engine::体检项> = Vec::new();
@@ -695,13 +702,39 @@ pub fn 引擎目录体检项(
             });
             continue;
         };
-        // **把声明一起报出来**：探针只说「能起来」，说明与运行目录
-        // 也是这条缝的形状（§2.12.2「体检要报出实际用的是哪一档」的同一口径）。
+        // **通道走信封的引擎，声明得先过**（§2.12.7）：图文编译通道
+        // 跑的就是 `aid run`——目录里说了不收（或压根没说），这条缝
+        // 就是断的，探针起得来也不放行。
+        if 要信封 && 能力.接受信封 != Some(true) {
+            let 详情 = match 能力.接受信封 {
+                Some(false) => "目录里声明了不接受运行信封（run: false）——\
+                                图文编译通道走的就是信封（§2.12.7），这条能力平台用不了"
+                    .to_string(),
+                _ => "目录里没声明 run 字段——图文编译通道走的就是信封（§2.12.7），\
+                      平台认不出这条能力接不接受信封"
+                    .to_string(),
+            };
+            项.push(crate::services::engine::体检项 {
+                项: format!("{引擎名} 能力 · {}", 能力.名称),
+                结论: 不通过.to_string(),
+                详情,
+            });
+            continue;
+        }
+        // **把声明一起报出来**：探针只说「能起来」，说明、运行目录、
+        // 证据位置与信封声明也是这条缝的形状（§2.12.2「体检要报出
+        // 实际用的是哪一档」的同一口径）。
+        let 信封声明 = match 能力.接受信封 {
+            Some(true) => "声明接受",
+            Some(false) => "声明不接受",
+            None => "没声明",
+        };
         let 声明 = format!(
-            "{}；cwd={}；声明在 {}",
+            "{}；cwd={}；声明在 {}；信封：{}",
             能力.说明,
             能力.目录,
-            摘要(&能力.证据, 200)
+            摘要(&能力.证据, 200),
+            信封声明
         );
         let (结论, 依据) = match 探通用能力(解释器, 仓, 能力, 时限) {
             探测结论::通过(依据) => (通过, 依据),
@@ -715,6 +748,101 @@ pub fn 引擎目录体检项(
         });
     }
     项
+}
+
+/// 探 aid 的运行信封应不应答：递一份故意坏掉的请求，看它交不交 usage 结果。
+///
+/// **探的是信封最基本的那条规矩**（§2.12.7「请求坏了也交一份结果」）：
+/// 请求内容全错，不需要母稿树、不碰任何真输入，几毫秒就有答案。
+/// **图文编译通道走的就是信封**——通道报错之前，体检先说清信封在
+/// 这台机器上应不应答：统一入口在不在、`run` 认不认、结果交不交。
+/// 四档结论同一条路：超时或被信号打断是未知，规矩变了是不通过。
+pub fn 信封空转体检项(
+    解释器: &str,
+    仓: &Path,
+    时限: Duration,
+) -> crate::services::engine::体检项 {
+    let 临时 = std::env::temp_dir().join(format!("vp-aid-probe-{}", uuid::Uuid::new_v4()));
+    if let Err(错) = std::fs::create_dir_all(&临时) {
+        return crate::services::engine::体检项 {
+            项: "aid 运行信封".to_string(),
+            结论: 不通过.to_string(),
+            详情: format!("信封探针的临时目录建不出来：{错}"),
+        };
+    }
+    let 结论项 = 信封空转在(&临时, 解释器, 仓, 时限);
+    // **错也要清**：探针留下的请求与结果是一次性的。
+    let _ = std::fs::remove_dir_all(&临时);
+    结论项
+}
+
+/// [`信封空转体检项`] 的实体：临时目录建好之后的那段。
+fn 信封空转在(
+    临时: &Path,
+    解释器: &str,
+    仓: &Path,
+    时限: Duration,
+) -> crate::services::engine::体检项 {
+    let 一行 = |结论: &str, 详情: String| crate::services::engine::体检项 {
+        项: "aid 运行信封".to_string(),
+        结论: 结论.to_string(),
+        详情,
+    };
+    let 请求文件 = 临时.join("request.json");
+    // **请求内容故意全错**：拿「请求坏了也交一份 usage 结果」这条规矩
+    // 探应答，不用真的母稿树。
+    if let Err(错) = std::fs::write(&请求文件, "这不是一份请求") {
+        return 一行(不通过, format!("探针的请求写不进去：{错}"));
+    }
+    let 结果文件 = 临时.join("result.json");
+    let 参数 = 信封参数(&请求文件, &结果文件);
+    let 参数引用: Vec<&str> = 参数.iter().map(|项| 项.as_str()).collect();
+    let 跑 = match 跑python(解释器, 仓, &参数引用, &[], 时限) {
+        Ok(跑) => 跑,
+        Err(通道错误::Timeout { limit, .. }) => {
+            return 一行(
+                未知,
+                format!("信封的探针超时（限 {limit} 秒）或被打断——说不准，不得当通过"),
+            );
+        }
+        Err(错) => {
+            return 一行(
+                不通过,
+                format!("统一入口跑不起来——图文编译走的就是这条路：{错}"),
+            );
+        }
+    };
+    let 文本 = match std::fs::read_to_string(&结果文件) {
+        Ok(文本) => 文本,
+        Err(_) => {
+            return 一行(
+                不通过,
+                format!(
+                    "退了 {} 也没交结果——信封的规矩是坏请求也交一份（§2.12.7）",
+                    跑.退出码
+                ),
+            );
+        }
+    };
+    let 信封 = match 解信封结果(&文本) {
+        Ok(信封) => 信封,
+        Err(原因) => return 一行(不通过, format!("结果信封读不了：{原因}")),
+    };
+    if 信封.状态 == "usage" && 信封.退出码 == 1 {
+        一行(
+            通过,
+            "递了份坏请求，换回 usage 结果——信封在这台机器上应答".to_string(),
+        )
+    } else {
+        一行(
+            不通过,
+            format!(
+                "信封的规矩变了：退码 {}，结果说 {}——坏请求该退 1 交 usage（§2.12.7）",
+                信封.退出码,
+                信封.状态
+            ),
+        )
+    }
 }
 
 // ── 解析小件 ───────────────────────────────────────────────────────────
@@ -1354,12 +1482,15 @@ mod tests {
         #[test]
         fn 引擎目录体检项目录一行在用的各一行() {
             let (仓, 解释器) = 假引擎仓(样例通用目录);
+            // **要信封传 false**（这条用例考的是「形状」：目录一行、
+            // 在用的各一行）；run 声明的核有专门的用例。
             let 项 = 引擎目录体检项(
                 &解释器,
                 "aid",
                 仓.path(),
                 "aid",
                 图文在用的能力,
+                false,
                 Duration::from_secs(5),
             );
             assert_eq!(项.len(), 3, "目录一行 + 两条在用的能力：{项:?}");
@@ -1369,9 +1500,57 @@ mod tests {
             assert!(项[0].详情.contains("tree validate"), "{}", 项[0].详情);
             assert_eq!(项[1].项, "aid 能力 · 母稿树闸门");
             assert_eq!(项[1].结论, "通过");
-            // 能力那一项把声明一起报出来（说明、cwd、证据位置）。
+            // 能力那一项把声明一起报出来（说明、cwd、证据位置、信封声明）。
             assert!(项[1].详情.contains("cwd=."), "{}", 项[1].详情);
+            assert!(项[1].详情.contains("信封：声明接受"), "{}", 项[1].详情);
             assert_eq!(项[2].项, "aid 能力 · 图文编译");
+            // 样例里 units build 没写 run 字段——不核声明（false）时
+            // 照常探，但声明那一栏得如实说「没声明」。
+            assert!(项[2].详情.contains("信封：没声明"), "{}", 项[2].详情);
+        }
+
+        #[test]
+        fn 要信封的引擎没声明run体检就不放行() {
+            // **图文编译通道走信封**（§2.12.7）：目录里没说接不接受，
+            // 通道那条路就没人担保——`--help` 起得来也不放行。
+            let (仓, 解释器) = 假引擎仓(样例通用目录);
+            let 项 = 引擎目录体检项(
+                &解释器,
+                "aid",
+                仓.path(),
+                "aid",
+                图文在用的能力,
+                true,
+                Duration::from_secs(5),
+            );
+            assert_eq!(项.len(), 3, "{项:?}");
+            assert_eq!(项[1].结论, "通过", "tree validate 声明了 run: true：{项:?}");
+            assert_eq!(项[2].项, "aid 能力 · 图文编译");
+            assert_eq!(项[2].结论, "不通过", "{项:?}");
+            assert!(项[2].详情.contains("没声明 run 字段"), "{}", 项[2].详情);
+            assert!(项[2].详情.contains("§2.12.7"), "{}", 项[2].详情);
+        }
+
+        #[test]
+        fn 要信封的引擎声明不收体检也不放行() {
+            // **说了不收就是缝断了**：报「不通过」，不是「提醒」。
+            let 目录 = 样例通用目录.replace("\"run\": true", "\"run\": false");
+            let (仓, 解释器) = 假引擎仓(&目录);
+            let 项 = 引擎目录体检项(
+                &解释器,
+                "aid",
+                仓.path(),
+                "aid",
+                图文在用的能力,
+                true,
+                Duration::from_secs(5),
+            );
+            assert_eq!(项[1].结论, "不通过", "{项:?}");
+            assert!(
+                项[1].详情.contains("不接受运行信封"),
+                "{}",
+                项[1].详情
+            );
         }
 
         #[test]
@@ -1384,6 +1563,7 @@ mod tests {
                 仓.path(),
                 "aid",
                 &["tree validate", "没有这能力"],
+                false,
                 Duration::from_secs(5),
             );
             assert_eq!(项.len(), 3, "{项:?}");
@@ -1401,6 +1581,7 @@ mod tests {
                 仓.path(),
                 "aid",
                 图文在用的能力,
+                true,
                 Duration::from_secs(5),
             );
             assert_eq!(项.len(), 1, "目录坏了就没有「逐条能力」可报：{项:?}");
@@ -1417,11 +1598,94 @@ mod tests {
                 仓.path(),
                 "aid",
                 图文在用的能力,
+                true,
                 Duration::from_secs(5),
             );
             assert_eq!(项.len(), 1, "{项:?}");
             assert_eq!(项[0].结论, "不通过");
             assert!(项[0].详情.contains("统一入口"), "{}", 项[0].详情);
+        }
+
+        /// 造一个会应答信封的假解释器：看到 `--result` 就把给定的
+        /// 结果 JSON 写过去，最后按给定码退出。
+        fn 假信封解释器(根: &Path, 结果json: &str, 退出码: i32) -> PathBuf {
+            假解释器(
+                根,
+                &format!(
+                    "prev=\"\"\n\
+                     for a in \"$@\"; do\n\
+                     \x20 if [ \"$prev\" = \"--result\" ]; then printf '%s' '{结果json}' > \"$a\"; fi\n\
+                     \x20 prev=\"$a\"\n\
+                     done\n\
+                     exit {退出码}",
+                    结果json = 结果json,
+                    退出码 = 退出码
+                ),
+            )
+        }
+
+        #[test]
+        fn 信封空转应答了就通过() {
+            let 仓 = tempfile::tempdir().expect("临时目录");
+            let 解释器 = 假信封解释器(
+                仓.path(),
+                r#"{"schema":"engine.result/1","engine":"aid","capability":"units build","status":"usage","exit_code":1,"artifacts":[],"diagnostics":["不认这份请求"]}"#,
+                1,
+            );
+            let 项 = 信封空转体检项(
+                解释器.to_str().unwrap(),
+                仓.path(),
+                Duration::from_secs(5),
+            );
+            assert_eq!(项.项, "aid 运行信封");
+            assert_eq!(项.结论, "通过", "{}", 项.详情);
+            assert!(项.详情.contains("usage"), "{}", 项.详情);
+        }
+
+        #[test]
+        fn 信封空转没交结果就不通过() {
+            // **退了非 0 也没交结果**：规矩是「坏请求也交一份」，
+            // 没交就是规矩没了。
+            let 仓 = tempfile::tempdir().expect("临时目录");
+            let 解释器 = 假解释器(仓.path(), "exit 1");
+            let 项 = 信封空转体检项(
+                解释器.to_str().unwrap(),
+                仓.path(),
+                Duration::from_secs(5),
+            );
+            assert_eq!(项.结论, "不通过", "{}", 项.详情);
+            assert!(项.详情.contains("没交结果"), "{}", 项.详情);
+        }
+
+        #[test]
+        fn 信封空转的规矩变了就不通过() {
+            // 退 0 交 ok——那是真跑通的样子，不是坏请求该得的答案。
+            let 仓 = tempfile::tempdir().expect("临时目录");
+            let 解释器 = 假信封解释器(
+                仓.path(),
+                r#"{"schema":"engine.result/1","engine":"aid","capability":"units build","status":"ok","exit_code":0,"artifacts":[],"diagnostics":[]}"#,
+                0,
+            );
+            let 项 = 信封空转体检项(
+                解释器.to_str().unwrap(),
+                仓.path(),
+                Duration::from_secs(5),
+            );
+            assert_eq!(项.结论, "不通过", "{}", 项.详情);
+            assert!(项.详情.contains("规矩变了"), "{}", 项.详情);
+        }
+
+        #[test]
+        fn 信封空转超时是未知() {
+            // **说不准不得当通过**：探针挂住了是未知，不是不通过。
+            let 仓 = tempfile::tempdir().expect("临时目录");
+            let 解释器 = 假解释器(仓.path(), "sleep 5");
+            let 项 = 信封空转体检项(
+                解释器.to_str().unwrap(),
+                仓.path(),
+                Duration::from_millis(400),
+            );
+            assert_eq!(项.结论, "未知", "{}", 项.详情);
         }
 
         #[test]
