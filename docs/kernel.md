@@ -1576,8 +1576,8 @@ SQLite 和本地文件系统是两个不同的持久化资源。
 
 | 仓 | 仓库 | 提交号 |
 |---|---|---|
-| aim | `https://github.com/growduai/aim.git` | `2f11443eb251d5fb71b41426927e8514de6cc68d` |
-| aid | `https://github.com/growduai/aid.git` | `2b8f59f7948915054c2e72ea4fcad2d29c35a2f5` |
+| aim | `https://github.com/growduai/aim.git` | `2410740246861da50b3d8270f69c176dd21b64a1` |
+| aid | `https://github.com/growduai/aid.git` | `8236f4e2c2a49f9733fb2b272374c2167b71a54b` |
 | aiv | `https://github.com/growduai/aiv.git` | `e2f27f5b77bd4c8a47e6f301af4704afde431076` |
 
 这三个号有两个用处：体检拿它当标准（§2.12.2），流水线拿它拉引擎（§2.12.6）。
