@@ -181,7 +181,7 @@ push / PR → main
 > 目标平台是 Windows 与 Linux
 > （见 `docs/v-people-single-machine-architecture-v1.2.md` §12：macOS 要签名与公证，
 > 证书进不了仓库，不是交付目标），
-> macOS 不在本轮范围。
+> macOS 不在交付范围。
 
 ### release-windows —— 桌面安装包打包（Windows）
 
@@ -361,7 +361,7 @@ cargo test -p vp-application --test engine_contract
    clippy 是门禁，fmt 不是。
 4. **没有覆盖率统计。** 1583 个 Rust 用例（还不算桌面壳那 227 个）不少，
    但没人知道哪块没盖到。
-5. **守卫的测试只覆盖了几处要害。** 守卫自己的用例有 459 条，
+5. **守卫的测试只覆盖了几处要害。** 守卫自己的用例有 462 条，
    但守卫有 122 组判据——测的是最容易被悄悄改坏的地方（冲突标记、
    替换字符、截块辅助、`Report` 计数、CI 接线），不是全部判据。
    （这两个数由守卫第 85 组盯着：文档里写的数与守卫自己数出来的一致。）

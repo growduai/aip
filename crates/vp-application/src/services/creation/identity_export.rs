@@ -3,12 +3,16 @@
 //! **导出方向永远是平台 → 引擎仓**（设计的 §7.2）：事实来源是
 //! v-people 的人格契约与身份资产，aim 只负责读与体检。
 //!
-//! 这一层不 import 任何引擎仓的代码——它只调 aim 的 `scripts/doctor.py`、
-//! 读 aim 的文件。跨仓的形状对不对，靠 aim 自己的 `validate()` 说话。
+//! 体检走的是 aim 的**运行信封**（`docs/kernel.md` §2.12.7）：写一份
+//! `engine.run/1` 请求、跑 aim 统一入口的 `run`、读一份 `engine.result/1`
+//! 结果——状态与退出码是两截（doctor 的码 0 与 1 都算 ok，码 1 是
+//! 「缺素材、会降级」的体检结论不是跑挂），体检的产出从结果的 `report`
+//! 取（引擎侧已截短）。这一层不 import 任何引擎仓的代码——跨仓的形状
+//! 对不对，靠 aim 自己的 `validate()` 与信封的状态说话。
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::time::Duration;
 
 use vp_domain::creation::identity::{身份契约, 身份契约版本};
 use vp_domain::expression_asset::{
@@ -16,9 +20,18 @@ use vp_domain::expression_asset::{
 };
 use vp_domain::persona::contract::PersonaContract;
 
-use crate::services::exit_code::aim体检含义;
+use crate::services::channels::{失败说明, 跑python};
+use crate::services::envelope::{信封请求版本, 信封结果, 解信封结果};
+use crate::services::engine_capabilities::形象统一入口;
+use crate::services::exit_code::{aim体检含义, 契约层含义};
 use crate::services::layout::{身份契约路径, 素材路径};
 use crate::services::model_schema::读模型形状;
+
+/// 身份体检的时限。
+///
+/// **之前没有时限**（裸 `Command::output()` 等到天荒地老）——走信封
+/// 之后跟通道同一责任：声明一个时限，`跑python` 里真中断。
+const 体检时限: Duration = Duration::from_secs(5 * 60);
 
 /// aim 的体检脚本：`<aim仓>/scripts/doctor.py`。
 ///
@@ -29,18 +42,32 @@ pub fn 体检脚本(aim仓: &Path) -> PathBuf {
     aim仓.join("scripts").join("doctor.py")
 }
 
-/// aim 的体检参数：`[doctor.py, model.json]`。
+/// 身份体检的运行信封请求（`engine.run/1`）。
 ///
-/// **CLI 形状只有一处**（`docs/kernel.md` §2.12.6）：体检的调用处与
-/// 跨仓契约用例都从这里取——手搓一遍 argv 的话，
-/// 平台把参数拼错了用例照样绿。
+/// **输入名 `契约` 是 aim 侧认的名字**：引擎按名字认输入，位置无关
+/// （`aimkit/run.py` 的适配表）。体检与跨仓契约用例都从这里造请求——
+/// 两处各写一份，aim 改了名字就只有一处红，另一处还在装跑通。
+pub fn 体检请求(契约路径: &Path) -> serde_json::Value {
+    serde_json::json!({
+        "schema": 信封请求版本,
+        "engine": "aim",
+        "capability": "doctor",
+        "inputs": [{ "name": "契约", "path": 契约路径.to_string_lossy() }],
+    })
+}
+
+/// 跑一次体检信封的参数：aim 统一入口 + `run` + 请求与结果两个文件。
 ///
-/// **契约路径是位置参数**：doctor.py 的用法行是
-/// `doctor.py [model]`，缺省才是仓里那唯一的一份。
-pub fn 体检参数(aim仓: &Path, 契约路径: &Path) -> Vec<String> {
+/// **统一入口用能力目录那一个常量**（`形象统一入口`）：入口挪了名字，
+/// 体检探针与身份体检要一起红，不能一个知道一个不知道。
+pub fn 形象信封参数(请求文件: &Path, 结果文件: &Path) -> Vec<String> {
     vec![
-        体检脚本(aim仓).to_string_lossy().into_owned(),
-        契约路径.to_string_lossy().into_owned(),
+        形象统一入口.to_string(),
+        "run".to_string(),
+        "--request".to_string(),
+        请求文件.to_string_lossy().into_owned(),
+        "--result".to_string(),
+        结果文件.to_string_lossy().into_owned(),
     ]
 }
 
@@ -366,7 +393,7 @@ impl 身份导出器 {
         Ok((契约, 结果))
     }
 
-    /// 体检：跑 aim 的 `scripts/doctor.py` 看这份契约齐不齐。
+    /// 体检：跑 aim 的 doctor（走运行信封）看这份契约齐不齐。
     ///
     /// **只报告，不改**——aim 的 doctor 是「只报告，不改」，
     /// 平台这边也一样：体检是给人看的，不是自动修复器。
@@ -374,9 +401,6 @@ impl 身份导出器 {
     /// 自作主张补一个空文件只会把问题盖住。
     pub fn 体检(&self) -> Result<体检报告, 导出错误> {
         let 契约路径 = 身份契约路径(&self.作品目录);
-        // **参数走平台自己那份**（`体检参数`）：手搓一遍 argv 的话，
-        // 平台把参数拼错了跨仓契约用例照样绿——缝断在导出器里就测不出来。
-        let 参数 = 体检参数(&self.aim仓, &契约路径);
         // **解释器没配就说没配**：不许自己找一个顶上——
         // 自己找的那个与体检用的可能不是同一个。
         let 解释器 = self.解释器.trim();
@@ -385,42 +409,142 @@ impl 身份导出器 {
                 "没配解释器（去设置页的「引擎」那一节填；老用户也可以设 VP_PYTHON）".to_string(),
             ));
         }
-        let 输出 = Command::new(解释器)
-            .args(&参数)
-            // **工作目录设成 aim 仓只是为了报错里的相对路径好认**，
-            // 不是因为它 import aimkit：doctor 自己把仓根插进了
-            // `sys.path`，cwd 是什么它都 import 得到。
-            .current_dir(&self.aim仓)
-            .output()
-            .map_err(|错| 导出错误::跑不了(format!("{解释器} 跑不起来：{错}")))?;
+        let 结果 = 跑体检信封(解释器, &self.aim仓, &体检请求(&契约路径))?;
 
-        let 退出码 = 输出.status.code().unwrap_or(-1);
-        let mut 行: Vec<String> = Vec::new();
-        for 字节 in [输出.stdout, 输出.stderr] {
-            for 一行 in String::from_utf8_lossy(&字节).lines() {
-                行.push(一行.to_string());
-            }
-        }
-        match 退出码 {
-            0 => Ok(体检报告 {
-                退出码: 0,
-                行,
-                齐了: true,
-            }),
-            1 => Ok(体检报告 {
-                退出码: 1,
-                行,
-                齐了: false,
-            }),
-            2 => Err(导出错误::契约读不了(行.join("\n"))),
-            其它 => Err(导出错误::跑不了(format!(
+        // **状态与码是两截**（aim 信封的口径）：doctor 的码 0 与 1 都映成
+        // ok——码 1 是「缺素材、会降级」的体检结论，不是跑挂；码 2 是
+        // 「契约读不了」，信封映成 precondition。
+        match 结果.状态.as_str() {
+            "ok" => match 结果.退出码 {
+                0 => Ok(体检报告 {
+                    退出码: 0,
+                    行: 结果.报告,
+                    齐了: true,
+                }),
+                1 => Ok(体检报告 {
+                    退出码: 1,
+                    行: 结果.报告,
+                    齐了: false,
+                }),
+                // **状态与退出码打架**：aim 只把 0 与 1 映成 ok，
+                // 来了别的码说明引擎的信封坏了——照实说，不挑一个信。
+                其它 => Err(导出错误::跑不了(format!(
+                    "信封自相矛盾：状态是 ok，退出码却是 {其它}（{}）",
+                    契约层含义(其它)
+                ))),
+            },
+            "precondition" => Err(导出错误::契约读不了(if 结果.报告.is_empty() {
+                结果.诊断.join("\n")
+            } else {
+                结果.报告.join("\n")
+            })),
+            其它状态 => Err(导出错误::跑不了(format!(
                 // **口径从一处取**（`services::exit_code`）：
                 // aim 的退出码是它自己那一份，跟契约层不一样。
-                "doctor.py 退出码 {其它}（{}）：只有 0、1、2 有说法",
-                aim体检含义(其它)
+                "doctor.py 退出码 {}（{}）：信封说 {}——{}",
+                结果.退出码,
+                aim体检含义(结果.退出码),
+                其它状态,
+                结果.诊断.join("；")
             ))),
         }
     }
+}
+
+/// 跑一次体检信封：请求落盘 → aim 统一入口 → 读结果。
+///
+/// **只管把结果拿回来**：ok 里带码 1、precondition 是「契约读不了」，
+/// 这些是体检自己的语义，解释在 [`身份导出器::体检`]——这里不抢。
+///
+/// **引擎没交结果就是没交**（§2.12.7 的「请求坏了也交一份结果」
+/// 是引擎的规矩，平台按着这份规矩核它）：跑挂了按进程的账说，
+/// 跑成了也不许把「没交结果」当成功——结果信封是流程的唯一凭据。
+fn 跑体检信封(
+    解释器: &str,
+    aim仓: &Path,
+    请求: &serde_json::Value,
+) -> Result<信封结果, 导出错误> {
+    let 临时 = std::env::temp_dir().join(format!("vp-aim-run-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&临时)
+        .map_err(|错| 导出错误::跑不了(format!("信封的临时目录建不出来（{}）：{错}", 临时.display())))?;
+    let 结果 = 跑体检信封在(&临时, 解释器, aim仓, 请求);
+    // **错也要清**：失败路径上留一地临时文件，跑多了把临时目录堆满。
+    let _ = std::fs::remove_dir_all(&临时);
+    结果
+}
+
+/// [`跑体检信封`] 的实体：临时目录建好之后的那段。
+fn 跑体检信封在(
+    临时: &Path,
+    解释器: &str,
+    aim仓: &Path,
+    请求: &serde_json::Value,
+) -> Result<信封结果, 导出错误> {
+    let 请求文件 = 临时.join("request.json");
+    let 请求文本 =
+        serde_json::to_string(请求).map_err(|错| 导出错误::跑不了(format!("请求序列化不了：{错}")))?;
+    std::fs::write(&请求文件, 请求文本)
+        .map_err(|错| 导出错误::跑不了(format!("请求写不进去（{}）：{错}", 请求文件.display())))?;
+
+    let 结果文件 = 临时.join("result.json");
+    let 参数 = 形象信封参数(&请求文件, &结果文件);
+    let 参数引用: Vec<&str> = 参数.iter().map(|项| 项.as_str()).collect();
+    let 跑 = 跑python(解释器, aim仓, &参数引用, &[], 体检时限).map_err(|错| match 错 {
+        vp_executor_runtime::通道错误::Timeout { limit, .. } => 导出错误::跑不了(format!(
+            "体检超时（限 {limit} 秒）——引擎没在时限内把体检结果交出来"
+        )),
+        其它 => 导出错误::跑不了(其它.to_string()),
+    })?;
+
+    let 信封 = match std::fs::read_to_string(&结果文件) {
+        Ok(文本) => Some(解信封结果(&文本).map_err(|原因| {
+            导出错误::跑不了(format!("结果信封读不了（{}）——{}", 结果文件.display(), 原因))
+        })?),
+        Err(_) => None,
+    };
+    let Some(信封) = 信封 else {
+        return Err(导出错误::跑不了(if 跑.退出码 == 0 {
+            format!(
+                "退出码是 0，但结果信封没交出来（{}）——流程以 result 为准，这个成功认不了",
+                结果文件.display()
+            )
+        } else {
+            format!(
+                "结果信封没交出来（{}）——{}",
+                结果文件.display(),
+                失败说明(&跑, 契约层含义)
+            )
+        }));
+    };
+    if 信封.状态 != "ok" && 信封.状态 != "precondition" {
+        // **precondition 是体检自己的结论**（契约读不了），交回
+        // [`身份导出器::体检`] 解释；其余状态（usage / failed）
+        // 才是「这次没跑成」。
+        return Err(导出错误::跑不了(体检信封没过的说法(&信封)));
+    }
+    Ok(信封)
+}
+
+/// 信封说没跑成时给人看的那句话。
+///
+/// **状态词原样带上，人话按 `契约层含义` 说**：状态词是引擎信封里
+/// 那套契约词汇，中文的解释在 `services/exit_code.rs`——那份映射
+/// 只有一处，体检不另造一份词汇，造了迟早两边对不上。
+///
+/// **名字里不带「失败说明」**：守卫按调用形状扫「口径要带上」，
+/// 名字撞了它的子串扫描，就成了要另立豁免的第二处。
+fn 体检信封没过的说法(结果: &信封结果) -> String {
+    let mut 出 = format!(
+        "信封说 {}（退出码 {}，{}）",
+        结果.状态,
+        结果.退出码,
+        契约层含义(结果.退出码)
+    );
+    if !结果.诊断.is_empty() {
+        出.push('：');
+        出.push_str(&结果.诊断.join("；"));
+    }
+    出
 }
 
 /// 是不是 `#RRGGBB` 形式的颜色。
@@ -547,6 +671,7 @@ fn 规范化(路径: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::envelope::信封结果版本;
     use crate::services::model_schema::测试件::{写形状, 形状表};
     use vp_domain::expression_asset::VisualParams;
 
@@ -562,6 +687,187 @@ mod tests {
         let 目录 = tempfile::tempdir().expect("临时目录");
         写形状(目录.path(), 形状表);
         目录
+    }
+
+    // —— 体检信封：对桩 aim 仓考「请求怎么写、结果怎么读」。
+    // 引擎那头的行为（四条规矩、report 语义、码 1 是结论不是失败）
+    // 由跨仓契约用例对真 aim 核。
+
+    /// 找一条能跑的解释器（与 channels 测试同一套路）。
+    ///
+    /// **不写死路径**：CI 上没有这台机器的固定路径；
+    /// 一个都没有就跳过并说一声，比假装跑通强。
+    fn 测试解释器() -> Option<String> {
+        let mut 候选: Vec<String> = Vec::new();
+        if let Ok(路径) = std::env::var("VP_PYTHON") {
+            if !路径.trim().is_empty() {
+                候选.push(路径);
+            }
+        }
+        候选.push(crate::services::channels::缺省解释器.to_string());
+        候选.push("python3".to_string());
+        for 解释器 in 候选 {
+            let 探针 = ["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 7) else 1)"];
+            match 跑python(&解释器, Path::new("/tmp"), &探针, &[], Duration::from_secs(10)) {
+                Ok(结果) if 结果.退出码 == 0 => return Some(解释器),
+                _ => continue,
+            }
+        }
+        None
+    }
+
+    /// 带桩统一入口的桩 aim 仓：按给定剧本交一份体检结果。
+    ///
+    /// **桩替的是「引擎怎么交结果」，不是引擎本身**：剧本里写什么结果，
+    /// 体检就得按信封的规矩读出什么——读不出、读歪了，这里就红。
+    fn 体检桩仓(剧本: &str) -> tempfile::TempDir {
+        let 目录 = 假aim仓();
+        std::fs::write(
+            目录
+                .path()
+                .join(crate::services::engine_capabilities::形象统一入口),
+            format!(
+                "import json, sys\n\
+                 args = sys.argv[1:]\n\
+                 request = args[args.index('--request') + 1]\n\
+                 result = args[args.index('--result') + 1]\n\
+                 {剧本}\n"
+            ),
+        )
+        .expect("写桩入口");
+        目录
+    }
+
+    /// 一份体检结果剧本。
+    ///
+    /// **报告与诊断跟着状态走**：引擎的规矩是体检的产出放 report、
+    /// 没跑成把话放 diagnostics。
+    fn 体检剧本(状态: &str, 退出码: i32, schema: &str) -> String {
+        let (报告, 诊断) = match 状态 {
+            "ok" => ("['aim 的体检行一', 'aim 的体检行二']", "[]"),
+            "precondition" => ("['aim 说契约读不了']", "[]"),
+            _ => ("[]", "['引擎自己的一句话']"),
+        };
+        format!(
+            "json.dump({{'schema': '{schema}', 'engine': 'aim', 'capability': 'doctor', \
+             'status': '{状态}', 'exit_code': {退出码}, 'artifacts': [], \
+             'diagnostics': {诊断}, 'report': {报告}}}, \
+             open(result, 'w', encoding='utf-8'), ensure_ascii=False)\n\
+             raise SystemExit({退出码})\n"
+        )
+    }
+
+    #[test]
+    fn 体检信封照单全收() {
+        let Some(解释器) = 测试解释器() else {
+            eprintln!("跳过：这台机器一个能跑的解释器都没有");
+            return;
+        };
+        let 作品 = 临时作品目录();
+        let 仓 = 体检桩仓(&体检剧本("ok", 0, 信封结果版本));
+        let 导出器 = 身份导出器::new(作品.path().to_path_buf(), 仓.path().to_path_buf())
+            .带解释器(解释器);
+        let 报告 = 导出器.体检().expect("桩交了成功结果");
+        assert_eq!(报告.退出码, 0);
+        assert!(报告.齐了, "码 0 就是齐了：{:?}", 报告);
+        assert_eq!(
+            报告.行,
+            vec!["aim 的体检行一".to_string(), "aim 的体检行二".to_string()],
+            "体检的产出从结果的 report 来：{:?}",
+            报告.行
+        );
+    }
+
+    #[test]
+    fn 体检信封码1是结论不是失败() {
+        let Some(解释器) = 测试解释器() else {
+            eprintln!("跳过：这台机器一个能跑的解释器都没有");
+            return;
+        };
+        let 作品 = 临时作品目录();
+        let 仓 = 体检桩仓(&体检剧本("ok", 1, 信封结果版本));
+        let 导出器 = 身份导出器::new(作品.path().to_path_buf(), 仓.path().to_path_buf())
+            .带解释器(解释器);
+        let 报告 = 导出器
+            .体检()
+            .expect("码 1 是体检的结论（缺素材、会降级），不是跑挂");
+        assert_eq!(报告.退出码, 1);
+        assert!(!报告.齐了, "码 1 就是不齐：{:?}", 报告);
+    }
+
+    #[test]
+    fn 体检信封契约读不了走precondition() {
+        let Some(解释器) = 测试解释器() else {
+            eprintln!("跳过：这台机器一个能跑的解释器都没有");
+            return;
+        };
+        let 作品 = 临时作品目录();
+        let 仓 = 体检桩仓(&体检剧本("precondition", 2, 信封结果版本));
+        let 导出器 = 身份导出器::new(作品.path().to_path_buf(), 仓.path().to_path_buf())
+            .带解释器(解释器);
+        let 错 = 导出器.体检().expect_err("契约读不了是错误");
+        assert!(
+            matches!(错, 导出错误::契约读不了(ref 原文) if 原文.contains("aim 说契约读不了")),
+            "码 2 该落「契约读不了」，把引擎的话带出来：{错}"
+        );
+    }
+
+    #[test]
+    fn 体检信封没跑成把引擎的话带出来() {
+        let Some(解释器) = 测试解释器() else {
+            eprintln!("跳过：这台机器一个能跑的解释器都没有");
+            return;
+        };
+        let 作品 = 临时作品目录();
+        let 仓 = 体检桩仓(&体检剧本("usage", 1, 信封结果版本));
+        let 导出器 = 身份导出器::new(作品.path().to_path_buf(), 仓.path().to_path_buf())
+            .带解释器(解释器);
+        let 文案 = 导出器.体检().expect_err("usage 不是体检的结论").to_string();
+        assert!(文案.contains("usage"), "状态词要原样带出来：{文案}");
+        // **人话按契约层那份说**：那份映射只有一处，体检不另造词汇。
+        assert!(文案.contains("用法错"), "{文案}");
+        assert!(文案.contains("引擎自己的一句话"), "引擎的诊断要带出来：{文案}");
+    }
+
+    #[test]
+    fn 体检结果信封的schema不对要红() {
+        let Some(解释器) = 测试解释器() else {
+            eprintln!("跳过：这台机器一个能跑的解释器都没有");
+            return;
+        };
+        let 作品 = 临时作品目录();
+        let 仓 = 体检桩仓(&体检剧本("ok", 0, "engine.result/9"));
+        let 导出器 = 身份导出器::new(作品.path().to_path_buf(), 仓.path().to_path_buf())
+            .带解释器(解释器);
+        let 文案 = 导出器.体检().expect_err("schema 不对不许装没看见").to_string();
+        assert!(
+            文案.contains("engine.result/9"),
+            "要把来的 schema 说出来：{文案}"
+        );
+    }
+
+    #[test]
+    fn 体检没交结果的信封不许当成功() {
+        let Some(解释器) = 测试解释器() else {
+            eprintln!("跳过：这台机器一个能跑的解释器都没有");
+            return;
+        };
+        let 作品 = 临时作品目录();
+        // **退 0 也不行**：结果信封是流程的唯一凭据，
+        // 没有凭据的成功是假成功。
+        let 退0 = 体检桩仓("raise SystemExit(0)\n");
+        let 导出器 = 身份导出器::new(作品.path().to_path_buf(), 退0.path().to_path_buf())
+            .带解释器(解释器.clone());
+        let 文案 = 导出器.体检().expect_err("没交结果不算成功").to_string();
+        assert!(文案.contains("这个成功认不了"), "{文案}");
+
+        // **退了非 0 又没交结果**：按进程的账说（退出码 + 口径）。
+        let 退3 = 体检桩仓("raise SystemExit(3)\n");
+        let 导出器 = 身份导出器::new(作品.path().to_path_buf(), 退3.path().to_path_buf())
+            .带解释器(解释器);
+        let 文案 = 导出器.体检().expect_err("没交结果不算成功").to_string();
+        assert!(文案.contains("结果信封没交出来"), "{文案}");
+        assert!(文案.contains("退出码 3"), "进程的账要带上：{文案}");
     }
 
     #[test]

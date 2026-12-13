@@ -31,11 +31,12 @@ use vp_application::services::channels::draft::写母稿通道;
 use vp_application::services::channels::wechat::{能力文件, 读限额};
 use vp_application::services::channels::{子进程结果, 引擎路径, 跑python};
 use vp_application::services::content_contract::{读上限, 规则文件};
-// **别名**：aiv 的 `体检参数` 是人格体检，aim 的是 `doctor.py`——
-// 两个都叫「体检参数」，不改名字，用别名分清。
+// **别名**：aiv 的 `体检参数` 是人格体检；aim 那条缝走运行信封，
+// 形状是 `体检请求` / `形象信封参数`——名字不撞，不用别名。
 use vp_application::services::creation::identity_export::{
-    体检参数 as aim体检参数, 体检脚本 as aim体检脚本, 身份导出器,
+    形象信封参数, 体检请求, 体检脚本 as aim体检脚本, 导出错误, 身份导出器,
 };
+use vp_application::services::envelope::解信封结果;
 use vp_application::services::docs_tree::{形状文件, 读形状};
 use vp_application::services::engine::{核对过的仓, 读提交号};
 use vp_application::services::engine_capabilities::{
@@ -964,34 +965,70 @@ fn aim的体检有它自己那套退出码() {
     let 契约路径 = 目录.path().join("model.json");
     assert!(契约路径.is_file(), "平台没写出契约：{}", 契约路径.display());
 
-    // **参数走平台自己那份**：手搓 argv 的话，用例核不到平台那条路。
-    let 参数 = aim体检参数(&引擎.aim, &契约路径);
-    let 引用: Vec<&str> = 参数.iter().map(String::as_str).collect();
+    // **请求与 argv 走平台自己那份**（`体检请求` / `形象信封参数`）：
+    // 手搓的话，用例核不到平台那条路。
+    let 跑信封 = |契约: &std::path::Path| {
+        let 请求文件 = 目录.path().join("request.json");
+        let 结果文件 = 目录.path().join("result.json");
+        std::fs::write(
+            &请求文件,
+            serde_json::to_string(&体检请求(契约)).expect("请求序列化"),
+        )
+        .expect("写请求");
+        let 参数 = 形象信封参数(&请求文件, &结果文件);
+        let 引用: Vec<&str> = 参数.iter().map(String::as_str).collect();
+        let 跑 = 跑python(&引擎.python, &引擎.aim, &引用, &[], 时限).expect("跑 aim 的体检信封");
+        let 文本 = std::fs::read_to_string(&结果文件).expect("信封保证有结果");
+        (跑, 解信封结果(&文本).expect("结果信封可解"))
+    };
 
-    // 一、平台导出的契约读得懂 → 0（齐了）或 1（缺东西，渲染会降级）。
-    // **两个都算缝没断**：契约的形状 aim 认得。
+    // 一、平台导出的契约读得懂 → status ok，码 0（齐了）或 1（缺东西，
+    // 渲染会降级）。**两个都算缝没断**：契约的形状 aim 认得，信封把
+    // 两个码都映成 ok——体检的结论是产出，不是跑挂。
     // （具体是 0 还是 1 取决于素材齐不齐，那是产品的事，不是缝的事——
     // 平台把素材补齐了，这里会从 1 变 0，那不是缝断了。）
-    let 齐 = 跑python(&引擎.python, &引擎.aim, &引用, &[], 时限).expect("跑 aim 的体检");
+    let (齐, 齐_信封) = 跑信封(&契约路径);
+    assert_eq!(
+        齐_信封.状态,
+        "ok",
+        "aim 读得懂平台写的契约：\n{}",
+        摊开(&齐)
+    );
     assert!(
-        齐.退出码 == 0 || 齐.退出码 == 1,
+        齐_信封.退出码 == 0 || 齐_信封.退出码 == 1,
         "aim 读不懂平台写的契约：\n{}",
         摊开(&齐)
     );
+    assert!(
+        !齐_信封.报告.is_empty(),
+        "体检的产出要从结果的 report 里来：\n{}",
+        摊开(&齐)
+    );
 
-    // 二、契约坏了 → **2 = 契约读不了**（aim 自己那一份的 2）。
+    // 二、契约坏了 → **码 2 = 契约读不了**（aim 自己那一份的 2），
+    // 信封把它映成 precondition。
     std::fs::write(&契约路径, "{不是 JSON").expect("写坏契约");
-    let 坏 = 跑python(&引擎.python, &引擎.aim, &引用, &[], 时限).expect("跑 aim 的体检");
-    assert_eq!(坏.退出码, 2, "契约读不了该是 2：\n{}", 摊开(&坏));
+    let (坏, 坏_信封) = 跑信封(&契约路径);
+    assert_eq!(坏_信封.退出码, 2, "契约读不了该是 2：\n{}", 摊开(&坏));
     assert_eq!(
-        aim体检含义(坏.退出码),
+        坏_信封.状态,
+        "precondition",
+        "码 2 该映成 precondition：\n{}",
+        摊开(&坏)
+    );
+    assert_eq!(
+        aim体检含义(坏_信封.退出码),
         "契约读不了",
         "平台的说法与引擎的码对不上——aim 改了码，平台要跟着改"
     );
-    // **平台那条路也得把它当错**：坏了还报「齐了」就是骗人。
+    // **平台那条路也得把它当错**：坏了还报「齐了」就是骗人，
+    // 而且要落「契约读不了」这一支——用户才知道去配音色。
+    let 错 = 导出器
+        .体检()
+        .expect_err("契约坏了，平台的体检却没报错");
     assert!(
-        导出器.体检().is_err(),
-        "契约坏了，平台的体检却没报错"
+        matches!(错, 导出错误::契约读不了(_)),
+        "码 2 该落「契约读不了」：{错}"
     );
 }
 
@@ -2650,7 +2687,7 @@ fn aid的能力探针认平台真调的脚本() {
 
     // **体检也得看得见信封应不应答**（§2.12.2）：图文编译通道走的就是
     // 信封——体检的空转探针（坏请求换 usage 结果）对真 aid 该说通过。
-    let 探针 = 信封空转体检项(&引擎.python, &引擎.aid, 时限);
+    let 探针 = 信封空转体检项(&引擎.python, &引擎.aid, 时限, "aid 运行信封", 信封参数);
     assert_eq!(
         探针.结论, "通过",
         "aid 的信封空转探针该过：{}",
@@ -2806,7 +2843,6 @@ fn aim的运行信封交得出体检报告() {
         return;
     };
     let 目录 = tempfile::tempdir().expect("临时目录");
-    let 入口 = 引擎.aim.join(形象统一入口);
 
     // **目录先答话**：doctor 得在 aim 的目录里声明接受信封——
     // 平台按目录发现能力，不靠口头约定。
@@ -2823,21 +2859,11 @@ fn aim的运行信封交得出体检报告() {
     );
 
     let 跑信封 = |请求: &std::path::Path, 结果: &std::path::Path| {
-        跑python(
-            &引擎.python,
-            &引擎.aim,
-            &[
-                入口.to_string_lossy().as_ref(),
-                "run",
-                "--request",
-                请求.to_string_lossy().as_ref(),
-                "--result",
-                结果.to_string_lossy().as_ref(),
-            ],
-            &[],
-            时限,
-        )
-        .expect("跑 aim 的运行信封")
+        // **argv 由平台的 `形象信封参数` 拼**：手拼一份的话，
+        // 这条核的就不是平台真发出去的东西。
+        let 参数 = 形象信封参数(请求, 结果);
+        let 引用: Vec<&str> = 参数.iter().map(String::as_str).collect();
+        跑python(&引擎.python, &引擎.aim, &引用, &[], 时限).expect("跑 aim 的运行信封")
     };
     let 读结果 = |结果: &std::path::Path| -> serde_json::Value {
         let 文本 = std::fs::read_to_string(结果)
@@ -2854,15 +2880,11 @@ fn aim的运行信封交得出体检报告() {
         .expect("导出身份");
     let 契约路径 = 目录.path().join("model.json");
     let 请求 = 目录.path().join("request.json");
+    // **请求由平台的 `体检请求` 造**：平台把请求拼错了，这条照样绿的话，
+    // 它核的就不是平台要发出去的东西。
     std::fs::write(
         &请求,
-        serde_json::to_string(&serde_json::json!({
-            "schema": "engine.run/1",
-            "engine": "aim",
-            "capability": "doctor",
-            "inputs": [{"name": "契约", "path": 契约路径}],
-        }))
-        .expect("请求序列化"),
+        serde_json::to_string(&体检请求(&契约路径)).expect("请求序列化"),
     )
     .expect("写请求");
     let 结果路径 = 目录.path().join("result.json");

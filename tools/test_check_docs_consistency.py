@@ -1673,7 +1673,7 @@ class 目标平台(守卫夹具):
         self.造仓库()
         self.改(
             "docs/ui.md",
-            "| 目标平台 | Windows 与 Linux（macOS 不在本轮范围） |",
+            "| 目标平台 | Windows 与 Linux（macOS 不在交付范围） |",
             "| 目标平台 | macOS 优先，兼容 Windows、Linux |",
         )
         报告, 输出 = self.跑这一组()
@@ -1684,8 +1684,8 @@ class 目标平台(守卫夹具):
         self.造仓库()
         self.改(
             "docs/user-guide.md",
-            "| 平台 | Windows、Linux（macOS 不在本轮范围） |",
-            "| 平台 | Windows（macOS 不在本轮范围） |",
+            "| 平台 | Windows、Linux（macOS 不在交付范围） |",
+            "| 平台 | Windows（macOS 不在交付范围） |",
         )
         报告, 输出 = self.跑这一组()
         self.assertTrue(报告.failures, "手册的平台行漏了 Linux，守卫必须报红")
@@ -2280,19 +2280,60 @@ class 跨仓契约(守卫夹具):
         self.断言红("代码: 用例走的是平台自己的 校验参数", 报告)
 
 
-    def test_平台少一个aim参数函数会红(self) -> None:
-        """aim 的 CLI 形状也得有唯一出处。"""
+    def test_平台少一个aim信封请求函数会红(self) -> None:
+        """aim 的信封形状也得有唯一出处。"""
         self.造仓库()
         self.改(
             "crates/vp-application/src/services/creation/identity_export.rs",
-            "pub fn 体检参数(",
-            "pub fn 没了体检参数(",
+            "pub fn 体检请求(",
+            "pub fn 没了体检请求(",
         )
         报告, _ = self.跑这一组()
         self.断言红(
-            "代码: crates/vp-application/src/services/creation/identity_export.rs 里定义了 pub fn 体检参数",
+            "代码: crates/vp-application/src/services/creation/identity_export.rs 里定义了 体检请求",
             报告,
         )
+
+    def test_体检手搓信封请求会红(self) -> None:
+        """体检走了信封（§2.12.7），请求的形状还手搓——用例核不到导出器。"""
+        self.造仓库()
+        # **注入要摘掉钉住的子串**：换名不换串的话，"手搓的请求(&契约路径)"
+        # 仍含 "体检请求(&契约路径)"，判据照样绿——那是假注入。
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "体检请求(&契约路径)",
+            "手搓的请求(&契约路径)",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/creation/identity_export.rs 的体检调的是 体检请求",
+            报告,
+        )
+
+    def test_体检手搓跑信封的调用会红(self) -> None:
+        """跑体检信封这一步也一样：形状函数在，导出器不用就等于没有。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "跑体检信封(解释器",
+            "另起一套信封调用(解释器",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: crates/vp-application/src/services/creation/identity_export.rs 的体检调的是 跑体检信封",
+            报告,
+        )
+
+    def test_体检不探aim信封的应答会红(self) -> None:
+        """身份体检走信封，体检不探 aim 的应答——缝断在信封上没人看见。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine.rs",
+            '"aim 运行信封"',
+            '"aim 信封占位"',
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: 体检把 aim 的信封空转探针推进报告", 报告)
 
     def test_规范里少写那条退出码用例会红(self) -> None:
         self.造仓库()

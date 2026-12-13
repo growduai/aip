@@ -24,7 +24,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 use vp_executor_runtime::通道错误;
 
-use super::channels::aid::{解信封结果, 信封参数};
+use super::channels::aid::解信封结果;
 use super::channels::跑python;
 use super::exit_code::契约层含义;
 
@@ -750,27 +750,34 @@ pub fn 引擎目录体检项(
     项
 }
 
-/// 探 aid 的运行信封应不应答：递一份故意坏掉的请求，看它交不交 usage 结果。
+/// 探一条缝的运行信封应不应答：递一份故意坏掉的请求，看它交不交 usage 结果。
 ///
 /// **探的是信封最基本的那条规矩**（§2.12.7「请求坏了也交一份结果」）：
-/// 请求内容全错，不需要母稿树、不碰任何真输入，几毫秒就有答案。
-/// **图文编译通道走的就是信封**——通道报错之前，体检先说清信封在
-/// 这台机器上应不应答：统一入口在不在、`run` 认不认、结果交不交。
+/// 请求内容全错，不碰任何真输入，几毫秒就有答案。
+/// **真会走信封的那条缝**（aid 的图文编译通道、aim 的身份体检）——
+/// 缝报错之前，体检先说清信封在这台机器上应不应答：统一入口在不在、
+/// `run` 认不认、结果交不交。
 /// 四档结论同一条路：超时或被信号打断是未知，规矩变了是不通过。
+///
+/// **项名与信封参数由缝给**：报告里叫「aid 运行信封」还是
+/// 「aim 运行信封」、argv 从哪个统一入口拼，都是那条缝自己的账——
+/// 探针只管递坏请求、看应答，不替缝记账。
 pub fn 信封空转体检项(
     解释器: &str,
     仓: &Path,
     时限: Duration,
+    项名: &str,
+    信封的参数: impl Fn(&Path, &Path) -> Vec<String>,
 ) -> crate::services::engine::体检项 {
-    let 临时 = std::env::temp_dir().join(format!("vp-aid-probe-{}", uuid::Uuid::new_v4()));
+    let 临时 = std::env::temp_dir().join(format!("vp-envelope-probe-{}", uuid::Uuid::new_v4()));
     if let Err(错) = std::fs::create_dir_all(&临时) {
         return crate::services::engine::体检项 {
-            项: "aid 运行信封".to_string(),
+            项: 项名.to_string(),
             结论: 不通过.to_string(),
             详情: format!("信封探针的临时目录建不出来：{错}"),
         };
     }
-    let 结论项 = 信封空转在(&临时, 解释器, 仓, 时限);
+    let 结论项 = 信封空转在(&临时, 解释器, 仓, 时限, 项名, &信封的参数);
     // **错也要清**：探针留下的请求与结果是一次性的。
     let _ = std::fs::remove_dir_all(&临时);
     结论项
@@ -782,20 +789,22 @@ fn 信封空转在(
     解释器: &str,
     仓: &Path,
     时限: Duration,
+    项名: &str,
+    信封的参数: &impl Fn(&Path, &Path) -> Vec<String>,
 ) -> crate::services::engine::体检项 {
     let 一行 = |结论: &str, 详情: String| crate::services::engine::体检项 {
-        项: "aid 运行信封".to_string(),
+        项: 项名.to_string(),
         结论: 结论.to_string(),
         详情,
     };
     let 请求文件 = 临时.join("request.json");
     // **请求内容故意全错**：拿「请求坏了也交一份 usage 结果」这条规矩
-    // 探应答，不用真的母稿树。
+    // 探应答，不用任何真输入。
     if let Err(错) = std::fs::write(&请求文件, "这不是一份请求") {
         return 一行(不通过, format!("探针的请求写不进去：{错}"));
     }
     let 结果文件 = 临时.join("result.json");
-    let 参数 = 信封参数(&请求文件, &结果文件);
+    let 参数 = 信封的参数(&请求文件, &结果文件);
     let 参数引用: Vec<&str> = 参数.iter().map(|项| 项.as_str()).collect();
     let 跑 = match 跑python(解释器, 仓, &参数引用, &[], 时限) {
         Ok(跑) => 跑,
@@ -950,7 +959,7 @@ fn 摘要(文本: &str, 上限: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::channels::aid::{编译器脚本, 闸门脚本};
+    use crate::services::channels::aid::{编译器脚本, 信封参数, 闸门脚本};
 
     /// 一份照 aiv 真输出抄的目录（三平台、一条坏不了）。
     ///
@@ -1636,6 +1645,8 @@ mod tests {
                 解释器.to_str().unwrap(),
                 仓.path(),
                 Duration::from_secs(5),
+                "aid 运行信封",
+                信封参数,
             );
             assert_eq!(项.项, "aid 运行信封");
             assert_eq!(项.结论, "通过", "{}", 项.详情);
@@ -1652,6 +1663,8 @@ mod tests {
                 解释器.to_str().unwrap(),
                 仓.path(),
                 Duration::from_secs(5),
+                "aid 运行信封",
+                信封参数,
             );
             assert_eq!(项.结论, "不通过", "{}", 项.详情);
             assert!(项.详情.contains("没交结果"), "{}", 项.详情);
@@ -1670,6 +1683,8 @@ mod tests {
                 解释器.to_str().unwrap(),
                 仓.path(),
                 Duration::from_secs(5),
+                "aid 运行信封",
+                信封参数,
             );
             assert_eq!(项.结论, "不通过", "{}", 项.详情);
             assert!(项.详情.contains("规矩变了"), "{}", 项.详情);
@@ -1684,6 +1699,8 @@ mod tests {
                 解释器.to_str().unwrap(),
                 仓.path(),
                 Duration::from_millis(400),
+                "aid 运行信封",
+                信封参数,
             );
             assert_eq!(项.结论, "未知", "{}", 项.详情);
         }

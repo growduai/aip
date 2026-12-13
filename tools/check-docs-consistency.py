@@ -5233,10 +5233,10 @@ def check_engine_contract(root: Path, files: dict[str, str], rep: Report) -> Non
         "规范: §2.12.7 写明副作用与耗额度不走信封与不做 job 登记的边界",
     )
     # **通道迁没迁是缝的现状**：图文编译那条已走信封（§2.12.7），
-    # 其余的还没迁——规范不说清，读的人不知道产物登记走的是哪条路。
+    # 其余只剩 aiv——规范不说清，读的人不知道产物登记走的是哪条路。
     rep.check(
-        "图文编译通道已走信封" in 正文 and "其余通道还没迁" in 正文,
-        "规范: §2.12.7 写明图文编译通道已迁到信封、其余还没迁",
+        "图文编译通道已走信封" in 正文 and "其余通道只剩 aiv 还没迁" in 正文,
+        "规范: §2.12.7 写明图文与身份体检已迁到信封、只剩 aiv",
     )
     rep.check(
         "微信那条适配命令不进体检" in 正文,
@@ -9168,9 +9168,10 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "图文统一入口",
         "信封参数",
         "编译请求",
-        # **aim 的那一份**：aiv 的 `体检参数` 是人格体检，
-        # aim 的是 `doctor.py`——用例里用别名分清。
-        "aim体检参数",
+        # **aim 的那两份**：aim 的体检走信封（§2.12.7），
+        # 请求与跑信封的 argv 从这两个形状函数取。
+        "体检请求",
+        "形象信封参数",
     ):
         rep.check(
             平台路径 in 用例,
@@ -9327,22 +9328,27 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
             "通道手搓了请求或 argv——用例核的是那些函数，核不到通道",
         )
 
-    # —— aim 的 CLI 形状同样只有一处 ——
-    # **导出器手搓 argv 的话**：用例核的是那个函数，核不到导出器——
+    # —— aim 的信封形状同样只有一处 ——
+    # **导出器手搓请求或 argv 的话**：用例核的是那些函数，核不到导出器——
     # 缝断在导出器里，测不出来。
     aim相对 = "crates/vp-application/src/services/creation/identity_export.rs"
     aim路径 = root / aim相对
     aim内容 = aim路径.read_text(encoding="utf-8") if aim路径.exists() else ""
-    rep.check(
-        "pub fn 体检参数" in aim内容,
-        f"代码: {aim相对} 里定义了 pub fn 体检参数",
-        "aim 的 CLI 形状要有唯一出处——散着拼迟早拼出两套",
-    )
-    rep.check(
-        "体检参数(&self.aim仓, &契约路径)" in aim内容,
-        f"代码: {aim相对} 的体检调的是 体检参数",
-        "导出器里手搓了一份 argv——用例核的是那个函数，核不到导出器",
-    )
+    for (定义, 调用, 名字) in (
+        ("pub fn 体检请求", "体检请求(&契约路径)", "体检请求"),
+        ("pub fn 形象信封参数", "形象信封参数(&请求文件, &结果文件)", "形象信封参数"),
+        ("fn 跑体检信封", "跑体检信封(解释器", "跑体检信封"),
+    ):
+        rep.check(
+            定义 in aim内容,
+            f"代码: {aim相对} 里定义了 {名字}",
+            "aim 的信封形状要有唯一出处——散着拼迟早拼出两套",
+        )
+        rep.check(
+            调用 in aim内容,
+            f"代码: {aim相对} 的体检调的是 {名字}",
+            "导出器里手搓了请求或 argv——用例核的是那些函数，核不到导出器",
+        )
 
     # —— aid 与 aim 的能力目录：命令从引擎的目录取，平台不自己拼 ——
     # **目录读不出来、在用的 id 不在目录里，体检要报出来**——
@@ -9388,6 +9394,14 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "信封空转体检项(" in 体检内容 and "图文编译通道走信封" in 体检内容,
         "代码: 体检把信封空转探针推进报告",
         "aid 的体检不说清信封应不应答，用户就得点开创作再撞一次错",
+    )
+    # **aim 的那条缝同理**：身份体检走信封之后，体检也要探 aim 的应答。
+    rep.check(
+        "aim 运行信封" in 体检内容
+        and "形象信封参数" in 体检内容
+        and "身份体检走信封" in 体检内容,
+        "代码: 体检把 aim 的信封空转探针推进报告",
+        "aim 的身份体检不说清信封应不应答，用户就得点开创作再撞一次错",
     )
 
     # 规范里也得写明「形状只有一处」，否则守卫盯的是没写下来的事。
@@ -9686,7 +9700,10 @@ def check_exit_code_contract(root: Path, files: dict[str, str], rep: Report) -> 
             '查退出码(&渲染, "渲染片段", 通用含义)',
             '查退出码(&合成, "合成成片", 通用含义)',
         ),
-        "crates/vp-application/src/services/creation/identity_export.rs": ("aim体检含义",),
+        "crates/vp-application/src/services/creation/identity_export.rs": (
+            "aim体检含义",
+            "aim体检含义(结果.退出码)",
+        ),
     }
     for 相对, 样子们 in 调用点.items():
         路径 = root / 相对

@@ -474,6 +474,8 @@ impl<'a> 引擎服务<'a> {
                     &解释器,
                     &PathBuf::from(&aid路径),
                     super::engine_capabilities::探测时限,
+                    "aid 运行信封",
+                    super::channels::aid::信封参数,
                 ));
             }
             let aim路径 = 状态.aim.生效.clone();
@@ -489,13 +491,22 @@ impl<'a> 引擎服务<'a> {
                     &PathBuf::from(&aim路径),
                     super::engine_capabilities::形象统一入口,
                     super::engine_capabilities::形象在用的能力,
-                    // **aim 还没有 run**（§2.12.7）：目录里没有 run 字段
-                    // 是「不知道」，不是「不能」——只探命令，不核声明。
-                    false,
+                    // **身份体检走信封**（§2.12.7）：在用的 doctor 得声明
+                    // 接受信封，说了不收（或没说）体检就不放行。
+                    true,
                     super::engine_capabilities::探测时限,
                 ) {
                     项.push(这一项);
                 }
+                // **aim 的信封空转探针**：与 aid 同一条路——身份体检
+                // 走的就是信封，体检先说清信封应不应答。
+                项.push(super::engine_capabilities::信封空转体检项(
+                    &解释器,
+                    &PathBuf::from(&aim路径),
+                    super::engine_capabilities::探测时限,
+                    "aim 运行信封",
+                    super::creation::identity_export::形象信封参数,
+                ));
             }
         }
 

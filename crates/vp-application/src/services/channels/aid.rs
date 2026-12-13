@@ -24,15 +24,10 @@ use crate::services::engine_capabilities::图文统一入口;
 use crate::services::exit_code::契约层含义;
 use crate::services::layout::{内容单元路径, 母稿树路径};
 
-/// 运行信封请求的 schema（§2.12.7）。
-///
-/// **由引擎的 `aidkit/run.py` 定**，平台按这份契约写请求；
-/// 引擎升了信封的版本，平台的请求就得跟着改——严进是两边的。
-pub const 信封请求版本: &str = "engine.run/1";
-
-/// 运行信封结果的 schema。**读结果时也要对**：拿旧解析器读新结果，
-/// 读出来的东西似是而非，比读不出来更坏。
-pub const 信封结果版本: &str = "engine.result/1";
+/// 信封的 schema 常量、结果形状与解析在 `services::envelope`（协议层
+/// 只有一份；引擎无关）。这里按 aid 这条缝的老路径 re-export——
+/// 通道、契约用例与探针都从 `channels::aid` 取，不另改一路径。
+pub use crate::services::envelope::{信封产物, 信封请求版本, 信封结果, 信封结果版本, 解信封结果};
 
 /// 信封里的校验能力。**与 `图文在用的能力` 逐字一致**（用例钉着）：
 /// 那份清单是体检按 id 挑能力的出处，通道另写一份，
@@ -147,93 +142,6 @@ pub fn 信封参数(请求文件: &Path, 结果文件: &Path) -> Vec<String> {
         "--result".to_string(),
         结果文件.to_string_lossy().into_owned(),
     ]
-}
-
-/// 信封声明的一件产物（`engine.result/1` 的 `artifacts` 一项）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct 信封产物 {
-    pub 名字: String,
-    pub 路径: PathBuf,
-    pub 种类: String,
-}
-
-/// 信封交回来的结果（`engine.result/1`）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct 信封结果 {
-    /// 契约层那四个词：`ok` / `usage` / `precondition` / `failed`。
-    pub 状态: String,
-    /// 能力的退出码，原样。
-    pub 退出码: i32,
-    /// 引擎声明、声明前验过存在的产物。
-    pub 产物: Vec<信封产物>,
-    /// 失败时引擎自己说的话（截短过的行）。
-    pub 诊断: Vec<String>,
-}
-
-/// 把结果文件的内容解成 [`信封结果`]。
-///
-/// **schema 也要核**：引擎升了信封的版本，平台要当场红——
-/// 似是而非地读下去，产物登记就建在两套版本之间。
-///
-/// **pub 是因为体检的探针也读它**（`engine_capabilities` 的信封空转）：
-/// 两处各解一份，早晚解出两套语义。
-pub fn 解信封结果(文本: &str) -> Result<信封结果, String> {
-    let 值: serde_json::Value =
-        serde_json::from_str(文本).map_err(|错| format!("结果不是合法 JSON：{错}"))?;
-    let 实际schema = 值.get("schema").and_then(|项| 项.as_str());
-    if 实际schema != Some(信封结果版本) {
-        return Err(format!(
-            "结果的 schema 要是 {信封结果版本}，来了 {}",
-            实际schema.unwrap_or("（没有）")
-        ));
-    }
-    let 状态 = 值
-        .get("status")
-        .and_then(|项| 项.as_str())
-        .ok_or("结果里没有 status")?
-        .to_string();
-    let 退出码 = 值
-        .get("exit_code")
-        .and_then(|项| 项.as_i64())
-        .ok_or("结果里没有 exit_code")? as i32;
-    let mut 产物 = Vec::new();
-    if let Some(清单) = 值.get("artifacts").and_then(|项| 项.as_array()) {
-        for 一项 in 清单 {
-            let 路径 = 一项
-                .get("path")
-                .and_then(|项| 项.as_str())
-                .ok_or("artifacts 里有一项没有 path")?;
-            产物.push(信封产物 {
-                名字: 一项
-                    .get("name")
-                    .and_then(|项| 项.as_str())
-                    .unwrap_or_default()
-                    .to_string(),
-                路径: PathBuf::from(路径),
-                种类: 一项
-                    .get("kind")
-                    .and_then(|项| 项.as_str())
-                    .unwrap_or_default()
-                    .to_string(),
-            });
-        }
-    }
-    let 诊断 = 值
-        .get("diagnostics")
-        .and_then(|项| 项.as_array())
-        .map(|清单| {
-            清单
-                .iter()
-                .filter_map(|项| 项.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
-    Ok(信封结果 {
-        状态,
-        退出码,
-        产物,
-        诊断,
-    })
 }
 
 /// 信封说没成时给人看的那句话。
