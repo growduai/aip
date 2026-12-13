@@ -6808,5 +6808,81 @@ class 并行分支(守卫夹具):
         self.assertIn("台账: 契约盘点的增量 6 记着计划闸与并行分支", 报告.failures)
 
 
+class 不可逆先确认(守卫夹具):
+    """第 127 组判据：不可逆操作一律先确认，对话框说清对象与后果。
+
+    **为什么要有这一组**：删除知识、删除工具、删除任务、恢复备份
+    都是点一下就成事、成事之后找不回的动作。确认框被摘掉一处，
+    那个操作就回到「误触即成事」——没人会去翻规范对照着看。
+    """
+
+    文件清单 = (
+        "docs/ui.md",
+        "apps/desktop/src/components/common/ConfirmDialog.tsx",
+        "apps/desktop/src/pages/knowledge/KnowledgePage.tsx",
+        "apps/desktop/src/pages/settings/SettingsPage.tsx",
+        "apps/desktop/src/pages/studio/StudioPage.tsx",
+        "apps/desktop/src/pages/settings/SettingsPage.test.tsx",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底：这组判据横跨规范与三处页面，
+        手写假文件配假判据是自说自话。"""
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_irreversible_confirm_contract")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_页面摘掉确认对话框会红(self) -> None:
+        """挂载被摘掉，那个操作就回到点一下直接执行。"""
+        self.造仓库()
+        # **注入要摘掉钉住的子串**：换名不换串是假注入。
+        self.改(
+            "apps/desktop/src/pages/knowledge/KnowledgePage.tsx",
+            "<ConfirmDialog",
+            "<占位对话框",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: apps/desktop/src/pages/knowledge/KnowledgePage.tsx 挂了确认对话框（知识条目删除）",
+            报告,
+        )
+
+    def test_规范里不说先确认会红(self) -> None:
+        self.造仓库()
+        self.改("docs/ui.md", "不可逆操作一律**先确认**", "不可逆操作可以直接执行")
+        报告, _ = self.跑这一组()
+        self.断言红("规范: ui.md §5.1 写明不可逆操作一律先确认", 报告)
+
+    def test_用例名被摘掉会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "apps/desktop/src/pages/settings/SettingsPage.test.tsx",
+            "恢复备份前先确认",
+            "恢复备份不确认",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "用例: SettingsPage.test.tsx 有用例钉住「恢复备份前先确认」",
+            报告,
+        )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

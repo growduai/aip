@@ -4555,6 +4555,7 @@ def main() -> int:
         check_plan_dependency_contract(root, files, rep)
         check_plan_approval_contract(root, files, rep)
         check_parallel_branch_contract(root, files, rep)
+        check_irreversible_confirm_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -9025,8 +9026,8 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
     平台这边什么都不会红，等用户装完应用才发现那条流水线跑不通。
 
     盯五件事：
-    - **规范说了要核**：§2.12.6 写着那四十条用例与「流水线里不许跳过」。
-    - **用例真的在**：测试文件在，四十条用例在，跑的是真引擎的入口
+    - **规范说了要核**：§2.12.6 写着那四十一条用例与「流水线里不许跳过」。
+    - **用例真的在**：测试文件在，四十一条用例在，跑的是真引擎的入口
       （`validate-tree.py` / `build-content-units.py` / `doctor.py` / `pyv.cli`）。
     - **用例走的是平台自己那条路**：图文编译走 `图文编译通道`、
       身份体检走 `身份导出器`、aiv 那两步走 `aiv流水线` / `派生参数` /
@@ -9068,6 +9069,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         "aim的能力探针探得着体检命令",
         "aid的运行信封交得出状态与产物",
         "aim的运行信封交得出体检报告",
+        "aiv的运行信封交得出派生与结论",
         "平台的母稿树照着aid的形状写",
         "平台写出来的稿子编得出内容单元",
         "撞保留名的稿平台自己就拦住",
@@ -9096,7 +9098,7 @@ def check_engine_contract_contract(root: Path, files: dict[str, str], rep: Repor
         rep.check(
             名 in 正文,
             f"规范: §2.12.6 写了「{名}」这条用例",
-            "四十条缝各有一条用例——少一条就有一条缝没人核",
+            "四十一条缝各有一条用例——少一条就有一条缝没人核",
         )
     for 变量 in ("VP_AIM_DIR", "VP_AID_DIR", "VP_AIV_DIR", "VP_PYTHON"):
         rep.check(
@@ -13275,6 +13277,59 @@ def check_parallel_branch_contract(root: Path, files: dict, rep: Report) -> None
     rep.check(
         "**增量 6 已落地**" in 台账 and "DAG 的并行分支" in 台账,
         "台账: 契约盘点的增量 6 记着计划闸与并行分支",
+    )
+
+
+def check_irreversible_confirm_contract(root: Path, files: dict, rep: Report) -> None:
+    """不可逆操作一律先确认，对话框说清对象与后果（docs/ui.md §5.1）。
+
+    依据 `docs/ui.md` §5.1 与 `docs/ui-debt.md` 的维护规则（UI-B08 已还清）。
+
+    盯三件事：
+    - **规范说了要确认**：§5.1 写明不可逆操作先确认、对话框说清
+      对象与后果——规范不说，读的人不知道删错能不能找回。
+    - **四处不可逆操作都挂着确认对话框**：知识条目、用户工具、任务记录、
+      备份恢复——挂载被摘掉一处，那个操作就回到「点一下直接执行」，
+      误触即成事。
+    - **用例钉住流程**：恢复备份的用例要走「先确认、取消不动、确认才恢复」
+      ——没有用例，对话框被摘掉守卫照样绿。
+    """
+    print("\n[127] 不可逆操作先确认（对话框说清对象与后果）")
+    界面 = files.get(UI, "")
+
+    rep.check(
+        "不可逆操作一律**先确认**" in 界面,
+        "规范: ui.md §5.1 写明不可逆操作一律先确认",
+        "规范不说清，读的人不知道删错能不能找回",
+    )
+
+    对话框相对 = "apps/desktop/src/components/common/ConfirmDialog.tsx"
+    rep.check(
+        (root / 对话框相对).exists(),
+        f"代码: 存在 {对话框相对}",
+        "确认对话框不在，规范说的确认就没有着落",
+    )
+
+    for 相对, 标签 in (
+        ("apps/desktop/src/pages/knowledge/KnowledgePage.tsx", "知识条目删除"),
+        ("apps/desktop/src/pages/settings/SettingsPage.tsx", "用户工具删除与备份恢复"),
+        ("apps/desktop/src/pages/studio/StudioPage.tsx", "任务记录删除"),
+    ):
+        路径 = root / 相对
+        内容 = 路径.read_text(encoding="utf-8") if 路径.exists() else ""
+        rep.check(
+            "<ConfirmDialog" in 内容,
+            f"代码: {相对} 挂了确认对话框（{标签}）",
+            "不可逆操作回到点一下直接执行——误触即成事",
+        )
+
+    用例相对 = "apps/desktop/src/pages/settings/SettingsPage.test.tsx"
+    用例路径 = root / 用例相对
+    用例 = 用例路径.read_text(encoding="utf-8") if 用例路径.exists() else ""
+    rep.check(
+        "恢复备份前先确认" in 用例,
+        "用例: SettingsPage.test.tsx 有用例钉住「恢复备份前先确认」",
+        "确认的流程没有用例，对话框被摘掉守卫照样绿",
     )
 
 

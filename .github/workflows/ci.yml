@@ -554,7 +554,7 @@ jobs:
           # 拉的是「产品核对过的那一版」，不是各仓的 main。
           git -C aim checkout --quiet 2410740246861da50b3d8270f69c176dd21b64a1
           git -C aid checkout --quiet 8236f4e2c2a49f9733fb2b272374c2167b71a54b
-          git -C aiv checkout --quiet e2f27f5b77bd4c8a47e6f301af4704afde431076
+          git -C aiv checkout --quiet 52c835756480f738a07831a963c58e0beb19df4c
           git -C aim rev-parse HEAD
           git -C aid rev-parse HEAD
           git -C aiv rev-parse HEAD
