@@ -98,7 +98,6 @@
 | UI-D19 | 备份恢复 | 导出实例 | 前后端都没有这个功能，备份相关的命令只有创建、列表、恢复与读恢复结果（`apps/desktop/src-tauri/src/backup.rs:14-57`） |
 | UI-D20 | 备份恢复 | 迁移实例 | 前后端都没有这个功能（`apps/desktop/src-tauri/src/backup.rs:14-57`） |
 | UI-D21 | 4.6.3 创作任务流程 | 计划预览与批准 / 驳回（kernel §2.6.4「批准了才跑」的界面） | 后端已齐（计划闸 `services/plan.rs`、命令 `预览计划 / 批准计划 / 驳回计划`），桌面壳与前端没接；创作三步全本地、按产品策略自动批，眼下不需要人点头——等有对外步骤的创作通道接上就得先做这块 |
-| UI-D22 | 5.6 作品抽屉 | 产物按「博客 / 图文 / 视频」分组、展示父产物链（ui-design 提案 §3 的产物区） | 抽屉只有模态筛选与逐条溯源面板（`ArtifactDrawer.tsx:215-227`、`336-358`）；数据层已齐（`parent_artifact_id`/`source_step_id`/版本归档，kernel §7.5.1），界面没有聚合视图 |
 
 ## 实现问题（只记录，不改代码）
 
@@ -144,6 +143,4 @@
 | UI-P38 | `apps/desktop/src/pages/studio/StudioPage.tsx:660-666` | 任务详情只渲染步骤的序号、名称与状态，`TaskStep` 的 `output` / `error` / `tool` / 时间都不显示（`apps/desktop/src/services/model.ts:71-87`） | 某一步出错时界面上看不到原因 |
 | UI-P39 | `StudioPage.tsx:225-242` | 执行上下文四项只随文本路建任务发出；多模态路（`expressMultimodal`）不收这四项、也不建任务（`crates/vp-application/src/commands/studio.rs:255`）；「使用范围」只发给多模态路 | 同一页上两套上下文口径：用户在多模态路上调的执行上下文不生效 |
 | UI-P40 | `crates/vp-application/src/services/governance.rs:117-131` | 通过率与趋势对**全部**评测计算，存储层列评测没有条数上限（`crates/vp-storage/src/repository/governance.rs:97-114`），没有时间窗 | 评测攒得多了，很早以前的一次失败会一直把通过率往下拽。文档与守卫已按实现改成「全部评测」，这里只记这个口径本身 |
-| UI-P41 | `apps/desktop/src/services/model.ts:213-227` + `ArtifactDrawer.tsx:337-360` | **缺口断在契约层，不只是界面**：存储层已落 `engine_id` / `engine_version` 两列（`crates/vp-storage/src/repository/artifact.rs:51-52`、`169`），但前端 `Provenance` 类型与契约 JSON 里都没有这两个字段，溯源面板自然也没法渲染 | 「这条片子是哪一版引擎做的」在界面上看不到，只能查库；接界面要先补契约与类型 |
-| UI-P42 | `apps/desktop/src/services/model.ts:213-227` + `ArtifactDrawer.tsx:337-360` | **同上，断在契约层**：产物新记的 `source_step_id` / `parent_artifact_id`（哪一步做的、从哪件来的）存储层已落列（`artifact.rs:51-52`、`184`），前端 `Provenance` 类型与契约 JSON 里都没有；任务详情的步骤列表也没有产物引用（`StudioPage.tsx:660-666`） | 重跑之后同名的步骤有好几行，界面上认不出这件产物是哪一次跑出来的 |
-| UI-P43 | `apps/desktop/contract/executor.json` + `docs/ui.md` §发布到渠道 | ui.md 承诺「批准要留痕：批准了什么、谁批的、什么时候批的」，批准记录也真落了库（`executor_approvals` 表），但契约只有 `approve` / `publishToWechat` 两条命令，前端没有任何查看批准记录的入口 | 留痕只落在库里；「谁批过什么」界面上无从核对，性质同 UI-P41/P42 |
+| UI-P43 | `apps/desktop/contract/executor.json` + `docs/ui.md` §发布到渠道 | ui.md 承诺「批准要留痕：批准了什么、谁批的、什么时候批的」，批准记录也真落了库（`executor_approvals` 表），但契约只有 `approve` / `publishToWechat` 两条命令，前端没有任何查看批准记录的入口 | 留痕只落在库里；「谁批过什么」界面上无从核对——数据到位、契约与界面没接的那一类 |

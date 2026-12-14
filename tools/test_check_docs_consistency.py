@@ -7118,6 +7118,96 @@ class 主界面不说假话(守卫夹具):
         )
 
 
+class 产物关系接进界面(守卫夹具):
+    """第 129 组判据：分组、父产物链、引擎溯源、来源步骤配对。
+
+    这一组以前是「数据层已落、界面断在契约」：存储层早就有
+    父产物、来源步骤、引擎三对列，前端类型与界面一个字段都不接。
+    判据把「接上了」钉住，防止哪天又退回去。
+    """
+
+    需要文件 = [
+        "docs/ui.md",
+        "apps/desktop/src/components/drawers/ArtifactDrawer.tsx",
+        "apps/desktop/src/services/model.ts",
+        "apps/desktop/src/pages/studio/StudioPage.tsx",
+    ]
+
+    def 造真仓库(self) -> None:
+        """拿真仓库当夹具：复制这一组判据要读的那些文件。"""
+        for 相对 in self.需要文件:
+            源 = 仓库根 / 相对
+            目标 = self.根 / 相对
+            目标.parent.mkdir(parents=True, exist_ok=True)
+            目标.write_text(源.read_text(encoding="utf-8"), encoding="utf-8")
+
+    def 改文件(self, 相对: str, 原文: str, 替换: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(原文, 内容, f"夹具没对上：{相对} 里找不到 {原文!r}")
+        路径.write_text(内容.replace(原文, 替换, 1), encoding="utf-8")
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_artifact_lineage_contract")
+
+    def test_真仓库跑这一组必须绿(self) -> None:
+        self.造真仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"这一组判据在本仓上必须全绿：{输出}")
+
+    def test_分组推导摘掉会红(self) -> None:
+        self.造真仓库()
+        # **合取判据要两处都摘**：只摘一处是假注入。
+        self.改文件(
+            "apps/desktop/src/components/drawers/ArtifactDrawer.tsx",
+            "function 作品组(",
+            "function 分组占位(",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "分组推导被摘掉，守卫必须报红")
+
+    def test_平台自产装作有引擎会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src/components/drawers/ArtifactDrawer.tsx",
+            "无（平台自己做的）",
+            "引擎：未知",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "平台自产装作有引擎，守卫必须报红")
+
+    def test_前端类型摘掉引擎字段会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src/services/model.ts",
+            "engine_id: string | null",
+            "engine_id?: string",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "溯源类型缺引擎字段，守卫必须报红")
+
+    def test_产物改回按步骤名配对会红(self) -> None:
+        self.造真仓库()
+        # **重跑之后同名的步骤有好几行**：按名字配会把几代的产物算混。
+        self.改文件(
+            "apps/desktop/src/pages/studio/StudioPage.tsx",
+            "artifact.source_step_id === 组.行.step_id",
+            "artifact.title === 组.行.name",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "产物按步骤名配对，守卫必须报红")
+
+    def test_规范不再说分组会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "docs/ui.md",
+            "博客 / 图文 / 视频",
+            "混在一-grid 里",
+        )
+        报告, 输出 = self.跑这一组()
+        self.assertTrue(报告.failures, "规范不再要求分组，守卫必须报红")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

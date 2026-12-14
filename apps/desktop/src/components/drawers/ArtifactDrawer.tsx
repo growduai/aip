@@ -23,9 +23,9 @@ import type {
  *
  * 依据 `docs/ui.md` §5.6：
  *
- * - 最近作品网格，支持按类型与时间筛选。
- * - 点击作品进入预览：正文 / 播放 / 导出。
- * - 展开「溯源」面板：人格版本、知识条目、模型、模板版本、评测结果。
+ * - 最近作品网格，按「博客 / 图文 / 视频 / 其他」分组，支持按类型与时间筛选。
+ * - 点击作品进入预览：正文 / 播放 / 导出；有父产物的把来源链摊开，能点回上一环。
+ * - 展开「溯源」面板：人格版本、知识条目、模型、引擎、身份契约、模板版本、评测结果。
  * - 关闭抽屉不丢失当前页面状态——抽屉是覆盖层，页面一直挂着。
  */
 
@@ -44,6 +44,13 @@ const TIME_OPTIONS: { value: 'all' | '7d' | '30d'; label: string }[] = [
   { value: '7d', label: '最近 7 天' },
   { value: '30d', label: '最近 30 天' },
 ];
+
+/**
+ * 组的顺序：跟着创作流走——母稿在前、成片在后。
+ *
+ * 空组不渲染，所以组名只在有东西时出现在界面上。
+ */
+const 组序: 作品组名[] = ['博客', '图文', '视频', '其他'];
 
 /** 作品抽屉。 */
 export function ArtifactDrawer() {
@@ -170,6 +177,17 @@ export function ArtifactDrawer() {
       (类型筛选 === 'all' || artifact.modality === 类型筛选) &&
       在时间范围内(artifact.created_at, 时间筛选),
   );
+  // 分组在筛选之后：筛掉的先进不了组。
+  const 按组分 = new Map<作品组名, Artifact[]>();
+  for (const 件 of 作品) {
+    const 组 = 作品组(件);
+    const 组内 = 按组分.get(组);
+    if (组内 === undefined) {
+      按组分.set(组, [件]);
+    } else {
+      组内.push(件);
+    }
+  }
 
   return (
     <>
@@ -212,19 +230,39 @@ export function ArtifactDrawer() {
 
         {notice !== '' ? <p className="drawer-notice">{notice}</p> : null}
 
-        <ul className="drawer-artifact-grid">
-          {作品.map((artifact) => (
-            <li key={artifact.artifact_id}>
-              <button
-                type="button"
-                aria-pressed={当前?.artifact_id === artifact.artifact_id}
-                onClick={() => openDrawer(artifact)}
-              >
-                {artifact.title ?? artifact.artifact_id}
-              </button>
-            </li>
-          ))}
-        </ul>
+        {组序.map((组名) => {
+          const 组内 = 按组分.get(组名);
+          if (组内 === undefined || 组内.length === 0) {
+            return null;
+          }
+          return (
+            <section key={组名} className="drawer-artifact-group" aria-label={组名}>
+              <h3 className="drawer-group-title">{组名}</h3>
+              <ul className="drawer-artifact-grid">
+                {组内.map((artifact) => {
+                  const 父名 = 父产物名(artifact, artifacts);
+                  return (
+                    <li key={artifact.artifact_id}>
+                      <button
+                        type="button"
+                        aria-pressed={当前?.artifact_id === artifact.artifact_id}
+                        onClick={() => openDrawer(artifact)}
+                      >
+                        {artifact.title ?? artifact.artifact_id}
+                      </button>
+                      {/* **有父产物才标**：从哪件来的写在条目旁边，
+                          不用点进预览就知道它是编译出来的
+                          （`docs/kernel.md` §7.5.1）。 */}
+                      {父名 !== '' ? (
+                        <span className="drawer-item-parent">← {父名}</span>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })}
 
         {当前 ? (
           <div className="drawer-preview">
@@ -239,6 +277,35 @@ export function ArtifactDrawer() {
             <p className="drawer-preview-meta">
               大小：{当前.size_bytes ?? 0} 字节 · 路径：{当前.path}
             </p>
+
+            {(() => {
+              const 链 = 父产物链(当前, artifacts);
+              if (链.length === 0) {
+                // 记录里有父产物、列表里却找不到：把记的标识原样说出来，
+                // 不装作没有来源（`docs/kernel.md` §7.5.1「来源步骤与父产物」）。
+                return 当前.parent_artifact_id ? (
+                  <p className="drawer-preview-meta">来源：{当前.parent_artifact_id}</p>
+                ) : null;
+              }
+              return (
+                <p className="drawer-preview-meta drawer-chain">
+                  <span>来源：</span>
+                  {链.map((件) => (
+                    <button
+                      key={件.artifact_id}
+                      type="button"
+                      className="drawer-chain-node"
+                      onClick={() => openDrawer(件)}
+                    >
+                      {件.title ?? 件.artifact_id}
+                    </button>
+                  ))}
+                  <span className="drawer-chain-end">
+                    {当前.title ?? 当前.artifact_id}
+                  </span>
+                </p>
+              );
+            })()}
 
             {内容?.text ? (
               // 正文是稿子：母稿是 Markdown 写的，按 Markdown 摊开
@@ -354,6 +421,19 @@ export function ArtifactDrawer() {
                 <p className="drawer-provenance-meta">
                   模型：{溯源数据.provider_id ?? '未记录'} / {溯源数据.model_id ?? '未记录'}
                 </p>
+                {/* **引擎记的是实际跑的那一版**：引擎仓在平台外面，
+                    用户随时可能换版本——事后要说清「这条片子是哪一版
+                    引擎做的」，只能靠执行当时读到的提交号
+                    （`docs/kernel.md` §7.5）。 */}
+                <p className="drawer-provenance-meta">
+                  引擎：
+                  {溯源数据.engine_id
+                    ? `${溯源数据.engine_id} @ ${短摘要(溯源数据.engine_version)}`
+                    : '无（平台自己做的）'}
+                </p>
+                <p className="drawer-provenance-meta">
+                  身份契约：{短摘要(溯源数据.identity_contract_version)}
+                </p>
                 <p className="drawer-provenance-meta">
                   模板版本：{溯源数据.prompt_template_version ?? '未记录'}
                 </p>
@@ -375,6 +455,72 @@ function 知识条目(溯源: Provenance): string {
     return '无';
   }
   return 溯源.claim_refs.map((条目) => 条目.knowledge_id).join('、');
+}
+
+/** 作品分组的组名。 */
+type 作品组名 = '博客' | '图文' | '视频' | '其他';
+
+/**
+ * 这件作品落在哪一组。
+ *
+ * **按创作流的阶段分，不是按模态分**：母稿与图文都是文字，
+ * 模态分不开它们——「有父产物的文字稿」只有图文编译这一条路
+ * （多模态表达不设父产物，`vp-expression-runtime` 的登记处没有这一步），
+ * 所以父产物就是分界线（`docs/kernel.md` §7.5.1）。
+ *
+ * 用真值判断不用 `!== null`：后端对空值是**整个键不出现**
+ * （`skip_serializing_if`），反序列化出来是 `undefined`。
+ */
+function 作品组(artifact: Artifact): 作品组名 {
+  if (artifact.modality === 'video') {
+    return '视频';
+  }
+  if (artifact.modality === 'text') {
+    return artifact.parent_artifact_id ? '图文' : '博客';
+  }
+  return '其他';
+}
+
+/** 条目旁边要标的父产物名；没有父产物（或列表里找不到）返回空串。 */
+function 父产物名(artifact: Artifact, 全部: Artifact[]): string {
+  if (!artifact.parent_artifact_id) {
+    return '';
+  }
+  const 父 = 全部.find((件) => 件.artifact_id === artifact.parent_artifact_id);
+  return 父 ? (父.title ?? 父.artifact_id) : '';
+}
+
+/**
+ * 从这件产物往回数的父产物链（不含它自己，根在前）。
+ *
+ * **链上的每一环都得在列表里**：记录里指着的父产物找不到时，
+ * 链就停在那儿——少说一环比编一个名字强。
+ */
+function 父产物链(artifact: Artifact, 全部: Artifact[]): Artifact[] {
+  const 按标识 = new Map(全部.map((件) => [件.artifact_id, 件]));
+  const 链: Artifact[] = [];
+  let 上 = artifact.parent_artifact_id ? 按标识.get(artifact.parent_artifact_id) : undefined;
+  const 见过 = new Set<string>([artifact.artifact_id]);
+  while (上 && !见过.has(上.artifact_id)) {
+    // **防环**：数据要是出了环，往前数就出不去了——见过的不再进链。
+    见过.add(上.artifact_id);
+    链.unshift(上);
+    上 = 上.parent_artifact_id ? 按标识.get(上.parent_artifact_id) : undefined;
+  }
+  return 链;
+}
+
+/**
+ * 摘要的话。
+ *
+ * **摘要太长不看**：界面上给头 12 位，够认是哪一份
+ * （与创作工坊详情页的「摘要文案」同一口径）。
+ */
+function 短摘要(值: string | null): string {
+  if (值 === null || 值 === '') {
+    return '未记录';
+  }
+  return 值.slice(0, 12);
 }
 
 /**

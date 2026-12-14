@@ -4536,6 +4536,7 @@ def main() -> int:
         check_setup_guide_and_status(root, files, rep)
         check_persona_asset_version_contract(root, files, rep)
         check_markdown_body_contract(root, files, rep)
+        check_artifact_lineage_contract(root, files, rep)
         check_verification_detail_contract(root, files, rep)
         check_semantic_verification_contract(root, files, rep)
         check_no_conflict_markers(root, rep)
@@ -8183,6 +8184,102 @@ def check_markdown_body_contract(root: Path, files: dict[str, str], rep: Report)
         )
     else:
         rep.check(False, "代码: 存在 crates/vp-application/src/services/creation.rs")
+
+
+def check_artifact_lineage_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """产物关系要接进界面：分组、父产物链、引擎溯源、来源步骤配对。
+
+    依据 `docs/ui.md` §5.6 与 `docs/kernel.md` §7.5.1。
+
+    这一项以前是「数据层已落、界面断在契约」：存储层早就有
+    `parent_artifact_id` / `source_step_id` / `engine_id` 三对列，
+    前端类型与界面却一个字段都不接——「这条片子是哪一版引擎做的、
+    从哪件母稿来的」在界面上答不上来，只能查库。
+
+    判据分四段看：规范说了什么、抽屉接没接、前端类型带没带、
+    任务详情的步骤认不认得出自己的产物。少一段就是没落地。
+    """
+    print("\n[129] 产物关系接进界面")
+    ui = files.get(UI, "")
+
+    # ---- 规范：§5.6 得说分组、来源链与引擎 ----
+    抽屉节 = section_body(
+        ui, "## 5.6 作品抽屉（全局面板，非独立页面）", "---\n\n# 6."
+    )
+    rep.check(
+        "博客 / 图文 / 视频" in 抽屉节 and "空组不出现" in 抽屉节,
+        "规范: docs/ui.md §5.6 写明作品按博客 / 图文 / 视频分组",
+        "分组没了，抽屉又退回一锅炖——用户看不出哪条是哪条链",
+    )
+    rep.check(
+        "有父产物就把来源链摊开" in 抽屉节,
+        "规范: docs/ui.md §5.6 写明预览要摊开父产物链",
+        "链不摊开，`parent_artifact_id` 就只是库里的一个列",
+    )
+    rep.check(
+        "引擎" in 抽屉节 and "身份契约" in 抽屉节,
+        "规范: docs/ui.md §5.6 写明溯源面板带引擎与身份契约",
+        "「哪一版引擎做的」答不上来，溯源就少了一环",
+    )
+
+    # ---- 抽屉：分组、链、引擎都真的渲染 ----
+    抽屉 = root / "apps" / "desktop" / "src" / "components" / "drawers" / "ArtifactDrawer.tsx"
+    if 抽屉.exists():
+        内容 = 抽屉.read_text(encoding="utf-8")
+        rep.check(
+            "function 作品组(" in 内容
+            and "parent_artifact_id ? '图文' : '博客'" in 内容,
+            "代码: 作品抽屉按父产物推导分组（有父产物的文字稿是图文）",
+            "母稿与图文都是文字，模态分不开它们——分界线是父产物",
+        )
+        rep.check(
+            "function 父产物链(" in 内容,
+            "代码: 作品抽屉把父产物串成链",
+        )
+        rep.check(
+            "无（平台自己做的）" in 内容,
+            "代码: 平台自己做的产物如实说没有引擎",
+            "拿引擎字段空着装作有引擎，与「不说假话」相反",
+        )
+        块 = 取函数块(内容, "function 短摘要(")
+        rep.check(
+            bool(块) and "slice(0, 12)" in 块,
+            "代码: 引擎提交号与身份契约只给头 12 位",
+            "整串 64 位没人看得下去",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/components/drawers/ArtifactDrawer.tsx")
+
+    # ---- 前端类型：字段得真的在契约上 ----
+    类型 = root / "apps" / "desktop" / "src" / "services" / "model.ts"
+    if 类型.exists():
+        内容 = 类型.read_text(encoding="utf-8")
+        rep.check(
+            "parent_artifact_id: string | null" in 内容
+            and "source_step_id: string | null" in 内容,
+            "代码: 前端 Artifact 类型带父产物与来源步骤",
+            "存储层的列不进前端类型，界面就永远是瞎的",
+        )
+        rep.check(
+            "engine_id: string | null" in 内容
+            and "engine_version: string | null" in 内容
+            and "identity_contract_version: string | null" in 内容,
+            "代码: 前端 Provenance 类型带引擎与身份契约",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/services/model.ts")
+
+    # ---- 任务详情：步骤认得出自己的产物 ----
+    工坊 = root / "apps" / "desktop" / "src" / "pages" / "studio" / "StudioPage.tsx"
+    if 工坊.exists():
+        内容 = 工坊.read_text(encoding="utf-8")
+        rep.check(
+            "artifact.source_step_id === 组.行.step_id" in 内容,
+            "代码: 任务详情的产物按来源步骤行配对",
+            "按步骤名配对会把重跑前后的产物算混——产物认行不打名",
+        )
+    else:
+        rep.check(False, "代码: 存在 apps/desktop/src/pages/studio/StudioPage.tsx")
 
 
 def check_verification_detail_contract(root: Path, files: dict[str, str], rep: Report) -> None:

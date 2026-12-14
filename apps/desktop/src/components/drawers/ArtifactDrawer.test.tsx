@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -59,6 +59,8 @@ function 产物(overrides: Partial<Artifact> = {}): Artifact {
     size_bytes: 128,
     mime_type: 'text/markdown',
     content_ir_id: null,
+    source_step_id: null,
+    parent_artifact_id: null,
     created_at: '2026-01-01T00:00:02Z',
     updated_at: '2026-01-01T00:00:02Z',
     ...overrides,
@@ -98,6 +100,9 @@ function 溯源(): Provenance {
       },
     ],
     evaluation_id: 'ev-1',
+    identity_contract_version: 'b'.repeat(64),
+    engine_id: null,
+    engine_version: null,
     created_at: '2026-01-01T00:00:02Z',
   };
 }
@@ -191,6 +196,79 @@ describe('作品抽屉', () => {
     await userEvent.selectOptions(screen.getByLabelText('时间筛选'), '30d');
 
     expect(screen.queryByRole('button', { name: '旧作品' })).not.toBeInTheDocument();
+  });
+
+  it('作品按博客 / 图文 / 视频分组，空组不出现', async () => {
+    // 视频产物带真路径会渲染播放器：垫上 Tauri 的地址转换，
+    // 浏览器里没有这个对象（与下面的视频用例同一套垫法）。
+    Object.defineProperty(window, '__TAURI_INTERNALS__', {
+      value: { convertFileSrc: (路径: string) => `asset://localhost/${路径}` },
+      configurable: true,
+      writable: true,
+    });
+
+    // 一条创作链：母稿（博客）→ 内容单元（图文）→ 成片（视频），
+    // 外加一件音频（其他）。四个组各有一件。
+    artifactsMock.mockResolvedValue([
+      产物({ artifact_id: 'art-1', title: '母稿', modality: 'text' }),
+      产物({
+        artifact_id: 'art-2',
+        title: '内容单元',
+        modality: 'text',
+        parent_artifact_id: 'art-1',
+        source_step_id: 'step-2',
+      }),
+      产物({
+        artifact_id: 'art-3',
+        title: '成片',
+        modality: 'video',
+        parent_artifact_id: 'art-2',
+        source_step_id: 'step-3',
+        path: '/tmp/a.mp4',
+        mime_type: 'video/mp4',
+      }),
+      产物({ artifact_id: 'art-4', title: '口播稿', modality: 'audio' }),
+    ]);
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await screen.findByRole('button', { name: '母稿' });
+
+    expect(screen.getByRole('region', { name: '博客' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '图文' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '视频' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '其他' })).toBeInTheDocument();
+  });
+
+  it('只有视频时图文与博客的组不出现', async () => {
+    artifactsMock.mockResolvedValue([
+      产物({ artifact_id: 'art-v', title: '成片', modality: 'video', path: '/tmp/a.mp4' }),
+    ]);
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await screen.findByRole('button', { name: '成片' });
+
+    expect(screen.getByRole('region', { name: '视频' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '博客' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '图文' })).not.toBeInTheDocument();
+  });
+
+  it('图文条目标出它从哪件来的', async () => {
+    artifactsMock.mockResolvedValue([
+      产物({ artifact_id: 'art-1', title: '母稿', modality: 'text' }),
+      产物({
+        artifact_id: 'art-2',
+        title: '内容单元',
+        modality: 'text',
+        parent_artifact_id: 'art-1',
+      }),
+    ]);
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+
+    expect(await screen.findByText('← 母稿')).toBeInTheDocument();
   });
 
   it('点作品进预览并显示正文', async () => {
@@ -374,6 +452,104 @@ describe('作品抽屉', () => {
     expect(screen.getByText('模型：local / mock-text')).toBeInTheDocument();
     expect(screen.getByText('模板版本：studio-v1')).toBeInTheDocument();
     expect(screen.getByText('评测结果：ev-1')).toBeInTheDocument();
+  });
+
+  it('平台自己做的产物在溯源里如实说没有引擎', async () => {
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+
+    expect(await screen.findByText('引擎：无（平台自己做的）')).toBeInTheDocument();
+    // 身份契约是内容哈希：太长不看，给头 12 位。
+    expect(screen.getByText(`身份契约：${'b'.repeat(12)}`)).toBeInTheDocument();
+  });
+
+  it('引擎产物在溯源里说清是哪一版引擎做的', async () => {
+    provenanceMock.mockResolvedValue({
+      ...溯源(),
+      engine_id: 'aiv',
+      engine_version: 'c'.repeat(40),
+    });
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+
+    expect(await screen.findByText(`引擎：aiv @ ${'c'.repeat(12)}`)).toBeInTheDocument();
+  });
+
+  it('预览把父产物链摊开，能点回上一环', async () => {
+    // 视频产物带真路径会渲染播放器：垫上 Tauri 的地址转换。
+    Object.defineProperty(window, '__TAURI_INTERNALS__', {
+      value: { convertFileSrc: (路径: string) => `asset://localhost/${路径}` },
+      configurable: true,
+      writable: true,
+    });
+
+    // 母稿 → 内容单元 → 成片：在成片的预览里，
+    // 链上的每一环都得能点回去。
+    artifactsMock.mockResolvedValue([
+      产物({ artifact_id: 'art-1', title: '母稿', modality: 'text' }),
+      产物({
+        artifact_id: 'art-2',
+        title: '内容单元',
+        modality: 'text',
+        parent_artifact_id: 'art-1',
+      }),
+      产物({
+        artifact_id: 'art-3',
+        title: '成片',
+        modality: 'video',
+        parent_artifact_id: 'art-2',
+        path: '/tmp/a.mp4',
+        mime_type: 'video/mp4',
+      }),
+    ]);
+    contentMock.mockResolvedValue(
+      内容({ artifact_id: 'art-3', modality: 'video', mime_type: 'video/mp4', text: null }),
+    );
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '成片' }));
+
+    // 网格里也有「母稿」：链上的那枚得在来源段里找。
+    const 来源段 = await screen.findByText('来源：');
+    await userEvent.click(
+      within(来源段.parentElement as HTMLElement).getByRole('button', { name: '母稿' }),
+    );
+
+    // 点了链上的母稿：预览换成了母稿。
+    expect(await screen.findByText('模态：text')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '母稿', pressed: true })).toBeInTheDocument();
+  });
+
+  it('记录里指着的父产物不在列表里时，把标识原样说出来', async () => {
+    Object.defineProperty(window, '__TAURI_INTERNALS__', {
+      value: { convertFileSrc: (路径: string) => `asset://localhost/${路径}` },
+      configurable: true,
+      writable: true,
+    });
+
+    artifactsMock.mockResolvedValue([
+      产物({
+        artifact_id: 'art-3',
+        title: '成片',
+        modality: 'video',
+        parent_artifact_id: 'art-丢了',
+        path: '/tmp/a.mp4',
+      }),
+    ]);
+    contentMock.mockResolvedValue(
+      内容({ artifact_id: 'art-3', modality: 'video', mime_type: 'video/mp4', text: null }),
+    );
+    渲染();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '成片' }));
+
+    expect(await screen.findByText('来源：art-丢了')).toBeInTheDocument();
   });
 
   it('关掉抽屉就收起面板', async () => {

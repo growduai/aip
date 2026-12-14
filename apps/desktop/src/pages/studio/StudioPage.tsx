@@ -710,16 +710,41 @@ export function StudioPage() {
                 {/* **每一步只画最新的一次尝试**：重跑是追加行，
                     同名的好几行里旧的那些是上一次的事实
                     （`docs/kernel.md` §2.6.2）。 */}
-                {分步骤(detail.steps).map((组) => (
-                  <li key={组.行.step_id}>
-                    第 {组.步序 + 1} 步 · {组.行.name}：
-                    {STEP_STATUS_LABELS[组.行.status]}
-                    {尝试号(组.行) > 1 ? `（第 ${尝试号(组.行)} 次尝试）` : ''}
-                    {/* **有上游的才标**：没依赖的不显示「依赖」——
-                        界面上说的每句话都要有后台依据（`docs/kernel.md` §2.6.2）。 */}
-                    {依赖说明(组.行) === '' ? '' : `（${依赖说明(组.行)}）`}
-                  </li>
-                ))}
+                {分步骤(detail.steps).map((组) => {
+                  // **产物认步骤行，不认步骤名**：产物记的来源步骤是
+                  // 具体那一行的标识（`source_step_id`，kernel §7.5.1）——
+                  // 重跑之后同名的步骤有好几行，按名字配就把几代的
+                  // 产物都算到最新一次头上。
+                  const 步产物 = detail.artifacts.filter(
+                    (artifact) => artifact.source_step_id === 组.行.step_id,
+                  );
+                  return (
+                    <li key={组.行.step_id}>
+                      第 {组.步序 + 1} 步 · {组.行.name}：
+                      {STEP_STATUS_LABELS[组.行.status]}
+                      {尝试号(组.行) > 1 ? `（第 ${尝试号(组.行)} 次尝试）` : ''}
+                      {/* **有上游的才标**：没依赖的不显示「依赖」——
+                          界面上说的每句话都要有后台依据（`docs/kernel.md` §2.6.2）。 */}
+                      {依赖说明(组.行) === '' ? '' : `（${依赖说明(组.行)}）`}
+                      {步产物.length > 0 ? (
+                        <span className="studio-step-artifacts">
+                          {' '}
+                          产出：
+                          {步产物.map((artifact) => (
+                            <button
+                              key={artifact.artifact_id}
+                              type="button"
+                              className="studio-step-artifact"
+                              onClick={() => openDrawer(artifact)}
+                            >
+                              {artifact.title ?? artifact.artifact_id}
+                            </button>
+                          ))}
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
               <ul className="studio-detail-artifacts">
                 {detail.artifacts.map((artifact) => (

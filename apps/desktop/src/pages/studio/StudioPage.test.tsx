@@ -132,6 +132,8 @@ function 产物(overrides: Partial<Artifact> = {}): Artifact {
     size_bytes: 128,
     mime_type: 'text/plain',
     content_ir_id: null,
+    source_step_id: null,
+    parent_artifact_id: null,
     created_at: '2026-01-01T00:00:02Z',
     updated_at: '2026-01-01T00:00:02Z',
     ...overrides,
@@ -152,6 +154,9 @@ function 溯源(): Provenance {
     model_parameters: null,
     claim_refs: [],
     evaluation_id: null,
+    identity_contract_version: null,
+    engine_id: null,
+    engine_version: null,
     created_at: '2026-01-01T00:00:02Z',
   };
 }
@@ -753,6 +758,50 @@ describe('创作工坊页面', () => {
 
     expect(await screen.findByText('任务详情')).toBeInTheDocument();
     expect(screen.getByText('第 1 步 · 检索知识：已完成（第 2 次尝试）')).toBeInTheDocument();
+  });
+
+  it('步骤行要认得出它产出了哪件产物', async () => {
+    // **产物认步骤行不认步骤名**：来源步骤记的是具体那一行的标识
+    // （kernel §7.5.1）——重跑之后同名的步骤有好几行，
+    // 旧那一步的产物不能算到新一次头上。
+    const 带产物的详情: TaskDetail = {
+      ...详情(),
+      steps: [
+        详情().steps[0],
+        { ...详情().steps[1], step_id: 's-1' },
+        // 重跑追加的生成步骤：最新一行是它，产物记的也是它。
+        { ...详情().steps[1], step_id: 's-1-rerun', attempt: 2, seq: 3 },
+      ],
+      artifacts: [
+        // 上一代产物：来源是旧的那一行。
+        产物({ artifact_id: 'art-old', title: '旧产出', source_step_id: 's-1' }),
+        // 这一代产物：来源是重跑的那一行。
+        产物({ artifact_id: 'art-new', title: '新产出', source_step_id: 's-1-rerun' }),
+      ],
+    };
+    detailMock.mockResolvedValue(带产物的详情);
+
+    render(
+      <ArtifactDrawerProvider>
+        <StudioPage />
+        <ArtifactDrawer />
+      </ArtifactDrawerProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: '详情' }));
+    await screen.findByText('任务详情');
+
+    // 最新一步只认它自己产的那件。
+    const 生成步 = screen.getByText((_, element) => {
+      return (
+        element?.tagName === 'LI' &&
+        element.textContent?.startsWith('第 2 步 · 生成产出：已完成（第 2 次尝试）') === true
+      );
+    });
+    expect(生成步).toBeInTheDocument();
+    expect(生成步.textContent).toContain('产出：');
+    expect(生成步.textContent).toContain('新产出');
+    expect(生成步.textContent).not.toContain('旧产出');
   });
 
   it('任务详情说清跑的是哪一版计划与哪份输入', async () => {

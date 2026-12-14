@@ -198,6 +198,15 @@ export interface Artifact {
   size_bytes: number | null;
   mime_type: string | null;
   content_ir_id: string | null;
+  /**
+   * 产出这件产物的那一步。
+   *
+   * **只记任务不够**：重跑是追加步骤行，同一个步骤名会有好几行，
+   * 光看 `task_id` 认不出这件是哪一次跑出来的（`docs/kernel.md` §7.5.1）。
+   */
+  source_step_id: string | null;
+  /** 父产物：这一步的输入是哪件产物（`docs/kernel.md` §7.5.1）。 */
+  parent_artifact_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -223,6 +232,16 @@ export interface Provenance {
   model_parameters: string | null;
   claim_refs: KnowledgeClaimRef[];
   evaluation_id: string | null;
+  /** 生成产物时固定的身份契约版本（`model.json` 的内容哈希）。 */
+  identity_contract_version: string | null;
+  /**
+   * 实际跑这一步的引擎仓（`aim` / `aid` / `aiv`）。
+   *
+   * **平台自己做的步骤没有引擎**（写母稿走的是模型供应方），所以可空。
+   */
+  engine_id: string | null;
+  /** 实际跑这一步的引擎提交号（记「实际跑的」，不是「产品核对过的」）。 */
+  engine_version: string | null;
   created_at: string;
 }
 
