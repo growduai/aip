@@ -33,6 +33,10 @@ use crate::services::model_schema::读模型形状;
 /// 之后跟通道同一责任：声明一个时限，`跑python` 里真中断。
 const 体检时限: Duration = Duration::from_secs(5 * 60);
 
+/// 身份体检的输入名——aim 按名字认输入（aim 目录的 `inputs` 声明），
+/// 请求与体检的目录核对按同一份常量说话。
+pub const 身份契约输入名: &str = "契约";
+
 /// aim 的体检脚本：`<aim仓>/scripts/doctor.py`。
 ///
 /// **入口路径是缝的一部分**（`docs/kernel.md` §2.12.6）：引擎挪了入口，
@@ -44,15 +48,16 @@ pub fn 体检脚本(aim仓: &Path) -> PathBuf {
 
 /// 身份体检的运行信封请求（`engine.run/1`）。
 ///
-/// **输入名 `契约` 是 aim 侧认的名字**：引擎按名字认输入，位置无关
-/// （`aimkit/run.py` 的适配表）。体检与跨仓契约用例都从这里造请求——
-/// 两处各写一份，aim 改了名字就只有一处红，另一处还在装跑通。
+/// **输入名 [`身份契约输入名`] 是 aim 侧认的名字**：引擎按名字认输入，
+/// 位置无关（`aimkit/run.py` 的适配表，目录的 `inputs` 声明同源）。
+/// 体检、跨仓契约用例与体检的目录核对都从这里取名字——
+/// 多处各写一份，aim 改了名字就只有一处红，另一处还在装跑通。
 pub fn 体检请求(契约路径: &Path) -> serde_json::Value {
     serde_json::json!({
         "schema": 信封请求版本,
         "engine": "aim",
         "capability": "doctor",
-        "inputs": [{ "name": "契约", "path": 契约路径.to_string_lossy() }],
+        "inputs": [{ "name": 身份契约输入名, "path": 契约路径.to_string_lossy() }],
     })
 }
 

@@ -117,6 +117,18 @@ pub fn 出片信封参数(aiv仓: &Path, 请求文件: &Path, 结果文件: &Pat
 /// 所以收在这里只此一处。
 pub const 期根环境变量: &str = "AIV_EPISODES";
 
+/// 派生能力的输入名——引擎按名字认输入（aiv 运行目录的 `inputs`
+/// 声明），请求与体检的目录核对按同一份常量说话。
+pub const 骨架输入名: &str = "骨架";
+/// 派生能力的档位参数（aiv 运行目录的 `params` 格子）。
+pub const 档位参数名: &str = "tier";
+/// 人格体检的期号参数（aiv 运行目录的 `params` 格子）。
+pub const 期号参数名: &str = "ep";
+/// 派生产物：口播稿（引擎按名字声明产物，体检按它核对缝）。
+pub const 口播稿产物名: &str = "口播稿";
+/// 派生产物：分镜契约。
+pub const 分镜契约产物名: &str = "契约";
+
 /// 派生口播稿与视觉契约的运行信封请求（`engine.run/1`，§2.12.7）。
 ///
 /// **params 是这一版的格子**：aiv 的能力带坐标参数（derive 的 `tier`），
@@ -128,7 +140,7 @@ pub fn 派生请求(骨架路径: &Path, 档位: &str, 档位目录: &Path) -> s
         "schema": 信封请求版本,
         "engine": "aiv",
         "capability": "derive",
-        "inputs": [{ "name": "骨架", "path": 骨架路径.to_string_lossy() }],
+        "inputs": [{ "name": 骨架输入名, "path": 骨架路径.to_string_lossy() }],
         "params": { "tier": 档位 },
         "output_dir": 档位目录.to_string_lossy(),
     })
@@ -140,7 +152,7 @@ pub fn 人格体检请求(期号: &str) -> serde_json::Value {
         "schema": 信封请求版本,
         "engine": "aiv",
         "capability": "persona check",
-        "params": { "ep": 期号 },
+        "params": { 期号参数名: 期号 },
     })
 }
 
@@ -493,8 +505,8 @@ impl 执行通道 for 成片通道 {
                 }
             })
         };
-        let 口播稿路径 = 取产物("口播稿")?;
-        let 分镜契约路径 = 取产物("契约")?;
+        let 口播稿路径 = 取产物(口播稿产物名)?;
+        let 分镜契约路径 = 取产物(分镜契约产物名)?;
 
         // 5.2 人格体检走信封：**结论是产出不是失败**——
         //     有硬约束违规（码 1）→ 状态 ok、逐条结论在 report 里；

@@ -1754,6 +1754,178 @@ fn aid改了词表平台跟着改() {
     assert!(错.contains("行锁"), "要说清是哪个词：{错}");
 }
 
+/// aid 目录的契约对得上图文的缝——**输入与产物是引擎声明的**。
+///
+/// 图文通道发的请求带「母稿树」，取产物取「内容单元」；
+/// aid 目录里声明的 `inputs` / `outputs` 得对得上它们——
+/// 对不上就是缝漂了（引擎改了名字，通道拼的请求会被引擎
+/// 用法错打回来，取产物取到空气）。契约字段是引擎的声明，
+/// 平台不自己再抄一份。
+#[test]
+fn aid的目录契约对得上图文的缝() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 能力们 = match 读引擎能力目录(
+        &引擎.python,
+        &引擎.aid,
+        图文统一入口,
+        Duration::from_secs(30),
+    ) {
+        通用目录结论::读到了(能力们) => 能力们,
+        别的 => panic!("aid 的能力目录读不出来：{别的:?}"),
+    };
+    for 契 in vp_application::services::engine_capabilities::图文在用的契约 {
+        let 能力 = 按标识挑(&能力们, 契.标识)
+            .unwrap_or_else(|| panic!("aid 目录里没有 {}", 契.标识));
+        let mut 声明输入 = 能力.输入.clone();
+        声明输入.sort_unstable();
+        let mut 期望输入: Vec<&str> = 契.输入.to_vec();
+        期望输入.sort_unstable();
+        assert_eq!(
+            声明输入, 期望输入,
+            "{} 的输入声明与图文通道发的对不上", 契.标识
+        );
+        for 产物名 in 契.产物 {
+            assert!(
+                能力.产出.iter().any(|(名字, _)| 名字 == 产物名),
+                "{} 的产物声明里没有 {产物名}——通道取产物会取到空气",
+                契.标识
+            );
+        }
+    }
+}
+
+/// aim 目录的契约对得上身份体检的缝——**「契约」这个名字是 aim 认的**。
+#[test]
+fn aim的目录契约对得上身份体检的缝() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 能力们 = match 读引擎能力目录(
+        &引擎.python,
+        &引擎.aim,
+        形象统一入口,
+        Duration::from_secs(30),
+    ) {
+        通用目录结论::读到了(能力们) => 能力们,
+        别的 => panic!("aim 的能力目录读不出来：{别的:?}"),
+    };
+    let 契 = vp_application::services::engine_capabilities::形象在用的契约[0];
+    let 能力 = 按标识挑(&能力们, 契.标识)
+        .unwrap_or_else(|| panic!("aim 目录里没有 {}", 契.标识));
+    assert_eq!(
+        能力.输入,
+        契.输入.iter().map(|名字| 名字.to_string()).collect::<Vec<_>>(),
+        "doctor 的输入声明与身份体检发的对不上"
+    );
+}
+
+/// aiv 的运行目录对得上成片的缝——**信封收哪些能力有账可查了**。
+///
+/// aiv 的 `top capabilities --json` 是发布平台目录，信封收了哪些
+/// 能力由适配表说——`top runs --json` 是那份表的机器可读视图。
+/// 成片通道在用的两条（derive、persona check）得在表里，声明的
+/// 输入、参数与产物得对得上通道发的请求（§2.12.2 留的 `要信封`
+/// 口子，从这条起接上）。
+#[test]
+fn aiv的运行目录对得上成片的缝() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    let 能力们 = match vp_application::services::engine_capabilities::读aiv运行目录(
+        &引擎.python,
+        &引擎.aiv,
+        Duration::from_secs(30),
+    ) {
+        vp_application::services::engine_capabilities::运行目录结论::读到了(能力们) => 能力们,
+        别的 => panic!("aiv 的运行目录读不出来：{别的:?}"),
+    };
+    for 契 in vp_application::services::engine_capabilities::成片在用的契约 {
+        let 能力 = 能力们
+            .iter()
+            .find(|能力| 能力.标识 == 契.标识)
+            .unwrap_or_else(|| panic!("aiv 的运行目录里没有 {}", 契.标识));
+        let mut 声明输入 = 能力.输入.clone();
+        声明输入.sort_unstable();
+        let mut 期望输入: Vec<&str> = 契.输入.to_vec();
+        期望输入.sort_unstable();
+        assert_eq!(
+            声明输入, 期望输入,
+            "{} 的输入声明与成片通道发的对不上", 契.标识
+        );
+        let mut 声明参数 = 能力.参数.clone();
+        声明参数.sort_unstable();
+        let mut 期望参数: Vec<&str> = 契.参数.to_vec();
+        期望参数.sort_unstable();
+        assert_eq!(
+            声明参数, 期望参数,
+            "{} 的参数格子与成片通道发的对不上", 契.标识
+        );
+        for 产物名 in 契.产物 {
+            assert!(
+                能力.产出.iter().any(|(名字, _)| 名字 == 产物名),
+                "{} 的产物声明里没有 {产物名}——通道取产物会取到空气",
+                契.标识
+            );
+        }
+    }
+}
+
+/// 三个引擎的**信封能力审批都是 none**——治理规则长在数据上。
+///
+/// 信封只收不要人批准的能力（§2.12.7）：耗额度与对外写的动作
+/// 要人批准，引擎不给「一条请求就跑」的机器入口。这条话今天
+/// 长在引擎目录的 `approval` 声明里——哪天有引擎给耗额度的
+/// 能力开了信封，这条当场红。
+#[test]
+fn 三个引擎的信封能力审批都是none() {
+    let Some(引擎) = 真引擎环境() else {
+        return;
+    };
+    // aid 与 aim：全表核——接受了信封的，审批必须是 none。
+    for (仓名, 仓, 入口) in [
+        ("aid", &引擎.aid, 图文统一入口),
+        ("aim", &引擎.aim, 形象统一入口),
+    ] {
+        let 能力们 = match 读引擎能力目录(&引擎.python, 仓, 入口, Duration::from_secs(30)) {
+            通用目录结论::读到了(能力们) => 能力们,
+            别的 => panic!("{仓名} 的能力目录读不出来：{别的:?}"),
+        };
+        for 能力 in &能力们 {
+            if 能力.接受信封 == Some(true) {
+                assert_eq!(
+                    能力.审批.as_deref(),
+                    Some("none"),
+                    "{仓名} 的 {} 接受信封，审批声明却是 {:?}——\
+                     信封只收不要人批准的能力（§2.12.7）",
+                    能力.标识,
+                    能力.审批
+                );
+            }
+        }
+    }
+    // aiv：运行目录全表核——登进适配表的，审批必须是 none。
+    let 运行能力 = match vp_application::services::engine_capabilities::读aiv运行目录(
+        &引擎.python,
+        &引擎.aiv,
+        Duration::from_secs(30),
+    ) {
+        vp_application::services::engine_capabilities::运行目录结论::读到了(能力们) => 能力们,
+        别的 => panic!("aiv 的运行目录读不出来：{别的:?}"),
+    };
+    for 能力 in &运行能力 {
+        assert_eq!(
+            能力.审批.as_deref(),
+            Some("none"),
+            "aiv 的 {} 登进了信封，审批声明却是 {:?}——\
+             信封只收不要人批准的能力（§2.12.7）",
+            能力.标识,
+            能力.审批
+        );
+    }
+}
+
 /// 钉住的地址就是钉住的那个仓——**拉的是钉住的那个仓的那一版**。
 ///
 /// **为什么要核地址**：提交号对得上，不等于仓对得上。

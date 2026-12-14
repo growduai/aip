@@ -62,17 +62,17 @@ pub const 核对过的仓: &[(&str, &str, &str)] = &[
     (
         "aim",
         "https://github.com/growduai/aim.git",
-        "2410740246861da50b3d8270f69c176dd21b64a1",
+        "c619dade1e6f7c53f9af60a23dddcc085fb75a7e",
     ),
     (
         "aid",
         "https://github.com/growduai/aid.git",
-        "8236f4e2c2a49f9733fb2b272374c2167b71a54b",
+        "eff80a40bec1a5676034207a40d15872378682b8",
     ),
     (
         "aiv",
         "https://github.com/growduai/aiv.git",
-        "52c835756480f738a07831a963c58e0beb19df4c",
+        "691aafde93b22cd66188c778b81457c91879daa6",
     ),
 ];
 
@@ -444,8 +444,8 @@ impl<'a> 引擎服务<'a> {
                 }
                 // **aiv 的信封空转探针**：与 aid / aim 同一条路——出片的
                 // 只读检查（derive / persona check）已收进信封，体检先说清
-                // 信封应不应答。**aiv 的目录是发布平台目录**（没有 run 字段
-                // 可核），信封收了哪些能力由引擎的适配表说，应答由这条探针保。
+                // 信封应不应答。信封收了哪些能力由适配表说，它的机器可读
+                // 视图（`top runs --json`）是下面那条体检项。
                 项.push(super::engine_capabilities::信封空转体检项(
                     &解释器,
                     &aiv仓,
@@ -453,6 +453,16 @@ impl<'a> 引擎服务<'a> {
                     "aiv 运行信封",
                     |请求, 结果| super::channels::aiv::出片信封参数(&aiv仓, 请求, 结果),
                 ));
+                // **aiv 的运行目录**（§2.12.2）：信封收哪些能力、各声明
+                // 吃什么 / 收什么参数 / 交什么产物 / 审批——成片通道在用
+                // 的两条得在表里、声明得对得上通道发的请求。
+                for 这一项 in super::engine_capabilities::aiv运行目录体检项(
+                    &解释器,
+                    &aiv仓,
+                    super::engine_capabilities::探测时限,
+                ) {
+                    项.push(这一项);
+                }
             }
 
             // **aid 与 aim 走统一入口的能力目录**（§2.12.2）：
@@ -466,15 +476,12 @@ impl<'a> 引擎服务<'a> {
                     "aid 仓没配路径，能力目录没读",
                 ));
             } else {
+                // **图文编译通道走信封**（§2.12.7）：在用的能力得
+                // 声明接受信封，说了不收（或没说）体检就不放行。
                 for 这一项 in super::engine_capabilities::引擎目录体检项(
                     &解释器,
-                    "aid",
                     &PathBuf::from(&aid路径),
-                    super::engine_capabilities::图文统一入口,
-                    super::engine_capabilities::图文在用的能力,
-                    // **图文编译通道走信封**（§2.12.7）：在用的能力得
-                    // 声明接受信封，说了不收（或没说）体检就不放行。
-                    true,
+                    &super::engine_capabilities::图文目录缝,
                     super::engine_capabilities::探测时限,
                 ) {
                     项.push(这一项);
@@ -496,15 +503,12 @@ impl<'a> 引擎服务<'a> {
                     "aim 仓没配路径，能力目录没读",
                 ));
             } else {
+                // **身份体检走信封**（§2.12.7）：在用的 doctor 得声明
+                // 接受信封，说了不收（或没说）体检就不放行。
                 for 这一项 in super::engine_capabilities::引擎目录体检项(
                     &解释器,
-                    "aim",
                     &PathBuf::from(&aim路径),
-                    super::engine_capabilities::形象统一入口,
-                    super::engine_capabilities::形象在用的能力,
-                    // **身份体检走信封**（§2.12.7）：在用的 doctor 得声明
-                    // 接受信封，说了不收（或没说）体检就不放行。
-                    true,
+                    &super::engine_capabilities::形象目录缝,
                     super::engine_capabilities::探测时限,
                 ) {
                     项.push(这一项);

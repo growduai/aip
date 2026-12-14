@@ -4556,6 +4556,7 @@ def main() -> int:
         check_plan_approval_contract(root, files, rep)
         check_parallel_branch_contract(root, files, rep)
         check_irreversible_confirm_contract(root, files, rep)
+        check_capability_catalog_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -10379,9 +10380,12 @@ def check_episode_shape_contract(root: Path, files: dict[str, str], rep: Report)
         "形状.分镜名",
         "形状.骨架名",
         # **派生走信封之后**：口播稿与契约的路径从结果的 artifacts 取
-        # （引擎声明、声明前验存在）——按名字取，名字还是引擎的账。
-        "取产物(\"口播稿\")",
-        "取产物(\"契约\")",
+        # （引擎声明、声明前验存在）——按名字取，名字走**那份常量**
+        # （`口播稿产物名` / `分镜契约产物名`）：通道、体检的目录核对
+        # 与契约用例按同一份常量说话，引擎改了名字三处一起红，
+        # 不会一处红一处还在装跑通。
+        "取产物(口播稿产物名)",
+        "取产物(分镜契约产物名)",
     ):
         rep.check(
             样子 in 通道内容,
@@ -13359,6 +13363,125 @@ def check_irreversible_confirm_contract(root: Path, files: dict, rep: Report) ->
         "用例: SettingsPage.test.tsx 有用例钉住「恢复备份前先确认」",
         "确认的流程没有用例，对话框被摘掉守卫照样绿",
     )
+
+
+def check_capability_catalog_contract(root: Path, files: dict, rep: Report) -> None:
+    """能力目录的完整契约：引擎声明吃什么/交什么/重跑/审批，体检对着缝核。
+
+    依据 `docs/kernel.md` §2.12.2 与 §2.12.7。
+
+    盯四件事：
+    - **期望契约是数据不是散落的字面量**：`能力契约` / `运行能力契约`
+      两份期望表（含平台在用的清单）在 engine_capabilities.rs，
+      引擎改了输入名或产物名，体检对着它当场红；
+    - **通道的缝词汇走常量**：请求里的输入名、params 键与取产物的名字
+      各有一份常量，通道、体检的目录核对与契约用例按同一份说话——
+      谁绕开常量自己写字面量，谁就是又造一个漂移源；
+    - **体检真的在核**：引擎目录体检项收期望契约、aiv 的运行目录
+      体检项接进了体检，「信封只收审批 none」的治理不变量在全表核；
+    - **契约用例对真引擎核**：三仓目录契约对缝的四条用例在
+      engine_contract.rs。
+    """
+    print("\n[128] 能力目录的完整契约（引擎声明、体检核对）")
+
+    期望相对 = "crates/vp-application/src/services/engine_capabilities.rs"
+    期望路径 = root / 期望相对
+    期望 = 期望路径.read_text(encoding="utf-8") if 期望路径.exists() else ""
+    for 样子, 为什么 in (
+        ("pub struct 能力契约",
+         "期望契约没有结构，就是散在各处的字面量——漂了没人知道"),
+        ("pub const 图文在用的契约", "aid 在用的期望不在，体检就核不了缝"),
+        ("pub const 形象在用的契约", "aim 在用的期望不在，体检就核不了缝"),
+        ("pub struct 运行能力契约", "aiv 的运行契约多一格参数，没有结构就核不了"),
+        ("pub const 成片在用的契约", "aiv 在用的期望不在，「要信封」那个口子就还开着"),
+        ("pub const 成片在用的运行能力", "平台在用的运行能力没有清单，体检挑不出要核的"),
+        ("pub fn 解析aiv运行目录", "运行目录没有解析，适配表的账就进不了平台"),
+        ("pub fn aiv运行目录体检项", "aiv 的运行目录没有体检项，目录漂了没人红"),
+        ("不在词表里", "契约词汇不核词表，引擎冒出没约过的词平台照样收"),
+    ):
+        rep.check(
+            样子 in 期望,
+            f"代码: {期望相对} 有 {样子}",
+            为什么 + ("；" + 期望相对 + " 里没有它" if 期望路径.exists() else "；文件不在"),
+        )
+
+    体检相对 = "crates/vp-application/src/services/engine.rs"
+    体检路径 = root / 体检相对
+    体检 = 体检路径.read_text(encoding="utf-8") if 体检路径.exists() else ""
+    for 样子 in (
+        # **缝收拢成 `目录缝`**（参数清单太长的那次收拢）：
+        # 期望契约跟着缝走——体检接的是缝，缝里带着期望。
+        "super::engine_capabilities::图文目录缝",
+        "super::engine_capabilities::形象目录缝",
+        "super::engine_capabilities::aiv运行目录体检项",
+    ):
+        rep.check(
+            样子 in 体检,
+            f"代码: {体检相对} 体检接的是 {样子.split('::')[-1]}",
+            "期望契约造出来了没接进体检，就是一张没人核的表",
+        )
+    能力相对 = "crates/vp-application/src/services/engine_capabilities.rs"
+    for 样子 in (
+        "pub const 图文目录缝",
+        "pub const 形象目录缝",
+    ):
+        rep.check(
+            样子 in 期望,
+            f"代码: {能力相对} 有 {样子}",
+            "缝没有单处的出处，引擎挪了入口体检与契约各改各的",
+        )
+
+    # —— 通道的缝词汇走常量（谁绕开谁红）——
+    常量表 = (
+        ("crates/vp-application/src/services/channels/aid.rs",
+         ("pub const 母稿树输入名", "校验请求(母稿树"),
+         ("pub const 单元产物名",)),
+        ("crates/vp-application/src/services/creation/identity_export.rs",
+         ("pub const 身份契约输入名", "体检请求(契约路径"),
+         ()),
+        ("crates/vp-application/src/services/channels/aiv.rs",
+         ("pub const 骨架输入名", "pub const 档位参数名", "pub const 期号参数名",
+          "pub const 口播稿产物名", "pub const 分镜契约产物名"),
+         ()),
+    )
+    for 相对, 必须有, _任一 in 常量表:
+        内容 = (root / 相对).read_text(encoding="utf-8") if (root / 相对).exists() else ""
+        for 样子 in 必须有:
+            rep.check(
+                样子 in 内容,
+                f"代码: {相对} 有 {样子}",
+                "缝的词汇没有常量，通道与体检各写一份字面量，"
+                "引擎改了名字只有一处红",
+            )
+
+    契约相对 = "crates/vp-application/tests/engine_contract.rs"
+    契约路径 = root / 契约相对
+    契约 = 契约路径.read_text(encoding="utf-8") if 契约路径.exists() else ""
+    for 用例名 in (
+        "aid的目录契约对得上图文的缝",
+        "aim的目录契约对得上身份体检的缝",
+        "aiv的运行目录对得上成片的缝",
+        "三个引擎的信封能力审批都是none",
+    ):
+        rep.check(
+            f"fn {用例名}(" in 契约,
+            f"用例: engine_contract.rs 有「{用例名}」",
+            "目录契约不对真引擎核，体检的核对只是对着假数据自说自话",
+        )
+
+    # —— 平台侧的红测试（判据要能反向验红的另一半：用例在钉）——
+    for 测试名 in (
+        "在用的输入对不上期望体检就不放行",
+        "在用的产物缺声明体检就不放行",
+        "信封能力标了要批准体检就不放行",
+        "aiv运行目录的声明漂了体检就红",
+        "aiv运行目录没在表里体检就红",
+    ):
+        rep.check(
+            f"fn {测试名}(" in 期望,
+            f"用例: engine_capabilities.rs 有「{测试名}」",
+            "体检的核对没有红测试，判据抓不抓得住缺陷没人知道",
+        )
 
 
 if __name__ == "__main__":

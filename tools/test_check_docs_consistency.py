@@ -3748,15 +3748,20 @@ class 期目录产物名(守卫夹具):
         )
 
     def test_生产代码里又写死一个名字会红(self) -> None:
-        """平台自己写死一份名字 = 又造一个漂移源。"""
+        """平台自己写死一份名字 = 又造一个漂移源。
+
+        **名字走常量之后**：注入改成「绕开常量直接写字面量」——
+        通道、体检的目录核对与契约用例按同一份常量说话，
+        谁绕开它谁红。
+        """
         self.造仓库()
         self.改(
             "crates/vp-application/src/services/channels/aiv.rs",
+            "取产物(口播稿产物名)",
             '取产物("口播稿")',
-            '取产物("口播稿.md")',
         )
         报告, _ = self.跑这一组()
-        self.断言红("代码: crates/vp-application/src/services/channels/aiv.rs 用的是 取产物(\"口播稿\")", 报告)
+        self.断言红("代码: crates/vp-application/src/services/channels/aiv.rs 用的是 取产物(口播稿产物名)", 报告)
 
     def test_调用点不用读期目录形状会红(self) -> None:
         self.造仓库()
@@ -6915,6 +6920,124 @@ class 不可逆先确认(守卫夹具):
             "用例: SettingsPage.test.tsx 有用例钉住「恢复备份前先确认」",
             报告,
         )
+
+
+class 能力目录契约(守卫夹具):
+    """第 128 组判据：能力目录的完整契约（引擎声明、体检核对）。
+
+    **为什么要有这一组**：契约四格（输入/产物/幂等/审批）是引擎的账，
+    体检拿它对着平台的通道核对缝。这条核对要是被摘掉——期望表
+    没人读、体检不接、通道绕开常量写字面量——引擎改了名字平台
+    什么都不红，通道拼的请求会被引擎用法错打回来、取产物取到空气，
+    而用户只看到一句「编译失败」。
+    """
+
+    文件清单 = (
+        "docs/kernel.md",
+        "crates/vp-application/src/services/engine_capabilities.rs",
+        "crates/vp-application/src/services/engine.rs",
+        "crates/vp-application/src/services/channels/aid.rs",
+        "crates/vp-application/src/services/channels/aiv.rs",
+        "crates/vp-application/src/services/creation/identity_export.rs",
+        "crates/vp-application/tests/engine_contract.rs",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底：这组判据横跨规范、体检与通道，
+        手写假文件配假判据是自说自话。"""
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_capability_catalog_contract")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红（别的判据跟着红也算数，
+        但要知道这一条自己还管不管用）。"""
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def test_期望契约在的时候必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_期望契约的结构被摘掉会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine_capabilities.rs",
+            "pub struct 能力契约",
+            "pub struct 能力期望",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: crates/vp-application/src/services/engine_capabilities.rs 有 pub struct 能力契约", 报告)
+
+    def test_体检不接期望契约会红(self) -> None:
+        """期望表造出来了没人读，就是一张没人核的表。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine.rs",
+            "super::engine_capabilities::图文目录缝,",
+            "super::engine_capabilities::没人读的缝,",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: crates/vp-application/src/services/engine.rs 体检接的是 图文目录缝", 报告)
+
+    def test_缝的常量被改名会红(self) -> None:
+        """缝的词汇没有常量，通道与体检各写一份字面量，
+        引擎改了名字只有一处红——常量的**定义**不在，判据当场红。
+
+        （调用形状「取产物(常量名)」归第 101 组管，那边有自己的红测试。）
+        """
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/channels/aiv.rs",
+            "pub const 口播稿产物名",
+            "pub const 口播稿名字",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: crates/vp-application/src/services/channels/aiv.rs 有 pub const 口播稿产物名", 报告)
+
+    def test_请求不走常量会红(self) -> None:
+        """体检请求里的输入名退回字面量 = 请求与目录核对两套词汇。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "pub const 身份契约输入名",
+            "pub const 身份契约名字",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("代码: crates/vp-application/src/services/creation/identity_export.rs 有 pub const 身份契约输入名", 报告)
+
+    def test_契约用例被摘掉会红(self) -> None:
+        """不对真引擎核，体检的核对只是对着假数据自说自话。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/tests/engine_contract.rs",
+            "fn aiv的运行目录对得上成片的缝(",
+            "fn aiv的运行目录旧版(",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("用例: engine_contract.rs 有「aiv的运行目录对得上成片的缝」", 报告)
+
+    def test_体检的红测试被摘掉会红(self) -> None:
+        """判据要能反向验红：红测试不在，抓不抓得住缺陷没人知道。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/engine_capabilities.rs",
+            "fn aiv运行目录的声明漂了体检就红(",
+            "fn aiv运行目录的声明漂了旧版(",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("用例: engine_capabilities.rs 有「aiv运行目录的声明漂了体检就红」", 报告)
 
 
 if __name__ == "__main__":

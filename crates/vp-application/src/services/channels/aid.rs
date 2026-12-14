@@ -37,6 +37,19 @@ pub const 信封校验能力: &str = "tree validate";
 /// 信封里的编译能力。
 pub const 信封编译能力: &str = "units build";
 
+/// 信封请求里母稿树的输入名——引擎按名字认输入（ aid 目录的
+/// `inputs` 声明），通道与体检按同一份常量说话：引擎改了名字，
+/// 请求与体检一起红，不会一处红一处装跑通。
+pub const 母稿树输入名: &str = "母稿树";
+
+/// 信封请求里内容契约闸门的输入名（引擎目录的 `inputs` 声明；
+/// 平台今天不调这条闸，名字先进缝——要接它时不再新造词汇）。
+pub const 校验目标输入名: &str = "校验目标";
+
+/// 编译产物的名字——引擎目录的 `outputs` 声明、体检按它核对缝：
+/// 引擎哪天改了产物名，体检当场红，不用等通道取产物取到空气。
+pub const 单元产物名: &str = "内容单元";
+
 /// 图文编译通道的时限。
 const 时限: Duration = Duration::from_secs(5 * 60);
 
@@ -113,7 +126,7 @@ pub fn 校验请求(母稿树: &Path) -> serde_json::Value {
         "schema": 信封请求版本,
         "engine": "aid",
         "capability": 信封校验能力,
-        "inputs": [{ "name": "母稿树", "path": 母稿树.to_string_lossy() }],
+        "inputs": [{ "name": 母稿树输入名, "path": 母稿树.to_string_lossy() }],
     })
 }
 
@@ -123,7 +136,7 @@ pub fn 编译请求(母稿树: &Path, 单元目录: &Path) -> serde_json::Value 
         "schema": 信封请求版本,
         "engine": "aid",
         "capability": 信封编译能力,
-        "inputs": [{ "name": "母稿树", "path": 母稿树.to_string_lossy() }],
+        "inputs": [{ "name": 母稿树输入名, "path": 母稿树.to_string_lossy() }],
         "output_dir": 单元目录.to_string_lossy(),
     })
 }

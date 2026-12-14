@@ -444,11 +444,96 @@ pub const 图文在用的能力: &[&str] = &["tree validate", "units build"];
 /// 平台真会调的 aim 能力（体检那条缝）。
 pub const 形象在用的能力: &[&str] = &["doctor"];
 
+/// 幂等词表——引擎目录的 `idempotency` 声明（重跑会怎样）。
+/// 与三个引擎的词表同批（aid/aim 的 `cli.py`、aiv 的 `run.py` 各有一份）。
+pub const 幂等词表: &[&str] = &["read-only", "overwrite", "once"];
+/// 审批词表——引擎目录的 `approval` 声明（跑它要不要人批准）。
+/// **信封只收 `none` 的能力**（§2.12.7 的治理规则），体检核这条。
+pub const 审批词表: &[&str] = &["none", "quota", "external"];
+/// 产物形态词表——引擎目录 `outputs` 的 `kind`，与信封结果
+/// `artifacts` 的 `kind` 同一份词汇。
+pub const 产物形态词表: &[&str] = &["file", "directory"];
+
+/// 平台对一条在用能力的**期望契约**：通道发的输入、要取的产物。
+///
+/// 体检拿它对着引擎目录里声明的 `inputs` / `outputs` 核对——
+/// 引擎改了输入名或产物名，体检当场红，不用等通道拼的请求被
+/// 引擎用法错打回来、取产物取到空气。期望与声明是两个方向的事实：
+/// 期望是「平台真发什么」（通道的请求形状函数），声明是「引擎真收什么」。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct 能力契约 {
+    /// 能力的 id（引擎目录里的那条）。
+    pub 标识: &'static str,
+    /// 平台发请求时带的输入名（与请求形状函数同源）。
+    pub 输入: &'static [&'static str],
+    /// 平台要从结果 `artifacts` 里取的产物名（空表 = 不取产物）。
+    pub 产物: &'static [&'static str],
+}
+
+/// 一条引擎目录缝的描述：谁、从哪个入口读、在用的是哪几条、
+/// 要不要核信封声明、期望契约是什么。
+///
+/// **收拢成一个参数**：体检项构造器的参数清单本来就长，
+/// 缝的形状是一份事实，散在参数里就是又造一处要一起改的地方。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct 目录缝 {
+    /// 体检项里叫什么（如 `aid`）。
+    pub 引擎名: &'static str,
+    /// 统一入口（仓根的那个文件）。
+    pub 入口: &'static str,
+    /// 平台在用的能力 id。
+    pub 在用的: &'static [&'static str],
+    /// 这条缝跑不跑在信封上（§2.12.7）——跑的话在用的得声明 `run: true`。
+    pub 要信封: bool,
+    /// 平台对在用能力的期望契约。
+    pub 期望的: &'static [能力契约],
+}
+
+/// aid 的目录缝（图文编译通道走信封）。
+pub const 图文目录缝: 目录缝 = 目录缝 {
+    引擎名: "aid",
+    入口: 图文统一入口,
+    在用的: 图文在用的能力,
+    要信封: true,
+    期望的: 图文在用的契约,
+};
+
+/// aim 的目录缝（身份体检走信封）。
+pub const 形象目录缝: 目录缝 = 目录缝 {
+    引擎名: "aim",
+    入口: 形象统一入口,
+    在用的: 形象在用的能力,
+    要信封: true,
+    期望的: 形象在用的契约,
+};
+
+/// aid 图文通道在用的两条的期望契约（输入名与产物名都来自通道的常量）。
+pub const 图文在用的契约: &[能力契约] = &[
+    能力契约 {
+        标识: "tree validate",
+        输入: &[super::channels::aid::母稿树输入名],
+        产物: &[],
+    },
+    能力契约 {
+        标识: "units build",
+        输入: &[super::channels::aid::母稿树输入名],
+        产物: &[super::channels::aid::单元产物名],
+    },
+];
+
+/// aim 身份体检那条的期望契约。
+pub const 形象在用的契约: &[能力契约] = &[能力契约 {
+    标识: "doctor",
+    输入: &[super::creation::identity_export::身份契约输入名],
+    产物: &[],
+}];
+
 /// 一条引擎统一入口声明的能力（aid/aim `capabilities --json` 的一条）。
 ///
 /// 只收**本仓真要用**的那些字段：id（按它挑平台在用的）、名称与说明
 /// （给人看的证据）、命令与运行目录（探针拼 argv 用）、声明位置
-/// （证据指回引擎的哪个文件）。
+/// （证据指回引擎的哪个文件），以及**契约四格**——引擎声明的输入名、
+/// 产物、幂等与审批（`engine_capabilities.rs` 顶上的三张词表是它们的词汇）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct 通用能力 {
     /// 能力的 id（引擎 CLI 上的名字，如 `tree validate`）。
@@ -464,9 +549,18 @@ pub struct 通用能力 {
     /// 证据：这条能力指回引擎的哪个文件（引擎报的绝对路径）。
     pub 证据: String,
     /// 接不接受运行信封（`run --request/--result`，§2.12.7）。**选填**：
-    /// 没声明就是「不知道」——aim/aiv 的目录还没这个字段，
-    /// 拿缺失当 false 等于替引擎说「不能」，那是没依据的话。
+    /// 没声明就是「不知道」——拿缺失当 false 等于替引擎说「不能」，
+    /// 那是没依据的话。
     pub 接受信封: Option<bool>,
+    /// 引擎声明必给的输入名（信封请求按名字认输入）。空表 = 没声明
+    /// 或声明为空——体检对平台在用的能力区分这两种情形。
+    pub 输入: Vec<String>,
+    /// 引擎声明交出的产物（名字与形态）。空表同上。
+    pub 产出: Vec<(String, String)>,
+    /// 幂等声明（[`幂等词表`] 里的一个）。None = 没声明。
+    pub 幂等: Option<String>,
+    /// 审批声明（[`审批词表`] 里的一个）。None = 没声明。
+    pub 审批: Option<String>,
 }
 
 /// 读引擎统一入口能力目录的结论。与 aiv 那套三档同义：
@@ -559,6 +653,82 @@ pub fn 解析通用能力目录(文本: &str) -> Result<Vec<通用能力>, Strin
             Some(Value::Bool(值)) => Some(*值),
             Some(_) => return Err(format!("{哪里}的 run 要是布尔值")),
         };
+        // **契约四格**：键缺了是「没声明」（旧版引擎——在用的那条
+        // 体检会拦）；键在但形状或词汇不对是「声明不合规」，当场红
+        // （下游按词对缝，冒出没约过的词比缺词更糟——它看着像真的）。
+        let 输入 = match 对象.get("inputs") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(条们)) => {
+                let mut 名单 = Vec::with_capacity(条们.len());
+                for (序, 条) in 条们.iter().enumerate() {
+                    let 对象 = 条.as_object().ok_or_else(|| {
+                        format!("{哪里}的 inputs 第 {} 条不是一个键值映射", 序 + 1)
+                    })?;
+                    let 名字 = 取字符串(对象, "name", &哪里)?;
+                    if 名字.trim().is_empty() {
+                        return Err(format!("{哪里}的 inputs 有空名字"));
+                    }
+                    let 多余: Vec<&String> =
+                        对象.keys().filter(|键| *键 != "name").collect();
+                    if !多余.is_empty() {
+                        return Err(format!(
+                            "{哪里}的 inputs 每条只要 name，多了：{多余:?}"
+                        ));
+                    }
+                    名单.push(名字);
+                }
+                名单
+            }
+            Some(_) => return Err(format!("{哪里}的 inputs 要是一个数组")),
+        };
+        let 产出 = match 对象.get("outputs") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(条们)) => {
+                let mut 名单 = Vec::with_capacity(条们.len());
+                for (序, 条) in 条们.iter().enumerate() {
+                    let 对象 = 条.as_object().ok_or_else(|| {
+                        format!("{哪里}的 outputs 第 {} 条不是一个键值映射", 序 + 1)
+                    })?;
+                    let 名字 = 取字符串(对象, "name", &哪里)?;
+                    let 形态 = 取字符串(对象, "kind", &哪里)?;
+                    if !产物形态词表.contains(&形态.as_str()) {
+                        return Err(format!(
+                            "{哪里}的产物形态不在词表里（{:?}）：{形态:?}",
+                            产物形态词表
+                        ));
+                    }
+                    let 多余: Vec<&String> = 对象
+                        .keys()
+                        .filter(|键| *键 != "name" && *键 != "kind")
+                        .collect();
+                    if !多余.is_empty() {
+                        return Err(format!(
+                            "{哪里}的 outputs 每条只要 name 与 kind，多了：{多余:?}"
+                        ));
+                    }
+                    名单.push((名字, 形态));
+                }
+                名单
+            }
+            Some(_) => return Err(format!("{哪里}的 outputs 要是一个数组")),
+        };
+        let 取词表字段 = |键: &str, 词表: &[&str]| -> Result<Option<String>, String> {
+            match 对象.get(键) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(值)) => {
+                    if 词表.contains(&值.as_str()) {
+                        Ok(Some(值.clone()))
+                    } else {
+                        Err(format!(
+                            "{哪里}的 {键} 不在词表里（{词表:?}）：{值:?}"
+                        ))
+                    }
+                }
+                Some(_) => Err(format!("{哪里}的 {键} 要是字符串")),
+            }
+        };
+        let 幂等 = 取词表字段("idempotency", 幂等词表)?;
+        let 审批 = 取词表字段("approval", 审批词表)?;
         能力们.push(通用能力 {
             标识,
             名称,
@@ -567,6 +737,10 @@ pub fn 解析通用能力目录(文本: &str) -> Result<Vec<通用能力>, Strin
             目录,
             证据,
             接受信封,
+            输入,
+            产出,
+            幂等,
+            审批,
         });
     }
 
@@ -642,20 +816,42 @@ pub fn 按标识挑<'a>(
 /// **`要信封` 是「这条缝跑在不在信封上」**：图文编译通道走信封
 /// （§2.12.7），aid 在用的能力得在目录里声明 `run: true`——
 /// 说了不收（或没说）就是缝断了，`--help` 起得来也不放行。
-/// aim 还没有 run，传 `false`，只探不核。
+///
+/// **`期望的` 是平台对在用能力的期望契约**（[`能力契约`]）：通道发的
+/// 输入名、要取的产物名——引擎目录里声明的 `inputs` / `outputs`
+/// 得对得上它们，对不上就是缝漂了（引擎改了名字，体检当场红，
+/// 不用等请求被打回来才现身）。
 pub fn 引擎目录体检项(
     解释器: &str,
-    引擎名: &str,
     仓: &Path,
-    入口: &str,
-    在用的: &[&str],
-    要信封: bool,
+    缝: &目录缝,
     时限: Duration,
 ) -> Vec<crate::services::engine::体检项> {
+    let 目录缝 { 引擎名, 入口, 在用的, 要信封, 期望的 } = *缝;
     let mut 项: Vec<crate::services::engine::体检项> = Vec::new();
     let 目录结论 = 读引擎能力目录(解释器, 仓, 入口, 时限);
     let 能力们 = match 目录结论 {
         通用目录结论::读到了(能力们) => {
+            // **治理不变量先核**（§2.12.7）：信封只收 `approval: none`
+            // 的能力——耗额度与对外写的动作要人批准，引擎不给机器
+            // 一键入口。哪条声明了接受信封又标了要批准的，缝的形状
+            // 就与治理的规矩对不上，体检不放行。
+            for 能力 in &能力们 {
+                if 能力.接受信封 == Some(true) {
+                    match 能力.审批.as_deref() {
+                        Some("none") | None => {}
+                        Some(别的) => 项.push(crate::services::engine::体检项 {
+                            项: format!("{引擎名} 能力 · {}", 能力.名称),
+                            结论: 不通过.to_string(),
+                            详情: format!(
+                                "目录声明接受运行信封，审批却是 {别的:?}——\
+                                 信封只收不要人批准的能力（§2.12.7），\
+                                 耗额度与对外写的动作不给机器一键入口"
+                            ),
+                        }),
+                    }
+                }
+            }
             项.push(crate::services::engine::体检项 {
                 项: format!("{引擎名} 能力目录"),
                 结论: 通过.to_string(),
@@ -721,20 +917,75 @@ pub fn 引擎目录体检项(
             });
             continue;
         }
+        // **期望契约核对**：通道发的输入名、要取的产物名，引擎目录
+        // 里声明的得对得上。声明的审批也得在（在用的要过治理这关）。
+        let 期望 = 期望的.iter().find(|契| 契.标识 == *标识);
+        if let Some(契) = 期望 {
+            let mut 问题: Vec<String> = Vec::new();
+            let 期望输入: Vec<&str> = 契.输入.to_vec();
+            let mut 声明输入 = 能力.输入.clone();
+            声明输入.sort_unstable();
+            let mut 排好的期望输入 = 期望输入.clone();
+            排好的期望输入.sort_unstable();
+            if 声明输入 != 排好的期望输入 {
+                问题.push(format!(
+                    "输入对不上：平台发 {:?}，目录声明 {:?}",
+                    期望输入, 能力.输入
+                ));
+            }
+            for 产物名 in 契.产物 {
+                if !能力.产出.iter().any(|(名字, _)| 名字 == 产物名) {
+                    问题.push(format!(
+                        "产物缺声明：平台要取 {产物名}，目录的 outputs 里没有"
+                    ));
+                }
+            }
+            match 能力.审批.as_deref() {
+                Some("none") => {}
+                Some(别的) => 问题.push(format!(
+                    "审批声明是 {别的:?}——信封只收不要人批准的能力（§2.12.7）"
+                )),
+                None => 问题.push(
+                    "目录没声明 approval——这条缝跑在信封上，\
+                     治理规矩（只收审批 none）核不了就是没核"
+                        .to_string(),
+                ),
+            }
+            if !问题.is_empty() {
+                项.push(crate::services::engine::体检项 {
+                    项: format!("{引擎名} 能力 · {}", 能力.名称),
+                    结论: 不通过.to_string(),
+                    详情: format!("目录声明与平台的缝对不上：{}", 问题.join("；")),
+                });
+                continue;
+            }
+        }
         // **把声明一起报出来**：探针只说「能起来」，说明、运行目录、
-        // 证据位置与信封声明也是这条缝的形状（§2.12.2「体检要报出
+        // 证据位置、输入与产物声明也是这条缝的形状（§2.12.2「体检要报出
         // 实际用的是哪一档」的同一口径）。
         let 信封声明 = match 能力.接受信封 {
             Some(true) => "声明接受",
             Some(false) => "声明不接受",
             None => "没声明",
         };
+        let 产物说明 = if 能力.产出.is_empty() {
+            "无产物".to_string()
+        } else {
+            能力
+                .产出
+                .iter()
+                .map(|(名字, 形态)| format!("{名字}({形态})"))
+                .collect::<Vec<_>>()
+                .join("、")
+        };
         let 声明 = format!(
-            "{}；cwd={}；声明在 {}；信封：{}",
+            "{}；cwd={}；声明在 {}；信封：{}；输入 {:?}；产物 {}",
             能力.说明,
             能力.目录,
             摘要(&能力.证据, 200),
-            信封声明
+            信封声明,
+            能力.输入,
+            产物说明
         );
         let (结论, 依据) = match 探通用能力(解释器, 仓, 能力, 时限) {
             探测结论::通过(依据) => (通过, 依据),
@@ -852,6 +1103,413 @@ fn 信封空转在(
             ),
         )
     }
+}
+
+// ── aiv 的运行目录（`top runs --json`）─────────────────────────────────
+
+/// 平台真会调的 aiv 运行能力（**运行目录里的 capability id**）。
+///
+/// aiv 的 `top capabilities --json` 是**发布平台**目录——信封收的是
+/// 哪几条能力由引擎的适配表说，`top runs --json` 是那份表的机器可读
+/// 视图（§2.12.7）。体检按这张清单挑自己用的核对缝。
+pub const 成片在用的运行能力: &[&str] = &["derive", "persona check"];
+
+/// 成片通道对两条运行能力的期望契约（输入、参数、产物）。
+///
+/// **比 aid / aim 多一格 `参数`**：aiv 的能力带坐标参数（derive 的
+/// `tier`、persona check 的 `ep`），params 键本来就是契约的一部分，
+/// 体检一起核。产物名是成片通道从结果 `artifacts` 里取的那两个。
+pub const 成片在用的契约: &[运行能力契约] = &[
+    运行能力契约 {
+        标识: "derive",
+        输入: &[super::channels::aiv::骨架输入名],
+        参数: &[super::channels::aiv::档位参数名],
+        产物: &[
+            super::channels::aiv::口播稿产物名,
+            super::channels::aiv::分镜契约产物名,
+        ],
+    },
+    运行能力契约 {
+        标识: "persona check",
+        输入: &[],
+        参数: &[super::channels::aiv::期号参数名],
+        产物: &[],
+    },
+];
+
+/// 平台对一条 aiv 运行能力的期望契约（[`能力契约`] 的 aiv 版，多 `参数` 格）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct 运行能力契约 {
+    /// 能力的 id（运行目录里的 capability）。
+    pub 标识: &'static str,
+    /// 平台发请求时带的输入名。
+    pub 输入: &'static [&'static str],
+    /// 平台发请求时带的 params 键。
+    pub 参数: &'static [&'static str],
+    /// 平台要从结果 `artifacts` 里取的产物名。
+    pub 产物: &'static [&'static str],
+}
+
+/// 一条 aiv 运行能力声明（`top runs --json` 的 `runs` 一条）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct 运行能力 {
+    /// 能力的 id（如 `derive`）。
+    pub 标识: String,
+    /// 引擎声明必给的输入名。
+    pub 输入: Vec<String>,
+    /// 引擎声明收的 params 键（多了少了都用法错的那份格子）。
+    pub 参数: Vec<String>,
+    /// 引擎声明交出的产物（名字与形态）。
+    pub 产出: Vec<(String, String)>,
+    /// 幂等声明。None = 没声明。
+    pub 幂等: Option<String>,
+    /// 审批声明。None = 没声明。
+    pub 审批: Option<String>,
+}
+
+/// 解析 aiv `top runs --json` 的输出。
+///
+/// **引擎输出是不可信输入**：与 [`解析通用能力目录`] 同一条严进的路——
+/// 每个字段验形状，词汇不在词表里、多了键、id 重了，都是声明不合规。
+pub fn 解析aiv运行目录(文本: &str) -> Result<Vec<运行能力>, String> {
+    let 值: Value = serde_json::from_str(文本)
+        .map_err(|错| format!("aiv 的运行目录不是合法 JSON：{错}"))?;
+    let 对象 = 值
+        .as_object()
+        .ok_or_else(|| "aiv 的运行目录不是一个键值映射".to_string())?;
+    let Some(Value::Array(条目们)) = 对象.get("runs") else {
+        return Err("aiv 的运行目录缺 runs（它得是一个数组）".to_string());
+    };
+    let 多余键: Vec<&String> = 对象.keys().filter(|键| *键 != "runs").collect();
+    if !多余键.is_empty() {
+        return Err(format!("aiv 的运行目录只要 runs，多了：{多余键:?}"));
+    }
+    let mut 能力们: Vec<运行能力> = Vec::with_capacity(条目们.len());
+    for (序, 条目) in 条目们.iter().enumerate() {
+        let 哪里 = format!("运行目录第 {} 条", 序 + 1);
+        let 对象 = 条目
+            .as_object()
+            .ok_or_else(|| format!("{哪里}不是一个键值映射"))?;
+        let 标识 = 取字符串(对象, "capability", &哪里)?;
+        let 取名字单 =
+            |键: &str| -> Result<Vec<String>, String> {
+                match 对象.get(键) {
+                    None | Some(Value::Null) => Ok(Vec::new()),
+                    Some(Value::Array(条们)) => {
+                        let mut 名单 = Vec::with_capacity(条们.len());
+                        for (序, 条) in 条们.iter().enumerate() {
+                            let 条对象 = 条.as_object().ok_or_else(|| {
+                                format!("{哪里}的 {键} 第 {} 条不是一个键值映射", 序 + 1)
+                            })?;
+                            let 名字 = 取字符串(条对象, "name", &哪里)?;
+                            let 多余: Vec<&String> = 条对象
+                                .keys()
+                                .filter(|候选| *候选 != "name")
+                                .collect();
+                            if !多余.is_empty() {
+                                return Err(format!(
+                                    "{哪里}的 {键} 每条只要 name，多了：{多余:?}"
+                                ));
+                            }
+                            if 名字.trim().is_empty() {
+                                return Err(format!("{哪里}的 {键} 有空名字"));
+                            }
+                            名单.push(名字);
+                        }
+                        Ok(名单)
+                    }
+                    Some(_) => Err(format!("{哪里}的 {键} 要是一个数组")),
+                }
+            };
+        // inputs 是 `[{"name": …}]`，params 是裸字符串数组。
+        let 输入 = 取名字单("inputs")?;
+        let 参数 = match 对象.get("params") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(条们)) => {
+                let mut 名单 = Vec::with_capacity(条们.len());
+                for (序, 条) in 条们.iter().enumerate() {
+                    let 名字 = 条.as_str().ok_or_else(|| {
+                        format!("{哪里}的 params 第 {} 条要是字符串", 序 + 1)
+                    })?;
+                    if 名字.trim().is_empty() {
+                        return Err(format!("{哪里}的 params 有空名字"));
+                    }
+                    名单.push(名字.to_string());
+                }
+                名单
+            }
+            Some(_) => return Err(format!("{哪里}的 params 要是一个字符串数组")),
+        };
+        let 产出 = match 对象.get("outputs") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(条们)) => {
+                let mut 名单 = Vec::with_capacity(条们.len());
+                for (序, 条) in 条们.iter().enumerate() {
+                    let 条对象 = 条.as_object().ok_or_else(|| {
+                        format!("{哪里}的 outputs 第 {} 条不是一个键值映射", 序 + 1)
+                    })?;
+                    let 名字 = 取字符串(条对象, "name", &哪里)?;
+                    let 形态 = 取字符串(条对象, "kind", &哪里)?;
+                    if !产物形态词表.contains(&形态.as_str()) {
+                        return Err(format!(
+                            "{哪里}的产物形态不在词表里（{:?}）：{形态:?}",
+                            产物形态词表
+                        ));
+                    }
+                    名单.push((名字, 形态));
+                }
+                名单
+            }
+            Some(_) => return Err(format!("{哪里}的 outputs 要是一个数组")),
+        };
+        let 取词表字段 = |键: &str, 词表: &[&str]| -> Result<Option<String>, String> {
+            match 对象.get(键) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(值)) => {
+                    if 词表.contains(&值.as_str()) {
+                        Ok(Some(值.clone()))
+                    } else {
+                        Err(format!(
+                            "{哪里}的 {键} 不在词表里（{词表:?}）：{值:?}"
+                        ))
+                    }
+                }
+                Some(_) => Err(format!("{哪里}的 {键} 要是字符串")),
+            }
+        };
+        let 幂等 = 取词表字段("idempotency", 幂等词表)?;
+        let 审批 = 取词表字段("approval", 审批词表)?;
+        let 多余: Vec<&String> = 对象
+            .keys()
+            .filter(|键| {
+                !matches!(
+                    键.as_str(),
+                    "capability" | "inputs" | "params" | "outputs" | "idempotency" | "approval"
+                )
+            })
+            .collect();
+        if !多余.is_empty() {
+            return Err(format!("{哪里}有这一版不认的键：{多余:?}"));
+        }
+        能力们.push(运行能力 {
+            标识,
+            输入,
+            参数,
+            产出,
+            幂等,
+            审批,
+        });
+    }
+    // **id 不许重**：体检按 capability 挑在用的，重了就挑错行。
+    let mut 见过: BTreeMap<&str, usize> = BTreeMap::new();
+    for (序, 能力) in 能力们.iter().enumerate() {
+        if let Some(先) = 见过.insert(能力.标识.as_str(), 序) {
+            return Err(format!(
+                "运行目录里 {} 出现了两次（第 {} 条与第 {} 条）",
+                能力.标识,
+                先 + 1,
+                序 + 1
+            ));
+        }
+    }
+    Ok(能力们)
+}
+
+/// 读 aiv 运行目录的结论。与引擎目录那套三档同义：
+/// 读到了（可能是空目录）/ 读不出来（不通过）/ 超时（未知）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum 运行目录结论 {
+    /// 读到了目录。
+    读到了(Vec<运行能力>),
+    /// 入口不在、退出码非零、输出不是合法 JSON、声明不合规。
+    不通过(String),
+    /// 超时或进程被信号打断：**说不准**。
+    未知(String),
+}
+
+/// 读 aiv 的运行目录（`<aiv仓>/bin/aiv top runs --json`）。
+///
+/// **cwd 给 aiv 仓根**：与 [`读能力目录`] 同一个口径——入口自己定位仓根，
+/// 跟调用方站在哪儿无关。
+pub fn 读aiv运行目录(解释器: &str, aiv仓: &Path, 时限: Duration) -> 运行目录结论 {
+    // **`top runs` 是门面的命令**（`bin/aiv`）——流水线的 pyv.cli
+    // 没有这张子命令表，入口用错就问错了门。
+    let 入口 = super::channels::aiv::aiv门面(aiv仓);
+    if !入口.is_file() {
+        return 运行目录结论::不通过(format!(
+            "{} 不在——这个引擎还没有统一入口（版本不对）",
+            入口.display()
+        ));
+    }
+    let 入口文本 = 入口.to_string_lossy().into_owned();
+    let 参数 = [入口文本.as_str(), "top", "runs", "--json"];
+    match 跑python(解释器, aiv仓, &参数, &[], 时限) {
+        Err(通道错误::Timeout { .. }) => 运行目录结论::未知(format!(
+            "{} 秒内没跑完，运行目录没查出来——不能当作它有",
+            时限.as_secs()
+        )),
+        Err(错) => 运行目录结论::不通过(format!("跑不了 aiv 的运行目录：{错}")),
+        Ok(结果) if 结果.退出码 != 0 => 运行目录结论::不通过(format!(
+            "aiv 的运行目录退出码 {}（{}）：{}",
+            结果.退出码,
+            契约层含义(结果.退出码),
+            摘要(&结果.标准错误, 400)
+        )),
+        Ok(结果) => match 解析aiv运行目录(&结果.标准输出) {
+            Ok(能力们) => 运行目录结论::读到了(能力们),
+            Err(错) => 运行目录结论::不通过(format!(
+                "aiv 说成功，但运行目录读不出来：{错}"
+            )),
+        },
+    }
+}
+
+/// 把 aiv 的运行目录变成体检项：目录一行，平台在用的能力各一行。
+///
+/// **这也是 aiv 的 `要信封` 升级**（§2.12.2 留的口子）：信封收了哪些
+/// 能力由适配表说（`top runs --json` 是它的机器可读视图），在用的两条
+/// 得在目录里、声明的输入参数产物得对得上成片通道发的请求、
+/// 审批都得是 `none`——治理规则跟着数据可核。
+pub fn aiv运行目录体检项(
+    解释器: &str,
+    aiv仓: &Path,
+    时限: Duration,
+) -> Vec<crate::services::engine::体检项> {
+    let mut 项: Vec<crate::services::engine::体检项> = Vec::new();
+    let 目录结论 = 读aiv运行目录(解释器, aiv仓, 时限);
+    let 能力们 = match 目录结论 {
+        运行目录结论::读到了(能力们) => {
+            // **治理不变量**：信封只收审批 none 的能力。
+            for 能力 in &能力们 {
+                match 能力.审批.as_deref() {
+                    Some("none") | None => {}
+                    Some(别的) => 项.push(crate::services::engine::体检项 {
+                        项: format!("aiv 运行 · {}", 能力.标识),
+                        结论: 不通过.to_string(),
+                        详情: format!(
+                            "运行目录里 {别的:?} 被登进了信封——\
+                             信封只收不要人批准的能力（§2.12.7），\
+                             耗额度与对外写的动作不给机器一键入口"
+                        ),
+                    }),
+                }
+            }
+            项.push(crate::services::engine::体检项 {
+                项: "aiv 运行目录".to_string(),
+                结论: 通过.to_string(),
+                详情: format!(
+                    "aiv 的信封收 {} 条能力（{}）",
+                    能力们.len(),
+                    能力们
+                        .iter()
+                        .map(|能力| 能力.标识.as_str())
+                        .collect::<Vec<_>>()
+                        .join("、")
+                ),
+            });
+            能力们
+        }
+        运行目录结论::不通过(依据) => {
+            项.push(crate::services::engine::体检项 {
+                项: "aiv 运行目录".to_string(),
+                结论: 不通过.to_string(),
+                详情: 依据,
+            });
+            return 项;
+        }
+        运行目录结论::未知(依据) => {
+            项.push(crate::services::engine::体检项 {
+                项: "aiv 运行目录".to_string(),
+                结论: 未知.to_string(),
+                详情: 依据,
+            });
+            return 项;
+        }
+    };
+
+    for 标识 in 成片在用的运行能力 {
+        let Some(能力) = 能力们.iter().find(|能力| 能力.标识 == *标识) else {
+            项.push(crate::services::engine::体检项 {
+                项: format!("aiv 运行 · {标识}"),
+                结论: 不通过.to_string(),
+                详情: format!(
+                    "平台要用的运行能力 {标识:?} 不在 aiv 的运行目录里——\
+                     这一版引擎与平台的缝对不上"
+                ),
+            });
+            continue;
+        };
+        let 契 = 成片在用的契约
+            .iter()
+            .find(|契| 契.标识 == *标识)
+            .expect("成片在用的契约与成片在用的运行能力一一对应");
+        let mut 问题: Vec<String> = Vec::new();
+        let mut 声明输入 = 能力.输入.clone();
+        声明输入.sort_unstable();
+        let mut 期望输入: Vec<&str> = 契.输入.to_vec();
+        期望输入.sort_unstable();
+        if 声明输入 != 期望输入 {
+            问题.push(format!(
+                "输入对不上：平台发 {:?}，目录声明 {:?}",
+                契.输入, 能力.输入
+            ));
+        }
+        let mut 声明参数 = 能力.参数.clone();
+        声明参数.sort_unstable();
+        let mut 期望参数: Vec<&str> = 契.参数.to_vec();
+        期望参数.sort_unstable();
+        if 声明参数 != 期望参数 {
+            问题.push(format!(
+                "参数对不上：平台发 {:?}，目录声明 {:?}",
+                契.参数, 能力.参数
+            ));
+        }
+        for 产物名 in 契.产物 {
+            if !能力.产出.iter().any(|(名字, _)| 名字 == 产物名) {
+                问题.push(format!(
+                    "产物缺声明：平台要取 {产物名}，目录的 outputs 里没有"
+                ));
+            }
+        }
+        match 能力.审批.as_deref() {
+            Some("none") => {}
+            Some(别的) => 问题.push(format!(
+                "审批声明是 {别的:?}——信封只收不要人批准的能力（§2.12.7）"
+            )),
+            None => 问题.push(
+                "运行目录没声明 approval——治理规矩（只收审批 none）\
+                 核不了就是没核"
+                    .to_string(),
+            ),
+        }
+        if !问题.is_empty() {
+            项.push(crate::services::engine::体检项 {
+                项: format!("aiv 运行 · {标识}"),
+                结论: 不通过.to_string(),
+                详情: format!("运行目录的声明与成片通道对不上：{}", 问题.join("；")),
+            });
+            continue;
+        }
+        let 产物说明 = if 能力.产出.is_empty() {
+            "无产物（结论在 report）".to_string()
+        } else {
+            能力
+                .产出
+                .iter()
+                .map(|(名字, 形态)| format!("{名字}({形态})"))
+                .collect::<Vec<_>>()
+                .join("、")
+        };
+        项.push(crate::services::engine::体检项 {
+            项: format!("aiv 运行 · {标识}"),
+            结论: 通过.to_string(),
+            详情: format!(
+                "目录声明对得上成片通道；输入 {:?}；参数 {:?}；产物 {}；审批 none",
+                能力.输入, 能力.参数, 产物说明
+            ),
+        });
+    }
+    项
 }
 
 // ── 解析小件 ───────────────────────────────────────────────────────────
@@ -1413,6 +2071,10 @@ mod tests {
                 目录: ".".into(),
                 证据: "/某/aid/tools/闸门.py".into(),
                 接受信封: Some(true),
+                输入: vec!["母稿树".into()],
+                产出: Vec::new(),
+                幂等: None,
+                审批: None,
             };
             match 探通用能力(解释器.to_str().unwrap(), 仓.path(), &能力, Duration::from_secs(5)) {
                 探测结论::通过(依据) => {
@@ -1443,6 +2105,10 @@ mod tests {
                 目录: "publish".into(),
                 证据: "/某/aid/publish/publishkit".into(),
                 接受信封: Some(false),
+                输入: Vec::new(),
+                产出: Vec::new(),
+                幂等: None,
+                审批: None,
             };
             match 探通用能力(解释器.to_str().unwrap(), 仓.path(), &能力, Duration::from_secs(5)) {
                 探测结论::通过(_) => {}
@@ -1463,12 +2129,35 @@ mod tests {
                 目录: "publish".into(),
                 证据: "/某/aid/publish/publishkit".into(),
                 接受信封: Some(false),
+                输入: Vec::new(),
+                产出: Vec::new(),
+                幂等: None,
+                审批: None,
             };
             match 探通用能力(解释器.to_str().unwrap(), 仓.path(), &能力, Duration::from_secs(5)) {
                 探测结论::不通过(依据) => {
                     assert!(依据.contains("运行目录"), "{依据}");
                 }
                 别的 => panic!("运行目录不在不该是 {别的:?}"),
+            }
+        }
+
+        /// 造一条测试用的缝：谁、在用的哪几条、要不要信封、期望什么。
+        ///
+        /// **参数收进 [`目录缝`] 之后**测试里也走同一个构造——
+        /// 用例与生产代码拼法不同的话，签名改了用例还绿着，是假覆盖。
+        fn 测试缝(
+            引擎名: &'static str,
+            在用的: &'static [&'static str],
+            要信封: bool,
+            期望的: &'static [能力契约],
+        ) -> 目录缝 {
+            目录缝 {
+                引擎名,
+                入口: 引擎名, // 假引擎仓的入口文件就叫仓名
+                在用的,
+                要信封,
+                期望的,
             }
         }
 
@@ -1495,11 +2184,8 @@ mod tests {
             // 在用的各一行）；run 声明的核有专门的用例。
             let 项 = 引擎目录体检项(
                 &解释器,
-                "aid",
                 仓.path(),
-                "aid",
-                图文在用的能力,
-                false,
+                &测试缝("aid", 图文在用的能力, false, &[]),
                 Duration::from_secs(5),
             );
             assert_eq!(项.len(), 3, "目录一行 + 两条在用的能力：{项:?}");
@@ -1525,11 +2211,8 @@ mod tests {
             let (仓, 解释器) = 假引擎仓(样例通用目录);
             let 项 = 引擎目录体检项(
                 &解释器,
-                "aid",
                 仓.path(),
-                "aid",
-                图文在用的能力,
-                true,
+                &测试缝("aid", 图文在用的能力, true, &[]),
                 Duration::from_secs(5),
             );
             assert_eq!(项.len(), 3, "{项:?}");
@@ -1547,11 +2230,8 @@ mod tests {
             let (仓, 解释器) = 假引擎仓(&目录);
             let 项 = 引擎目录体检项(
                 &解释器,
-                "aid",
                 仓.path(),
-                "aid",
-                图文在用的能力,
-                true,
+                &测试缝("aid", 图文在用的能力, true, &[]),
                 Duration::from_secs(5),
             );
             assert_eq!(项[1].结论, "不通过", "{项:?}");
@@ -1568,11 +2248,8 @@ mod tests {
             let (仓, 解释器) = 假引擎仓(样例通用目录);
             let 项 = 引擎目录体检项(
                 &解释器,
-                "aid",
                 仓.path(),
-                "aid",
-                &["tree validate", "没有这能力"],
-                false,
+                &测试缝("aid", &["tree validate", "没有这能力"], false, &[]),
                 Duration::from_secs(5),
             );
             assert_eq!(项.len(), 3, "{项:?}");
@@ -1586,11 +2263,8 @@ mod tests {
             let (仓, 解释器) = 假引擎仓("不是 JSON");
             let 项 = 引擎目录体检项(
                 &解释器,
-                "aid",
                 仓.path(),
-                "aid",
-                图文在用的能力,
-                true,
+                &测试缝("aid", 图文在用的能力, true, &[]),
                 Duration::from_secs(5),
             );
             assert_eq!(项.len(), 1, "目录坏了就没有「逐条能力」可报：{项:?}");
@@ -1603,16 +2277,260 @@ mod tests {
             let 仓 = tempfile::tempdir().expect("临时目录");
             let 项 = 引擎目录体检项(
                 "python3",
-                "aid",
                 仓.path(),
-                "aid",
-                图文在用的能力,
-                true,
+                &测试缝("aid", 图文在用的能力, true, &[]),
                 Duration::from_secs(5),
             );
             assert_eq!(项.len(), 1, "{项:?}");
             assert_eq!(项[0].结论, "不通过");
             assert!(项[0].详情.contains("统一入口"), "{}", 项[0].详情);
+        }
+
+        /// 带契约四格的样例目录（在用的两条声明了输入与产物）。
+        const 样例带契约目录: &str = r#"{
+          "capabilities": [
+            {
+              "id": "tree validate",
+              "name": "母稿树闸门",
+              "summary": "校验母稿树的层级结构与文档格式",
+              "command": ["python3", "tools/validate-tree.py"],
+              "cwd": ".",
+              "path": "/某/aid/tools/validate-tree.py",
+              "run": true,
+              "inputs": [{"name": "母稿树"}],
+              "outputs": [],
+              "idempotency": "read-only",
+              "approval": "none"
+            },
+            {
+              "id": "units build",
+              "name": "图文编译",
+              "summary": "把母稿树编译成内容单元",
+              "command": ["python3", "tools/build-content-units.py"],
+              "cwd": ".",
+              "path": "/某/aid/tools/build-content-units.py",
+              "run": true,
+              "inputs": [{"name": "母稿树"}],
+              "outputs": [{"name": "内容单元", "kind": "directory"}],
+              "idempotency": "overwrite",
+              "approval": "none"
+            },
+            {
+              "id": "schedule",
+              "name": "发布调度",
+              "summary": "调度层的命令行",
+              "command": ["python3", "-m", "publishkit.cli"],
+              "cwd": "publish",
+              "path": "/某/aid/publish/publishkit",
+              "run": false,
+              "inputs": [],
+              "outputs": [],
+              "idempotency": "once",
+              "approval": "external"
+            }
+          ]
+        }"#;
+
+        #[test]
+        fn 目录声明对得上期望体检通过() {
+            let (仓, 解释器) = 假引擎仓(样例带契约目录);
+            let 项 = 引擎目录体检项(
+                &解释器,
+                仓.path(),
+                &测试缝("aid", 图文在用的能力, true, 图文在用的契约),
+                Duration::from_secs(5),
+            );
+            assert_eq!(项[1].结论, "通过", "{项:?}");
+            assert_eq!(项[2].结论, "通过", "{项:?}");
+            // 声明一起报出来：输入与产物是这条缝的形状。
+            assert!(项[2].详情.contains("内容单元"), "{}", 项[2].详情);
+        }
+
+        #[test]
+        fn 在用的输入对不上期望体检就不放行() {
+            // 引擎改了输入名：通道拼的请求会被引擎用法错打回来——
+            // 体检先红，别等跑到那儿才现身。
+            let 目录 = 样例带契约目录.replace(
+                "[{\"name\": \"母稿树\"}]",
+                "[{\"name\": \"别的名\"}]",
+            );
+            let (仓, 解释器) = 假引擎仓(&目录);
+            let 项 = 引擎目录体检项(
+                &解释器,
+                仓.path(),
+                &测试缝("aid", 图文在用的能力, true, 图文在用的契约),
+                Duration::from_secs(5),
+            );
+            assert_eq!(项[1].结论, "不通过", "{项:?}");
+            assert!(项[1].详情.contains("输入对不上"), "{}", 项[1].详情);
+            assert!(项[1].详情.contains("母稿树"), "{}", 项[1].详情);
+        }
+
+        #[test]
+        fn 在用的产物缺声明体检就不放行() {
+            // 引擎哪天不声明「内容单元」了：通道取产物取到空气——
+            // 体检先红。
+            let 目录 =
+                样例带契约目录.replace("\"outputs\": [{\"name\": \"内容单元\", \"kind\": \"directory\"}]", "\"outputs\": []");
+            let (仓, 解释器) = 假引擎仓(&目录);
+            let 项 = 引擎目录体检项(
+                &解释器,
+                仓.path(),
+                &测试缝("aid", 图文在用的能力, true, 图文在用的契约),
+                Duration::from_secs(5),
+            );
+            assert_eq!(项[2].结论, "不通过", "{项:?}");
+            assert!(项[2].详情.contains("产物缺声明"), "{}", 项[2].详情);
+        }
+
+        #[test]
+        fn 在用的没声明审批体检就不放行() {
+            // 治理规矩（信封只收审批 none）核不了就是没核——
+            // 在用的能力连审批都没声明，等于旧版引擎，缝对不上。
+            let 目录 = 样例带契约目录
+                .replace("\"idempotency\": \"read-only\",\n              \"approval\": \"none\"", "\"idempotency\": \"read-only\"");
+            let (仓, 解释器) = 假引擎仓(&目录);
+            let 项 = 引擎目录体检项(
+                &解释器,
+                仓.path(),
+                &测试缝("aid", 图文在用的能力, true, 图文在用的契约),
+                Duration::from_secs(5),
+            );
+            assert_eq!(项[1].结论, "不通过", "{项:?}");
+            assert!(项[1].详情.contains("没声明 approval"), "{}", 项[1].详情);
+        }
+
+        #[test]
+        fn 信封能力标了要批准体检就不放行() {
+            // **治理不变量长在数据上**（§2.12.7）：哪条能力标了接受信封
+            // 又标了要人批准，引擎给机器留了「一条请求就发出去」的口子。
+            // 这条不依赖「在用」——全表都要核。
+            let 目录 = 样例带契约目录.replace(
+                "\"run\": false,\n              \"inputs\": [],\n              \"outputs\": [],\n              \"idempotency\": \"once\",\n              \"approval\": \"external\"",
+                "\"run\": true,\n              \"inputs\": [],\n              \"outputs\": [],\n              \"idempotency\": \"once\",\n              \"approval\": \"external\"",
+            );
+            let (仓, 解释器) = 假引擎仓(&目录);
+            let 项 = 引擎目录体检项(
+                &解释器,
+                仓.path(),
+                // 在用的传空：这条考的是全表不变量，不是逐条核对。
+                &测试缝("aid", &[], false, &[]),
+                Duration::from_secs(5),
+            );
+            assert_eq!(项.len(), 2, "目录一行 + schedule 一行不变量：{项:?}");
+            assert_eq!(项[0].项, "aid 能力 · 发布调度", "{项:?}");
+            assert_eq!(项[0].结论, "不通过", "{项:?}");
+            assert!(项[0].详情.contains("信封只收"), "{}", 项[0].详情);
+        }
+
+        /// 造一个假 aiv 仓：入口在 `bin/aiv`、假解释器答 `top runs --json`。
+        fn 假aiv仓(json: &str) -> (tempfile::TempDir, String) {
+            let 仓 = tempfile::tempdir().expect("临时目录");
+            std::fs::create_dir_all(仓.path().join("bin")).expect("建 bin");
+            std::fs::write(仓.path().join("bin").join("aiv"), "# 假入口\n").expect("写入口");
+            let 解释器 = 假解释器(
+                仓.path(),
+                &format!(
+                    "case \"$*\" in *top*runs*--json*) printf '%s' '{}' ;; *) exit 0 ;; esac",
+                    json.replace('\n', " ")
+                ),
+            );
+            (仓, 解释器.to_str().unwrap().to_string())
+        }
+
+        /// aiv 运行目录的样例（derive 与 persona check 各一条）。
+        const 样例运行目录: &str = r#"{
+          "runs": [
+            {
+              "capability": "derive",
+              "inputs": [{"name": "骨架"}],
+              "params": ["tier"],
+              "outputs": [
+                {"name": "口播稿", "kind": "file"},
+                {"name": "契约", "kind": "file"}
+              ],
+              "idempotency": "overwrite",
+              "approval": "none"
+            },
+            {
+              "capability": "persona check",
+              "inputs": [],
+              "params": ["ep"],
+              "outputs": [],
+              "idempotency": "read-only",
+              "approval": "none"
+            }
+          ]
+        }"#;
+
+        #[test]
+        fn aiv运行目录解析与体检对得上() {
+            let (仓, 解释器) = 假aiv仓(样例运行目录);
+            let 能力们 = 解析aiv运行目录(样例运行目录).expect("样例要能读");
+            assert_eq!(能力们.len(), 2);
+            let derive = &能力们[0];
+            assert_eq!(derive.输入, vec!["骨架"]);
+            assert_eq!(derive.参数, vec!["tier"]);
+            assert_eq!(derive.产出.len(), 2);
+            assert_eq!(derive.审批.as_deref(), Some("none"));
+
+            let 项 = aiv运行目录体检项(解释器.as_str(), 仓.path(), Duration::from_secs(5));
+            assert_eq!(项.len(), 3, "目录一行 + 两条在用的：{项:?}");
+            assert_eq!(项[0].项, "aiv 运行目录");
+            assert_eq!(项[0].结论, "通过");
+            assert_eq!(项[1].项, "aiv 运行 · derive");
+            assert_eq!(项[1].结论, "通过", "{项:?}");
+            assert!(项[1].详情.contains("口播稿"), "{}", 项[1].详情);
+            assert_eq!(项[2].项, "aiv 运行 · persona check");
+            assert_eq!(项[2].结论, "通过", "{项:?}");
+        }
+
+        #[test]
+        fn aiv运行目录的声明漂了体检就红() {
+            // **aiv 的「要信封」升级**（§2.12.2 留的口子）：引擎改了
+            // 输入名 / 参数格 / 产物名 / 审批，体检当场红——不用等
+            // 成片通道跑到那儿。
+            let 目录 = 样例运行目录.replace("[{\"name\": \"骨架\"}]", "[{\"name\": \"别的\"}]");
+            let (仓, 解释器) = 假aiv仓(&目录);
+            let 项 = aiv运行目录体检项(解释器.as_str(), 仓.path(), Duration::from_secs(5));
+            let derive = 项.iter().find(|项| 项.项 == "aiv 运行 · derive").expect("有 derive");
+            assert_eq!(derive.结论, "不通过", "{}", derive.详情);
+            assert!(derive.详情.contains("输入对不上"), "{}", derive.详情);
+        }
+
+        #[test]
+        fn aiv运行目录解析严进() {
+            // 词汇不在词表里、缺 runs、重名——都是声明不合规。
+            for (坏, 那句) in [
+                (
+                    样例运行目录.replace("\"read-only\"", "\"随便写的\""),
+                    "不在词表里",
+                ),
+                ("{\"别的\": []}".to_string(), "缺 runs"),
+                (
+                    样例运行目录
+                        .replace("persona check", "derive")
+                        .replace("ep", "tier"),
+                    "出现了两次",
+                ),
+                (
+                    样例运行目录.replace("[{\"name\": \"骨架\"}]", "[{\"别的\": 1}]"),
+                    "缺 name",
+                ),
+            ] {
+                let 错 = 解析aiv运行目录(&坏).expect_err("坏的样例要红");
+                assert!(错.contains(那句), "{那句}：{错}");
+            }
+        }
+
+        #[test]
+        fn aiv运行目录没在表里体检就红() {
+            let 目录 = 样例运行目录.replace("\"capability\": \"derive\"", "\"capability\": \"别的\"");
+            let (仓, 解释器) = 假aiv仓(&目录);
+            let 项 = aiv运行目录体检项(解释器.as_str(), 仓.path(), Duration::from_secs(5));
+            let derive = 项.iter().find(|项| 项.项 == "aiv 运行 · derive").expect("有 derive");
+            assert_eq!(derive.结论, "不通过", "{}", derive.详情);
+            assert!(derive.详情.contains("不在 aiv 的运行目录里"), "{}", derive.详情);
         }
 
         /// 造一个会应答信封的假解释器：看到 `--result` 就把给定的
