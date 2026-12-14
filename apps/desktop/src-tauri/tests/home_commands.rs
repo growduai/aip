@@ -73,10 +73,26 @@ fn 最近活动带着类别与时间() {
 
     let 概览 = get_home_overview_of(&state).expect("读首页概览应当成功");
 
-    assert_eq!(概览.activities.len(), 1);
-    assert_eq!(概览.activities[0].kind, "artifact");
-    assert_eq!(概览.activities[0].title, "逻辑解码");
-    assert!(!概览.activities[0].happened_at.is_empty());
+    // **创建数字人也是一条活动**（90cf524 起）：v_people 行的
+    // created_at 就是「创建」这件事的事实来源。这个用例没建发布与
+    // 确认过的记忆，活动是「数字人已创建」与产物这两条。
+    // **按类别断言不按下标**：活动按时间倒序排，同一时刻跑出来的
+    // 两条谁在前谁在后是排序的内部事，用例不该把它钉死。
+    assert_eq!(概览.activities.len(), 2);
+    let 产物那条 = 概览
+        .activities
+        .iter()
+        .find(|a| a.kind == "artifact")
+        .expect("产物要进最近活动");
+    assert_eq!(产物那条.title, "逻辑解码");
+    assert!(!产物那条.happened_at.is_empty());
+    let 创建那条 = 概览
+        .activities
+        .iter()
+        .find(|a| a.kind == "persona")
+        .expect("创建数字人要进最近活动");
+    assert_eq!(创建那条.title, "数字人已创建");
+    assert!(!创建那条.happened_at.is_empty());
 }
 
 #[test]
