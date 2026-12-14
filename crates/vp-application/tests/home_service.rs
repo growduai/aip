@@ -12,14 +12,16 @@ use vp_domain::artifact::Artifact;
 use vp_domain::conversation::Conversation;
 use vp_domain::governance::{Evaluation, ReleaseKind, ReleaseRecord};
 use vp_domain::knowledge::{KnowledgeItem, KnowledgeLifecycle, VerificationStatus};
-use vp_domain::memory::MemoryKind;
+use vp_domain::memory::{MemoryItem, MemoryKind, MemoryStatus};
 use vp_domain::ports::{
+    MemoryRepository,
     ArtifactRepository, ConversationRepository, EvaluationRepository, KnowledgeRepository,
     PersonRepository, ReleaseRepository, VPerson,
 };
 use vp_storage::repository::{
     SqliteArtifactRepository, SqliteConversationRepository, SqliteEvaluationRepository,
-    SqliteKnowledgeRepository, SqlitePersonRepository, SqliteReleaseRepository,
+    SqliteKnowledgeRepository, SqliteMemoryRepository, SqlitePersonRepository,
+    SqliteReleaseRepository,
 };
 use vp_storage::sqlite::{apply_migrations, open_database};
 
@@ -81,6 +83,7 @@ fn 服务<'a>(
     artifacts: &'a SqliteArtifactRepository<'a>,
     releases: &'a SqliteReleaseRepository<'a>,
     evaluations: &'a SqliteEvaluationRepository<'a>,
+    memories: &'a SqliteMemoryRepository<'a>,
 ) -> HomeService<'a> {
     HomeService::new(
         people,
@@ -89,6 +92,7 @@ fn 服务<'a>(
         artifacts,
         releases,
         evaluations,
+        memories,
     )
 }
 
@@ -101,6 +105,7 @@ fn 关键数据各是多少() {
     let artifacts = SqliteArtifactRepository::new(&conn);
     let releases = SqliteReleaseRepository::new(&conn);
     let evaluations = SqliteEvaluationRepository::new(&conn);
+    let memory = SqliteMemoryRepository::new(&conn);
 
     people.upsert_person(&数字人()).expect("写数字人");
     let mut 会话 = Conversation::new("c-1", "v-people-growdu").expect("会话参数应当合法");
@@ -117,6 +122,7 @@ fn 关键数据各是多少() {
         &artifacts,
         &releases,
         &evaluations,
+        &memory,
     )
     .overview("v-people-growdu")
     .expect("汇总首页应当成功");
@@ -138,6 +144,7 @@ fn 成长评分取评测的门禁通过率() {
     let artifacts = SqliteArtifactRepository::new(&conn);
     let releases = SqliteReleaseRepository::new(&conn);
     let evaluations = SqliteEvaluationRepository::new(&conn);
+    let memory = SqliteMemoryRepository::new(&conn);
     people.upsert_person(&数字人()).expect("写数字人");
 
     let 旧 = Evaluation {
@@ -174,6 +181,7 @@ fn 成长评分取评测的门禁通过率() {
         &artifacts,
         &releases,
         &evaluations,
+        &memory,
     )
     .overview("v-people-growdu")
     .expect("汇总首页应当成功");
@@ -199,6 +207,7 @@ fn 只有一次评测时通过率就是那一次() {
     let artifacts = SqliteArtifactRepository::new(&conn);
     let releases = SqliteReleaseRepository::new(&conn);
     let evaluations = SqliteEvaluationRepository::new(&conn);
+    let memory = SqliteMemoryRepository::new(&conn);
     people.upsert_person(&数字人()).expect("写数字人");
 
     let 评测 = Evaluation {
@@ -223,6 +232,7 @@ fn 只有一次评测时通过率就是那一次() {
         &artifacts,
         &releases,
         &evaluations,
+        &memory,
     )
     .overview("v-people-growdu")
     .expect("汇总首页应当成功");
@@ -240,6 +250,7 @@ fn 最近活动按时间倒序且标明类别() {
     let artifacts = SqliteArtifactRepository::new(&conn);
     let releases = SqliteReleaseRepository::new(&conn);
     let evaluations = SqliteEvaluationRepository::new(&conn);
+    let memory = SqliteMemoryRepository::new(&conn);
     people.upsert_person(&数字人()).expect("写数字人");
 
     knowledge.save_item(&知识("kn-1", "所有权")).expect("写知识");
@@ -265,12 +276,13 @@ fn 最近活动按时间倒序且标明类别() {
         &artifacts,
         &releases,
         &evaluations,
+        &memory,
     )
     .overview("v-people-growdu")
     .expect("汇总首页应当成功");
 
-    assert_eq!(概览.activities.len(), 3, "知识、产物与发布各一条");
-    // 时间倒序：三条都是「刚才」，所以按写入顺序倒过来即可断言类别齐全。
+    assert_eq!(概览.activities.len(), 4, "知识、产物、发布与数字人创建各一条");
+    // 时间倒序：四条都是「刚才」，所以按写入顺序倒过来即可断言类别齐全。
     let 类别: Vec<ActivityKind> = 概览.activities.iter().map(|活动| 活动.kind).collect();
     assert!(类别.contains(&ActivityKind::Knowledge));
     assert!(类别.contains(&ActivityKind::Artifact));
@@ -292,6 +304,7 @@ fn 数字人不存在时也要给得出概览() {
     let artifacts = SqliteArtifactRepository::new(&conn);
     let releases = SqliteReleaseRepository::new(&conn);
     let evaluations = SqliteEvaluationRepository::new(&conn);
+    let memory = SqliteMemoryRepository::new(&conn);
 
     let 概览 = 服务(
         &people,
@@ -300,6 +313,7 @@ fn 数字人不存在时也要给得出概览() {
         &artifacts,
         &releases,
         &evaluations,
+        &memory,
     )
     .overview("不存在的数字人")
     .expect("汇总首页应当成功");
@@ -320,6 +334,7 @@ fn 记忆类型不参与首页统计() {
     let artifacts = SqliteArtifactRepository::new(&conn);
     let releases = SqliteReleaseRepository::new(&conn);
     let evaluations = SqliteEvaluationRepository::new(&conn);
+    let memory = SqliteMemoryRepository::new(&conn);
     people.upsert_person(&数字人()).expect("写数字人");
 
     let 概览 = 服务(
@@ -329,10 +344,77 @@ fn 记忆类型不参与首页统计() {
         &artifacts,
         &releases,
         &evaluations,
+        &memory,
     )
     .overview("v-people-growdu")
     .expect("汇总首页应当成功");
 
     assert_eq!(概览.conversation_count, 0);
     let _ = MemoryKind::Experience;
+}
+
+#[test]
+fn 数字人创建与确认过的记忆进最近活动() {
+    let (_dir, conn) = 实例!();
+    let people = SqlitePersonRepository::new(&conn);
+    let conversations = SqliteConversationRepository::new(&conn);
+    let knowledge = SqliteKnowledgeRepository::new(&conn);
+    let artifacts = SqliteArtifactRepository::new(&conn);
+    let releases = SqliteReleaseRepository::new(&conn);
+    let evaluations = SqliteEvaluationRepository::new(&conn);
+    let memory = SqliteMemoryRepository::new(&conn);
+
+    people.upsert_person(&数字人()).expect("写数字人");
+    let mut 确认记忆 = MemoryItem::new(
+        "v-people-growdu",
+        "mem-1",
+        MemoryKind::Preference,
+        "用户偏好深入到机制的解释",
+    )
+    .expect("记忆参数应当合法");
+    确认记忆.status = MemoryStatus::Confirmed;
+    memory.save_item(&确认记忆).expect("写记忆");
+    // **候选不上活动**：待确认的东西还不算「已写入」，
+    // 摆上去会让没写入的东西看着像已经在了。
+    let 候选 = MemoryItem::new(
+        "v-people-growdu",
+        "mem-2",
+        MemoryKind::Experience,
+        "深夜构建会失败",
+    )
+    .expect("候选记忆参数应当合法");
+    memory.save_item(&候选).expect("写候选记忆");
+
+    let 概览 = 服务(
+        &people,
+        &conversations,
+        &knowledge,
+        &artifacts,
+        &releases,
+        &evaluations,
+        &memory,
+    )
+    .overview("v-people-growdu")
+    .expect("汇总首页应当成功");
+
+    let 记忆活动: Vec<_> = 概览
+        .activities
+        .iter()
+        .filter(|a| a.kind == ActivityKind::Memory)
+        .collect();
+    assert_eq!(
+        记忆活动.len(),
+        1,
+        "只有确认过的记忆进活动：{:?}",
+        概览.activities
+    );
+    assert_eq!(记忆活动[0].title, "记忆已写入");
+    assert!(
+        概览
+            .activities
+            .iter()
+            .any(|a| a.kind == ActivityKind::Persona && a.title == "数字人已创建"),
+        "创建数字人要进活动：{:?}",
+        概览.activities
+    );
 }

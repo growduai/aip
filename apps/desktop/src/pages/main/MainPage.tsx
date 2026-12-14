@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { GlobalInput } from '../../components/layout/GlobalInput';
 import { IdentityDoctorPanel } from '../../components/panels/IdentityDoctorPanel';
 import { 格式化版本列表 } from '../../app/executionVersions';
+import { 渲染正文 } from '../../app/markdown';
 import { fetchConversations, type Conversation } from '../../services/chat';
 import { rerunCreationStep, startCreation } from '../../services/creation';
 import { proposeSkillFromTask } from '../../services/evolution';
@@ -328,7 +329,15 @@ export function MainPage() {
             {chat.messages.map((消息) => (
               <li key={消息.message_id} className={`chat-message chat-message-${消息.role}`}>
                 <p className="chat-message-role">{消息.role === 'user' ? '我' : '数字人'}</p>
-                <p className="chat-message-content">{消息.content}</p>
+                {消息.role === 'assistant' ? (
+                  // **回复按 Markdown 渲染**：与对话页同一套受控子集
+                  // （ui.md §4.2.3）——主界面是同一个会话，没道理两副面孔。
+                  <div className="chat-message-content chat-message-markdown">
+                    {渲染正文(消息.content)}
+                  </div>
+                ) : (
+                  <p className="chat-message-content">{消息.content}</p>
+                )}
                 {消息.citations.length > 0 ? (
                   <p className="chat-message-citations">
                     引用：{消息.citations.map((claim) => claim.knowledge_id).join('、')}

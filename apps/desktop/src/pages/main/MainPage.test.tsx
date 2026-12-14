@@ -648,4 +648,60 @@ describe('主界面', () => {
     // 重跑要的是这条流水线里的第几步：成片是第三步，序从 0 起是 2。
     await waitFor(() => expect(rerunMock).toHaveBeenCalledWith('t-creat-1', 2));
   });
+
+  it('数字人的回复按 Markdown 渲染，我发的原样', async () => {
+    messagesMock.mockResolvedValue([
+      {
+        message_id: 'm-1',
+        conversation_id: 'c-1',
+        role: 'assistant',
+        content: '## 逻辑解码\n\n正文一段',
+        citations: [],
+        task_id: null,
+        seq: 1,
+        created_at: '2026-01-01T00:00:00Z',
+      },
+      {
+        message_id: 'm-2',
+        conversation_id: 'c-1',
+        role: 'user',
+        content: '**问一下**',
+        citations: [],
+        task_id: null,
+        seq: 2,
+        created_at: '2026-01-01T00:01:00Z',
+      },
+    ]);
+
+    渲染主界面();
+
+    // **回复按 Markdown 渲染**：与对话页同一套受控子集。
+    expect(
+      await screen.findByRole('heading', { level: 2, name: '逻辑解码' }),
+    ).toBeInTheDocument();
+    // **我发的原样**：纯文本，星号不变成加粗。
+    expect(await screen.findByText('**问一下**')).toBeInTheDocument();
+  });
+
+  it('最近活动显示数字人创建与记忆写入', async () => {
+    overviewMock.mockResolvedValue({
+      person_id: 'v-people-1',
+      display_name: 'Growdu',
+      positioning: '技术型数字人',
+      conversation_count: 7,
+      knowledge_count: 12,
+      artifact_count: 3,
+      growth_score: null,
+      growth_trend: [],
+      activities: [
+        { kind: 'memory', title: '记忆已写入', happened_at: '2026-01-02T00:00:00Z' },
+        { kind: 'persona', title: '数字人已创建', happened_at: '2026-01-01T00:00:00Z' },
+      ],
+    });
+
+    渲染主界面();
+
+    expect(await screen.findByText('记忆已写入')).toBeInTheDocument();
+    expect(screen.getByText('数字人已创建')).toBeInTheDocument();
+  });
 });

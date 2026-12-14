@@ -38,8 +38,6 @@
 | ID | 所在章节 | 文档原承诺 | 实现现状 |
 |---|---|---|---|
 | UI-B01 | 4.1.1 页面目标 | 主界面曾是「派活、提问、批提案」的枢纽，批提案也走唯一输入框 | 输入框只有「派活」与「聊天」两个去处（`apps/desktop/src/pages/main/MainPage.tsx:84`、`357-388`），提案的提交评测、批准与发布都在进化页（`apps/desktop/src/pages/evolution/EvolutionPage.tsx:285-318`） |
-| UI-B02 | 左栏·历史 | 最近活动承诺包含「创建数字人、修改人格、创建记忆」三类 | **人格发布已落进最近活动**（`home.rs:186-197` 把发布映射为「人格已发布」）；还欠「创建数字人」与「创建记忆」两类（`crates/vp-application/src/services/home.rs:30-48`） |
-| UI-B03 | 对话流 | 主界面的对话流与对话页「一致」，数字人的回复按 Markdown 渲染 | 主界面把回复当纯文本显示（`apps/desktop/src/pages/main/MainPage.tsx:331`），只有对话页走渲染器（`apps/desktop/src/pages/chat/ChatPage.tsx:62-69`） |
 | UI-B04 | 消息交互 | 消息支持「图片和附件」「消息复制」「消息重新生成」 | 消息只有角色、正文与引用三项（`apps/desktop/src/pages/chat/ChatPage.tsx:56-80`），输入框只有一个文本框与发送按钮（`apps/desktop/src/components/layout/GlobalInput.tsx:39-50`） |
 | UI-B05 | 记忆写入 | 候选记忆在对话右侧面板以「待确认」标签呈现，用户可逐条确认、编辑或拒绝 | 对话页右侧只显示上一次执行实际用到的长期记忆（`apps/desktop/src/pages/chat/ChatPage.tsx:112-117`），没有候选列表 |
 | UI-B06 | 4.2.4 重要交互状态 | 等待模型响应、知识检索失败、上下文超限三种状态各有表现，且用户可以取消生成 | 只有「生成中」与失败提示，没有取消生成的入口（`apps/desktop/src/components/layout/GlobalInput.tsx:39-50`），失败也只有一条通用文案（`apps/desktop/src/pages/chat/useChat.ts:137-138`） |
@@ -95,7 +93,6 @@
 | UI-D13 | 4.7.6 人格漂移检查 | 漂移检查里的「是否出现某种表达风格的异常放大」 | 五种差异里没有表达风格这一项（`crates/vp-governance-runtime/src/drift.rs:81-135`） |
 | UI-D14 | 本地模型 | 这一块在界面上写明「本地供应方优先于远程供应方」 | 块内只写「选了模型之后本地供应方才启用——本机跑得快，也不用密钥」（`SettingsPage.tsx:896-901`）；「本机优先」这句话只出现在隐私配置里「允许远程模型调用」那一项的提示中（`SettingsPage.tsx:1385-1388`） |
 | UI-D15 | 语音配置 | 设置页里单独配「声音模型」 | 语音配置没有任何声音模型字段；TTS 供应方要用的模型只能在「模型档案」那一组里建（`SettingsPage.tsx:794-846`、`903-915`） |
-| UI-D16 | 引擎 | 引擎状态里同时显示「界面里配的值」与「环境变量里的值」 | 后端把四个值都给了（`apps/desktop/src/services/engine.ts:22-32`），界面只渲染生效值与来源那一档（`SettingsPage.tsx:956-981`） |
 | UI-D17 | 技能管理 | 技能与工具的权限按「读 / 写 / 执行 / 发布」展示 | 两项都把权限字段原样打印成 JSON 文本（`SettingsPage.tsx:1013-1016`、`1071-1073`），用户得自己读 JSON |
 | UI-D18 | API Key 管理 | 「API Key 管理」——增、删、改、查密钥的界面 | 设置页只有上面那段说明，没有任何可操作的入口；供应方与用户工具填的都是引用（`SettingsPage.tsx:783-789`、`1253-1263`） |
 | UI-D19 | 备份恢复 | 导出实例 | 前后端都没有这个功能，备份相关的命令只有创建、列表、恢复与读恢复结果（`apps/desktop/src-tauri/src/backup.rs:14-57`） |

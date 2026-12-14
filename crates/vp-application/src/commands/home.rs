@@ -9,7 +9,7 @@
 use serde::Serialize;
 use crate::services::home::HomeService;
 use vp_domain::ports::{
-    ArtifactRepository, ConversationRepository, EvaluationRepository, KnowledgeRepository,
+    ArtifactRepository, ConversationRepository, EvaluationRepository, MemoryRepository, KnowledgeRepository,
     PersonRepository, ReleaseRepository,
 };
 
@@ -57,6 +57,7 @@ pub struct 首页命令<'a> {
     artifacts: &'a dyn ArtifactRepository,
     releases: &'a dyn ReleaseRepository,
     evaluations: &'a dyn EvaluationRepository,
+    memories: &'a dyn MemoryRepository,
 }
 
 impl<'a> 首页命令<'a> {
@@ -68,6 +69,7 @@ impl<'a> 首页命令<'a> {
         artifacts: &'a dyn ArtifactRepository,
         releases: &'a dyn ReleaseRepository,
         evaluations: &'a dyn EvaluationRepository,
+        memories: &'a dyn MemoryRepository,
     ) -> Self {
         Self {
             people,
@@ -76,6 +78,7 @@ impl<'a> 首页命令<'a> {
             artifacts,
             releases,
             evaluations,
+            memories,
         }
     }
 
@@ -88,6 +91,7 @@ impl<'a> 首页命令<'a> {
             self.artifacts,
             self.releases,
             self.evaluations,
+            self.memories,
         );
         let 概览 = 服务.overview(person_id).map_err(|错误| 错误.to_string())?;
 

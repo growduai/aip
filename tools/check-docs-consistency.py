@@ -2355,6 +2355,22 @@ def check_main_truth_contract(root: Path, files: dict[str, str], rep: Report) ->
             "代码: 首页不再取最近一次评测的分数",
             "分数是这次打了多少分，通过率是有没有过——两件事",
         )
+        # **创建数字人与确认过的记忆也是活动**（ui.md §4.1.1 最近活动）：
+        # 事实来源分别是人表的创建时间与确认态的记忆——候选不上列表，
+        # 没写入的东西不能看着像已经在了。
+        rep.check(
+            "数字人已创建" in 内容
+            and "记忆已写入" in 内容
+            and "MemoryStatus::Confirmed" in 内容,
+            "代码: 首页的活动含数字人创建与确认过的记忆写入",
+            "承诺过的活动类别少一类，工作台就少一块真相",
+        )
+        界面 = files.get(UI, "")
+        rep.check(
+            "数字人创建" in 界面 and "确认过的记忆写入" in 界面,
+            "规范: ui.md 写明最近活动含数字人创建与记忆写入",
+            "规范里的类别清单与后端给的对不上，界面就少一块真相",
+        )
     else:
         rep.check(False, "代码: 存在 crates/vp-application/src/services/home.rs")
 
@@ -5315,6 +5331,16 @@ def check_engine_contract(root: Path, files: dict[str, str], rep: Report) -> Non
             "界面: 设置页调的是真的体检命令",
             "界面上的「体检」得真的去跑，不许是静态文案",
         )
+        # **引擎路径的三档可见**（ui.md §4.8.2）：生效值是「现在用哪个」，
+        # 界面配置与环境变量的值是「分别配了什么」——只给生效值，
+        # 用户看不出自己填的和环境变量谁在起作用（欠债 UI-D16 的教训）。
+        rep.check(
+            "settings-engine-source" in 设置内容
+            and "界面配置：" in 设置内容
+            and "环境变量：" in 设置内容,
+            "界面: 设置页的引擎路径显示界面与环境两档",
+            "只显示生效值，来源打架时用户没处查账",
+        )
     else:
         rep.check(False, "界面: 存在 apps/desktop/src/pages/settings/SettingsPage.tsx")
 
@@ -8082,6 +8108,25 @@ def check_markdown_body_contract(root: Path, files: dict[str, str], rep: Report)
         rep.check(
             首个代码位置(内容, "dangerouslySetInnerHTML") < 0,
             "代码: 对话页不把回复当 HTML 插进去",
+        )
+
+    # ---- 主界面：与对话页同一套渲染规矩（ui.md §4.1 对话流） ----
+    # 主界面与对话页共用同一套会话数据，回复没道理两副面孔。
+    主界面路径 = root / "apps" / "desktop" / "src" / "pages" / "main" / "MainPage.tsx"
+    if 主界面路径.exists():
+        主界面内容 = 主界面路径.read_text(encoding="utf-8")
+        rep.check(
+            首个代码位置(主界面内容, "渲染正文(消息.content)") >= 0,
+            "代码: 主界面的数字人回复按 Markdown 渲染",
+        )
+        rep.check(
+            代码出现次数(主界面内容, "渲染正文(消息.content)") == 1,
+            "代码: 主界面只有数字人的回复走 Markdown 渲染",
+            "用户自己发的话是人的话，不是稿子",
+        )
+        rep.check(
+            '<p className="chat-message-content">{消息.content}</p>' in 主界面内容,
+            "代码: 主界面用户的消息原样摊着",
         )
     else:
         rep.check(False, "代码: 存在 apps/desktop/src/pages/chat/ChatPage.tsx")

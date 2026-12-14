@@ -33,6 +33,7 @@ pub fn get_home_overview_of(state: &AppState) -> Result<HomeOverviewDto, String>
         .evaluations
         .lock()
         .map_err(|_| "评测仓储不可用".to_string())?;
+    let memory = state.memory.lock().map_err(|_| "记忆仓储不可用".to_string())?;
 
     vp_application::commands::home::首页命令::new(
         &*people,
@@ -41,6 +42,7 @@ pub fn get_home_overview_of(state: &AppState) -> Result<HomeOverviewDto, String>
         &*artifacts,
         &*releases,
         &*evaluations,
+        &*memory,
     )
     .读出概览(&state.instance.person_id)
 }

@@ -917,6 +917,7 @@ class 稿子看得见(守卫夹具):
         "docs/user-guide.md",
         "apps/desktop/src/app/markdown.tsx",
         "apps/desktop/src/pages/chat/ChatPage.tsx",
+        "apps/desktop/src/pages/main/MainPage.tsx",
         "apps/desktop/src/components/drawers/ArtifactDrawer.tsx",
         "apps/desktop/src/pages/studio/StudioPage.tsx",
         "crates/vp-application/src/services/creation.rs",
@@ -1054,6 +1055,27 @@ class 稿子看得见(守卫夹具):
         )
         报告, 输出 = self.跑这一组()
         self.assertTrue(报告.failures, "用户的话也走了 Markdown，守卫必须报红")
+
+    def test_主界面回复不按_Markdown_渲染会红(self) -> None:
+        """主界面与对话页共用一套会话，回复没道理两副面孔。"""
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src/pages/main/MainPage.tsx",
+            "渲染正文(消息.content)",
+            "消息.content",
+        )
+        报告, _ = self.跑这一组()
+        self.assertTrue(报告.failures, "主界面的回复不渲染，守卫必须报红")
+
+    def test_主界面用户的话也按_Markdown_渲染会红(self) -> None:
+        self.造真仓库()
+        self.改文件(
+            "apps/desktop/src/pages/main/MainPage.tsx",
+            '<p className="chat-message-content">{消息.content}</p>',
+            '<div className="chat-message-content">{渲染正文(消息.content)}</div>',
+        )
+        报告, _ = self.跑这一组()
+        self.assertTrue(报告.failures, "主界面用户的话也走了 Markdown，守卫必须报红")
 
     def test_抽屉不按_Markdown_渲染正文会红(self) -> None:
         self.造真仓库()
@@ -7040,6 +7062,63 @@ class 能力目录契约(守卫夹具):
         self.断言红("用例: engine_capabilities.rs 有「aiv运行目录的声明漂了体检就红」", 报告)
 
 
+class 主界面不说假话(守卫夹具):
+    """第 44 组判据：主界面不说假话（成长评分走通过率、最近活动含两类）。
+
+    这一组的判据横跨首页服务、桌面治理与主界面——
+    活动的类别清单是规范与后端的契约，一边改了另一边不知道就少一块真相。
+    """
+
+    需要文件 = [
+        "docs/ui.md",
+        "apps/desktop/src/pages/main/MainPage.tsx",
+        "apps/desktop/src-tauri/src/governance.rs",
+        "crates/vp-application/src/services/governance.rs",
+        "crates/vp-application/src/services/home.rs",
+    ]
+
+    def 造真仓库(self) -> None:
+        for 相对 in self.需要文件:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+
+    def 改文件(self, 相对: str, 原文: str, 替换: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(原文, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(原文, 替换), encoding="utf-8")
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_main_truth_contract")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造真仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_首页活动缺数字人创建会红(self) -> None:
+        """承诺的活动类别少一类，工作台就少一块真相。"""
+        self.造真仓库()
+        # **判据是合取**：标题与确认态过滤都在才算数，
+        # 注入要两处都摘——只摘一处是假注入。
+        self.改文件(
+            "crates/vp-application/src/services/home.rs",
+            "数字人已创建",
+            "占位文案",
+        )
+        self.改文件(
+            "crates/vp-application/src/services/home.rs",
+            "MemoryStatus::Confirmed",
+            "占位状态",
+        )
+        报告, _ = self.跑这一组()
+        self.assertTrue(
+            报告.failures, "活动的类别清单缺了数字人创建，守卫必须报红"
+        )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
 

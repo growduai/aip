@@ -254,6 +254,45 @@ body {
   color: var(--danger);
 }
 
+/* 作品按博客 / 图文 / 视频 / 其他分组（ui.md §5.6）：组名是小标题，
+   组与组之间留一段。 */
+.drawer-artifact-group {
+  margin-top: 12px;
+}
+
+.drawer-group-title {
+  margin: 0 0 6px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+}
+
+/* 条目旁边标的「← 父产物」：跟在作品卡片下面，不占卡片的名字。 */
+.drawer-item-parent {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+/* 预览里的来源链：每一环都能点回去，箭头把环串起来。 */
+.drawer-chain-node {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--size-caption);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.drawer-chain-node + .drawer-chain-node::before,
+.drawer-chain-end::before {
+  content: '→ ';
+  color: var(--text-secondary);
+}
+
 .drawer-artifact-grid {
   list-style: none;
   padding: 0;
@@ -1183,6 +1222,20 @@ body {
   font-size: var(--size-caption);
   color: var(--text-secondary);
   margin-bottom: 4px;
+}
+
+/* 步骤行里的「产出：某产物」：产物名是能点的——点开作品抽屉
+   看那件产物（ui.md §4.6.4）。 */
+.studio-step-artifact {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--size-caption);
+  cursor: pointer;
+  text-decoration: underline;
+  margin-left: 4px;
 }
 
 .studio-artifact-grid {
@@ -2524,4 +2577,13 @@ body {
 .confirm-dialog-danger:hover {
   border-color: var(--danger);
   background: rgba(240, 109, 122, 0.12);
+}
+
+/* 引擎路径行的另外两档来源（ui.md §4.8.2）：生效值之外，
+   「界面配置」与「环境变量」各配了什么也摆出来。 */
+.settings-engine-source {
+  display: block;
+  font-size: var(--size-caption);
+  color: var(--text-secondary);
+  margin-top: 2px;
 }

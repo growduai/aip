@@ -11,8 +11,8 @@ import contract from '../../contract/home.json';
 
 /** 最近活动里的一条。 */
 export interface HomeActivity {
-  /** 活动类别：`persona` / `knowledge` / `conversation` / `artifact`。 */
-  kind: 'persona' | 'knowledge' | 'conversation' | 'artifact';
+  /** 活动类别：`persona` / `knowledge` / `conversation` / `artifact` / `memory`。 */
+  kind: 'persona' | 'knowledge' | 'conversation' | 'artifact' | 'memory';
   /** 这一条是什么。 */
   title: string;
   /** 什么时候发生的。 */

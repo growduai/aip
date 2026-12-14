@@ -7,9 +7,10 @@
 //! 看见的数必须是库里真有的数。
 
 use chrono::{DateTime, Utc};
+use vp_domain::memory::{MemoryFilter, MemoryStatus};
 use vp_domain::ports::{
     ArtifactRepository, ConversationRepository, EvaluationRepository, KnowledgeRepository,
-    PersonRepository, ReleaseRepository, RepositoryError,
+    MemoryRepository, PersonRepository, ReleaseRepository, RepositoryError,
 };
 
 use crate::services::governance::通过率与趋势;
@@ -36,6 +37,8 @@ pub enum ActivityKind {
     Conversation,
     /// 创作产物。
     Artifact,
+    /// 确认过的长期记忆。
+    Memory,
 }
 
 impl ActivityKind {
@@ -46,6 +49,7 @@ impl ActivityKind {
             ActivityKind::Knowledge => "knowledge",
             ActivityKind::Conversation => "conversation",
             ActivityKind::Artifact => "artifact",
+            ActivityKind::Memory => "memory",
         }
     }
 }
@@ -81,6 +85,7 @@ pub struct HomeService<'a> {
     artifacts: &'a dyn ArtifactRepository,
     releases: &'a dyn ReleaseRepository,
     evaluations: &'a dyn EvaluationRepository,
+    memories: &'a dyn MemoryRepository,
 }
 
 impl<'a> HomeService<'a> {
@@ -92,6 +97,7 @@ impl<'a> HomeService<'a> {
         artifacts: &'a dyn ArtifactRepository,
         releases: &'a dyn ReleaseRepository,
         evaluations: &'a dyn EvaluationRepository,
+        memories: &'a dyn MemoryRepository,
     ) -> Self {
         Self {
             people,
@@ -100,6 +106,7 @@ impl<'a> HomeService<'a> {
             artifacts,
             releases,
             evaluations,
+            memories,
         }
     }
 
@@ -148,6 +155,32 @@ impl<'a> HomeService<'a> {
                 kind: 发布类别(发布.kind),
                 title: format!("{}已发布", 发布类别名(发布.kind)),
                 happened_at: 发布.created_at,
+            });
+        }
+        // **创建数字人也是一条活动**：v_people 行的 created_at 就是
+        // 「创建」这件事的事实来源——upsert 分不清新建与更新，
+        // 创建时间分得清。
+        if let Some(人) = &person {
+            活动.push(HomeActivity {
+                kind: ActivityKind::Persona,
+                title: "数字人已创建".to_string(),
+                happened_at: 人.created_at,
+            });
+        }
+        // **确认过的记忆才算「写入」**：候选还待人工点头，
+        // 把候选摆上活动列表，等于让没写入的东西看着像已经在了。
+        let 记忆列表 = self.memories.list_items(
+            person_id,
+            &MemoryFilter {
+                status: Some(MemoryStatus::Confirmed),
+                ..MemoryFilter::new()
+            },
+        )?;
+        for 记忆 in &记忆列表 {
+            活动.push(HomeActivity {
+                kind: ActivityKind::Memory,
+                title: "记忆已写入".to_string(),
+                happened_at: 记忆.updated_at,
             });
         }
 
