@@ -125,7 +125,31 @@ describe('人格进化页面', () => {
     listProposalsMock.mockResolvedValue([]);
     listFeedbacksMock.mockResolvedValue([]);
     checkDriftMock.mockResolvedValue(漂移('normal'));
-    submitEvaluationMock.mockResolvedValue({} as never);
+    // **交一份完整的评测结论**：提交评测后页面会渲染门禁的逐项结论
+    // （`结论.gate`），mock 交空对象的话，渲染就在读 undefined——
+    // 那是未处理错误，vitest 把整次运行记成失败（哪怕用例条条过）。
+    submitEvaluationMock.mockResolvedValue({
+      evaluation: {
+        evaluation_id: 'eval-mock',
+        person_id: 'v-people-growdu',
+        proposal_id: 'p-1',
+        suite_version: 'suite-v1',
+        model_id: 'mock-text',
+        criteria_version: 'criteria-v1',
+        score: null,
+        passed: true,
+        detail: null,
+        created_at: '2026-01-01T00:00:00Z',
+      },
+      candidate: null,
+      drift: 漂移('normal'),
+      gate: {
+        outcome: 'passed',
+        allows_publish: true,
+        allows_auto_publish: true,
+        items: [{ gate: 'L1 立场层', outcome: 'passed', detail: '' }],
+      },
+    });
     approveProposalMock.mockResolvedValue(提案('approved'));
     publishProposalMock.mockResolvedValue({} as never);
     generateProposalMock.mockResolvedValue(提案('draft'));
