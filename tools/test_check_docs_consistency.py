@@ -3275,11 +3275,13 @@ class 解释器只有一份(守卫夹具):
         self.断言红("代码: 解析走第三档（按平台）且没配解释器要报错", 报告)
 
     def test_壳不传解释器会红(self) -> None:
+        # **注入点跟着代码走**：壳那次为读同步报告把变量改叫
+        # `作品目录`（报告路径要从它拼）——锚点换新名字，别留旧的。
         self.造仓库()
         self.改(
             "apps/desktop/src-tauri/src/creation.rs",
-            "身份导出器::new(作品, aim仓).带解释器(解释器)",
-            "身份导出器::new(作品, aim仓)",
+            "身份导出器::new(作品目录.clone(), aim仓).带解释器(解释器)",
+            "身份导出器::new(作品目录.clone(), aim仓)",
         )
         报告, _ = self.跑这一组()
         self.断言红("代码: 桌面壳把解释器传给身份导出器", 报告)
@@ -4871,6 +4873,49 @@ class 身份契约导出接线(守卫夹具):
         路径.write_text(剩下[:插到] + 块 + "\n" + 剩下[插到:], encoding="utf-8")
         报告, _ = self.跑这一组()
         self.assertIn("代码: 导出时先查硬缺项再读 aim 的形状规则", 报告.failures)
+
+    def test_导出不写报告会红(self) -> None:
+        """没有报告不能称为「身份已同步」（§2.9.1）——
+        把写报告那两行摘掉，判据要红。
+
+        **注入串别包含判据串**（§5.2 的子串教训）：换名不换串是假注入，
+        「不生成报告」里照样有「生成报告」，判据照样绿。
+        """
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "        let 报告 = 生成报告(",
+            "        let 报告 = 占位(",
+        )
+        报告, _ = self.跑这一组()
+        self.assertIn("代码: 导出身份同批写表现包报告", 报告.failures)
+
+    def test_体检不把结论补进报告会红(self) -> None:
+        """「同步过、体检齐不齐」是一份账——各写各的迟早漂。
+
+        **两处调用一起摘**：doctor 的码 0 与 1 各补一次账，
+        只摘一处另一处还顶着，判据照样绿（又是子串/多处的教训）。
+        """
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "补doctor结论(&self.作品目录,",
+            "占位结论(&self.作品目录,",
+        )
+        报告, _ = self.跑这一组()
+        self.assertIn("代码: 体检把 doctor 结论补进报告", 报告.failures)
+
+    def test_报告的schema退回字面量会红(self) -> None:
+        """schema 是常量——散两处，报告升版时旧解析器读新文件
+        就是似是而非。"""
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            'pub const 表现包版本: &str = "identity.bundle/1"',
+            'pub const 表现包版本: &str = "identity.bundle/2"',
+        )
+        报告, _ = self.跑这一组()
+        self.assertIn("代码: 报告的 schema 是常量", 报告.failures)
 
 
 class 仓在链上的位置(守卫夹具):

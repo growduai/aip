@@ -156,7 +156,7 @@ UI → Application → Domain + Runtime → Infrastructure
 | `crates/vp-domain/src/creation/` | 形象契约与**骨架判据**（`骨架::体检()` 是形状判据的唯一定义处，应用层只许调它，不许自己再实现一遍） |
 | `crates/vp-storage/src/bootstrap.rs` 的 `WORKS_DIRECTORY` | 作品根 `data/works/`：母稿树、身份契约、期节目录都在它下面 |
 | `apps/desktop/src/pages/main/CreationFlow.tsx` | 创作流时间线：三步画在**对话流区域**里（不新增区域），失败那一步能单独重跑 |
-| `apps/desktop/src/components/panels/IdentityDoctorPanel.tsx` | 形象体检面板：**直接显示 `aim doctor` 的报告**，不另编一套体检口径 |
+| `apps/desktop/src/components/panels/IdentityDoctorPanel.tsx` | 形象体检面板：**直接显示 `aim doctor` 的报告**，不另编一套体检口径；同步报告（`identity.bundle/1`）一起显示——同步哪一版人格、省略了什么、用了哪些资产；**没有报告就不许说「已同步」** |
 | `apps/desktop/src/app/markdown.tsx` | `渲染正文` 是通用 Markdown 入口（解析 + 渲染），`渲染手册` 是它底下那层 |
 | `apps/desktop/src-tauri/Cargo.toml` | 桌面壳启了 `tauri` 的 `protocol-asset` 特性：**配置里开了资产协议，特性就得跟着开**，两边对不上桌面壳在编译期就编不过（`docs/kernel.md` §9.3，守卫 `check_asset_protocol_contract` §74） |
 | `crates/vp-domain/src/task/step.rs` 的 `依赖表` / `后继闭包` / `上游闭包` | **依赖是显式的**：步骤行带 `depends_on`（迁移 014），重跑波及范围按依赖图算传递闭包，不按位置（kernel §2.6.2「任务执行要求」）——「排在后面」不等于「依赖前面」 |

@@ -35,7 +35,7 @@ use vp_application::services::content_contract::{读上限, 规则文件};
 // **aim 那条缝走运行信封**，形状是 `体检请求` / `形象信封参数`——
 // aiv 的对应形状是 `派生请求` / `人格体检请求` / `出片信封参数`。
 use vp_application::services::creation::identity_export::{
-    形象信封参数, 体检请求, 体检脚本 as aim体检脚本, 导出错误, 身份导出器,
+    形象信封参数, 体检请求, 体检脚本 as aim体检脚本, 导出错误, 身份来源, 身份导出器,
 };
 use vp_application::services::envelope::解信封结果;
 use vp_application::services::docs_tree::{形状文件, 读形状};
@@ -642,7 +642,11 @@ fn aim的体检认平台导出的契约() {
     let 导出器 = 身份导出器::new(目录.path().to_path_buf(), 引擎.aim.clone())
         .带解释器(引擎.python.clone());
     let (_, 导出) = 导出器
-        .导出身份(&假人格(), &[声音资产()])
+        .导出身份(&身份来源 {
+            人格: 假人格(),
+            人格版本: "release-契约用例".to_string(),
+            资产: vec![声音资产()],
+        })
         .expect("导出身份");
     assert!(
         导出.硬缺项.is_empty(),
@@ -702,7 +706,11 @@ fn 摆真aiv现场(引擎: &真引擎) -> 真aiv现场 {
     let 导出器 = 身份导出器::new(作品目录.clone(), 引擎.aim.clone())
         .带解释器(引擎.python.clone());
     导出器
-        .导出身份(&假人格(), &[声音资产()])
+        .导出身份(&身份来源 {
+            人格: 假人格(),
+            人格版本: "release-契约用例".to_string(),
+            资产: vec![声音资产()],
+        })
         .expect("导出身份");
 
     // 骨架：平台生成 → 落盘 → 交给 aiv。
@@ -956,7 +964,11 @@ fn aim的体检有它自己那套退出码() {
     let 导出器 = 身份导出器::new(目录.path().to_path_buf(), 引擎.aim.clone())
         .带解释器(引擎.python.clone());
     let (_, 导出) = 导出器
-        .导出身份(&假人格(), &[声音资产()])
+        .导出身份(&身份来源 {
+            人格: 假人格(),
+            人格版本: "release-契约用例".to_string(),
+            资产: vec![声音资产()],
+        })
         .expect("导出身份");
     assert!(导出.硬缺项.is_empty(), "平台自己写的契约就有硬缺项");
     let 契约路径 = 目录.path().join("model.json");
@@ -2532,7 +2544,11 @@ fn 契约的形状版本照aim声明的来() {
     let 目录 = tempfile::tempdir().expect("临时目录");
     let 导出器 = 身份导出器::new(目录.path().to_path_buf(), 引擎.aim.clone());
     let (_, 导出) = 导出器
-        .导出身份(&假人格(), &[声音资产()])
+        .导出身份(&身份来源 {
+            人格: 假人格(),
+            人格版本: "release-契约用例".to_string(),
+            资产: vec![声音资产()],
+        })
         .expect("导出身份");
     let 文本 = std::fs::read_to_string(&导出.契约路径).expect("读 model.json");
     let 值: serde_json::Value = serde_json::from_str(&文本).expect("model.json 是合法 JSON");
@@ -2567,7 +2583,11 @@ fn aim改了形状版本平台当场就红() {
     let 作品 = tempfile::tempdir().expect("临时目录");
     let 导出器 = 身份导出器::new(作品.path().to_path_buf(), 假aim.clone());
     let 错 = 导出器
-        .导出身份(&假人格(), &[声音资产()])
+        .导出身份(&身份来源 {
+            人格: 假人格(),
+            人格版本: "release-契约用例".to_string(),
+            资产: vec![声音资产()],
+        })
         .expect_err("aim 涨了形状版本，平台不该还按旧的写");
     let 文案 = 错.to_string();
     assert!(
@@ -3054,7 +3074,11 @@ fn aim的运行信封交得出体检报告() {
     let 导出器 = 身份导出器::new(目录.path().to_path_buf(), 引擎.aim.clone())
         .带解释器(引擎.python.clone());
     导出器
-        .导出身份(&假人格(), &[声音资产()])
+        .导出身份(&身份来源 {
+            人格: 假人格(),
+            人格版本: "release-契约用例".to_string(),
+            资产: vec![声音资产()],
+        })
         .expect("导出身份");
     let 契约路径 = 目录.path().join("model.json");
     let 请求 = 目录.path().join("request.json");

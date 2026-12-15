@@ -49,6 +49,57 @@ describe('形象体检面板', () => {
     expect(await screen.findByText(/退出码 1/)).toBeInTheDocument();
   });
 
+  it('带同步报告时显示同步了什么', async () => {
+    // **报告是「已同步」的依据**：同步的是哪一版人、省略了什么，
+    // 界面要如实转述——不自己编一套口径。
+    体检mock.mockResolvedValue({
+      exit_code: 1,
+      ready: false,
+      lines: ['缺 1 处。'],
+      bundle: {
+        schema: 'identity.bundle/1',
+        bundle_digest: 'abcdef1234567890',
+        aim_schema: 3,
+        persona: { person_id: 'someone', release_id: 'release-9' },
+        mapped: [{ field: 'voice.voice_id', from: 'assets(声音).voice_id' }],
+        omitted: [{ field: 'look', reason: '契约里没有——可选，缺了成片会降级' }],
+        assets: [
+          {
+            asset_id: 'voice-main',
+            kind: 'voice',
+            version: 2,
+            checksum: 'sha256:…',
+          },
+        ],
+        doctor: { exit_code: 1, ready: false },
+      },
+    });
+
+    render(<IdentityDoctorPanel />);
+    await userEvent.click(screen.getByRole('button', { name: '体检形象' }));
+
+    expect(await screen.findByText(/同步于人格 release-9/)).toBeInTheDocument();
+    expect(screen.getByText(/摘要 abcdef12/)).toBeInTheDocument();
+    expect(screen.getByText(/省略 1/)).toBeInTheDocument();
+    expect(screen.getByText(/look：契约里没有/)).toBeInTheDocument();
+  });
+
+  it('后端没写成报告时如实说不算同步完成', async () => {
+    // **没有报告不能称为「已同步」**（§2.9.1）：界面不说体面的假话。
+    体检mock.mockResolvedValue({
+      exit_code: 0,
+      ready: true,
+      lines: ['齐了。'],
+    });
+
+    render(<IdentityDoctorPanel />);
+    await userEvent.click(screen.getByRole('button', { name: '体检形象' }));
+
+    expect(
+      await screen.findByText(/同步报告没写成——这次同步不能算完成/),
+    ).toBeInTheDocument();
+  });
+
   it('齐了就说齐了', async () => {
     体检mock.mockResolvedValue({
       exit_code: 0,

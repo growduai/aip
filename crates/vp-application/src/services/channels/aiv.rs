@@ -324,7 +324,7 @@ impl 成片通道 {
         let 导出器 = 身份导出器::new(self.作品目录.clone(), self.引擎.aim.clone())
             .带解释器(self.引擎.解释器.clone());
         导出器
-            .导出身份(&self.身份.人格, &self.身份.资产)
+            .导出身份(&self.身份)
             .map(|(_, 结果)| 结果)
             .map_err(|错| 通道错误::Failed {
                 name: "成片".into(),
@@ -879,6 +879,7 @@ mod tests {
     fn 身份来源带音色(音色标识: &str) -> 身份来源 {
         身份来源 {
             人格: 假人格(),
+            人格版本: "release-测试-1".to_string(),
             资产: vec![声音资产(音色标识)],
         }
     }

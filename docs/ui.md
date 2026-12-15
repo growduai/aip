@@ -556,8 +556,13 @@ font-family:
   并指到创作工坊页的「声音」那一栏
   （`crates/vp-application/src/services/creation/identity_export.rs:101-108`）。
 - 不齐时显示退出码与报告里的每一行（**缺多少就显示 doctor 说的多少**，不自己数）。
+- **同步报告一起显示**（`identity.bundle/1`，导出时同批写的，
+  §2.9.1）：同步于哪一版人格、包摘要、进契约 / 省略 / 资产三项的数目，
+  省略的逐项与原因原样列出——**没有这份报告就不许说「已同步」**；
+  后端没带报告时如实显示「同步报告没写成——这次同步不能算完成」，
+  不拿体检结论充数。
 - 体检中显示「正在体检…」；体检失败要把原因说出来，不留一片空白
-  （`components/panels/IdentityDoctorPanel.tsx:32-52`）。
+  （`components/panels/IdentityDoctorPanel.tsx`）。
 
 ### 详情面板·关键数据
 

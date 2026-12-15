@@ -22,6 +22,7 @@ use vp_application::services::channels::aiv::成片通道;
 use vp_application::services::channels::draft::写母稿通道;
 use vp_application::services::channels::引擎路径;
 use vp_application::services::creation::identity_export::{导出错误文案, 身份来源, 身份导出器};
+use vp_application::services::layout::导出报告路径;
 use vp_application::services::creation::{
     创建任务参数, 校重跑请求, 母稿人格提示, 创作仓储组, 创作服务, 起后台线程, 起后台线程跑, 通道组,
 };
@@ -358,22 +359,29 @@ pub fn creation_identity_doctor_with(
     aim仓: PathBuf,
     解释器: String,
 ) -> Result<身份体检Dto, String> {
-    let 作品 = 作品目录(state);
+    let 作品目录 = 作品目录(state);
     let 人格 = 装人格上下文(state, &state.instance.person_id)?;
     let 身份 = 装身份来源(state, &人格)?;
     // **同一个解释器**：体检用的与创作流用的是同一个
     // （解析只有一处，`docs/kernel.md` §2.12.1）。
-    let 导出器 = 身份导出器::new(作品, aim仓).带解释器(解释器);
+    let 导出器 = 身份导出器::new(作品目录.clone(), aim仓).带解释器(解释器);
     // **体检前先导出**：体检的是**当前身份该有的样子**，
     // 不是上一次跑创作时留下的旧文件——那份文件可能早就过期了。
-    导出器
-        .导出身份(&身份.人格, &身份.资产)
+    let (_, 导出) = 导出器
+        .导出身份(&身份)
         .map_err(|错| 导出错误文案(&错))?;
     let 报告 = 导出器.体检().map_err(|错| 错.to_string())?;
+    // **同步的报告一起带出去**（`docs/kernel.md` §2.9.1）：
+    // 「体检齐不齐」与「同步了什么」是一份账的两面——
+    // 报告从盘上读回来（体检刚把 doctor 结论补进去）。
+    let 包报告 = std::fs::read_to_string(导出报告路径(&作品目录))
+        .ok()
+        .and_then(|文本| serde_json::from_str::<serde_json::Value>(&文本).ok());
     Ok(身份体检Dto {
         exit_code: 报告.退出码,
         lines: 报告.行,
         ready: 报告.齐了,
+        bundle: 包报告,
     })
 }
 
@@ -389,6 +397,10 @@ pub struct 身份体检Dto {
     pub lines: Vec<String>,
     /// 齐了没有。
     pub ready: bool,
+    /// 导出报告（`identity.bundle/1`）：同步了哪一版人、哪些字段、
+    /// 省略了什么、用了哪些资产。体检没写成报告时是 `null`。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bundle: Option<serde_json::Value>,
 }
 
 /// 装生效的人格上下文。
@@ -403,11 +415,14 @@ fn 装人格上下文(state: &AppState, person_id: &str) -> Result<PersonaRuntim
     })
 }
 
-/// 装身份来源：生效的人格契约 + 当前生效的身份资产。
+/// 装身份来源：生效的人格契约、它的发布版本与当前生效的身份资产。
 ///
 /// **在主线程上问清楚**：端口 trait 一个 `Send`/`Sync` 都没有，
 /// 仓储借不进后台线程。组合根把数据取出来，搬进通道里——
 /// 后台线程要什么，组合根就给什么。
+///
+/// **人格版本一起拿**：导出报告的第一行是「同步的是哪一版人」——
+/// 版本标识在运行时上下文里，出了这一层就只剩字段值了。
 fn 装身份来源(state: &AppState, 人格: &PersonaRuntimeContext) -> Result<身份来源, String> {
     let 资产仓储 = state
         .identity_assets
@@ -418,6 +433,7 @@ fn 装身份来源(state: &AppState, 人格: &PersonaRuntimeContext) -> Result<�
         .map_err(|错| 错.to_string())?;
     Ok(身份来源 {
         人格: 人格.contract.clone(),
+        人格版本: 人格.persona_release_id.clone(),
         资产,
     })
 }

@@ -3,6 +3,13 @@
 //! **导出方向永远是平台 → 引擎仓**（设计的 §7.2）：事实来源是
 //! v-people 的人格契约与身份资产，aim 只负责读与体检。
 //!
+//! 导出时**同批写一份机器可读的导出报告**（`identity.bundle/1`，
+//! `layout::导出报告路径`）：来源人格的发布版本、落到契约的字段与出处、
+//! 被省略的项及原因、生效资产的校验和与授权事实、契约内容摘要——
+//! **没有报告不能称为「身份已同步」**（`aim-design` §7 的硬要求）。
+//! 报告是平台自己的产物，aim 不读它；体检跑完把 doctor 的结论补进去，
+//! 「同步过、体检齐不齐」一份账说清。
+//!
 //! 体检走的是 aim 的**运行信封**（`docs/kernel.md` §2.12.7）：写一份
 //! `engine.run/1` 请求、跑 aim 统一入口的 `run`、读一份 `engine.result/1`
 //! 结果——状态与退出码是两截（doctor 的码 0 与 1 都算 ok，码 1 是
@@ -14,6 +21,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use vp_domain::creation::identity::{身份契约, 身份契约版本};
 use vp_domain::expression_asset::{
     AssetParams, IdentityAsset, 语速下限, 语速上限, 音调下限, 音调上限,
@@ -24,7 +32,7 @@ use crate::services::channels::{失败说明, 跑python};
 use crate::services::envelope::{信封请求版本, 信封结果, 解信封结果};
 use crate::services::engine_capabilities::形象统一入口;
 use crate::services::exit_code::{aim体检含义, 契约层含义};
-use crate::services::layout::{身份契约路径, 素材路径};
+use crate::services::layout::{导出报告路径, 身份契约路径, 素材路径};
 use crate::services::model_schema::读模型形状;
 
 /// 身份体检的时限。
@@ -106,6 +114,9 @@ pub struct 导出结果 {
     pub 硬缺项: Vec<String>,
     /// 软缺项：缺了能降级，但成片会少东西。
     pub 软缺项: Vec<String>,
+    /// 导出报告没写成时的原因。**Some 不是导出失败**：契约已经落盘，
+    /// 但「同步了没留报告」必须亮给人看——没有报告不能称为同步完。
+    pub 报告错误: Option<String>,
 }
 
 /// 体检报告。
@@ -120,6 +131,369 @@ pub struct 体检报告 {
     pub 行: Vec<String>,
     /// 齐了没有。
     pub 齐了: bool,
+}
+
+/// 导出报告的 schema。**报告升级也涨它**——拿旧解析器读新报告，
+/// 读出来的东西似是而非，比读不出来更坏。
+pub const 表现包版本: &str = "identity.bundle/1";
+
+/// 一条映射：落到 aim 契约里的字段 ← 平台侧的来源。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct 映射项 {
+    /// aim 契约里的字段（如 `voice.voice_id`）。
+    pub field: String,
+    /// 来源（如 `assets(声音).voice_id`）。
+    pub from: String,
+}
+
+/// 一条省略：没写进契约的项与原因。
+///
+/// **省略要说清原因**——「没有配置」与「配了但超出引擎认的范围」
+/// 是两件事，处理方式不一样（前者去配，后者改值）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct 省略项 {
+    /// 没写进契约的项（如 `voice.pitch`）。
+    pub field: String,
+    /// 为什么没有（如 `音调 5 超出 0.5～2`）。
+    pub reason: String,
+}
+
+/// 一项生效资产的授权事实（照域模型的 [`vp_domain::expression_asset::AssetLicense`] 抄账）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct 资产授权 {
+    /// 资产所有者。
+    pub owner: String,
+    /// 授权证明的出处。
+    pub proof_ref: String,
+    /// 允许的模态（`audio` / `video` / …）。
+    pub allowed_modalities: Vec<String>,
+    /// 禁止的范围（前缀匹配）。
+    pub forbidden_scopes: Vec<String>,
+    /// 授权起始时刻。没有就是一直有效。
+    pub valid_from: Option<String>,
+    /// 授权截止时刻。没有就是不过期。
+    pub valid_until: Option<String>,
+}
+
+/// 一项生效资产的事实：标识、版本、校验和与授权。
+///
+/// **校验和进报告**：「这版片子用的声音参数是哪一份」——
+/// 参数变了校验和就变（域模型建资产时就算好），对得上才是同一份。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct 资产项 {
+    /// 资产标识。
+    pub asset_id: String,
+    /// 资产类型（`voice` / `visual`）。
+    pub kind: String,
+    /// 版本号。
+    pub version: u32,
+    /// 参数校验和。
+    pub checksum: String,
+    /// 授权事实。
+    pub license: 资产授权,
+}
+
+/// doctor 的结论（体检跑完补进报告；没跑就是 `null`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct 体检结论 {
+    /// doctor 的退出码：`0` 齐了、`1` 缺素材（会降级）。
+    pub exit_code: i32,
+    /// 齐了没有。
+    pub ready: bool,
+}
+
+/// 导出报告（`identity.bundle/1`）。
+///
+/// **它答的是「这次同步同步了什么」**：哪一版人格、哪些字段进了契约
+/// （从哪儿来）、哪些项被省略（为什么）、用了哪些资产（授权与校验和）、
+/// 契约的摘要（任务快照记的就是它）。**字段清单从实际落盘的契约算**，
+/// 不是从出处表抄——表漏了字段报告不会跟着说谎，只有 `from` 标注
+/// 会缺，而那个由用例钉着。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct 表现包报告 {
+    /// 报告自己的 schema。
+    pub schema: String,
+    /// 同步到哪个引擎。
+    pub engine: String,
+    /// 契约内容摘要（`model.json` 的内容哈希；任务快照的
+    /// `identity_bundle_digest` 记的就是它）。
+    pub bundle_digest: String,
+    /// 同步时 aim 契约形状的版本（从 aim 仓的规则读的）。
+    pub aim_schema: i64,
+    /// 来源人格：谁、哪一版。
+    pub persona: 来源人格,
+    /// 报告生成时刻。
+    pub generated_at: String,
+    /// 进了契约的字段与出处。
+    pub mapped: Vec<映射项>,
+    /// 被省略的项与原因。
+    pub omitted: Vec<省略项>,
+    /// 生效的身份资产（校验和与授权事实）。
+    pub assets: Vec<资产项>,
+    /// doctor 的结论；体检还没跑就是 `null`。
+    pub doctor: Option<体检结论>,
+}
+
+/// 报告的来源人格段。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct 来源人格 {
+    /// 数字人标识。
+    pub person_id: String,
+    /// 人格发布版本标识。
+    pub release_id: String,
+}
+
+/// aim 契约字段 → 平台侧来源的**出处表**。
+///
+/// **这是导出映射的自述**：`合人格` / `合资产` 把值写进契约，
+/// 这张表说每个字段是从哪儿来的——两处各改各的，报告就在说谎，
+/// 所以「映射的非空字段集合 = 报告的 mapped 集合」有用例钉着。
+fn 出处(字段: &str) -> Option<&'static str> {
+    match 字段 {
+        "identity.name" => Some("persona.identity.display_name"),
+        "identity.positioning" => Some("persona.identity.positioning"),
+        "identity.audience" => Some("persona.identity.audience"),
+        "identity.taboos" => Some("persona.identity.redlines"),
+        "identity.role" => Some("persona.stance.traits 第一项"),
+        "voice.pronunciation" => Some("persona.tone.vocabulary"),
+        "voice.voice_id" => Some("assets(声音).voice_id"),
+        "voice.voice_name" => Some("assets(声音).timbre"),
+        "voice.pitch" => Some("assets(声音).pitch"),
+        "voice.speed" => Some("assets(声音).speed"),
+        "voice.emotion" => Some("assets(声音).emotion"),
+        "voice.measured" => Some("assets(声音).base_frequency 与 speech_rate"),
+        "look" => Some("assets(视觉).composition"),
+        "look_spec.glasses.style" => Some("assets(视觉).composition"),
+        "look_spec.vest_color" => Some("assets(视觉).primary_color"),
+        "look_spec.glasses.color" => Some("assets(视觉).primary_color"),
+        "look_spec.badge_icon_color" => Some("assets(视觉).palette 第二色"),
+        "look_spec.badge_text_color" => Some("assets(视觉).palette 第三色"),
+        "brand.colors.deep" => Some("assets(视觉).primary_color"),
+        "brand.colors.light" => Some("assets(视觉).palette 第四色"),
+        "person" => Some("任务的 person_id"),
+        "schema" => Some("aim 的 rules/model-schema.json"),
+        _ => None,
+    }
+}
+
+/// 从落盘的契约算「进了哪些字段」。
+///
+/// **看的是值，不是表**：字段填了值才算进——出处表里列了、
+/// 契约里是空的，那它实际没进，报告里不列（那是 omitted 的事）。
+fn 进了的字段(契约: &身份契约) -> Vec<String> {
+    let mut 有 = Vec::new();
+    let 文字 = |值: &String| !值.trim().is_empty();
+    if 文字(&契约.person) {
+        有.push("person".to_string());
+    }
+    if 契约.schema != 0 {
+        有.push("schema".to_string());
+    }
+    if 文字(&契约.identity.name) {
+        有.push("identity.name".to_string());
+    }
+    if 文字(&契约.identity.positioning) {
+        有.push("identity.positioning".to_string());
+    }
+    if 文字(&契约.identity.audience) {
+        有.push("identity.audience".to_string());
+    }
+    if !契约.identity.taboos.is_empty() {
+        有.push("identity.taboos".to_string());
+    }
+    if 文字(&契约.identity.role) {
+        有.push("identity.role".to_string());
+    }
+    if !契约.voice.pronunciation.is_empty() {
+        有.push("voice.pronunciation".to_string());
+    }
+    if 文字(&契约.voice.voice_id) {
+        有.push("voice.voice_id".to_string());
+    }
+    if 文字(&契约.voice.voice_name) {
+        有.push("voice.voice_name".to_string());
+    }
+    if 契约.voice.pitch.is_some() {
+        有.push("voice.pitch".to_string());
+    }
+    if 契约.voice.speed.is_some() {
+        有.push("voice.speed".to_string());
+    }
+    if 契约.voice.emotion.is_some() {
+        有.push("voice.emotion".to_string());
+    }
+    if !契约.voice.measured.is_empty() {
+        有.push("voice.measured".to_string());
+    }
+    if 契约.look.is_some() {
+        有.push("look".to_string());
+    }
+    let 有文字 = |值: &Option<String>| {
+        值.as_deref().is_some_and(|文本| !文本.trim().is_empty())
+    };
+    if 有文字(&契约.look_spec.vest_color) {
+        有.push("look_spec.vest_color".to_string());
+    }
+    if 有文字(&契约.look_spec.badge_icon_color) {
+        有.push("look_spec.badge_icon_color".to_string());
+    }
+    if 有文字(&契约.look_spec.badge_text_color) {
+        有.push("look_spec.badge_text_color".to_string());
+    }
+    if 文字(&契约.look_spec.glasses.style) {
+        有.push("look_spec.glasses.style".to_string());
+    }
+    if 文字(&契约.look_spec.glasses.color) {
+        有.push("look_spec.glasses.color".to_string());
+    }
+    if !契约.brand.colors.is_empty() {
+        for 键 in 契约.brand.colors.keys() {
+            有.push(format!("brand.colors.{键}"));
+        }
+    }
+    有
+}
+
+/// 把生效资产翻译成报告的资产段（校验和与授权事实原样进账）。
+fn 资产段(资产: &[IdentityAsset]) -> Vec<资产项> {
+    资产
+        .iter()
+        .map(|一项| 资产项 {
+            asset_id: 一项.asset_id.clone(),
+            kind: 一项.kind.as_str().to_string(),
+            version: 一项.version,
+            checksum: 一项.checksum.clone(),
+            license: 资产授权 {
+                owner: 一项.license.owner.clone(),
+                proof_ref: 一项.license.proof_ref.clone(),
+                allowed_modalities: 一项
+                    .license
+                    .allowed_modalities
+                    .iter()
+                    .map(|模态| 模态.as_str().to_string())
+                    .collect(),
+                forbidden_scopes: 一项.license.forbidden_scopes.clone(),
+                valid_from: 一项
+                    .license
+                    .valid_from
+                    .map(|时刻| 时刻.to_rfc3339()),
+                valid_until: 一项
+                    .license
+                    .valid_until
+                    .map(|时刻| 时刻.to_rfc3339()),
+            },
+        })
+        .collect()
+}
+
+/// 生成导出报告。
+///
+/// **`没生效` 是合资产退回来的那份**：超范围没写进契约的项，
+/// 报告里如实列出来（`field` 取括号前的字段名，`reason` 带全句）。
+fn 生成报告(
+    契约: &身份契约,
+    摘要: &str,
+    aim形状版本: i64,
+    人格版本: &str,
+    资产: &[IdentityAsset],
+    没生效: &[String],
+) -> 表现包报告 {
+    let mut omitted: Vec<省略项> = 契约
+        .软缺项()
+        .into_iter()
+        .map(|字段| 省略项 {
+            field: 字段.clone(),
+            reason: "契约里没有——可选，缺了成片会降级".to_string(),
+        })
+        .collect();
+    for 一项 in 没生效 {
+        let 字段 = 一项.split('（').next().unwrap_or(一项).to_string();
+        omitted.push(省略项 {
+            field: 字段,
+            reason: 一项.clone(),
+        });
+    }
+    // **没配的资产类也要说**：没有声音资产，音色、音调、语速全是空的——
+    // 「某字段是空」与「整类资产没配」是两层原因，只报前者，
+    // 用户会去逐个字段找，而真正要做的是去配资产。
+    let 有声音 = 资产
+        .iter()
+        .any(|一项| matches!(一项.params, AssetParams::Voice(_)));
+    let 有视觉 = 资产
+        .iter()
+        .any(|一项| matches!(一项.params, AssetParams::Visual(_)));
+    if !有声音 {
+        omitted.push(省略项 {
+            field: "assets(声音)".to_string(),
+            reason: "没配声音资产——音色、音调、语速、情绪都是空的".to_string(),
+        });
+    }
+    if !有视觉 {
+        omitted.push(省略项 {
+            field: "assets(视觉)".to_string(),
+            reason: "没配视觉资产——外观、配色、铭牌色都是空的".to_string(),
+        });
+    }
+    let mapped = 进了的字段(契约)
+        .into_iter()
+        .map(|字段| 映射项 {
+            from: 出处(&字段)
+                .unwrap_or("（出处没记——这条映射没进出处表，用例会抓）")
+                .to_string(),
+            field: 字段,
+        })
+        .collect();
+    表现包报告 {
+        schema: 表现包版本.to_string(),
+        engine: "aim".to_string(),
+        bundle_digest: 摘要.to_string(),
+        aim_schema: aim形状版本,
+        persona: 来源人格 {
+            person_id: 契约.person.clone(),
+            release_id: 人格版本.to_string(),
+        },
+        generated_at: chrono::Utc::now().to_rfc3339(),
+        mapped,
+        omitted,
+        assets: 资产段(资产),
+        doctor: None,
+    }
+}
+
+/// 把报告落盘。
+///
+/// **落盘失败不算导出失败**——契约已经写成了，报告写不出去
+/// 退整个导出，用户的契约反而没了。报错交给调用方展示
+/// （「同步了但没留报告」必须让人看见，不能悄悄吞掉）。
+fn 落报告(作品目录: &Path, 报告: &表现包报告) -> Result<(), String> {
+    let 路径 = 导出报告路径(作品目录);
+    let 文本 = serde_json::to_string_pretty(报告)
+        .map_err(|错| format!("报告序列化不了：{错}"))?;
+    std::fs::write(&路径, 文本)
+        .map_err(|错| format!("{} 写不出去：{错}", 路径.display()))
+}
+
+/// 读报告并把 doctor 的结论补进去（体检跑完后调用）。
+///
+/// **报告不在就跳过**：体检可以单独跑（不必先经这次的导出），
+/// 没有报告文件就没有可补的账——不编一份空的。
+fn 补doctor结论(作品目录: &Path, 结论: 体检结论) {
+    let 路径 = 导出报告路径(作品目录);
+    let Ok(文本) = std::fs::read_to_string(&路径) else {
+        return;
+    };
+    let Ok(mut 报告) = serde_json::from_str::<表现包报告>(&文本) else {
+        return;
+    };
+    // **schema 对得上才补**：拿旧解析器读新报告是似是而非，
+    // 不如不补（doctor 的结论在体检返回值里，丢不了）。
+    if 报告.schema != 表现包版本 {
+        return;
+    }
+    报告.doctor = Some(结论);
+    if let Ok(文本) = serde_json::to_string_pretty(&报告) {
+        let _ = std::fs::write(&路径, 文本);
+    }
 }
 
 /// 导出失败时的文案（面向人）。
@@ -139,7 +513,7 @@ pub fn 导出错误文案(错: &导出错误) -> String {
     }
 }
 
-/// 身份来源：导出身份契约要的两样东西——人格契约与身份资产。
+/// 身份来源：导出身份契约要的三样东西——人格契约、人格版本与身份资产。
 ///
 /// **是数据，不是仓储**：端口 trait 一个 `Send`/`Sync` 都没有，
 /// 仓储借不进后台线程。组合根在起线程之前把数据取出来，
@@ -148,6 +522,11 @@ pub fn 导出错误文案(错: &导出错误) -> String {
 pub struct 身份来源 {
     /// 生效的人格契约。
     pub 人格: PersonaContract,
+    /// 人格的发布版本标识（`PersonaRuntimeContext::persona_release_id`）。
+    ///
+    /// **报告要记它**：「这版片子同步的是哪一版人」是导出报告的第一行——
+    /// 契约里只有字段值，哪一版人格给的，契约自己说不了。
+    pub 人格版本: String,
     /// 身份资产：每个资产标识的最新一版（`AssetService::生效资产`）。
     pub 资产: Vec<IdentityAsset>,
 }
@@ -369,10 +748,13 @@ impl 身份导出器 {
             版本: 落盘.版本(),
             硬缺项: 落盘.硬缺项(),
             软缺项: 落盘.软缺项(),
+            // 低层的 `导出` 不管报告——报告是 `导出身份` 那一层的账
+            // （它才拿得着人格版本与资产）。
+            报告错误: None,
         })
     }
 
-    /// 导出身份：人格契约 + 身份资产 → `model.json`。
+    /// 导出身份：人格契约 + 身份资产 → `model.json`，**同批写导出报告**。
     ///
     /// **这是平台写 `model.json` 的唯一入口**：aiv 的配音链路读的
     /// 就是这份文件（`AIM_MODEL` 指它）——平台不写它，
@@ -382,19 +764,35 @@ impl 身份导出器 {
     /// 超范围的音调与语速不写进契约，但要**如实报出来**——
     /// 悄悄丢掉就没人知道参数被引擎按默认值用了。
     ///
+    /// **报告落盘失败不算导出失败**：契约已经写成了，退整个导出
+    /// 反而把契约弄丢；错误从 [`导出结果::报告错误`] 交出去，
+    /// 调用方必须把它亮给人看——「同步了但没留报告」不算同步完。
+    ///
     /// **素材是空的**：平台现在还没有形象素材文件的来源
     /// （视觉资产里只有主色与构图，没有文件路径），
     /// 素材缺失按 aim 的口径是降级，不是错误。
     pub fn 导出身份(
         &self,
-        人格: &PersonaContract,
-        资产: &[IdentityAsset],
+        来源: &身份来源,
     ) -> Result<(身份契约, 导出结果), 导出错误> {
+        let 人格 = &来源.人格;
         let mut 契约 = 身份契约::空(人格.person_id.clone());
         self.合人格(人格, &mut 契约);
-        let 没生效 = self.合资产(资产, &mut 契约);
+        let 没生效 = self.合资产(&来源.资产, &mut 契约);
         let mut 结果 = self.导出(&契约, &BTreeMap::new())?;
-        结果.软缺项.extend(没生效);
+        结果.软缺项.extend(没生效.iter().cloned());
+        // **同批写报告**（`docs/kernel.md` §2.9.1）：没有报告不能称为
+        // 「身份已同步」。aim 的形状版本在这上面已经读过（导出时核过），
+        // 直接用——不再读一遍规则文件。
+        let 报告 = 生成报告(
+            &契约,
+            &结果.版本,
+            身份契约版本,
+            &来源.人格版本,
+            &来源.资产,
+            &没生效,
+        );
+        结果.报告错误 = 落报告(&self.作品目录, &报告).err();
         Ok((契约, 结果))
     }
 
@@ -421,16 +819,24 @@ impl 身份导出器 {
         // 「契约读不了」，信封映成 precondition。
         match 结果.状态.as_str() {
             "ok" => match 结果.退出码 {
-                0 => Ok(体检报告 {
-                    退出码: 0,
-                    行: 结果.报告,
-                    齐了: true,
-                }),
-                1 => Ok(体检报告 {
-                    退出码: 1,
-                    行: 结果.报告,
-                    齐了: false,
-                }),
+                0 => {
+                    // **doctor 的结论补进报告**：同步过、体检齐不齐，
+                    // 一份账说清（§2.9.1）。
+                    补doctor结论(&self.作品目录, 体检结论 { exit_code: 0, ready: true });
+                    Ok(体检报告 {
+                        退出码: 0,
+                        行: 结果.报告,
+                        齐了: true,
+                    })
+                }
+                1 => {
+                    补doctor结论(&self.作品目录, 体检结论 { exit_code: 1, ready: false });
+                    Ok(体检报告 {
+                        退出码: 1,
+                        行: 结果.报告,
+                        齐了: false,
+                    })
+                }
                 // **状态与退出码打架**：aim 只把 0 与 1 映成 ok，
                 // 来了别的码说明引擎的信封坏了——照实说，不挑一个信。
                 其它 => Err(导出错误::跑不了(format!(
@@ -1259,6 +1665,18 @@ mod tests {
     }
 
     /// 一份人格契约：只要有 `person_id` 与显示名。
+    /// 造一份带版本的身份来源（测试用；人格版本是报告要记的那一行）。
+    fn 假来源(
+        人格: &PersonaContract,
+        资产: Vec<vp_domain::expression_asset::IdentityAsset>,
+    ) -> 身份来源 {
+        身份来源 {
+            人格: 人格.clone(),
+            人格版本: "release-测试-1".to_string(),
+            资产,
+        }
+    }
+
     fn 假人格() -> PersonaContract {
         PersonaContract {
             person_id: "growdu".into(),
@@ -1285,7 +1703,7 @@ mod tests {
             ..Default::default()
         });
         let (契约, 结果) = 导出
-            .导出身份(&假人格(), &[资产])
+            .导出身份(&假来源(&假人格(), vec![资产]))
             .expect("导出身份");
 
         let 契约路径 = 目录.path().join("model.json");
@@ -1324,6 +1742,215 @@ mod tests {
         );
     }
 
+    // —— 导出报告（identity.bundle/1）：没有报告不能称为「身份已同步」。
+
+    #[test]
+    fn 导出身份同批写表现包报告() {
+        let 目录 = 临时作品目录();
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
+        let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "Chinese (Mandarin)_Radio_Host".into(),
+            pitch: Some(-3.5),
+            speed: Some(1.1),
+            emotion: Some("平静".into()),
+            ..Default::default()
+        });
+        let (_, 结果) = 导出
+            .导出身份(&假来源(&假人格(), vec![资产]))
+            .expect("导出身份");
+        assert!(结果.报告错误.is_none(), "报告该写得成：{:?}", 结果.报告错误);
+
+        let 报告文本 =
+            std::fs::read_to_string(导出报告路径(目录.path())).expect("报告文件在");
+        let 报告: 表现包报告 =
+            serde_json::from_str(&报告文本).expect("报告是合法的 identity.bundle/1");
+        assert_eq!(报告.schema, "identity.bundle/1");
+        assert_eq!(报告.engine, "aim");
+        // **摘要与结果同源**：任务快照记的 identity_bundle_digest 就是它。
+        assert_eq!(报告.bundle_digest, 结果.版本);
+        assert_eq!(报告.aim_schema, 3, "aim 的形状版本从规则文件读的");
+        assert_eq!(报告.persona.release_id, "release-测试-1", "{报告:?}");
+        assert_eq!(报告.persona.person_id, "growdu");
+        // 体检还没跑，doctor 段是空的——不编一个结论充数。
+        assert_eq!(报告.doctor, None);
+    }
+
+    #[test]
+    fn 报告的映射如实列着进契约的字段() {
+        // **mapped 从实际契约算，不照出处表抄**：字段列表永远如实，
+        // 出处标注（from）错了才有用例可抓。这里两头都钉——
+        // mapped 的集合 = 落盘契约里非空的字段集合；
+        // 每一条的 from 与出处表一致。
+        let 目录 = 临时作品目录();
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
+        let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "v1".into(),
+            pitch: Some(-3.5),
+            speed: Some(1.1),
+            ..Default::default()
+        });
+        let (契约, _) = 导出
+            .导出身份(&假来源(&假人格(), vec![资产]))
+            .expect("导出身份");
+
+        let 报告文本 =
+            std::fs::read_to_string(导出报告路径(目录.path())).expect("报告文件在");
+        let 报告: 表现包报告 = serde_json::from_str(&报告文本).expect("合法报告");
+        let mut mapped字段: Vec<&str> =
+            报告.mapped.iter().map(|项| 项.field.as_str()).collect();
+        mapped字段.sort_unstable();
+        let mut 实际 = 进了的字段(&契约);
+        实际.sort_unstable();
+        assert_eq!(
+            mapped字段, 实际,
+            "报告列的映射要与实际进契约的字段一字不差——多列是撒谎，少列是漏账"
+        );
+        // 出处标注与出处表一致（表漏了的字段标注会写「出处没记」，
+        // 那行在这条用例里就是红的——出处表必须把真映射都收进来）。
+        for 项 in &报告.mapped {
+            assert!(
+                !项.from.contains("出处没记"),
+                "{} 的来源没进出处表——报告在替一条没人认账的映射作证",
+                项.field
+            );
+            assert_eq!(出处(&项.field), Some(项.from.as_str()), "{} 的标注漂了", 项.field);
+        }
+    }
+
+    #[test]
+    fn 报告的省略段说清为什么() {
+        // **省略要带原因**：没配资产与配了但超范围是两件事——
+        // 前者去配资产，后者改值。
+        let 目录 = 临时作品目录();
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
+        let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "v1".into(),
+            pitch: Some(99.0), // 超范围：不写进契约，要进省略段
+            ..Default::default()
+        });
+        let (_, 结果) = 导出
+            .导出身份(&假来源(&假人格(), vec![资产]))
+            .expect("导出身份");
+        assert!(结果.软缺项.iter().any(|项| 项.contains("voice.pitch")), "{:?}", 结果.软缺项);
+
+        let 报告文本 =
+            std::fs::read_to_string(导出报告路径(目录.path())).expect("报告文件在");
+        let 报告: 表现包报告 = serde_json::from_str(&报告文本).expect("合法报告");
+        // 超范围的项带着原因进了省略段。
+        let 音调 = 报告
+            .omitted
+            .iter()
+            .find(|项| 项.field == "voice.pitch")
+            .expect("超范围的音调要进省略段");
+        assert!(音调.reason.contains("超出"), "{}", 音调.reason);
+        // 没配视觉资产也说了——「字段空」与「整类没配」是两层原因。
+        assert!(
+            报告
+                .omitted
+                .iter()
+                .any(|项| 项.field == "assets(视觉)" && 项.reason.contains("没配")),
+            "{:?}",
+            报告.omitted
+        );
+    }
+
+    #[test]
+    fn 报告带资产的校验和与授权() {
+        // **授权事实进账**：「这版片子用的声音参数是哪一份、谁授的权」
+        // 事后要答得上来（aim-design §2：每项资产带摘要与许可）。
+        let 目录 = 临时作品目录();
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
+        let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "v1".into(),
+            ..Default::default()
+        });
+        let _ = 导出
+            .导出身份(&假来源(&假人格(), vec![资产]))
+            .expect("导出身份");
+
+        let 报告文本 =
+            std::fs::read_to_string(导出报告路径(目录.path())).expect("报告文件在");
+        let 报告: 表现包报告 = serde_json::from_str(&报告文本).expect("合法报告");
+        assert_eq!(报告.assets.len(), 1, "{:?}", 报告.assets);
+        let 一份 = &报告.assets[0];
+        assert_eq!(一份.asset_id, "voice-1");
+        assert_eq!(一份.kind, "voice");
+        assert_eq!(一份.license.owner, "growdu");
+        assert_eq!(一份.license.proof_ref, "测试");
+    }
+
+    #[test]
+    fn 体检把doctor结论补进报告() {
+        let Some(解释器) = 测试解释器() else {
+            eprintln!("跳过：这台机器一个能跑的解释器都没有");
+            return;
+        };
+        let 目录 = 临时作品目录();
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf())
+            .带解释器(解释器);
+        let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "v1".into(),
+            ..Default::default()
+        });
+        let _ = 导出
+            .导出身份(&假来源(&假人格(), vec![资产]))
+            .expect("导出身份");
+
+        let 仓 = 体检桩仓(&体检剧本("ok", 0, 信封结果版本));
+        let 带桩 = 身份导出器::new(目录.path().to_path_buf(), 仓.path().to_path_buf())
+            .带解释器(导出解释器());
+        let 报告 = 带桩.体检().expect("桩交了成功结果");
+        assert!(报告.齐了);
+
+        // **同一份报告补上了 doctor 段**——不是重写一份新的：
+        // persona 版本与摘要还在，结论接在后面。
+        let 报告文本 =
+            std::fs::read_to_string(导出报告路径(目录.path())).expect("报告文件在");
+        let 表现包: 表现包报告 = serde_json::from_str(&报告文本).expect("合法报告");
+        assert_eq!(表现包.persona.release_id, "release-测试-1", "同步那段还在");
+        assert_eq!(
+            表现包.doctor,
+            Some(体检结论 { exit_code: 0, ready: true }),
+            "doctor 的结论补进去了：{:?}",
+            表现包.doctor
+        );
+    }
+
+    #[test]
+    fn 报告写不出不算导出失败但要说() {
+        // **契约已经写成了**：报告写不出去退整个导出，用户的契约反而没了。
+        // 但「同步了没留报告」必须亮出来——没有报告不能称为同步完。
+        let 目录 = 临时作品目录();
+        let aim = 假aim仓();
+        // 占住报告的位置：同名目录让报告写不进去。
+        std::fs::create_dir_all(导出报告路径(目录.path())).expect("占位");
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
+        let 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "v1".into(),
+            ..Default::default()
+        });
+        let (_, 结果) = 导出
+            .导出身份(&假来源(&假人格(), vec![资产]))
+            .expect("契约写成了，导出不算失败");
+        assert!(
+            目录.path().join("model.json").is_file(),
+            "契约要真的落了盘"
+        );
+        let 原因 = 结果.报告错误.expect("报告写不成要说出来");
+        assert!(原因.contains("写不出去"), "{原因}");
+    }
+
+    /// 给「体检补 doctor」那条用的解释器：从 [`测试解释器`] 抄一份
+    /// （`带解释器` 是 move，前面那个导出器已经拿走了）。
+    fn 导出解释器() -> String {
+        测试解释器().expect("这台机器得有解释器（上一行已经验过）")
+    }
+
     #[test]
     fn 导出身份缺音色时报错要说清缺哪几项() {
         // 硬缺项只有 `voice.voice_id` 会真的缺（`schema` 与 `person`
@@ -1336,7 +1963,7 @@ mod tests {
             ..Default::default()
         });
         let 错 = 导出
-            .导出身份(&假人格(), &[资产])
+            .导出身份(&假来源(&假人格(), vec![资产]))
             .expect_err("缺音色不该导出");
         assert!(错.to_string().contains("voice.voice_id"), "{err}", err = 错);
         assert!(
@@ -1360,7 +1987,7 @@ mod tests {
             ..Default::default()
         });
         let 错 = 导出
-            .导出身份(&假人格(), &[资产])
+            .导出身份(&假来源(&假人格(), vec![资产]))
             .expect_err("缺音色不该导出");
         assert!(错.to_string().contains("voice.voice_id"), "{err}", err = 错);
         assert!(
@@ -1383,7 +2010,7 @@ mod tests {
             ..Default::default()
         });
         let 错 = 导出
-            .导出身份(&假人格(), &[资产])
+            .导出身份(&假来源(&假人格(), vec![资产]))
             .expect_err("读不到形状规则就不该导出");
         assert!(
             错.to_string().contains("model-schema.json"),
@@ -1408,7 +2035,7 @@ mod tests {
             pitch: Some(30.0),
             ..Default::default()
         });
-        let (_, 结果) = 导出.导出身份(&假人格(), &[资产]).expect("导出身份");
+        let (_, 结果) = 导出.导出身份(&假来源(&假人格(), vec![资产])).expect("导出身份");
         assert!(
             结果.软缺项.iter().any(|项| 项.contains("voice.pitch")),
             "超范围的音调要报进软缺项：{结果:?}"

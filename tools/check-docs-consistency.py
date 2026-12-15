@@ -5846,9 +5846,27 @@ def check_identity_export_contract(root: Path, files: dict[str, str], rep: Repor
             "合完不落盘等于没导出",
         )
         rep.check(
-            "结果.软缺项.extend(没生效)" in 身份段,
+            "结果.软缺项.extend(没生效.iter().cloned())" in 身份段,
             "代码: 没生效的项并进软缺项",
             "超范围的音调与语速被剔掉了，不报出来就没人知道",
+        )
+        rep.check(
+            "生成报告(" in 身份段 and "落报告(" in 身份段,
+            "代码: 导出身份同批写表现包报告",
+            "没有报告不能称为「身份已同步」（§2.9.1）——"
+            "契约写了、报告没写，那次同步的账就缺一页",
+        )
+        # **体检与报告的 schema 是文件级的**：全文查它们不会误伤——
+        # 这两个名字（`补doctor结论` / `表现包版本`）在导出文件里只有一处。
+        rep.check(
+            "补doctor结论(&self.作品目录" in 导出内容,
+            "代码: 体检把 doctor 结论补进报告",
+            "「同步过、体检齐不齐」是一份账的两面，各写各的迟早漂",
+        )
+        rep.check(
+            'pub const 表现包版本: &str = "identity.bundle/1"' in 导出内容,
+            "代码: 报告的 schema 是常量",
+            "schema 字面量散两处，报告升版时旧解析器读新文件就是似是而非",
         )
         rep.check(
             "人格.person_id" in 身份段,

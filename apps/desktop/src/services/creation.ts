@@ -23,6 +23,45 @@ export interface IdentityDoctorReport {
   lines: string[];
   /** 齐了没有。 */
   ready: boolean;
+  /**
+   * 导出报告（`identity.bundle/1`）：同步了哪一版人、哪些字段进了契约、
+   * 省略了什么、用了哪些资产。后端没写成报告时是 `undefined`。
+   *
+   * **有它才许说「已同步」**：界面上的每句结论都要有这份账撑着
+   * （`docs/kernel.md` §2.9.1——没有报告不能称为身份已同步）。
+   */
+  bundle?: IdentityBundleReport;
+}
+
+/** 导出报告里的一省略项：没写进契约的字段与原因。 */
+export interface IdentityBundleOmission {
+  field: string;
+  reason: string;
+}
+
+/** 导出报告：平台同步给 aim 的那份账（`identity-bundle.json`）。 */
+export interface IdentityBundleReport {
+  /** 报告 schema（`identity.bundle/1`）。 */
+  schema: string;
+  /** 契约内容摘要（任务快照记的同一份）。 */
+  bundle_digest: string;
+  /** 同步时 aim 契约形状的版本。 */
+  aim_schema: number;
+  /** 来源人格：谁、哪一版。 */
+  persona: { person_id: string; release_id: string };
+  /** 进了契约的字段与出处。 */
+  mapped: { field: string; from: string }[];
+  /** 被省略的项与原因。 */
+  omitted: IdentityBundleOmission[];
+  /** 生效的身份资产（校验和与授权）。 */
+  assets: {
+    asset_id: string;
+    kind: string;
+    version: number;
+    checksum: string;
+  }[];
+  /** doctor 的结论（体检跑完才有）。 */
+  doctor: { exit_code: number; ready: boolean } | null;
 }
 
 /**
