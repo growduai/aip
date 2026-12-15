@@ -2587,3 +2587,45 @@ body {
   color: var(--text-secondary);
   margin-top: 2px;
 }
+
+/* 空状态（EmptyState，ui.md §5.4）：列表什么都没有时给指路牌，
+   不给一个空 ul。虚线框 + 弱化色——它不是内容，别抢内容的戏。 */
+.empty-state {
+  padding: 28px 16px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.empty-state-title {
+  margin: 0 0 6px;
+  font-size: var(--size-card-title);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.empty-state-note {
+  margin: 0 0 12px;
+  font-size: var(--size-caption);
+  line-height: 1.7;
+}
+
+.empty-state-note:only-child,
+.empty-state-title:only-child {
+  margin-bottom: 0;
+}
+
+.empty-state-action {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.empty-state-action:hover {
+  border-color: var(--accent);
+}

@@ -13,6 +13,7 @@ import {
 } from '../../services/knowledge';
 import { getCapabilityConfig } from '../../services/settings';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { EmptyState } from '../../components/common/EmptyState';
 
 /** 能力名：知识核验（`docs/ui.md` §4.8）。 */
 const 能力_知识核验 = 'knowledge_verification';
@@ -428,15 +429,41 @@ export function KnowledgePage() {
           ) : null}
 
           {hits ? (
-            <ul className="knowledge-list">
-              {hits.map((hit) => (
-                <li key={hit.chunk_id} className="knowledge-item">
-                  <h3 className="knowledge-item-title">{hit.title}</h3>
-                  <p className="knowledge-item-source">来源：{hit.source_uri}</p>
-                  <p className="knowledge-item-summary">{摘要(hit.content)}</p>
-                </li>
-              ))}
-            </ul>
+            hits.length === 0 ? (
+              // 搜索没搜到不等于库空：把「换个说法」和「回到全部」都给出来，
+              // 用户不用自己想「是不是我搜错了词」。
+              <EmptyState
+                标题="没有匹配的条目"
+                说明="换个说法再搜，或回到全部的列表"
+                动作文案="回到全部"
+                on动作={() => setHits(null)}
+              />
+            ) : (
+              <ul className="knowledge-list">
+                {hits.map((hit) => (
+                  <li key={hit.chunk_id} className="knowledge-item">
+                    <h3 className="knowledge-item-title">{hit.title}</h3>
+                    <p className="knowledge-item-source">来源：{hit.source_uri}</p>
+                    <p className="knowledge-item-summary">{摘要(hit.content)}</p>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : visible.length === 0 ? (
+            items.length === 0 ? (
+              <EmptyState
+                标题="还没有知识条目"
+                说明="从下面的表单粘贴一段，或导入一份文件——导入后会在这里列出"
+              />
+            ) : (
+              // 库里有条目但这一类筛空了：是分类选择的事，不是没东西。
+              <EmptyState
+                标题="这一类还没有条目"
+                说明="换个分类，或回到全部知识"
+                动作文案="回到全部知识"
+                on动作={() => setCategory('all')}
+              />
+            )
           ) : (
             <ul className="knowledge-list">
               {visible.map((item) => (

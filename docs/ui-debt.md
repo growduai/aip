@@ -44,7 +44,6 @@
 | UI-B07 | 5.1 消息通知 | 统一使用 Toast 提示 | 没有 Toast 组件，反馈是各页面自己的提示段落（`apps/desktop/src/styles/theme.css` 里没有 toast 类） |
 | UI-B09 | 5.2 弹窗规范 | 新增知识、新增记忆、新建任务、创建人格变更提案、删除数据、发布人格版本、恢复备份都用弹窗，并说明操作对象与后果 | 这七类操作全是页内表单或按钮，没有弹窗（`apps/desktop/src/pages/knowledge/KnowledgePage.tsx:520-572`、`apps/desktop/src/pages/evolution/EvolutionPage.tsx:320-357`、`apps/desktop/src/pages/persona/PersonaPage.tsx:355`、`apps/desktop/src/pages/settings/SettingsPage.tsx:706-727`） |
 | UI-B10 | 5.3 加载状态 | 页面加载、文件解析、知识索引、模型调用、内容生成、备份恢复各有统一的加载状态 | 只有上面五处文字占位，文件解析、知识索引与备份恢复没有加载指示 |
-| UI-B11 | 5.4 空状态 | 每个列表页面都有空状态，且提供下一步操作 | 知识条目列表（`apps/desktop/src/pages/knowledge/KnowledgePage.tsx:400-413`）、长期记忆列表（`apps/desktop/src/pages/memory/MemoryPage.tsx:292-295`）、变更提案列表（`apps/desktop/src/pages/evolution/EvolutionPage.tsx:287-318`）、作品抽屉的筛选结果（`apps/desktop/src/components/drawers/ArtifactDrawer.tsx:215-227`）、会话列表与消息列表（`apps/desktop/src/pages/chat/ChatPage.tsx:39-51`、`56-80`）都没有空状态 |
 | UI-B12 | 5.5 错误状态 | 错误信息包含影响范围、是否可以重试与建议处理方式 | 只有原因，少数几处带下一步（见上） |
 | UI-B13 | 8.2 远程模型调用提示 | 每次调用云端模型前给出「即将调用远程模型 · 本次可能发送 / 不会默认发送 / [取消] [确认发送]」的确认 | 只有上面两处一次性或静态说明（`apps/desktop/src/pages/settings/SettingsPage.tsx:1342-1365`、`apps/desktop/src/pages/knowledge/KnowledgePage.tsx:534-538`） |
 | UI-B14 | 8.3 敏感配置 | 非 macOS 平台的系统钥匙串 | `钥匙串密钥` 只在 `target_os = "macos"` 下有实现，其他平台直接返回空（`apps/desktop/src-tauri/src/provider.rs:422-455`），`keychain:` 引用在那些平台上解析不出来 |

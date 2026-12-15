@@ -1,4 +1,5 @@
 import { GlobalInput } from '../../components/layout/GlobalInput';
+import { EmptyState } from '../../components/common/EmptyState';
 import { 渲染正文 } from '../../app/markdown';
 import { MessageFeedback } from './MessageFeedback';
 import { useChat } from './useChat';
@@ -36,23 +37,39 @@ export function ChatPage() {
             <button type="button" onClick={() => void chat.新会话()}>
               新会话
             </button>
-            <ul className="chat-conversation-list">
-              {chat.conversations.map((conversation) => (
-                <li key={conversation.conversation_id}>
-                  <button
-                    type="button"
-                    aria-pressed={chat.current === conversation.conversation_id}
-                    onClick={() => void chat.切换会话(conversation.conversation_id)}
-                  >
-                    {conversation.title ?? '未命名会话'}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {chat.conversations.length === 0 ? (
+              // 打开应用时会自动建第一个会话，所以空着多半还在载入；
+              // 载入失败了原因在上方提示里——这里不把失败说成没有。
+              <EmptyState
+                标题="还没有会话"
+                说明="打开应用时会自动建第一个会话——这里空着多半还在载入，失败的原因看上方提示"
+              />
+            ) : (
+              <ul className="chat-conversation-list">
+                {chat.conversations.map((conversation) => (
+                  <li key={conversation.conversation_id}>
+                    <button
+                      type="button"
+                      aria-pressed={chat.current === conversation.conversation_id}
+                      onClick={() => void chat.切换会话(conversation.conversation_id)}
+                    >
+                      {conversation.title ?? '未命名会话'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           {chat.notice !== '' ? <p className="chat-notice">{chat.notice}</p> : null}
 
+          {chat.messages.length === 0 ? (
+            // 新会话的第一屏：告诉用户从哪儿开口，别让空墙挂着。
+            <EmptyState
+              标题="这段对话还没有消息"
+              说明="在下面的输入框发第一条，回复就来了"
+            />
+          ) : (
           <ul className="chat-messages">
             {chat.messages.map((message) => (
               <li key={message.message_id} className={`chat-message chat-message-${message.role}`}>
@@ -78,6 +95,7 @@ export function ChatPage() {
               </li>
             ))}
           </ul>
+          )}
 
           <GlobalInput
             id="chat-input"

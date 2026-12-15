@@ -3,6 +3,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 
 import { useArtifactDrawer } from '../../app/providers/ArtifactDrawerProvider';
 import { 渲染正文 } from '../../app/markdown';
+import { EmptyState } from '../common/EmptyState';
 import {
   exportArtifact,
   fetchArtifacts,
@@ -230,7 +231,27 @@ export function ArtifactDrawer() {
 
         {notice !== '' ? <p className="drawer-notice">{notice}</p> : null}
 
-        {组序.map((组名) => {
+        {作品.length === 0 ? (
+          artifacts.length === 0 ? (
+            // 连一件作品都没有：指到产作品的地方，而不是让人对空抽屉发呆。
+            <EmptyState
+              标题="还没有作品"
+              说明="在创作工坊跑一次创作，产物会出现在这里"
+            />
+          ) : (
+            // 有作品但筛完了：给一键回到全部，不用挨个把下拉调回去。
+            <EmptyState
+              标题="没有符合筛选的作品"
+              说明="类型或时间筛得太严了"
+              动作文案="清掉筛选"
+              on动作={() => {
+                set类型筛选('all');
+                set时间筛选('all');
+              }}
+            />
+          )
+        ) : (
+          组序.map((组名) => {
           const 组内 = 按组分.get(组名);
           if (组内 === undefined || 组内.length === 0) {
             return null;
@@ -262,8 +283,8 @@ export function ArtifactDrawer() {
               </ul>
             </section>
           );
-        })}
-
+        })
+        )}
         {当前 ? (
           <div className="drawer-preview">
             <h3 className="drawer-preview-title">{当前.title ?? 当前.artifact_id}</h3>

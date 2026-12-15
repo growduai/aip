@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 
 import { fetchConversations, type Conversation } from '../../services/chat';
+import { EmptyState } from '../../components/common/EmptyState';
 import {
   confirmMemory,
   expireMemory,
@@ -289,6 +290,23 @@ export function MemoryPage() {
 
           {notice !== '' ? <p className="memory-notice">{notice}</p> : null}
 
+          {visible.length === 0 ? (
+            items.length === 0 ? (
+              // 候选得人工点头才进长期记忆：空着不是坏了，是还没人确认过。
+              <EmptyState
+                标题="还没有长期记忆"
+                说明="对话里确认过的候选、右栏提取的候选，确认后就进来"
+              />
+            ) : (
+              // 有记忆但这一类筛空了：待确认没有候选、或这一类没有记忆。
+              <EmptyState
+                标题="这一类还没有记忆"
+                说明="换个分类看看"
+                动作文案="回到全部"
+                on动作={() => setFilter('all')}
+              />
+            )
+          ) : (
           <ul className="memory-list">
             {visible.map((item) => (
               <li key={item.memory_id} className="memory-item">
@@ -389,6 +407,7 @@ export function MemoryPage() {
               </li>
             ))}
           </ul>
+          )}
         </section>
 
         <section className="page-region" aria-label="治理设置">

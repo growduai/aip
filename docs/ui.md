@@ -1978,18 +1978,36 @@ UI 上：来源在反馈录入处选择（`EvolutionPage.tsx:365-377`）；分�
 
 ## 5.4 空状态
 
-有空状态的列表：
+列表的空状态走共享组件 `EmptyState`
+（`apps/desktop/src/components/common/EmptyState.tsx:8`）：标题说清
+什么东西没有了，说明给下一步的具体去处，就地能做的动作才挂按钮。
+空 `ul` 不出现——「为什么空」与「能干什么」不说清，用户只能对着
+空白自己猜。空状态分两种：**真空**（什么都没有，指出第一个东西从哪来）
+与**筛空**（有内容但被筛选挡住了，给一键回到全部）。
 
-- 主界面「它会什么」：还没有技能（`MainPage.tsx:260`）。
-- 技能详情：还没有版本、这一版没有工作流、这一版的工作流读不懂
-  （`SkillDetail.tsx:69`、`78`、`105`）。
-- 技能/工具的任务命中：没有任务登记过它（`TaskHitList.tsx:30-32`）。
-- 进化页：还没有评测记录、还没有发布记录、暂无漂移结论、暂无评测
-  （`EvolutionPage.tsx:243`、`267`、`419`、`447`）。
-- 设置页：还没有备份（`SettingsPage.tsx:725`）。
-- 创作工坊：还没有知识条目，先去知识页导入（`StudioPage.tsx:406-407`）。
+接了空状态的列表：
 
-> **尚未实现**（欠债 UI-B11）：每个列表页面都有空状态，且提供下一步操作。现状：知识条目列表（`apps/desktop/src/pages/knowledge/KnowledgePage.tsx:400-413`）、长期记忆列表（`apps/desktop/src/pages/memory/MemoryPage.tsx:292-295`）、变更提案列表（`apps/desktop/src/pages/evolution/EvolutionPage.tsx:287-318`）、作品抽屉的筛选结果（`apps/desktop/src/components/drawers/ArtifactDrawer.tsx:215-227`）、会话列表与消息列表（`apps/desktop/src/pages/chat/ChatPage.tsx:39-51`、`56-80`）都没有空状态。
+- 知识列表：搜索没搜到给「回到全部」（`KnowledgePage.tsx:435`）；
+  库空指向下面的导入表单（`KnowledgePage.tsx:454`）；分类筛空给
+  「回到全部知识」（`KnowledgePage.tsx:460`）。
+- 长期记忆列表：库空说明候选要确认后才进来（`MemoryPage.tsx:296`）；
+  分类筛空给「回到全部」（`MemoryPage.tsx:302`）。
+- 变更提案列表：指向「反馈分好类 → 生成提案」的起跑点
+  （`EvolutionPage.tsx:290`）。
+- 作品抽屉：一件作品都没有指向创作工坊（`ArtifactDrawer.tsx:237`）；
+  筛选筛空给「清掉筛选」（`ArtifactDrawer.tsx:243`）。
+- 会话列表：打开应用会自动建第一个会话，空着多半还在载入，失败的
+  原因看上方提示（`ChatPage.tsx:43`）。
+- 消息列表：新会话的第一屏指向输入框（`ChatPage.tsx:68`）。
+
+其余已有空状态的列表：主界面「它会什么」：还没有技能
+（`MainPage.tsx:260`）；技能详情：还没有版本、这一版没有工作流、
+这一版的工作流读不懂（`SkillDetail.tsx:69`、`78`、`105`）；
+技能/工具的任务命中：没有任务登记过它（`TaskHitList.tsx:30-32`）；
+进化页：还没有评测记录、还没有发布记录、暂无漂移结论、暂无评测
+（`EvolutionPage.tsx:244`、`268`、`428`、`456`）；设置页：还没有备份
+（`SettingsPage.tsx:725`）；创作工坊：还没有知识条目，先去知识页导入
+（`StudioPage.tsx:406-407`）。
 
 ## 5.5 错误状态
 

@@ -586,4 +586,27 @@ describe('知识页面', () => {
       await screen.findByText('文件导入失败：暂不支持的文档格式：Image'),
     ).toBeInTheDocument();
   });
+
+  it('空库显示空状态，指向导入表单（docs/ui.md §5.4）', async () => {
+    render(<KnowledgePage />);
+
+    // 默认 mock 就是空列表：空状态说清下一步是「下面的表单」，不是让人对空列表发呆。
+    expect(await screen.findByText('还没有知识条目')).toBeInTheDocument();
+    expect(screen.getByText(/从下面的表单粘贴一段/)).toBeInTheDocument();
+  });
+
+  it('分类筛空了显示空状态，一键回到全部知识', async () => {
+    fetchItemsMock.mockResolvedValue([
+      条目({ knowledge_id: 'k-1', type: '技术笔记' }),
+    ]);
+    render(<KnowledgePage />);
+
+    // 等列表出来再切分类：确保空的是「这一类」，不是库本身。
+    await screen.findByText('Rust 所有权');
+    await userEvent.click(screen.getByRole('button', { name: '待复核' }));
+
+    expect(await screen.findByText('这一类还没有条目')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '回到全部知识' }));
+    expect(await screen.findByText('Rust 所有权')).toBeInTheDocument();
+  });
 });

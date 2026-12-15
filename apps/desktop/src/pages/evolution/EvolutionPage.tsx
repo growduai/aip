@@ -27,6 +27,7 @@ import {
   type ProposalStatus,
   type ReleaseRecord,
 } from '../../services/evolution';
+import { EmptyState } from '../../components/common/EmptyState';
 
 /** 反馈来源标签（`docs/ui.md` §4.7.4）。 */
 const SOURCE_LABELS: Record<FeedbackSource, string> = {
@@ -284,6 +285,13 @@ export function EvolutionPage() {
 
         <section className="page-region" aria-label="变更提案">
           <h2 className="page-region-title">变更提案</h2>
+          {proposals.length === 0 ? (
+            // 提案只能从反馈生成：空着说明闭环还没起步，指出起跑点。
+            <EmptyState
+              标题="还没有变更提案"
+              说明="在反馈列表里给一条反馈分好类、点「生成提案」，提案就出现在这里"
+            />
+          ) : (
           <ul className="evolution-proposals">
             {proposals.map((proposal) => (
               <li key={proposal.proposal_id} className="evolution-proposal">
@@ -315,6 +323,7 @@ export function EvolutionPage() {
               </li>
             ))}
           </ul>
+          )}
 
           <div className="evolution-new-proposal">
             <h3 className="evolution-form-title">新建提案</h3>

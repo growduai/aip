@@ -4574,6 +4574,7 @@ def main() -> int:
         check_parallel_branch_contract(root, files, rep)
         check_irreversible_confirm_contract(root, files, rep)
         check_capability_catalog_contract(root, files, rep)
+        check_empty_state_contract(root, files, rep)
     else:
         print("\n(跨文档契约检查未启用；加 --cross 启用)")
     return rep.summary()
@@ -13624,6 +13625,66 @@ def check_capability_catalog_contract(root: Path, files: dict, rep: Report) -> N
             f"用例: engine_capabilities.rs 有「{测试名}」",
             "体检的核对没有红测试，判据抓不抓得住缺陷没人知道",
         )
+
+
+def check_empty_state_contract(root: Path, files: dict, rep: Report) -> None:
+    """列表的空状态：真空指路、筛空一键回全部（共享 EmptyState）。
+
+    依据 `docs/ui.md` §5.4 与 `docs/ui-debt.md` 的维护规则（UI-B11 已还清）。
+
+    盯三件事：
+    - **规范说了空状态的形状**：§5.4 写明共享组件与「真空 / 筛空」
+      的分法——规范不说，后人各写各的空 ul，欠债又回来；
+    - **五处文件的六类列表都挂着空状态**：知识列表三态、长期记忆两态、
+      变更提案、作品抽屉两态、会话与消息列表——挂载被摘掉一处，
+      那个列表就回到空白一片，用户对着它猜为什么空、能干什么；
+    - **用例钉住流程**：空库出现空状态、筛空一键回全部——没有用例，
+      空状态被摘掉守卫照样绿。
+    """
+    print("\n[129] 列表的空状态（真空指路、筛空一键回全部）")
+    界面 = files.get(UI, "")
+
+    rep.check(
+        # **钉句子不钉组件名**：§5.4 里组件路径、代码引用都含 EmptyState，
+        # 只搜组件名，规范句被改口后照样骗过判据。
+        "空状态走共享组件" in 界面 and "EmptyState" in 界面,
+        "规范: ui.md §5.4 写明空状态走共享 EmptyState 组件",
+        "规范不说共享组件，后人各写各的空 ul，欠债又回来",
+    )
+
+    组件相对 = "apps/desktop/src/components/common/EmptyState.tsx"
+    组件路径 = root / 组件相对
+    组件 = 组件路径.read_text(encoding="utf-8") if 组件路径.exists() else ""
+    rep.check(
+        "export function EmptyState" in 组件,
+        f"代码: 存在 {组件相对} 并导出 EmptyState",
+        "空状态组件不在，规范说的形状就没有着落",
+    )
+
+    # **按处钉不是按文件钉**：一个文件里挂了两三处，摘掉一处剩下
+    # 的照样骗过全文搜索——所以每处给最少挂载数。
+    for 相对, 最少, 标签 in (
+        ("apps/desktop/src/pages/knowledge/KnowledgePage.tsx", 3, "知识列表三态"),
+        ("apps/desktop/src/pages/memory/MemoryPage.tsx", 2, "长期记忆两态"),
+        ("apps/desktop/src/pages/evolution/EvolutionPage.tsx", 1, "变更提案列表"),
+        ("apps/desktop/src/components/drawers/ArtifactDrawer.tsx", 2, "作品抽屉两态"),
+        ("apps/desktop/src/pages/chat/ChatPage.tsx", 2, "会话列表与消息列表"),
+    ):
+        内容 = (root / 相对).read_text(encoding="utf-8") if (root / 相对).exists() else ""
+        rep.check(
+            内容.count("<EmptyState") >= 最少,
+            f"代码: {相对} 挂了空状态（{标签}，至少 {最少} 处）",
+            "这个列表回到空白一片，用户对着它猜为什么空、能干什么",
+        )
+
+    用例相对 = "apps/desktop/src/pages/knowledge/KnowledgePage.test.tsx"
+    用例路径 = root / 用例相对
+    用例 = 用例路径.read_text(encoding="utf-8") if 用例路径.exists() else ""
+    rep.check(
+        "空库显示空状态" in 用例 and "分类筛空了显示空状态" in 用例,
+        "用例: KnowledgePage.test.tsx 钉住空库与筛空两条空状态用例",
+        "空状态的流程没有用例，摘掉组件守卫照样绿",
+    )
 
 
 if __name__ == "__main__":

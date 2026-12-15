@@ -7062,6 +7062,102 @@ class 能力目录契约(守卫夹具):
         self.断言红("用例: engine_capabilities.rs 有「aiv运行目录的声明漂了体检就红」", 报告)
 
 
+class 列表空状态(守卫夹具):
+    """第 129 组判据：列表的空状态——真空指路、筛空一键回全部。
+
+    **为什么要有这一组**：空列表不说话，用户只能对着空白猜
+    「是我筛错了还是本来就没有」。空状态组件被摘掉一处，
+    那个列表就回到空白一片——没人会去翻规范对照着看。
+    """
+
+    文件清单 = (
+        "docs/ui.md",
+        "apps/desktop/src/components/common/EmptyState.tsx",
+        "apps/desktop/src/pages/knowledge/KnowledgePage.tsx",
+        "apps/desktop/src/pages/memory/MemoryPage.tsx",
+        "apps/desktop/src/pages/evolution/EvolutionPage.tsx",
+        "apps/desktop/src/components/drawers/ArtifactDrawer.tsx",
+        "apps/desktop/src/pages/chat/ChatPage.tsx",
+        "apps/desktop/src/pages/knowledge/KnowledgePage.test.tsx",
+    )
+
+    def 造仓库(self) -> Path:
+        """拿真仓库的文件当底：这组判据横跨规范与五处页面，
+        手写假文件配假判据是自说自话。"""
+        for 相对 in self.文件清单:
+            路径 = self.根 / 相对
+            路径.parent.mkdir(parents=True, exist_ok=True)
+            路径.write_text((仓库根 / 相对).read_text(encoding="utf-8"), encoding="utf-8")
+        return self.根
+
+    def 跑这一组(self) -> tuple["守卫模块.Report", str]:
+        return self.跑检查("check_empty_state_contract")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红（别的判据跟着红也算数，
+        但要知道这一条自己还管不管用）。"""
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def 改(self, 相对: str, 旧: str, 新: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        self.assertIn(旧, 内容, f"注入点不在 {相对} 里——测试跟仓库脱节了")
+        路径.write_text(内容.replace(旧, 新), encoding="utf-8")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造仓库()
+        报告, 输出 = self.跑这一组()
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_摘掉一处挂载会红(self) -> None:
+        """知识列表钉了三处，摘掉一处（分类筛空那态）就该红——
+        按处钉不按文件钉，剩下的挂载骗不过判据。"""
+        self.造仓库()
+        self.改(
+            "apps/desktop/src/pages/knowledge/KnowledgePage.tsx",
+            "<EmptyState",
+            "<占位空状态",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: apps/desktop/src/pages/knowledge/KnowledgePage.tsx 挂了空状态"
+            "（知识列表三态，至少 3 处）",
+            报告,
+        )
+
+    def test_规范不说共享组件会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "docs/ui.md",
+            "列表的空状态走共享组件 `EmptyState`",
+            "列表的空状态各页面自己摆",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红("规范: ui.md §5.4 写明空状态走共享 EmptyState 组件", 报告)
+
+    def test_组件文件没了会红(self) -> None:
+        self.造仓库()
+        (self.根 / "apps/desktop/src/components/common/EmptyState.tsx").unlink()
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "代码: 存在 apps/desktop/src/components/common/EmptyState.tsx 并导出 EmptyState",
+            报告,
+        )
+
+    def test_用例被摘掉会红(self) -> None:
+        self.造仓库()
+        self.改(
+            "apps/desktop/src/pages/knowledge/KnowledgePage.test.tsx",
+            "空库显示空状态",
+            "空库随它空着",
+        )
+        报告, _ = self.跑这一组()
+        self.断言红(
+            "用例: KnowledgePage.test.tsx 钉住空库与筛空两条空状态用例",
+            报告,
+        )
+
+
 class 主界面不说假话(守卫夹具):
     """第 44 组判据：主界面不说假话（成长评分走通过率、最近活动含两类）。
 
