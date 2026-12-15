@@ -4874,6 +4874,22 @@ class 身份契约导出接线(守卫夹具):
         报告, _ = self.跑这一组()
         self.assertIn("代码: 导出时先查硬缺项再读 aim 的形状规则", 报告.failures)
 
+    def test_授权闸被拆掉会红(self) -> None:
+        """授权失效的资产不进契约（aim-design §5）——闸被拆掉判据要红。
+
+        注入点在 `合资产`：把过闸那行的「允许」换掉——表达式运行时那三条
+        适配器都挂着同一份「允许」，创作链路拆了闸，配音就在拿
+        授权没顶着的错误声音出活。注入串别保留判据串（子串教训）。
+        """
+        self.造仓库()
+        self.改(
+            "crates/vp-application/src/services/creation/identity_export.rs",
+            "一项.license.允许(模态, 现在, 本机创作)",
+            "一项.license.没查(模态, 现在, 本机创作)",
+        )
+        报告, _ = self.跑这一组()
+        self.assertIn("代码: 合资产先过域模型的授权闸", 报告.failures)
+
     def test_导出不写报告会红(self) -> None:
         """没有报告不能称为「身份已同步」（§2.9.1）——
         把写报告那两行摘掉，判据要红。

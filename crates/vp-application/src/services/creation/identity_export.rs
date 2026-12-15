@@ -22,6 +22,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use vp_domain::artifact::Modality;
 use vp_domain::creation::identity::{身份契约, 身份契约版本};
 use vp_domain::expression_asset::{
     AssetParams, IdentityAsset, 语速下限, 语速上限, 音调下限, 音调上限,
@@ -607,7 +608,29 @@ impl 身份导出器 {
     /// 悄悄写进去就是让引擎那边报一个看不懂的错。
     pub fn 合资产(&self, 资产: &[IdentityAsset], 契约: &mut 身份契约) -> Vec<String> {
         let mut 没生效: Vec<String> = Vec::new();
+        let 现在 = chrono::Utc::now();
+        // 本机创作的使用范围：没有要核对的外发范围，空表——
+        // 禁止范围按前缀命中「当前这次使用」的范围，本机使用没有名字可命中。
+        let 本机创作: &[String] = &[];
         for 一项 in 资产 {
+            // **授权先查**（`aim-design` §5：授权未知的敏感资产，
+            // 相应生成能力不可用）：过期、还没生效、模态没获准的资产，
+            // 它的参数**不进契约**。这不是降级——配音拿不到授权过的声音，
+            // 成片就该被挡在硬缺项上，而不是拿引擎默认的声音顶替。
+            // 理由如实进软缺项与报告；域模型那套「允许」只有一份（§2.9）。
+            let 模态 = match &一项.params {
+                AssetParams::Voice(_) => Modality::Audio,
+                AssetParams::Visual(_) => Modality::Video,
+            };
+            if let Err(授权错) = 一项.license.允许(模态, 现在, 本机创作) {
+                let 类 = if matches!(一项.params, AssetParams::Voice(_)) {
+                    "assets(声音)"
+                } else {
+                    "assets(视觉)"
+                };
+                没生效.push(format!("{类}（{}）", 授权错));
+                continue;
+            }
             match &一项.params {
                 AssetParams::Voice(声) => {
                     if !声.voice_id.trim().is_empty() {
@@ -779,6 +802,23 @@ impl 身份导出器 {
         let mut 契约 = 身份契约::空(人格.person_id.clone());
         self.合人格(人格, &mut 契约);
         let 没生效 = self.合资产(&来源.资产, &mut 契约);
+        // **硬缺先带上没生效的原因**：缺 `voice.voice_id` 可能正是
+        // 授权失效造成的——只说「去把音色配上」，用户会去反复配一个
+        // 已经配过的东西；授权的账要说在导出的报错里（§2.9.1 的同一口径）。
+        let 硬缺 = 契约.硬缺项();
+        if !硬缺.is_empty() && !没生效.is_empty() {
+            let 清单 = 硬缺
+                .iter()
+                .map(|项| format!("缺 {项}"))
+                .collect::<Vec<_>>()
+                .join("、");
+            let 原因 = 没生效
+                .iter()
+                .map(|项| format!("另有：{项}"))
+                .collect::<Vec<_>>()
+                .join("；");
+            return Err(导出错误::契约读不了(format!("{清单}；{原因}")));
+        }
         let mut 结果 = self.导出(&契约, &BTreeMap::new())?;
         结果.软缺项.extend(没生效.iter().cloned());
         // **同批写报告**（`docs/kernel.md` §2.9.1）：没有报告不能称为
@@ -1496,7 +1536,11 @@ mod tests {
                 proof_ref: "测试".into(),
                 valid_from: None,
                 valid_until: None,
-                allowed_modalities: Vec::new(),
+                // 与真实路径同一份授权（`自建授权`）：声音资产默认音频与视频。
+                allowed_modalities: vec![
+                    vp_domain::artifact::Modality::Audio,
+                    vp_domain::artifact::Modality::Video,
+                ],
                 forbidden_scopes: Vec::new(),
             },
             created_at: chrono::Utc::now(),
@@ -1535,7 +1579,11 @@ mod tests {
                 proof_ref: "测试".into(),
                 valid_from: None,
                 valid_until: None,
-                allowed_modalities: Vec::new(),
+                // 与真实路径同一份授权（`自建授权`）：声音资产默认音频与视频。
+                allowed_modalities: vec![
+                    vp_domain::artifact::Modality::Audio,
+                    vp_domain::artifact::Modality::Video,
+                ],
                 forbidden_scopes: Vec::new(),
             },
             created_at: chrono::Utc::now(),
@@ -1606,7 +1654,11 @@ mod tests {
                 proof_ref: "测试".into(),
                 valid_from: None,
                 valid_until: None,
-                allowed_modalities: Vec::new(),
+                // 与真实路径同一份授权（`自建授权`）：声音资产默认音频与视频。
+                allowed_modalities: vec![
+                    vp_domain::artifact::Modality::Audio,
+                    vp_domain::artifact::Modality::Video,
+                ],
                 forbidden_scopes: Vec::new(),
             },
             created_at: chrono::Utc::now(),
@@ -1918,6 +1970,102 @@ mod tests {
             Some(体检结论 { exit_code: 0, ready: true }),
             "doctor 的结论补进去了：{:?}",
             表现包.doctor
+        );
+    }
+
+    #[test]
+    fn 授权过期的声音资产不进契约() {
+        // **生成能力不可用是治理规则不是降级**（aim-design §5）：
+        // 过期授权的声音，参数不写进契约——成片被硬缺项挡住，
+        // 报错把授权的账带上，别让人去反复配一个已经配过的东西。
+        let 目录 = 临时作品目录();
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
+        let mut 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "v1".into(),
+            ..Default::default()
+        });
+        资产.license.valid_until = Some(chrono::Utc::now() - chrono::Duration::days(1));
+        let 错 = 导出
+            .导出身份(&假来源(&假人格(), vec![资产]))
+            .expect_err("授权过期，成片该被挡住");
+        let 文案 = 导出错误文案(&错);
+        assert!(文案.contains("缺 voice.voice_id"), "{文案}");
+        assert!(文案.contains("授权已过期"), "{文案}");
+        assert!(
+            !导出报告路径(目录.path()).exists(),
+            "硬缺就停在导出——契约与报告都不落盘"
+        );
+    }
+
+    #[test]
+    fn 声音资产没获准音频模态也不进契约() {
+        // allowed_modalities 没列 audio：这个声音不许配音——
+        // 治理闸按域模型那一份「允许」说话（词汇只有一份）。
+        let 目录 = 临时作品目录();
+        let aim = 假aim仓();
+        let 导出 = 身份导出器::new(目录.path().to_path_buf(), aim.path().to_path_buf());
+        let mut 资产 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "v1".into(),
+            ..Default::default()
+        });
+        资产.license.allowed_modalities = vec![vp_domain::artifact::Modality::Video];
+        let 错 = 导出
+            .导出身份(&假来源(&假人格(), vec![资产]))
+            .expect_err("模态没获准，成片该被挡住");
+        let 文案 = 导出错误文案(&错);
+        assert!(文案.contains("未获准"), "{文案}");
+
+        // **被拒的账在导出成功的场景里也成立**：合法的声音 + 未获准
+        // 视频模态的视觉资产——导出照常走（声音授权是齐的），
+        // 视觉的参数不进契约，省略段把原因如实列出来。
+        let 合法声音 = 声音资产(vp_domain::expression_asset::VoiceParams {
+            voice_id: "v2".into(),
+            ..Default::default()
+        });
+        let 视觉参数 = vp_domain::expression_asset::AssetParams::Visual(
+            vp_domain::expression_asset::VisualParams {
+                primary_color: "#112233".into(),
+                palette: vec![],
+                composition: "立绘".into(),
+            },
+        );
+        let mut 未获准的视觉 = IdentityAsset {
+            asset_id: "visual-1".into(),
+            kind: vp_domain::expression_asset::IdentityAssetKind::Visual,
+            version: 1,
+            checksum: "def".into(),
+            params: 视觉参数,
+            license: 合法声音.license.clone(),
+            created_at: chrono::Utc::now(),
+        };
+        未获准的视觉.license.allowed_modalities =
+            vec![vp_domain::artifact::Modality::Image];
+        let (_契约, 结果) = 导出
+            .导出身份(&假来源(&假人格(), vec![合法声音, 未获准的视觉]))
+            .expect("声音授权是齐的，导出照常");
+        assert!(
+            结果.软缺项
+                .iter()
+                .any(|项| 项.contains("assets(视觉)") && 项.contains("未获准")),
+            "视觉的授权账要进省略段：{:?}",
+            结果.软缺项
+        );
+        assert!(
+            结果.报告错误.is_none(),
+            "报告里也应有这笔账：{:?}",
+            结果.报告错误
+        );
+        let 报告文本 =
+            std::fs::read_to_string(导出报告路径(目录.path())).expect("报告落了盘");
+        let 报告: 表现包报告 = serde_json::from_str(&报告文本).expect("合法报告");
+        assert!(
+            报告
+                .omitted
+                .iter()
+                .any(|项| 项.field == "assets(视觉)" && 项.reason.contains("未获准")),
+            "报告的省略段把授权的账带上：{:?}",
+            报告.omitted
         );
     }
 

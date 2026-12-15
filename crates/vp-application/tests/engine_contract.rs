@@ -360,7 +360,11 @@ fn 声音资产() -> IdentityAsset {
             proof_ref: "契约用例".into(),
             valid_from: None,
             valid_until: None,
-            allowed_modalities: Vec::new(),
+            // 与真实路径同一份授权（`自建授权`）：声音资产默认音频与视频。
+            allowed_modalities: vec![
+                vp_domain::artifact::Modality::Audio,
+                vp_domain::artifact::Modality::Video,
+            ],
             forbidden_scopes: Vec::new(),
         },
         created_at: chrono::Utc::now(),
