@@ -1,11 +1,11 @@
-//! 备份与恢复命令。
+//! 备份、恢复与实例迁移命令。
 //!
 //! 依据 `docs/v-people-single-machine-architecture-v1.2.md` §12 的 P6：
 //! 「可以完整备份并恢复到另一台机器」「应用升级不破坏用户数据」。
 //!
 //! **恢复要重启之后才生效**：应用开着数据库的时候把它换掉，
 //! 连接会拿着旧文件继续跑。命令先把备份摊到待恢复区，
-//! 下次启动时组合根会应用它。
+//! 下次启动时组合根会应用它。导入外来包（迁移）走同一条路。
 
 use serde::Serialize;
 use vp_domain::instance::RestoreResult;
@@ -26,6 +26,15 @@ pub struct BackupDto {
     pub asset_bytes: u64,
     /// 备份目录的绝对路径。
     pub path: String,
+}
+
+/// 导出实例的结果。
+#[derive(Debug, Clone, Serialize)]
+pub struct ExportInstanceDto {
+    /// 导出同批建的那份备份。
+    pub backup: BackupDto,
+    /// 导出包的落盘位置——界面上要把「去哪拿」说给人听。
+    pub exported_path: String,
 }
 
 /// 恢复结果。
@@ -66,6 +75,29 @@ impl<'a> 备份命令<'a> {
     pub fn 恢复(&self, backup_id: &str) -> Result<String, String> {
         self.maintenance.stage_restore(backup_id).map_err(to_string)?;
         Ok(format!("备份 {backup_id} 已就位，重启应用后恢复生效。"))
+    }
+
+    /// 导出实例：建一份完整备份，把包拷进导出目录。
+    ///
+    /// 返回导出包的位置——界面要把「去哪拿」说给人听。
+    pub fn 导出实例(&self) -> Result<ExportInstanceDto, String> {
+        let 导出 = self.maintenance.export_instance().map_err(to_string)?;
+        Ok(ExportInstanceDto {
+            backup: to_dto(导出.backup),
+            exported_path: 导出.exported_path,
+        })
+    }
+
+    /// 导入一个实例包：校验外来包，摊进待恢复区。
+    ///
+    /// 返回包的清单——「这是哪一时点的包、什么 schema」由界面拼着说。
+    /// 与恢复一样，重启后才生效；重启后当前数据会被包里的覆盖。
+    pub fn 导入实例(&self, 包路径: &str) -> Result<BackupDto, String> {
+        let 清单 = self
+            .maintenance
+            .import_instance(包路径)
+            .map_err(to_string)?;
+        Ok(to_dto(清单))
     }
 
     /// 把本次启动应用的恢复结果摆成前端要的形状。

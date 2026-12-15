@@ -47,6 +47,37 @@ pub fn restore_backup_of(state: &AppState, backup_id: &str) -> Result<String, St
     vp_application::commands::backup::备份命令::new(&state.maintenance).恢复(backup_id)
 }
 
+/// 导出实例的结果从命令层来——它是前后端之间的词汇。
+pub use vp_application::commands::backup::ExportInstanceDto;
+
+/// 导出实例：建一份完整备份，把包拷进导出目录。
+#[tauri::command]
+pub fn export_instance(state: State<'_, AppState>) -> Result<ExportInstanceDto, String> {
+    export_instance_of(&state)
+}
+
+/// 导出实例。
+pub fn export_instance_of(state: &AppState) -> Result<ExportInstanceDto, String> {
+    vp_application::commands::backup::备份命令::new(&state.maintenance).导出实例()
+}
+
+/// 导入实例包：校验外来包，摊进待恢复区。
+///
+/// 与恢复一样**重启后才生效**；包从别的机器来，
+/// 校验不过（格式、校验和、schema、条目名）就不摊。
+#[tauri::command]
+pub fn import_instance(
+    state: State<'_, AppState>,
+    package_path: String,
+) -> Result<BackupDto, String> {
+    import_instance_of(&state, &package_path)
+}
+
+/// 导入实例包。
+pub fn import_instance_of(state: &AppState, package_path: &str) -> Result<BackupDto, String> {
+    vp_application::commands::backup::备份命令::new(&state.maintenance).导入实例(package_path)
+}
+
 /// 本次启动应用的恢复结果。
 ///
 /// 恢复发生在启动时，界面上得说一声——尤其是**缺文件**的时候

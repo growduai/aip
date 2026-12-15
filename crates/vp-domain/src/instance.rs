@@ -59,8 +59,8 @@ pub struct RestoreResult {
 
 /// 实例的目录清单。
 ///
-/// `docs/ui.md` §4.8「数据管理」要展示这六个位置：实例目录、数据库、
-/// 文件资产、模型文件、日志与备份。
+/// `docs/ui.md` §4.8「数据管理」要展示这七个位置：实例目录、数据库、
+/// 文件资产、模型文件、日志、备份与导出。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstancePaths {
     /// 实例根目录。
@@ -75,6 +75,21 @@ pub struct InstancePaths {
     pub logs: String,
     /// 备份目录。
     pub backups: String,
+    /// 导出目录：导出的实例包落在这里，用户从这里拿走文件。
+    pub exports: String,
+}
+
+/// 导出实例的结果。
+///
+/// **迁移的载体就是备份包**（`docs/v-people-single-machine-architecture-v1.2.md`
+/// §10.1 的 zip）：导出不另搞一种格式——两种格式意味着两套校验，
+/// 哪一套都可能先烂。所以导出同批建一份备份，再把包拷进导出目录。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct InstanceExport {
+    /// 导出同批建的那份备份：包里有什么、多大、哪个 schema，都在里面。
+    pub backup: BackupInfo,
+    /// 导出包的落盘位置——用户从这里拿走文件。
+    pub exported_path: String,
 }
 
 /// 一条日志。

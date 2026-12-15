@@ -1492,6 +1492,11 @@ def check_backup_package_contract(root: Path, files: dict[str, str], rep: Report
 
     还要盯住恢复流程的六步里我们最容易漏的两步：
     恢复前**校验**、恢复后**检查引用完整性**。
+
+    实例导出/导入（迁移）与备份是同一种包，这里一并盯住：
+    作品目录要进包（不带作品的迁移只是半个实例）、外来包的
+    条目名要核（包从别的机器来，路径不可信）、壳要真的注册了
+    导出/导入两个命令——规范说了、代码没挂，等于没做。
     """
     print("\n[28] 备份包格式与恢复校验")
     readme = files.get(README, "")
@@ -1520,8 +1525,87 @@ def check_backup_package_contract(root: Path, files: dict[str, str], rep: Report
             "fn 检查文件引用完整性" in 内容,
             "代码: 恢复后检查产物引用的文件",
         )
+        rep.check(
+            'const 作品前缀: &str = "works/"' in 内容,
+            "代码: 作品目录（works/）进备份包——不带作品的迁移只是半个实例",
+        )
+        rep.check(
+            "fn export_instance" in 内容,
+            "代码: 有导出实例（export_instance）",
+        )
+        rep.check(
+            "fn import_package" in 内容,
+            "代码: 有导入实例包（import_package）",
+        )
+        rep.check(
+            "fn 检查条目名" in 内容,
+            "代码: 摊包前核条目名——外来包的路径不可信",
+        )
     else:
         rep.check(False, "代码: 存在 crates/vp-storage/src/backup.rs")
+
+    壳路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "backup.rs"
+    if 壳路径.exists():
+        壳内容 = 壳路径.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn export_instance" in 壳内容,
+            "壳: 注册了导出实例命令（export_instance）",
+        )
+        rep.check(
+            "pub fn import_instance" in 壳内容,
+            "壳: 注册了导入实例包命令（import_instance）",
+        )
+    else:
+        rep.check(False, "壳: 存在 apps/desktop/src-tauri/src/backup.rs")
+
+    登记路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "lib.rs"
+    if 登记路径.exists():
+        登记内容 = 登记路径.read_text(encoding="utf-8")
+        rep.check(
+            "backup::export_instance" in 登记内容,
+            "壳: 导出实例命令登记进调用清单",
+        )
+        rep.check(
+            "backup::import_instance" in 登记内容,
+            "壳: 导入实例包命令登记进调用清单",
+        )
+    else:
+        rep.check(False, "壳: 存在 apps/desktop/src-tauri/src/lib.rs")
+
+    契约路径 = root / "apps" / "desktop" / "contract" / "backup.json"
+    if 契约路径.exists():
+        契约 = 契约路径.read_text(encoding="utf-8")
+        rep.check(
+            '"exportInstance"' in 契约 and '"importInstance"' in 契约,
+            "契约: 前端词汇表里有 exportInstance / importInstance",
+        )
+    else:
+        rep.check(False, "契约: 存在 apps/desktop/contract/backup.json")
+
+    界面 = files.get(UI, "")
+    rep.check(
+        "导出实例" in 界面 and "导入实例包" in 界面,
+        "规范: ui.md 写了导出实例与导入实例包",
+    )
+    # 欠债清单不在文档清单里：直接读盘。走 files 的话它永远是空串，
+    # 这条判据就静默全绿了。
+    欠债路径 = root / "docs" / "ui-debt.md"
+    欠债 = 欠债路径.read_text(encoding="utf-8") if 欠债路径.exists() else ""
+    rep.check(
+        "UI-D19" not in 欠债 and "UI-D20" not in 欠债,
+        "欠债: UI-D19/D20（导出/迁移实例）已还清",
+        "欠债清单里还挂着，说明实现和清单对不上",
+    )
+    手册相对 = "docs/user-guide.md"
+    手册路径 = root / 手册相对
+    if 手册路径.exists():
+        手册 = 手册路径.read_text(encoding="utf-8")
+        rep.check(
+            "导出实例" in 手册 and "迁移到另一台机器" in 手册,
+            "手册: 写了导出实例与迁移路径",
+        )
+    else:
+        rep.check(False, f"手册: 存在 {手册相对}")
 
 
 def check_ops_hygiene_contract(root: Path, files: dict[str, str], rep: Report) -> None:

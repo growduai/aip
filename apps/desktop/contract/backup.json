@@ -3,6 +3,8 @@
     "createBackup": "create_backup",
     "listBackups": "list_backups",
     "restoreBackup": "restore_backup",
-    "getRestoreResult": "get_restore_result"
+    "getRestoreResult": "get_restore_result",
+    "exportInstance": "export_instance",
+    "importInstance": "import_instance"
   }
 }

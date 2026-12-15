@@ -24,6 +24,7 @@ export interface InstancePaths {
   models: string;
   logs: string;
   backups: string;
+  exports: string;
 }
 
 /** 列出全部模型供应方配置。 */

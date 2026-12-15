@@ -1,18 +1,20 @@
-//! 备份与恢复。
+//! 备份、恢复与实例迁移。
 //!
 //! 依据 `docs/v-people-single-machine-architecture-v1.2.md` §10：
 //! 备份包是一个 zip（`vpeople-backup.zip`），里面装着
-//! `manifest.json`、`database/vpeople.sqlite`、`assets/`、`config/`
-//! 与 `checksums.sha256`。
+//! `manifest.json`、`database/vpeople.sqlite`、`assets/`、`config/`、
+//! `works/` 与 `checksums.sha256`。
 //!
 //! 三条要点：
 //!
 //! 1. **备份用 SQLite 一致性备份机制**（`VACUUM INTO`），并对内容生成
 //!    校验和。WAL 模式下直接拷 `.sqlite` 会丢 WAL 里的写入。
 //! 2. **恢复不在运行时直接覆盖数据库**：先摊到 `data/restore-pending/`，
-//!    下次启动时再应用。
-//! 3. **校验在摊开之前做完**：格式不对、校验和对不上，一律不摊。
-//!    「恢复成功」的假象比恢复失败更糟——用户以为数据回来了，
+//!    下次启动时再应用。**导入外来包走同一条路**——迁移到另一台机器
+//!    的载体就是这个包，不为导出/导入另搞一种格式：
+//!    两种格式意味着两套校验，哪一套都可能先烂。
+//! 3. **校验在摊开之前做完**：格式不对、校验和对不上、条目名越界，
+//!    一律不摊。「恢复成功」的假象比恢复失败更糟——用户以为数据回来了，
 //!    其实回来的是一份坏的。
 
 use std::io::{Cursor, Read, Write};
@@ -25,6 +27,9 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::error::StorageError;
 use crate::sqlite::open_database;
+
+/// 导出实例的结果从领域层来——端口接口要提到它，端口属于领域层。
+pub use vp_domain::instance::InstanceExport;
 
 /// 备份操作失败。
 #[derive(Debug, thiserror::Error)]
@@ -82,10 +87,24 @@ pub use vp_domain::instance::BackupInfo;
 
 /// 备份包内的路径约定。
 const 数据库路径: &str = "database/vpeople.sqlite";
+const 数据库前缀: &str = "database/";
 const 清单路径: &str = "manifest.json";
 const 校验和路径: &str = "checksums.sha256";
 const 资产前缀: &str = "assets/";
 const 配置前缀: &str = "config/";
+
+/// 作品目录前缀。
+///
+/// 母稿树、身份契约、期节目录都住在这里——**迁移恰恰最需要它们**，
+/// 不进包的迁移带走的只是半个实例。老包（没有 works/ 的）照常能恢复：
+/// 应用时目录不在就跳过。
+const 作品前缀: &str = "works/";
+
+/// 包里允许出现的条目前缀与散文件：摊开前逐条核对（`检查条目名`）。
+///
+/// 包是可能从别的机器来的，里面的条目名**不可信**：
+/// 白名单之外的条目一律不摊。
+const 合法前缀: [&str; 4] = [数据库前缀, 资产前缀, 配置前缀, 作品前缀];
 
 /// 待恢复区的目录名。
 const 待恢复目录名: &str = "restore-pending";
@@ -107,7 +126,7 @@ fn 备份文件(root: &Path, backup_id: &str) -> PathBuf {
 
 /// 创建一份备份。
 ///
-/// 备份包是一个 zip：数据库的一致快照、资产、配置、清单与校验和。
+/// 备份包是一个 zip：数据库的一致快照、资产、配置、作品目录、清单与校验和。
 pub fn create_backup(root: &Path, conn: &Connection) -> Result<BackupInfo, BackupError> {
     let backup_id = 备份标识();
     let 文件路径 = 备份文件(root, &backup_id);
@@ -134,10 +153,13 @@ pub fn create_backup(root: &Path, conn: &Connection) -> Result<BackupInfo, Backu
     校验和.push((数据库路径.to_string(), sha256_hex(&快照)));
     let 数据库字节 = 快照.len() as u64;
 
-    // 资产与配置：整目录进包。
+    // 资产、配置与作品目录：整目录进包。
+    // 作品目录也在包里：母稿树、身份契约是实例的一部分，
+    // 迁移只带走库和资产不带作品，落地的就是半个实例。
     for (前缀, 根) in [
         (资产前缀, root.join("data").join("assets")),
         (配置前缀, root.join("config")),
+        (作品前缀, root.join("data").join("works")),
     ] {
         for (相对, 完整) in 收集文件(&根) {
             let 名称 = format!("{前缀}{相对}");
@@ -176,6 +198,24 @@ pub fn create_backup(root: &Path, conn: &Connection) -> Result<BackupInfo, Backu
     压缩包.finish()?;
 
     Ok(信息)
+}
+
+/// 导出实例：建一份完整备份，把包拷进导出目录。
+///
+/// **导出同批建新备份**而不是拷某份旧备份：迁移要带的是「现在」的实例，
+/// 旧备份可能落在改了数据之后。备份目录里留一份原件（多一份备份
+/// 总不是坏事），导出目录里是用户拿走的那份。
+pub fn export_instance(root: &Path, conn: &Connection) -> Result<InstanceExport, BackupError> {
+    let 备份 = create_backup(root, conn)?;
+    let 导出目录 = root.join("data").join("exports");
+    std::fs::create_dir_all(&导出目录)?;
+    let 导出路径 = 导出目录.join(format!("{}.zip", 备份.backup_id));
+    std::fs::copy(&备份.path, &导出路径)?;
+
+    Ok(InstanceExport {
+        backup: 备份,
+        exported_path: 导出路径.to_string_lossy().to_string(),
+    })
 }
 
 /// 列出全部备份，按创建时间倒序。
@@ -217,8 +257,46 @@ pub fn stage_restore(root: &Path, backup_id: &str) -> Result<(), BackupError> {
     let mut 压缩包 = ZipArchive::new(Cursor::new(字节))
         .map_err(|错误| BackupError::InvalidPackage(format!("不是有效的备份包：{错误}")))?;
 
-    // 清单与校验和必须在包里。
+    校验并摊包(root, &mut 压缩包)?;
+    Ok(())
+}
+
+/// 导入一个实例包：校验外来包，摊进待恢复区。
+///
+/// **外来包不可信**：它与备份目录里自己产的包走同一个校验核心，
+/// 外加一道**条目名检查**——包从别的机器来，里面塞了什么路径没人担保，
+/// `../` 与白名单之外的条目一律不摊。
+///
+/// 返回包的清单：界面要把「这是哪一时点的包、什么 schema」说给人听。
+pub fn import_package(root: &Path, 包路径: &Path) -> Result<BackupInfo, BackupError> {
+    let 字节 = std::fs::read(包路径).map_err(|错误| {
+        BackupError::InvalidPackage(format!(
+            "读不到实例包 {}：{错误}",
+            包路径.to_string_lossy()
+        ))
+    })?;
+    let mut 压缩包 = ZipArchive::new(Cursor::new(字节))
+        .map_err(|错误| BackupError::InvalidPackage(format!("不是有效的实例包：{错误}")))?;
+
+    // 清单先单独读出来给调用方——摊包核心自己也会核一遍。
     let 清单字节 = 读条目(&mut 压缩包, 清单路径)?;
+    let 清单: BackupInfo = serde_json::from_slice(&清单字节)
+        .map_err(|错误| BackupError::InvalidManifest(format!("备份清单不合法：{错误}")))?;
+
+    校验并摊包(root, &mut 压缩包)?;
+    Ok(清单)
+}
+
+/// 校验一个包并摊进待恢复区：清单、schema 兼容、校验和、条目名，全过才摊。
+///
+/// 备份目录里的包（`stage_restore`）与外面带来的包（`import_package`）
+/// 走同一个核心——两套校验迟早有一套先烂。
+fn 校验并摊包(
+    root: &Path,
+    压缩包: &mut ZipArchive<Cursor<Vec<u8>>>,
+) -> Result<(), BackupError> {
+    // 清单与校验和必须在包里。
+    let 清单字节 = 读条目(压缩包, 清单路径)?;
     let 清单: BackupInfo = serde_json::from_slice(&清单字节)
         .map_err(|错误| BackupError::InvalidManifest(format!("备份清单不合法：{错误}")))?;
 
@@ -235,12 +313,15 @@ pub fn stage_restore(root: &Path, backup_id: &str) -> Result<(), BackupError> {
         });
     }
 
-    let 校验和字节 = 读条目(&mut 压缩包, 校验和路径)?;
+    let 校验和字节 = 读条目(压缩包, 校验和路径)?;
     let 校验和文本 = String::from_utf8(校验和字节)
         .map_err(|_| BackupError::InvalidPackage("校验和清单不是 UTF-8 文本".into()))?;
 
+    // 条目名先核：白名单之外的条目校验和写得再对也不许摊。
+    检查条目名(压缩包)?;
+
     // 逐个文件核对校验和。
-    核对校验和(&mut 压缩包, &校验和文本)?;
+    核对校验和(压缩包, &校验和文本)?;
 
     let 待恢复 = 待恢复区(root);
     if 待恢复.exists() {
@@ -248,7 +329,7 @@ pub fn stage_restore(root: &Path, backup_id: &str) -> Result<(), BackupError> {
     }
     std::fs::create_dir_all(&待恢复)?;
 
-    // 解到待恢复区。压缩包里的路径原样落盘。
+    // 解到待恢复区。压缩包里的路径原样落盘（名字已核过）。
     for 序号 in 0..压缩包.len() {
         let mut 条目 = 压缩包
             .by_index(序号)
@@ -270,7 +351,46 @@ pub fn stage_restore(root: &Path, backup_id: &str) -> Result<(), BackupError> {
         std::fs::write(&目标, &内容)?;
     }
 
-    std::fs::write(待恢复.join("备份标识"), backup_id.as_bytes())?;
+    std::fs::write(待恢复.join("备份标识"), 清单.backup_id.as_bytes())?;
+    Ok(())
+}
+
+/// 摊开前把每一条的条目名核一遍。
+///
+/// 包可能从别的机器来，条目名**不可信**：
+///
+/// - 不许逃出待恢复区——绝对路径与带 `..` 段的路径一律拒收，
+///   不然一个包就能往实例目录外面写文件。
+/// - 必须落在约定的前缀清单里——混进来的别的东西，
+///   要么是格式烂了，要么是有人故意塞的，都不摊。
+fn 检查条目名(压缩包: &mut ZipArchive<Cursor<Vec<u8>>>) -> Result<(), BackupError> {
+    for 序号 in 0..压缩包.len() {
+        let 条目 = 压缩包
+            .by_index(序号)
+            .map_err(|错误| BackupError::InvalidPackage(format!("读取备份条目失败：{错误}")))?;
+        let 名字 = 条目
+            .name()
+            .map_err(|错误| BackupError::InvalidPackage(format!("读取备份条目名失败：{错误}")))?
+            .to_string();
+
+        // zip 条目名的分隔符是 `/`；出现反斜杠本身就是异常。
+        let 越界 = 名字.starts_with('/')
+            || 名字.contains('\\')
+            || 名字.split('/').any(|段| 段 == "..");
+        if 越界 {
+            return Err(BackupError::InvalidPackage(format!(
+                "包里的条目路径不合法：{名字}"
+            )));
+        }
+
+        let 散文件合法 = 名字 == 清单路径 || 名字 == 校验和路径 || 名字 == 数据库路径;
+        let 前缀合法 = 合法前缀.iter().any(|前缀| 名字.starts_with(前缀));
+        if !散文件合法 && !前缀合法 {
+            return Err(BackupError::InvalidPackage(format!(
+                "包里出现了约定之外的内容：{名字}"
+            )));
+        }
+    }
     Ok(())
 }
 
@@ -309,10 +429,13 @@ pub fn apply_pending_restore(root: &Path) -> Result<Option<恢复结果>, Backup
         let _ = std::fs::remove_file(root.join("data").join(残留));
     }
 
-    // 资产与配置：整目录换回去。
+    // 资产、配置与作品目录：整目录换回去。
+    // 老包里没有作品目录（works/ 是后来才进包的）：不在就跳过，
+    // 不能因为一段缺失把整个恢复判死。
     for (前缀, 目标) in [
         (资产前缀, root.join("data").join("assets")),
         (配置前缀, root.join("config")),
+        (作品前缀, root.join("data").join("works")),
     ] {
         let 源 = 待恢复.join(前缀.trim_end_matches('/'));
         if !源.exists() {

@@ -7349,6 +7349,103 @@ class 产物关系接进界面(守卫夹具):
         self.assertTrue(报告.failures, "规范不再要求分组，守卫必须报红")
 
 
+class 备份包契约(守卫夹具):
+    """第 28 组判据：备份包格式、恢复校验与实例导出/导入。
+
+    **为什么要有这一组**：迁移的载体就是备份包——包里少了作品目录，
+    迁出去的就是半个实例；外来包的条目名不核，一个包就能往实例目录
+    外面写文件。规范说了、代码没挂，等于没做，所以代码也要钉。
+    """
+
+    备份代码 = (
+        '''const 校验和路径: &str = "checksums.sha256";
+const 作品前缀: &str = "works/";
+fn export_instance(root: &Path, conn: &Connection) -> Result<InstanceExport, BackupError> { }
+fn import_package(root: &Path, 包路径: &Path) -> Result<BackupInfo, BackupError> { }
+fn 检查条目名(压缩包: &mut ZipArchive<Cursor<Vec<u8>>>) -> Result<(), BackupError> { }
+fn 核对校验和(压缩包: &mut ZipArchive<Cursor<Vec<u8>>>, 文本: &str) -> Result<(), BackupError> { }
+fn 检查文件引用完整性(root: &Path) -> Result<Vec<String>, BackupError> { }
+'''
+    )
+
+    def 造齐(self) -> None:
+        """造一个能让第 28 组全绿的最小仓库。"""
+        self.造仓库({
+            "crates/vp-storage/src/backup.rs": self.备份代码,
+            "apps/desktop/src-tauri/src/backup.rs": (
+                "pub fn export_instance(state: State<'_, AppState>) { }\n"
+                "pub fn import_instance(state: State<'_, AppState>, package_path: String) { }\n"
+            ),
+            "apps/desktop/src-tauri/src/lib.rs": (
+                "backup::create_backup,\n"
+                "backup::export_instance,\n"
+                "backup::import_instance,\n"
+            ),
+            "apps/desktop/contract/backup.json": (
+                '{"commands": {"exportInstance": "export_instance", '
+                '"importInstance": "import_instance"}}\n'
+            ),
+            "docs/ui.md": "支持导出实例与导入实例包。\n",
+            "docs/ui-debt.md": "# 欠债清单\n（导出与迁移已还清）\n",
+            "docs/user-guide.md": "导出实例，然后迁移到另一台机器。\n",
+            "docs/ui-debugging-guide.md": (
+                "备份包 vpeople-backup.zip 里有 checksums.sha256 与 manifest.json。\n"
+            ),
+            "README.md": "备份是 zip，带校验和。\n",
+        })
+
+    def 改(self, 相对: str, 原文: str, 替换: str) -> None:
+        """把假仓库里某个文件的子串换掉。"""
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        路径.write_text(内容.replace(原文, 替换), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        """断言**这一条**判据报红——不只看「有红的」。"""
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造齐()
+        报告, 输出 = self.跑检查("check_backup_package_contract")
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_作品目录不进包会红(self) -> None:
+        self.造齐()
+        self.改(
+            "crates/vp-storage/src/backup.rs",
+            'const 作品前缀: &str = "works/";',
+            'const 作品前缀: &str = "";  // 不打了',
+        )
+        报告, _ = self.跑检查("check_backup_package_contract")
+        self.断言红("代码: 作品目录（works/）进备份包——不带作品的迁移只是半个实例", 报告)
+
+    def test_条目名检查被摘掉会红(self) -> None:
+        self.造齐()
+        self.改("crates/vp-storage/src/backup.rs", "fn 检查条目名", "fn 占位检查")
+        报告, _ = self.跑检查("check_backup_package_contract")
+        self.断言红("代码: 摊包前核条目名——外来包的路径不可信", 报告)
+
+    def test_壳没登记导入命令会红(self) -> None:
+        self.造齐()
+        self.改(
+            "apps/desktop/src-tauri/src/lib.rs",
+            "backup::import_instance,",
+            "backup::占位,",
+        )
+        报告, _ = self.跑检查("check_backup_package_contract")
+        self.断言红("壳: 导入实例包命令登记进调用清单", 报告)
+
+    def test_欠债清单还挂着会红(self) -> None:
+        self.造齐()
+        self.改(
+            "docs/ui-debt.md",
+            "（导出与迁移已还清）",
+            "| UI-D20 | 备份恢复 | 迁移实例 | 还没有 |",
+        )
+        报告, _ = self.跑检查("check_backup_package_contract")
+        self.断言红("欠债: UI-D19/D20（导出/迁移实例）已还清", 报告)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

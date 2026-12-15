@@ -2946,7 +2946,7 @@ Infrastructure
 | Task | pause_task、resume_task、cancel_task、retry_task、list_tasks_by_skill、list_tasks_by_tool |
 | Evolution | create_proposal、run_evaluation、approve_proposal |
 | Settings | get_provider_config、save_provider_config |
-| Backup | create_backup、restore_backup |
+| Backup | create_backup、restore_backup、export_instance、import_instance |
 
 ## 9.2 Event 分类
 

@@ -446,11 +446,17 @@ vpeople-backup.zip
 ├── manifest.json
 ├── database/vpeople.sqlite
 ├── assets/
+├── works/
 ├── config/
 └── checksums.sha256
 ```
 
 备份时使用 SQLite 一致性备份机制，并对资产文件生成校验和。
+作品目录（母稿树、身份契约、期节目录）必须在包里：不带作品的迁移只是半个实例。
+
+导出实例 = 建一份备份并把包拷进导出目录（`data/exports/`）；
+导入外来包走 §10.2 的同一条路，额外多一道**条目名校验**——
+包可能来自别的机器，白名单之外与带 `..` 的条目一律不摊。
 
 ### 10.2 恢复
 

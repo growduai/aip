@@ -7,10 +7,10 @@
 //! 备份要打包数据库、资产与配置，诊断要数文件、看目录，
 //! 都不是某张表能回答的问题。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use vp_domain::instance::{
-    BackupInfo, DiagnosticReport, InstancePaths, LogEntry, SetupStatus,
+    BackupInfo, DiagnosticReport, InstanceExport, InstancePaths, LogEntry, SetupStatus,
 };
 use vp_domain::ports::{MaintenanceRepository, RepositoryError, SetupRepository};
 
@@ -93,6 +93,19 @@ impl MaintenanceRepository for OwnedMaintenanceRepository {
         })
     }
 
+    fn export_instance(&self) -> Result<InstanceExport, RepositoryError> {
+        let 连接 = self.打开数据库()?;
+        backup::export_instance(&self.root, &连接).map_err(|错误| {
+            RepositoryError::Storage(错误.to_string())
+        })
+    }
+
+    fn import_instance(&self, package_path: &str) -> Result<BackupInfo, RepositoryError> {
+        backup::import_package(&self.root, Path::new(package_path)).map_err(|错误| {
+            RepositoryError::Storage(错误.to_string())
+        })
+    }
+
     fn diagnose(
         &self,
         app_version: &str,
@@ -121,6 +134,7 @@ impl MaintenanceRepository for OwnedMaintenanceRepository {
             models: data.join("models").to_string_lossy().to_string(),
             logs: data.join("logs").to_string_lossy().to_string(),
             backups: data.join("backups").to_string_lossy().to_string(),
+            exports: data.join("exports").to_string_lossy().to_string(),
         })
     }
 }

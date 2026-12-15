@@ -836,8 +836,8 @@ sqlite3 "$env:APPDATA\cn.growduai.vpeople\data\vpeople.sqlite" `
 
 备份在**设置 → 备份恢复**里：
 
-- 「创建备份」把三样东西收进一个 zip 包
-  `data/backups/<备份标识>.zip`：数据库的一致快照、资产目录、配置目录。
+- 「创建备份」把四样东西收进一个 zip 包
+  `data/backups/<备份标识>.zip`：数据库的一致快照、资产目录、作品目录、配置目录。
   数据库用 `VACUUM INTO` 造快照——应用跑在 WAL 模式，
   直接拷 `.sqlite` 会丢掉还在 WAL 里的写入。
 - **包的结构**（`docs/v-people-single-machine-architecture-v1.2.md` §10.1）：
@@ -847,6 +847,7 @@ sqlite3 "$env:APPDATA\cn.growduai.vpeople\data\vpeople.sqlite" `
   ├── manifest.json          备份的元信息
   ├── database/vpeople.sqlite
   ├── assets/…
+  ├── works/…                母稿树、身份契约、期节目录
   ├── config/…
   └── checksums.sha256       每个内容文件的 sha256
   ```
@@ -861,6 +862,12 @@ sqlite3 "$env:APPDATA\cn.growduai.vpeople\data\vpeople.sqlite" `
 - 恢复完会**检查产物引用的文件在不在**：库里的产物指向某个文件，
   那个文件得真的在。缺了就显示在顶栏上，不装作没事。
 - 升级也会自动备份：有待应用的迁移时，启动先备份再迁移。
+- 「导出实例」建一份完整备份，把包拷进 `data/exports/`——迁移到另一台机器，
+  带走的就是这个包；导出目录的路径在「数据管理」里能看到。
+- 「导入实例包」走恢复的同一条路：外来包先过四道校验
+  （格式、校验和、schema 兼容、**条目名**——白名单之外的、带 `..` 的条目
+  一律不摊，包是从别的机器来的，里面的路径不可信），过了才进待恢复区，
+  重启后生效。
 
 命令行里查备份：
 
