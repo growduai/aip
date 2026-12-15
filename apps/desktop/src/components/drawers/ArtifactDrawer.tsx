@@ -11,7 +11,13 @@ import {
   readArtifactContent,
 } from '../../services/studio';
 import { submitArtifactFeedback } from '../../services/evolution';
-import { approveAction, publishToWechat, 微信草稿通道 } from '../../services/executor';
+import {
+  approveAction,
+  listApprovals,
+  publishToWechat,
+  type ApprovalRecord,
+  微信草稿通道,
+} from '../../services/executor';
 import type {
   Artifact,
   ArtifactContent,
@@ -66,6 +72,9 @@ export function ArtifactDrawer() {
   const [编辑中, set编辑中] = useState(false);
   /** 正在确认发布到公众号。确认之前不发。 */
   const [确认发布中, set确认发布中] = useState(false);
+  // **批准留痕的查询**（docs/ui.md §发布到渠道）：当前作品在发布通道上的
+  // 批准记录——谁批的、什么时候批的、用掉没有。
+  const [批准记录, set批准记录] = useState<ApprovalRecord[]>([]);
   const [编辑内容, set编辑内容] = useState('');
   const [反馈已生成, set反馈已生成] = useState(false);
 
@@ -106,9 +115,18 @@ export function ArtifactDrawer() {
       try {
         const 正文 = await readArtifactContent(当前.artifact_id);
         const 溯源 = await fetchProvenance(当前.artifact_id);
+        // **批准记录一起取**：只读的查询，失败不算打开失败——
+        // 记录看不了要如实显示，但不能把整个抽屉带崩。
+        let 记录: ApprovalRecord[] = [];
+        try {
+          记录 = await listApprovals(微信草稿通道, 当前.artifact_id);
+        } catch {
+          记录 = [];
+        }
         if (有效) {
           set内容(正文);
           set溯源数据(溯源);
+          set批准记录(记录);
         }
       } catch (错误) {
         if (有效) {
@@ -164,6 +182,8 @@ export function ArtifactDrawer() {
       await approveAction(微信草稿通道, artifactId, 'human:owner');
       set确认发布中(false);
       setNotice(await publishToWechat(artifactId));
+      // **批准刚被用掉**：留痕的账刷新一遍，界面上看得到「已用掉」。
+      set批准记录(await listApprovals(微信草稿通道, artifactId));
     } catch (错误) {
       setNotice(`发到公众号失败：${错误 instanceof Error ? 错误.message : String(错误)}`);
     }
@@ -388,6 +408,22 @@ export function ArtifactDrawer() {
               <button type="button" onClick={() => set确认发布中(true)}>
                 发到公众号
               </button>
+            </div>
+
+            <div className="drawer-approvals">
+              <h4 className="drawer-approvals-title">批准记录</h4>
+              {批准记录.length === 0 ? (
+                <p className="drawer-approvals-empty">这篇还没有批准记录——发到公众号要人点头，点过才会有一条。</p>
+              ) : (
+                <ul className="drawer-approvals-list">
+                  {批准记录.map((一条) => (
+                    <li key={一条.approval_id} className="drawer-approvals-item">
+                      {一条.approved_by} · {一条.approved_at.slice(0, 16).replace('T', ' ')}
+                      {一条.consumed ? ' · 已用掉（发布发生）' : ' · 还没用掉'}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             {确认发布中 ? (

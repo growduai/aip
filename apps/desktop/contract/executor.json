@@ -1,6 +1,7 @@
 {
   "commands": {
     "approve": "approve_executor_action",
+    "listApprovals": "list_executor_approvals",
     "publishToWechat": "publish_to_wechat"
   },
   "channels": {

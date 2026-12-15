@@ -776,6 +776,17 @@ impl ApprovalRepository for OwnedApprovalRepository {
             .find_unconsumed_approval(person_id, channel_id, subject_id)
     }
 
+    fn list_subject_approvals(
+        &self,
+        person_id: &str,
+        channel_id: &str,
+        subject_id: &str,
+        上限: usize,
+    ) -> Result<Vec<ExecutorApproval>, RepositoryError> {
+        SqliteApprovalRepository::new(&self.conn)
+            .list_subject_approvals(person_id, channel_id, subject_id, 上限)
+    }
+
     fn consume_approval(
         &self,
         approval_id: &str,

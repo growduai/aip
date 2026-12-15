@@ -55,9 +55,11 @@ export const PAGE_LAYOUTS: PageLayout[] = [
   },
   {
     pageId: 'evolution',
-    layout: '评测概览 + 漂移检查 + 变更提案',
-    description: '查看人格评测、漂移检查结果与变更提案。',
-    regions: ['评测概览', '漂移检查', '变更提案'],
+    layout: '评测概览 + 漂移检查 + 变更提案 + 反馈 + 评测记录 + 发布记录',
+    description: '查看人格评测、漂移检查结果、变更提案、反馈与发布记录。',
+    // **六块都是页面上真渲染的区域**（`aria-label` 与这里逐字对上）：
+    // 以前只声明前三块，后三块不在任何契约与测试覆盖里。
+    regions: ['评测概览', '漂移检查', '变更提案', '反馈', '评测记录', '发布记录'],
   },
   {
     pageId: 'settings',

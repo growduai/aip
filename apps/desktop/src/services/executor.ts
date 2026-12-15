@@ -29,3 +29,25 @@ export async function publishToWechat(artifactId: string): Promise<string> {
 
 /** 微信公众号草稿箱通道的名字。 */
 export const 微信草稿通道 = contract.channels.wechatDraft;
+
+/** 一条批准记录：批准留痕的查询结果（`docs/ui.md` §发布到渠道）。 */
+export interface ApprovalRecord {
+  approval_id: string;
+  channel_id: string;
+  subject_id: string;
+  approved_by: string;
+  approved_at: string;
+  /** 用掉没有——发布发生后批准被消耗。 */
+  consumed: boolean;
+}
+
+/** 列一件事的批准记录：谁批的、什么时候批的、用掉没有。 */
+export async function listApprovals(
+  channelId: string,
+  subjectId: string,
+): Promise<ApprovalRecord[]> {
+  return await invoke<ApprovalRecord[]>(contract.commands.listApprovals, {
+    channelId,
+    subjectId,
+  });
+}

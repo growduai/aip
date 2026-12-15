@@ -73,7 +73,7 @@ push / PR → main
   `npm run test`（`vitest run`）、`npm run build`（`tsc --noEmit && vite build`）。
 - 三份日志都 `tee` 出来上传。
 
-当前规模：**39 个测试文件、434 个用例**全绿，生产构建产物约 405 kB（gzip 122 kB）。
+当前规模：**39 个测试文件、444 个用例**全绿，生产构建产物约 405 kB（gzip 122 kB）。
 
 > `npm run build` 本身已经含 `tsc --noEmit`，所以 `typecheck` 那一步等于跑了两遍。
 > 多花十几秒，不是 bug。

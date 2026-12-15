@@ -127,19 +127,8 @@
 | UI-P23 | `crates/vp-knowledge-runtime/src/runtime.rs:130-141` + `KnowledgePage.tsx:231-240,400-412` | 列表显示全部条目，搜索只返回 `active` 且 `passed`；两者口径不一致，且搜索结果一出现就整表替换 | 用户搜不到刚导入、待核验的条目；选了分类再搜，搜到的是全库结果 |
 | UI-P24 | `apps/desktop/src/services/knowledge.ts:116-134` + `KnowledgePage.tsx:499-540` | 导入请求支持 `sensitivity` / `valid_from` / `valid_until` / `needs_human` / `source_locator`，界面一个都没暴露 | 「敏感条目触发 L3」「用户显式标记待核验」在界面上无法触发 |
 | UI-P25 | `apps/desktop/src-tauri/src/memory.rs:236-254` + `apps/desktop/contract/memory.json` | `list_memory_events` 命令与契约都在，前端没有接（`MemoryPage.tsx:4-21` 未导入） | 记忆事件（谁在什么时候改的、合并的、删的）在界面上看不到 |
-| UI-P26 | `apps/desktop/src/app/pageLayouts.ts:57-61` | 进化页只声明「评测概览、漂移检查、变更提案」三个区域，页面实际渲染六个（反馈、评测记录、发布记录未声明）；`EvolutionPage.test.tsx:140-146` 也只断言三个 | 布局契约与实现不符，后三个区域不在任何契约与测试覆盖里 |
-| UI-P27 | `apps/desktop/src/pages/evolution/EvolutionPage.tsx:153-157` | 提交评测成功提示「已提交评测，门禁结论见下。」，但返回的 `GateReport` 被丢弃，界面任何地方都不渲染门禁逐项结论 | 用户被告知「见下」却找不到门禁结论 |
-| UI-P28 | `EvolutionPage.tsx:248-251` + `crates/vp-application/src/commands/governance.rs:534-564` | 概览的「待评测提案」数的是 `Draft`，而状态标签把 `pending_approval` 显示成「待评测」（`EvolutionPage.tsx:43-50`） | 同一个词在同一个页面上指两种状态 |
-| UI-P29 | `EvolutionPage.tsx:425-429` + `crates/vp-application/src/services/governance.rs:448-449` | 评测记录把 `proposal_id` 标成「候选人格版本」、把 `model_id` 标成「模型版本」，领域层 `Evaluation` 没有这两个语义（`apps/desktop/src/services/evolution.ts:79-92`）；`model_id` 与 `criteria_version` 由后端写死为 `local/mock-text` / `criteria-v1` | 「评测数据能追踪到」在界面上成立，但追到的不是真实跑评测的模型，字段名与含义也对不上 |
 | UI-P30 | `apps/desktop/src/pages/settings/SettingsPage.tsx:1322-1334`、`562-565` | L2 语义核验的勾选框只会打开确认框，确认后只写 `true`，没有任何把它关掉的路径 | 开了就关不掉 |
-| UI-P31 | `crates/vp-application/src/services/executor.rs:93-100` | 注释写「现在没有生产实现：本轮只有只读的浏览网页通道」，同文件 110-130 已有 `批准确认闸`，`commands/executor.rs:168-175` 已在发布到公众号这条路上挂上 | 注释与实现直接矛盾，读代码的人会被误导 |
 | UI-P32 | `crates/vp-application/src/services/tools.rs:219-238`（调用点 `services/chat.rs:404`、`services/studio.rs:208`） | 用户工具执行器没有挂确认闸，写方法一律 `NeedsApproval`；确认闸本身已有生产实现 | 「只有 GET 能真跑起来」结论仍成立，但原因已经不是「点头的界面还没有」 |
-| UI-P33 | `apps/desktop/src/pages/settings/SettingsPage.tsx:1445-1447` | 界面只按权限里含 `execute` 认执行通道，`draft.write` 与 `aid.compile`（`write` 权限的内置通道）既不被标记、也拿不到配额入口 | 内置四条通道里有两条在界面上看不出是通道 |
-| UI-P34 | `apps/desktop/src/components/setup/SetupWizard.tsx:158` | 第 1 步写「目前只接了本机 mock 供应方，真实模型还没接上」，而真实供应方已经接线（`apps/desktop/src-tauri/src/provider.rs:198-230`） | 首装文案过期 |
-| UI-P35 | `SetupWizard.tsx:236-239` | 第 4 步说「人格已经建好并发布，现在就能对话了」，但发布发生在点「开始使用」之后（`SetupWizard.tsx:83-107`） | 复述页把还没做的事说成做完了 |
-| UI-P36 | `EvolutionPage.tsx:388-410` | 反馈列表行只渲染 `edits` 与分类下拉，`FeedbackEvent` 的 `source` / `owner` / `actor` / `occurred_at` 都不显示（`apps/desktop/src/services/evolution.ts:53-64`） | 一条反馈从哪来、归谁管、谁什么时候提的，界面上看不到 |
-| UI-P37 | `EvolutionPage.tsx:290-294` | 提案行只显示 `target` / `value` / `status`，`ChangeProposal` 的 `scope` / `operation` / `evidence` / `rationale` / `risk` / `decided_by` 都不显示（`apps/desktop/src/services/evolution.ts:67-83`） | 批准与发布时看不到风险、证据与理由 |
 | UI-P38 | `apps/desktop/src/pages/studio/StudioPage.tsx:660-666` | 任务详情只渲染步骤的序号、名称与状态，`TaskStep` 的 `output` / `error` / `tool` / 时间都不显示（`apps/desktop/src/services/model.ts:71-87`） | 某一步出错时界面上看不到原因 |
 | UI-P39 | `StudioPage.tsx:225-242` | 执行上下文四项只随文本路建任务发出；多模态路（`expressMultimodal`）不收这四项、也不建任务（`crates/vp-application/src/commands/studio.rs:255`）；「使用范围」只发给多模态路 | 同一页上两套上下文口径：用户在多模态路上调的执行上下文不生效 |
 | UI-P40 | `crates/vp-application/src/services/governance.rs:117-131` | 通过率与趋势对**全部**评测计算，存储层列评测没有条数上限（`crates/vp-storage/src/repository/governance.rs:97-114`），没有时间窗 | 评测攒得多了，很早以前的一次失败会一直把通过率往下拽。文档与守卫已按实现改成「全部评测」，这里只记这个口径本身 |
-| UI-P43 | `apps/desktop/contract/executor.json` + `docs/ui.md` §发布到渠道 | ui.md 承诺「批准要留痕：批准了什么、谁批的、什么时候批的」，批准记录也真落了库（`executor_approvals` 表），但契约只有 `approve` / `publishToWechat` 两条命令，前端没有任何查看批准记录的入口 | 留痕只落在库里；「谁批过什么」界面上无从核对——数据到位、契约与界面没接的那一类 |

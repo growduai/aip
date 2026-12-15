@@ -17,6 +17,8 @@ import {
 } from '../../services/tool';
 import {
   createBackup,
+  exportInstance,
+  importInstance,
   listBackups,
   restoreBackup,
   type BackupInfo,
@@ -48,7 +50,14 @@ vi.mock('../../services/diagnostics', async (importOriginal) => {
 
 vi.mock('../../services/backup', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/backup')>();
-  return { ...actual, createBackup: vi.fn(), listBackups: vi.fn(), restoreBackup: vi.fn() };
+  return {
+    ...actual,
+    createBackup: vi.fn(),
+    listBackups: vi.fn(),
+    restoreBackup: vi.fn(),
+    exportInstance: vi.fn(),
+    importInstance: vi.fn(),
+  };
 });
 
 vi.mock('../../services/skill', async (importOriginal) => {
@@ -126,6 +135,8 @@ const listLogsMock = vi.mocked(listLogs);
 const listBackupsMock = vi.mocked(listBackups);
 const byToolMock = vi.mocked(fetchTasksByTool);
 const restoreBackupMock = vi.mocked(restoreBackup);
+const exportInstanceMock = vi.mocked(exportInstance);
+const importInstanceMock = vi.mocked(importInstance);
 const localEndpointMock = vi.mocked(fetchLocalModelEndpoint);
 const saveLocalEndpointMock = vi.mocked(saveLocalModelEndpoint);
 const listLocalModelsMock = vi.mocked(listLocalModels);
@@ -201,6 +212,25 @@ beforeEach(() => {
     path: '/tmp/vpeople/data/backups/backup-1',
   });
   restoreBackupMock.mockResolvedValue('备份已就位，重启应用后恢复生效。');
+  exportInstanceMock.mockResolvedValue({
+    backup: {
+      backup_id: 'backup-1',
+      created_at: '2026-01-01T00:00:00Z',
+      schema_version: 2,
+      database_bytes: 1024,
+      asset_bytes: 2048,
+      path: '/tmp/vpeople/data/backups/backup-1',
+    },
+    exported_path: '/tmp/vpeople/data/exports/backup-1.zip',
+  });
+  importInstanceMock.mockResolvedValue({
+    backup_id: 'backup-9',
+    created_at: '2025-12-01T00:00:00Z',
+    schema_version: 2,
+    database_bytes: 4096,
+    asset_bytes: 8192,
+    path: '/tmp/vpeople/data/backups/backup-9',
+  });
   capabilityListMock.mockResolvedValue([]);
   capabilityMock.mockResolvedValue(能力配置());
   switchMock.mockResolvedValue(能力配置());
@@ -247,6 +277,7 @@ beforeEach(() => {
     models: '/tmp/vpeople/data/models',
     logs: '/tmp/vpeople/data/logs',
     backups: '/tmp/vpeople/data/backups',
+    exports: '/tmp/vpeople/data/exports',
   });
   localEndpointMock.mockResolvedValue('');
   saveLocalEndpointMock.mockResolvedValue('');
@@ -449,7 +480,44 @@ describe('设置页', () => {
     await waitFor(() => {
       expect(restoreBackupMock).toHaveBeenCalledWith('backup-1');
     });
-    expect(await screen.findByText(/重启应用后生效/)).toBeInTheDocument();
+    // 精确匹配动作带回的说明：页面上还有别处写「重启应用后生效」，
+    // 宽泛的正则会撞上它们。
+    expect(await screen.findByText('已恢复备份，重启应用后生效')).toBeInTheDocument();
+  });
+
+  it('导出实例后把包的落盘位置显示出来', async () => {
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '导出实例' }));
+
+    await waitFor(() => {
+      expect(exportInstanceMock).toHaveBeenCalled();
+    });
+    // 「去哪拿」要原样显示——只说「导出成功」等于没说。
+    expect(await screen.findByText(/已导出到：\/tmp\/vpeople\/data\/exports\/backup-1\.zip/)).toBeInTheDocument();
+  });
+
+  it('导入实例包前先确认；校验过后报包的来历与生效时机', async () => {
+    render(<SettingsPage />);
+
+    await userEvent.type(await screen.findByLabelText('实例包路径'), '/优盘/带给新机器.zip');
+    await userEvent.click(screen.getByRole('button', { name: '导入这个包' }));
+
+    // **先确认**（docs/ui.md §5.1）：覆盖什么、什么时候生效，说清才动手。
+    const 对话框 = await screen.findByRole('alertdialog', { name: '导入实例包' });
+    expect(within(对话框).getByText(/会被包里的覆盖/)).toBeInTheDocument();
+    expect(importInstanceMock).not.toHaveBeenCalled();
+
+    await userEvent.click(within(对话框).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('alertdialog', { name: '导入实例包' })).not.toBeInTheDocument();
+    expect(importInstanceMock).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: '导入这个包' }));
+    await userEvent.click(screen.getByRole('button', { name: '导入' }));
+    await waitFor(() => {
+      expect(importInstanceMock).toHaveBeenCalledWith('/优盘/带给新机器.zip');
+    });
+    expect(await screen.findByText(/包 backup-9 已校验并就位，重启应用后生效/)).toBeInTheDocument();
   });
 
   it('备份恢复说明备份含什么与什么时候生效', async () => {
@@ -755,6 +823,29 @@ describe('工具注册表', () => {
     render(<SettingsPage />);
 
     // 用户得知道它会碰到外面的世界，和只读本地知识库不是一回事。
+    expect(await screen.findByText(/执行通道/)).toBeInTheDocument();
+  });
+
+  it('写母稿是通道——write 权限的内置通道按 id 认出来', async () => {
+    // **只认 execute 的话它就不存在了**（UI-P33）：draft.write 与
+    // aid.compile 是 write 权限的内置通道（§2.9.1），一样过五道闸，
+    // 设置页得让它现身、给到配额入口。
+    const 工具: Tool = {
+      tool_id: 'draft.write',
+      display_name: '写母稿',
+      description: '按人格与形象契约写母稿，落盘到作品目录',
+      permissions: '["write"]',
+      enabled: true,
+      quota_limit: null,
+      quota_window_seconds: null,
+      versions: ['1.0.0'],
+      created_at: '2026-11-30T00:00:00Z',
+      updated_at: '2026-11-30T00:00:00Z',
+    };
+    toolsMock.mockResolvedValue([工具]);
+
+    render(<SettingsPage />);
+
     expect(await screen.findByText(/执行通道/)).toBeInTheDocument();
   });
 

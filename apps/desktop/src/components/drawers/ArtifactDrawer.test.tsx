@@ -13,7 +13,7 @@ import {
   readArtifactContent,
 } from '../../services/studio';
 import { submitArtifactFeedback } from '../../services/evolution';
-import { approveAction, publishToWechat } from '../../services/executor';
+import { approveAction, listApprovals, publishToWechat } from '../../services/executor';
 import type { Artifact, ArtifactContent, Provenance } from '../../services/model';
 import { ArtifactDrawer } from './ArtifactDrawer';
 
@@ -24,7 +24,12 @@ vi.mock('../../services/evolution', async (importOriginal) => {
 
 vi.mock('../../services/executor', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/executor')>();
-  return { ...actual, approveAction: vi.fn(), publishToWechat: vi.fn() };
+  return {
+    ...actual,
+    approveAction: vi.fn(),
+    publishToWechat: vi.fn(),
+    listApprovals: vi.fn(),
+  };
 });
 
 vi.mock('../../services/studio', async (importOriginal) => {
@@ -45,6 +50,7 @@ const contentMock = vi.mocked(readArtifactContent);
 const exportMock = vi.mocked(exportArtifact);
 const approveMock = vi.mocked(approveAction);
 const publishMock = vi.mocked(publishToWechat);
+const listApprovalsMock = vi.mocked(listApprovals);
 
 function 产物(overrides: Partial<Artifact> = {}): Artifact {
   return {
@@ -131,6 +137,17 @@ beforeEach(() => {
   artifactsMock.mockResolvedValue([产物()]);
   contentMock.mockResolvedValue(内容());
   provenanceMock.mockResolvedValue(溯源());
+  // **批准记录默认给一条已用掉的**：抽屉一打开就查这篇的留痕。
+  listApprovalsMock.mockResolvedValue([
+    {
+      approval_id: 'ap-1',
+      channel_id: 'wechat.draft',
+      subject_id: 'art-1',
+      approved_by: 'human:owner',
+      approved_at: '2026-01-01T08:30:00Z',
+      consumed: true,
+    },
+  ]);
   exportMock.mockResolvedValue('/tmp/vpeople/data/exports/art-1-art-1.txt');
   artifactFeedbackMock.mockResolvedValue({
     event_id: 'feedback-1',
@@ -156,6 +173,32 @@ describe('作品抽屉', () => {
     渲染();
 
     expect(screen.queryByRole('dialog', { name: '作品抽屉' })).not.toBeInTheDocument();
+  });
+
+  it('打开后把批准留痕亮出来（谁批的、用掉没有）', async () => {
+    // **留痕要能翻回去看**（ui.md §发布到渠道）：库里有账、界面上没有，
+    // 用户就没法核对「刚才那次发布是谁点的头」。
+    渲染();
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    // **先进作品详情**：批准记录挂在作品那一侧（发布是从作品发起的）。
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+
+    expect(
+      await screen.findByText(/human:owner · 2026-01-01 08:30 · 已用掉（发布发生）/),
+    ).toBeInTheDocument();
+    expect(listApprovalsMock).toHaveBeenCalledWith('wechat.draft', 'art-1');
+  });
+
+  it('还没有批准记录时如实说，不拿别的东西充数', async () => {
+    listApprovalsMock.mockResolvedValue([]);
+
+    渲染();
+    await userEvent.click(screen.getByRole('button', { name: '打开抽屉' }));
+    await userEvent.click(await screen.findByRole('button', { name: '逻辑解码' }));
+
+    expect(
+      await screen.findByText(/这篇还没有批准记录/),
+    ).toBeInTheDocument();
   });
 
   it('打开后列出最近的作品', async () => {

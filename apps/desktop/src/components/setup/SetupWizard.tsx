@@ -155,7 +155,7 @@ export function SetupWizard({ onDone }: SetupWizardProps) {
                 数据都在本机，目录是 <code>{状态.root}</code>
               </li>
               <li>知识核验的 L0 与 L1 是必开层；L2 语义核验默认关闭，开它要先在设置里确认。</li>
-              <li>目前只接了本机 mock 供应方，真实模型还没接上。</li>
+              <li>模型默认用本机 mock 供应方（不联网）；要接真实模型，去设置页的「模型配置」加供应方。</li>
             </ul>
           </>
         )}
@@ -234,8 +234,8 @@ export function SetupWizard({ onDone }: SetupWizardProps) {
               数据放在 {状态.root}。
             </p>
             <p className="setup-wizard-hint">
-              人格已经建好并发布，现在就能对话了。之后想改名、改人格、接真实模型、
-              调隐私开关，都去设置页。
+              点下面的「开始使用」后，这份人格会发布并生效，之后就能对话了。
+              想改名、改人格、接真实模型、调隐私开关，都去设置页。
             </p>
           </>
         )}

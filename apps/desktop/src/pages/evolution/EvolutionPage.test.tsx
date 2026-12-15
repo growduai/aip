@@ -137,12 +137,15 @@ describe('人格进化页面', () => {
     rollbackMock.mockResolvedValue({ release_id: 'rel-003' });
   });
 
-  it('三个区域都在（docs/ui.md §4.7.2）', async () => {
+  it('六个区域都在（docs/ui.md §4.7.2 与 pageLayouts 逐字一致）', async () => {
     render(<EvolutionPage />);
 
     expect(await screen.findByRole('region', { name: '评测概览' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '漂移检查' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '变更提案' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '反馈' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '评测记录' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '发布记录' })).toBeInTheDocument();
   });
 
   it('概览显示当前版本、通过率与待办', async () => {
@@ -168,9 +171,83 @@ describe('人格进化页面', () => {
 
     render(<EvolutionPage />);
 
-    expect(await screen.findByText('状态：待评测')).toBeInTheDocument();
+    expect(await screen.findByText('状态：待批准')).toBeInTheDocument();
     expect(screen.getByLabelText('第 1 次评测通过')).toBeInTheDocument();
     expect(screen.getByLabelText('第 2 次评测未通过')).toBeInTheDocument();
+  });
+
+  it('提交评测后把门禁的逐项结论亮出来', async () => {
+    // **「门禁结论见下」的「下」必须真的存在**（UI-P27 的教训）：
+    // 后端交回来的 GateReport 不能被界面丢掉。
+    submitEvaluationMock.mockResolvedValue({
+      evaluation: {
+        evaluation_id: 'eval-new',
+        person_id: 'v-people-growdu',
+        proposal_id: 'p-1',
+        suite_version: 'suite-v1',
+        model_id: 'mock-text',
+        criteria_version: 'criteria-v1',
+        score: null,
+        passed: false,
+        detail: null,
+        created_at: '2026-01-01T00:00:00Z',
+      },
+      candidate: null,
+      drift: 漂移('normal'),
+      gate: {
+        outcome: 'failed',
+        allows_publish: false,
+        allows_auto_publish: false,
+        items: [
+          { gate: 'L1 立场层', outcome: 'passed', detail: '' },
+          { gate: '事实核验', outcome: 'failed', detail: '两条断言没有来源' },
+        ],
+      },
+    });
+    listProposalsMock.mockResolvedValue([提案('draft')]);
+
+    render(<EvolutionPage />);
+    const 按钮 = await screen.findByRole('button', { name: '提交评测' });
+    await userEvent.click(按钮);
+
+    expect(await screen.findByText(/提案 p-1 的门禁结论：未通过/)).toBeInTheDocument();
+    expect(screen.getByText(/不许发布/)).toBeInTheDocument();
+    expect(screen.getByText(/事实核验：未通过——两条断言没有来源/)).toBeInTheDocument();
+    expect(screen.getByText(/L1 立场层：通过/)).toBeInTheDocument();
+  });
+
+  it('提案行把改动范围、理由、风险与批准人亮出来', async () => {
+    // **批准与发布要看着风险与理由**（UI-P37）：只有 target 与 value，
+    // 批的人就是在盲批。
+    listProposalsMock.mockResolvedValue([
+      {
+        ...提案('pending_approval'),
+        rationale: '用户说开头太啰嗦',
+        evidence: '反馈 f-1',
+        risk: 'low：只动语气偏好',
+        decided_at: null,
+        decided_by: null,
+      },
+    ]);
+
+    render(<EvolutionPage />);
+
+    expect(await screen.findByText(/理由：用户说开头太啰嗦/)).toBeInTheDocument();
+    expect(screen.getByText(/证据：反馈 f-1/)).toBeInTheDocument();
+    expect(screen.getByText(/风险：low：只动语气偏好/)).toBeInTheDocument();
+    // 待批准的还没有批准人——不编一个。
+    expect(screen.queryByText(/批准人：/)).not.toBeInTheDocument();
+  });
+
+  it('反馈行把来源、归属、提出人与时间亮出来', async () => {
+    // **反馈从哪来、归谁管**（UI-P36）：只有一句内容，分类就是盲分。
+    listFeedbacksMock.mockResolvedValue([反馈()]);
+
+    render(<EvolutionPage />);
+
+    expect(
+      await screen.findByText(/来源：用户修改数字人回答 · 归属：人格 · 提出人：user · 2026-01-01/),
+    ).toBeInTheDocument();
   });
 
   it('草稿提案给出提交评测的入口', async () => {
@@ -280,8 +357,8 @@ describe('人格进化页面', () => {
 
     render(<EvolutionPage />);
 
-    expect(await screen.findByText(/候选人格版本：p-1/)).toBeInTheDocument();
-    expect(screen.getByText(/模型版本：mock-text/)).toBeInTheDocument();
+    expect(await screen.findByText(/评测的提案：p-1/)).toBeInTheDocument();
+    expect(screen.getByText(/评测模型：mock-text/)).toBeInTheDocument();
     expect(screen.getByText(/评测集版本：suite-v1/)).toBeInTheDocument();
     expect(screen.getByText(/评测时间：2026-01-01/)).toBeInTheDocument();
     expect(screen.getByText(/评测结果：通过/)).toBeInTheDocument();

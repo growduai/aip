@@ -3296,9 +3296,11 @@ def check_executor_ui_contract(root: Path, files: dict[str, str], rep: Report) -
     设置页 = root / "apps" / "desktop" / "src" / "pages" / "settings" / "SettingsPage.tsx"
     if 设置页.exists():
         内容 = 设置页.read_text(encoding="utf-8")
+        # **内置通道按 id 认**（§2.9.1 的四条，其中两条是 write 权限）：
+        # 只认 execute 的话，写母稿与图文编译在设置页上就不存在了。
         rep.check(
-            "是执行通道(tool.permissions)" in 内容,
-            "代码: 设置页按权限判断是不是执行通道",
+            "是执行通道(tool)" in 内容 and "内置通道.has(tool.tool_id)" in 内容,
+            "代码: 设置页按 id 与权限认执行通道",
         )
         rep.check(
             "执行通道 · 会走出本机" in 内容,
@@ -3420,6 +3422,16 @@ def check_wechat_publish_contract(root: Path, files: dict[str, str], rep: Report
         rep.check(
             "await approveAction(" in 内容,
             "代码: 入口会先记批准",
+        )
+        # **留痕要能翻回去看**（ui.md §发布到渠道「批准要留痕」）：
+        # 库里记了、界面上查不到，用户就没法核对「刚才那次发布是谁点的头」。
+        rep.check(
+            "listApprovals(" in 内容,
+            "代码: 作品抽屉有批准记录的查询",
+        )
+        rep.check(
+            "批准记录" in 内容 and "已用掉" in 内容,
+            "代码: 抽屉把批准留痕亮出来（谁批的、用掉没有）",
         )
     else:
         rep.check(False, "代码: 存在 apps/desktop/src/components/drawers/ArtifactDrawer.tsx")

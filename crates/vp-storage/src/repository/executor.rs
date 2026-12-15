@@ -90,6 +90,49 @@ impl ApprovalRepository for SqliteApprovalRepository<'_> {
         }))
     }
 
+    fn list_subject_approvals(
+        &self,
+        person_id: &str,
+        channel_id: &str,
+        subject_id: &str,
+        上限: usize,
+    ) -> Result<Vec<ExecutorApproval>, RepositoryError> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT approval_id, person_id, channel_id, subject_id,
+                        approved_by, approved_at, consumed_at
+                 FROM executor_approvals
+                 WHERE person_id = ?1 AND channel_id = ?2 AND subject_id = ?3
+                 ORDER BY approved_at DESC
+                 LIMIT ?4",
+            )
+            .map_err(storage_err)?;
+        let mut 行们 = stmt
+            .query(rusqlite::params![
+                person_id,
+                channel_id,
+                subject_id,
+                上限 as i64,
+            ])
+            .map_err(storage_err)?;
+        let mut 记录: Vec<ExecutorApproval> = Vec::new();
+        while let Some(行) = 行们.next().map_err(storage_err)? {
+            let approved_at: String = 行.get(5).map_err(storage_err)?;
+            let consumed_at: Option<String> = 行.get(6).map_err(storage_err)?;
+            记录.push(ExecutorApproval {
+                approval_id: 行.get(0).map_err(storage_err)?,
+                person_id: 行.get(1).map_err(storage_err)?,
+                channel_id: 行.get(2).map_err(storage_err)?,
+                subject_id: 行.get(3).map_err(storage_err)?,
+                approved_by: 行.get(4).map_err(storage_err)?,
+                approved_at: parse_time(&approved_at)?,
+                consumed_at: consumed_at.as_deref().map(parse_time).transpose()?,
+            });
+        }
+        Ok(记录)
+    }
+
     fn consume_approval(
         &self,
         approval_id: &str,

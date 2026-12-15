@@ -23,6 +23,7 @@ import {
   type FeedbackEvent,
   type FeedbackSource,
   type GovernanceOverview,
+  type GateReport,
   type ProposalOperation,
   type ProposalStatus,
   type ReleaseRecord,
@@ -40,10 +41,29 @@ const SOURCE_LABELS: Record<FeedbackSource, string> = {
   self_reflection: '数字人自省日志',
 };
 
+/** 反馈归属的标签：这条反馈该由哪一类资产去改。 */
+const OWNER_LABELS: Record<string, string> = {
+  knowledge: '知识',
+  persona: '人格',
+  skill_template: '技能模板',
+  governance: '治理',
+  session: '会话',
+};
+
+/** 门禁结论的标签（`GateOutcome` 那三个词）。 */
+const GATE_LABELS: Record<string, string> = {
+  passed: '通过',
+  failed: '未通过',
+  not_applicable: '不适用',
+};
+
 /** 提案状态标签（`docs/ui.md` §4.7.2）。 */
 const STATUS_LABELS: Record<ProposalStatus, string> = {
   draft: '草稿',
-  pending_approval: '待评测',
+  // **评测过、等人工批准**（kernel §2.7 的闭环是 提案 → 评测 → 人工审批）：
+  // 「待评测」是草稿（draft）的事——概览那一行「待审批提案」数的就是它，
+  // 标签与概览各说各话，同一个词在同一个页面指两种状态。
+  pending_approval: '待批准',
   approved: '已批准',
   rejected: '已驳回',
   published: '已发布',
@@ -108,6 +128,10 @@ export function EvolutionPage() {
   const [rationale, setRationale] = useState('');
   const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
   const [releases, setReleases] = useState<ReleaseRecord[]>([]);
+  // **最近一次提交评测的门禁结论**（`identity`：哪条提案的）。
+  // 后端本来就把它交回来了，界面此前把它丢掉——说「门禁结论见下」，
+  // 下面却什么都没有，正是「界面上说的要有后台依据」的反面。
+  const [门禁, set门禁] = useState<{ 提案: string; 报告: GateReport } | null>(null);
   /** 反馈录入：来源与内容。 */
   const [反馈来源, set反馈来源] = useState<FeedbackSource>('user_suggestion');
   const [反馈内容, set反馈内容] = useState('');
@@ -152,10 +176,12 @@ export function EvolutionPage() {
   };
 
   const 提交评测 = (proposalId: string) =>
-    void 做(
-      () => submitEvaluation(proposalId),
-      '已提交评测，门禁结论见下。',
-    );
+    void 做(async () => {
+      const 结论 = await submitEvaluation(proposalId);
+      // **门禁结论是这次评测交回来的**：逐项亮出来，
+      // 「见下」才真的有下文。
+      set门禁({ 提案: proposalId, 报告: 结论.gate });
+    }, '已提交评测，门禁结论见下。');
 
   const 审批 = (proposalId: string) =>
     void 做(() => approveProposal(proposalId, approver), '已批准。');
@@ -295,11 +321,32 @@ export function EvolutionPage() {
           <ul className="evolution-proposals">
             {proposals.map((proposal) => (
               <li key={proposal.proposal_id} className="evolution-proposal">
-                <p className="evolution-proposal-title">{proposal.target}</p>
+                <p className="evolution-proposal-title">
+                  [{proposal.scope === 'skill' ? '技能' : '人格'} ·{' '}
+                  {OPERATION_LABELS[proposal.operation]}] {proposal.target}
+                </p>
                 <p className="evolution-proposal-value">{proposal.value ?? ''}</p>
                 <p className="evolution-proposal-status">
                   状态：{STATUS_LABELS[proposal.status]}
                 </p>
+                {proposal.rationale !== null ? (
+                  <p className="evolution-proposal-line">理由：{proposal.rationale}</p>
+                ) : null}
+                {proposal.evidence !== null ? (
+                  <p className="evolution-proposal-line">证据：{proposal.evidence}</p>
+                ) : null}
+                {proposal.risk !== '' ? (
+                  <p className="evolution-proposal-line">风险：{proposal.risk}</p>
+                ) : null}
+                {proposal.decided_by !== null ? (
+                  <p className="evolution-proposal-line">
+                    {proposal.status === 'rejected' ? '驳回人' : '批准人'}：
+                    {proposal.decided_by}
+                    {proposal.decided_at !== null
+                      ? ` · ${proposal.decided_at.slice(0, 10)}`
+                      : ''}
+                  </p>
+                ) : null}
                 <div className="evolution-proposal-actions">
                   {proposal.status === 'draft' ? (
                     <button
@@ -396,6 +443,12 @@ export function EvolutionPage() {
             {feedbacks.map((feedback) => (
               <li key={feedback.event_id} className="evolution-feedback-item">
                 <p className="evolution-feedback-text">{feedback.edits ?? ''}</p>
+                <p className="evolution-feedback-meta">
+                  来源：{SOURCE_LABELS[feedback.source]} · 归属：
+                  {OWNER_LABELS[feedback.owner] ?? feedback.owner} · 提出人：
+                  {feedback.actor ?? '未记录'} ·{' '}
+                  {feedback.occurred_at.slice(0, 10)}
+                </p>
                 <label className="evolution-form-row">
                   分类
                   <select
@@ -424,6 +477,26 @@ export function EvolutionPage() {
 
         <section className="page-region evolution-evaluations" aria-label="评测记录">
           <h2 className="page-region-title">评测记录</h2>
+          {门禁 !== null ? (
+            // **门禁的逐项结论**（提交评测刚交回来的）：哪条提案、
+            // 总体结论、能不能发布，以及每条判据各自怎么说——
+            // 「门禁结论见下」的「下」就是这一块。
+            <div className="evolution-gate" data-outcome={门禁.报告.outcome}>
+              <p className="evolution-gate-summary">
+                提案 {门禁.提案} 的门禁结论：
+                {GATE_LABELS[门禁.报告.outcome]}
+                {门禁.报告.allows_publish ? ' · 可以人工发布' : ' · 不许发布'}
+              </p>
+              <ul className="evolution-gate-items">
+                {门禁.报告.items.map((一项) => (
+                  <li key={一项.gate} className="evolution-gate-item" data-outcome={一项.outcome}>
+                    {一项.gate}：{GATE_LABELS[一项.outcome]}
+                    {一项.detail !== '' ? `——${一项.detail}` : ''}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {evaluations.length === 0 ? (
             <p className="evolution-hint">还没有评测记录。</p>
           ) : (
@@ -431,10 +504,10 @@ export function EvolutionPage() {
               {evaluations.map((评测) => (
                 <li key={评测.evaluation_id} className="evolution-record">
                   <p className="evolution-record-line">
-                    候选人格版本：{评测.proposal_id ?? '无'}
+                    评测的提案：{评测.proposal_id ?? '无'}
                   </p>
                   <p className="evolution-record-line">
-                    模型版本：{评测.model_id ?? '未记录'}
+                    评测模型：{评测.model_id ?? '未记录'}
                   </p>
                   <p className="evolution-record-line">评测集版本：{评测.suite_version}</p>
                   <p className="evolution-record-line">

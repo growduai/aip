@@ -77,6 +77,53 @@ impl<'a> 执行器命令<'a> {
         )
         .map_err(|错误| 错误.to_string())
     }
+
+    /// 列一件事的批准记录（批准留痕的查询口，`docs/ui.md` §发布到渠道）。
+    ///
+    /// **留痕要能翻回去看**：「批准了什么、谁批的、什么时候批的、
+    /// 用掉没有」——只会记不会查的账，等于没让人核对过。
+    /// 用掉的批准不是敏感信息（它只是说明这次发布已经发生）。
+    pub fn 批准记录(
+        &self,
+        channel_id: &str,
+        subject_id: &str,
+    ) -> Result<Vec<批准记录Dto>, String> {
+        if channel_id.trim().is_empty() || subject_id.trim().is_empty() {
+            return Err("查批准记录要指明是哪个通道、哪一件事".to_string());
+        }
+        let 记录 = self
+            .approvals
+            .list_subject_approvals(&self.person_id, channel_id, subject_id, 20)
+            .map_err(|错误| 错误.to_string())?;
+        Ok(记录
+            .into_iter()
+            .map(|一条| 批准记录Dto {
+                approval_id: 一条.approval_id,
+                channel_id: 一条.channel_id,
+                subject_id: 一条.subject_id,
+                approved_by: 一条.approved_by,
+                approved_at: 一条.approved_at.to_rfc3339(),
+                consumed: 一条.consumed_at.is_some(),
+            })
+            .collect())
+    }
+}
+
+/// 一条批准记录（前后端之间的词汇，字段名用英文）。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct 批准记录Dto {
+    /// 批准标识。
+    pub approval_id: String,
+    /// 批准了哪个通道。
+    pub channel_id: String,
+    /// 批准的是哪件事。
+    pub subject_id: String,
+    /// 谁批的。
+    pub approved_by: String,
+    /// 什么时候批的。
+    pub approved_at: String,
+    /// 用掉没有（发布发生后批准被消耗）。
+    pub consumed: bool,
 }
 
 /// 发布命令：把产物发进对外通道。

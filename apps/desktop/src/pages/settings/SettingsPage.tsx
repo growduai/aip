@@ -45,6 +45,8 @@ import { TaskHitList } from '../../components/panels/TaskHitList';
 import { 解析工作流步骤 } from '../../app/skillWorkflow';
 import {
   createBackup,
+  exportInstance,
+  importInstance,
   listBackups,
   restoreBackup,
   type BackupInfo,
@@ -183,10 +185,17 @@ export function SettingsPage() {
   });
   const [notice, setNotice] = useState('');
   const [待确认L2, set待确认L2] = useState(false);
-  // **不可逆操作先确认**（docs/ui.md §5.1）：删除工具与恢复备份
+  // **不可逆操作先确认**（docs/ui.md §5.1）：删除工具、恢复备份与导入实例包
   // 都不是能「点错了再点回来」的动作，先弹框说清对象与后果。
   const [待删工具, set待删工具] = useState<UserTool | null>(null);
   const [待恢复备份, set待恢复备份] = useState<string | null>(null);
+  const [待导入包, set待导入包] = useState<string | null>(null);
+  /** 导出实例后包的位置：界面上要把「去哪拿」说给人听。 */
+  const [导出包路径, set导出包路径] = useState('');
+  /** 迁移输入框里正在填的包路径——跟引擎路径一个填法。 */
+  const [导入包路径, set导入包路径] = useState('');
+  /** 导入成功的包：把「这是哪一时点的包」说给人听。 */
+  const [已导入包, set已导入包] = useState<BackupInfo | null>(null);
 
   /**
    * 引擎配置的表单值。
@@ -460,6 +469,35 @@ export function SettingsPage() {
     await 执行(() => restoreBackup(备份标识));
   }
 
+  /**
+   * 导出实例：后端建一份完整备份并把包拷进导出目录。
+   *
+   * 导出的路径不用通用提示——「去哪拿文件」要原样显示出来。
+   */
+  async function 导出实例() {
+    set导出包路径('');
+    await 执行(async () => {
+      const 导出 = await exportInstance();
+      set导出包路径(导出.exported_path);
+      return `已导出实例包，同批建了备份 ${导出.backup.backup_id}`;
+    });
+  }
+
+  /**
+   * 导入实例包：路径来自确认对话框锁定的那一份。
+   *
+   * 包的时刻与 schema 从返回的清单来，界面拼着说——
+   * 「重启后生效」与「会覆盖当前数据」在对话框里已经说过，这里报结果。
+   */
+  async function 导入实例包(包路径: string) {
+    set已导入包(null);
+    await 执行(async () => {
+      const 包 = await importInstance(包路径);
+      set已导入包(包);
+      return `包 ${包.backup_id} 已校验并就位，重启应用后生效。`;
+    });
+  }
+
   async function 切换隐私开关(键: string, 值: boolean) {
     await 执行(() => setCapabilitySwitch(能力_隐私, undefined, 键, 值));
   }
@@ -706,6 +744,8 @@ export function SettingsPage() {
             <dd>{paths?.logs ?? '读取中'}</dd>
             <dt>备份</dt>
             <dd>{paths?.backups ?? '读取中'}</dd>
+            <dt>导出</dt>
+            <dd>{paths?.exports ?? '读取中'}</dd>
           </dl>
 
           <h3 className="settings-subtitle">备份恢复</h3>
@@ -731,6 +771,46 @@ export function SettingsPage() {
           <button type="button" onClick={() => void 建备份()}>
             创建备份
           </button>
+
+          <h3 className="settings-subtitle">导出与迁移</h3>
+          <p className="settings-note">
+            导出把整份实例打包成一个 zip（数据库、资产、配置、作品目录），落进导出目录，
+            同批也建一份备份。<strong>密钥不跟着包走</strong>——模型供应方的密钥在系统钥匙串里。
+          </p>
+          <button type="button" onClick={() => void 导出实例()}>
+            导出实例
+          </button>
+          {导出包路径 !== '' ? (
+            <p className="settings-note">已导出到：{导出包路径}</p>
+          ) : null}
+
+          <p className="settings-note">
+            迁移到另一台机器：把导出的包拷过去，在这台机器上填包的路径导入。
+            导入前会校验包的格式、校验和与 schema 兼容性，过了才就位；
+            <strong>重启应用后生效，当前数据会被包里的覆盖</strong>。
+          </p>
+          <div className="settings-form">
+            <label htmlFor="instance-package-path">实例包路径</label>
+            <input
+              id="instance-package-path"
+              value={导入包路径}
+              onChange={(事件) => set导入包路径(事件.target.value)}
+              placeholder="/path/to/vpeople-backup.zip"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={导入包路径.trim() === ''}
+            onClick={() => set待导入包(导入包路径.trim())}
+          >
+            导入这个包
+          </button>
+          {已导入包 ? (
+            <p className="settings-note">
+              包 {已导入包.backup_id}（{已导入包.created_at}，schema v{已导入包.schema_version}
+              ）已校验并就位，重启应用后生效。
+            </p>
+          ) : null}
         </section>
 
         <section className="page-region" aria-label="模型与能力配置">
@@ -1082,10 +1162,10 @@ export function SettingsPage() {
                 <p className="settings-skill-meta">
                   标识：{tool.tool_id} · 权限：{tool.permissions}
                 </p>
-                {是执行通道(tool.permissions) ? (
+                {是执行通道(tool) ? (
                   <p className="settings-skill-out">执行通道 · 会走出本机</p>
                 ) : null}
-                {是执行通道(tool.permissions) ? (
+                {是执行通道(tool) ? (
                   <div className="settings-quota">
                     <p className="settings-skill-meta">
                       配额：{配额说明(tool, 配额余量缓存[tool.tool_id])}
@@ -1420,6 +1500,27 @@ export function SettingsPage() {
               }
             />
           ) : null}
+          {待导入包 ? (
+            <ConfirmDialog
+              标题="导入实例包"
+              确认文案="导入"
+              on取消={() => set待导入包(null)}
+              on确认={() => {
+                const 路径 = 待导入包;
+                set待导入包(null);
+                if (路径) {
+                  void 导入实例包(路径);
+                }
+              }}
+              说明={
+                <>
+                  将把实例换成包「{待导入包}」里的样子——
+                  <strong>重启后现在库里的数据会被包里的覆盖</strong>。
+                  导入前会先校验包，校验不过不会动现在的数据。
+                </>
+              }
+            />
+          ) : null}
         </section>
 
         <section className="page-region" aria-label="隐私配置">
@@ -1489,13 +1590,23 @@ export function SettingsPage() {
 }
 
 /**
+ * 内置的执行通道（`docs/kernel.md` §2.9.1：浏览网页 + 三条创作通道）。
+ *
+ * **按 id 认，不按权限猜**：写母稿与图文编译是 `write` 权限——
+ * 它们不「读外面的网页」，但同样是通道（技能工作流点名的工具，
+ * 一样过五道闸），只认 `execute` 的话它们在界面上就不存在了。
+ */
+const 内置通道 = new Set(['browse_web_page', 'draft.write', 'aid.compile', 'aiv.render']);
+
+/**
  * 这个工具是不是执行通道。
  *
  * 执行通道会**走出这个进程**去拿外面的东西（`docs/kernel.md` §2.9.1）——
  * 用户得一眼看出它和只读本地知识库不是一回事。
+ * 内置的四条按 id 认；用户自定义的照旧按权限（`execute`）认。
  */
-function 是执行通道(权限: string): boolean {
-  return 权限.includes('execute');
+function 是执行通道(tool: Pick<Tool, 'tool_id' | 'permissions'>): boolean {
+  return 内置通道.has(tool.tool_id) || tool.permissions.includes('execute');
 }
 
 /** 按标识找工具；找不到就是没有。 */

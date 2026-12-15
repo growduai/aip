@@ -317,6 +317,35 @@ fn 确认闸说批准了就放行() {
 }
 
 #[test]
+fn 批准记录能按主题翻回去看() {
+    // **留痕要能翻回去看**（`docs/ui.md` §发布到渠道）：只会记不会查的账，
+    // 等于没让人核对过「刚才那次发布是谁点的头」。
+    let (_目录, 路径) = 库();
+    let 批准仓储 = OwnedApprovalRepository::open(&路径).expect("开批准仓储");
+    记批准(&批准仓储, "v-people-growdu", "wechat.draft", "art-1", "human:owner")
+        .expect("记第一条");
+    记批准(&批准仓储, "v-people-growdu", "wechat.draft", "art-2", "human:owner")
+        .expect("记别一篇的");
+    // 同一篇第二次批准（第一次用掉之后的重批）也该列出来。
+    记批准(&批准仓储, "v-people-growdu", "wechat.draft", "art-1", "human:owner")
+        .expect("重批一次");
+
+    let 记录 = 批准仓储
+        .list_subject_approvals("v-people-growdu", "wechat.draft", "art-1", 20)
+        .expect("查批准记录");
+    assert_eq!(记录.len(), 2, "别一篇的不能混进来：{:?}", 记录);
+    assert!(记录.iter().all(|一条| 一条.subject_id == "art-1"));
+    // 都还没被用掉。
+    assert!(记录.iter().all(|一条| 一条.consumed_at.is_none()));
+
+    // 别的数字人的账不串门。
+    let 别人的 = 批准仓储
+        .list_subject_approvals("另一个人", "wechat.draft", "art-1", 20)
+        .expect("查别人的");
+    assert!(别人的.is_empty(), "数字人之间不许互相看见批准：{:?}", 别人的);
+}
+
+#[test]
 fn 需确认却没有批准仓储就不发() {
     // **指不出是哪一条批准，就不发**：发出去以后说不清这条批准用过没有，
     // 恢复扫描一重试又发一遍（`docs/kernel.md` §6.1）。

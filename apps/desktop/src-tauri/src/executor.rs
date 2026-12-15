@@ -7,7 +7,9 @@
 //! 密钥也不进数据库、不进日志（`docs/kernel.md` §11）。
 
 use tauri::State;
-use vp_application::commands::executor::{执行器命令, 发布命令, 微信发布凭据};
+use vp_application::commands::executor::{
+    批准记录Dto, 执行器命令, 发布命令, 微信发布凭据,
+};
 
 use crate::AppState;
 
@@ -38,6 +40,31 @@ pub fn approve_executor_action_of(
 
     执行器命令::new(&*批准仓储, &state.instance.person_id)
         .批准对外动作(channel_id, subject_id, approved_by)
+}
+
+/// 列一件事的批准记录（批准留痕的查询口）。
+///
+/// **留痕要能翻回去看**（`docs/ui.md` §发布到渠道）：
+/// 「批准了什么、谁批的、什么时候批的、用掉没有」——
+/// 界面上有这一栏，用户才能核对「刚才那次发布是谁点的头」。
+#[tauri::command]
+pub fn list_executor_approvals(
+    state: State<'_, AppState>,
+    channel_id: String,
+    subject_id: String,
+) -> Result<Vec<批准记录Dto>, String> {
+    list_executor_approvals_of(&state, &channel_id, &subject_id)
+}
+
+/// 列一件事的批准记录。
+pub fn list_executor_approvals_of(
+    state: &AppState,
+    channel_id: &str,
+    subject_id: &str,
+) -> Result<Vec<批准记录Dto>, String> {
+    let 批准仓储 = state.approvals.lock().map_err(|_| "批准仓储不可用".to_string())?;
+    执行器命令::new(&*批准仓储, &state.instance.person_id)
+        .批准记录(channel_id, subject_id)
 }
 
 /// 往工具注册表里种下发布通道。

@@ -15,7 +15,9 @@ use crate::feedback::{FeedbackCategory, FeedbackEvent};
 use crate::governance::{
     AuditEvent, ChangeProposal, Evaluation, ProposalStatus, ReleaseRecord,
 };
-use crate::instance::{BackupInfo, DiagnosticReport, InstancePaths, LogEntry, SetupStatus};
+use crate::instance::{
+    BackupInfo, DiagnosticReport, InstanceExport, InstancePaths, LogEntry, SetupStatus,
+};
 use crate::knowledge::{
     EmbeddingRecord, KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSnapshot,
     KnowledgeSource, SearchHit, SearchQuery,
@@ -690,6 +692,19 @@ pub trait ApprovalRepository {
         subject_id: &str,
     ) -> Result<Option<ExecutorApproval>, RepositoryError>;
 
+    /// 列一个主题的全部批准记录（用掉的与没用的都算）。
+    ///
+    /// **留痕要能翻回去看**（kernel §2.9.1「批准要留痕」）：
+    /// 只会记不会查的账，等于没让人核对过。
+    /// 按批准时间倒序；`上限` 是界面一次拿多少。
+    fn list_subject_approvals(
+        &self,
+        person_id: &str,
+        channel_id: &str,
+        subject_id: &str,
+        上限: usize,
+    ) -> Result<Vec<ExecutorApproval>, RepositoryError>;
+
     /// 标记批准已用掉。
     fn consume_approval(&self, approval_id: &str, at: DateTime<Utc>)
         -> Result<(), RepositoryError>;
@@ -745,6 +760,18 @@ pub trait MaintenanceRepository {
     /// 恢复**不在运行中直接覆盖数据库**：应用开着数据库的时候
     /// 把它换掉，连接会拿着旧文件继续跑。
     fn stage_restore(&self, backup_id: &str) -> Result<(), RepositoryError>;
+
+    /// 导出实例：建一份完整备份，把包拷进导出目录。
+    ///
+    /// 迁移到另一台机器的载体就是这个包——导出是给用户一个
+    /// 拿得走的文件，不是另一种备份。
+    fn export_instance(&self) -> Result<InstanceExport, RepositoryError>;
+
+    /// 导入一个实例包：校验外来包，摊进待恢复区。
+    ///
+    /// **外来包不可信**：条目名、校验和、schema 兼容都要核过才摊。
+    /// 与恢复一样，重启后才生效。
+    fn import_instance(&self, package_path: &str) -> Result<BackupInfo, RepositoryError>;
 
     /// 出一份诊断报告。
     fn diagnose(&self, app_version: &str, provider_id: &str)
