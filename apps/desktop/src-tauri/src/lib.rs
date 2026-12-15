@@ -407,8 +407,6 @@ pub fn run() {
             backup::list_backups,
             backup::restore_backup,
             backup::get_restore_result,
-            backup::export_instance,
-            backup::import_instance,
             diagnostics::get_diagnostics,
             diagnostics::list_logs,
             engine::engine_get_config,
