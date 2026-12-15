@@ -2947,6 +2947,7 @@ Infrastructure
 | Evolution | create_proposal、run_evaluation、approve_proposal |
 | Settings | get_provider_config、save_provider_config |
 | Backup | create_backup、restore_backup、export_instance、import_instance |
+| Diagnostics | get_diagnostics、list_logs、export_diagnostics、clear_logs |
 
 ## 9.2 Event 分类
 

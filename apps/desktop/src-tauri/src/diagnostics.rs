@@ -39,3 +39,39 @@ pub fn 记日志(state: &AppState, level: &str, message: &str) {
     // 写日志失败不该把应用搞崩：日志是给人看的。
     vp_application::commands::diagnostics::诊断命令::new(&state.maintenance).写日志(level, message);
 }
+
+/// 导出诊断包。
+///
+/// **日志默认不带**：用户勾了「带上最近日志」才进包——
+/// 本机优先，不点头就不往外多给东西。
+#[tauri::command]
+pub fn export_diagnostics(
+    state: State<'_, AppState>,
+    include_logs: bool,
+) -> Result<String, String> {
+    export_diagnostics_of(&state, include_logs)
+}
+
+/// 导出诊断包。
+pub fn export_diagnostics_of(state: &AppState, include_logs: bool) -> Result<String, String> {
+    let 设置 = state
+        .settings
+        .lock()
+        .map_err(|_| "配置仓储不可用".to_string())?;
+    vp_application::commands::diagnostics::诊断包命令::new(&state.maintenance, &*设置).出诊断包(
+        env!("CARGO_PKG_VERSION"),
+        state.provider.provider_id(),
+        include_logs,
+    )
+}
+
+/// 清空日志。
+#[tauri::command]
+pub fn clear_logs(state: State<'_, AppState>) -> Result<(), String> {
+    clear_logs_of(&state)
+}
+
+/// 清空日志。
+pub fn clear_logs_of(state: &AppState) -> Result<(), String> {
+    vp_application::commands::diagnostics::诊断命令::new(&state.maintenance).清空日志()
+}

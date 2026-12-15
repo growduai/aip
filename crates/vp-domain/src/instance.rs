@@ -92,6 +92,77 @@ pub struct InstanceExport {
     pub exported_path: String,
 }
 
+/// 诊断包：用户显式生成、拿去分享的那份账。
+///
+/// 依据 `2026-12-07-创作平台产品化设计.md` §9.2：包含 app、OS、引擎版本、
+/// **脱敏的配置结构**、最近任务的标识与状态、可选日志片段；
+/// **排除密钥、源资料和完整生成内容**——配置只带结构与开关，
+/// 不带接口地址，更不带密钥（密钥本来就不进数据目录）。
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DiagnosticBundle {
+    /// 诊断报告：与设置页看到的是同一份账。
+    pub report: DiagnosticReport,
+    /// 操作系统与架构（Rust `std::env::consts` 的口径）。
+    pub os: String,
+    /// 处理器架构。
+    pub arch: String,
+    /// 包生成时刻。
+    pub generated_at: String,
+    /// 引擎仓的钉住信息：支持的人得知道该对哪个提交说话。
+    pub engines: Vec<EnginePin>,
+    /// 脱敏的配置结构：开关、供应方种类、模型档案数。
+    pub config: DiagnosticConfigSummary,
+    /// 最近的任务摘要：ID、类型、状态与截断后的错误。
+    pub recent_tasks: Vec<DiagnosticTask>,
+    /// 日志片段：勾了「带上最近日志」才有。
+    pub logs: Option<Vec<LogEntry>>,
+}
+
+/// 一个引擎仓的钉住信息。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EnginePin {
+    /// 引擎仓名（aim / aid / aiv）。
+    pub name: String,
+    /// 钉住的提交号。
+    pub commit: String,
+}
+
+/// 脱敏的配置结构。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DiagnosticConfigSummary {
+    /// 能力开关：键名与开/关。只带布尔，不带参数值。
+    pub switches: Vec<(String, bool)>,
+    /// 供应方：种类、是否本机、是否启用。**不带地址与密钥**。
+    pub providers: Vec<DiagnosticProvider>,
+    /// 模型档案数：支持的人只需要知道规模，不需要知道内容。
+    pub model_profile_count: usize,
+}
+
+/// 供应方的脱敏摘要。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DiagnosticProvider {
+    /// 服务种类（llm / tts / …）。
+    pub kind: String,
+    /// 是否本机供应方。
+    pub local: bool,
+    /// 启用没有。
+    pub enabled: bool,
+}
+
+/// 最近任务的摘要行。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DiagnosticTask {
+    /// 任务标识：支持的人靠它去库里对账。
+    pub task_id: String,
+    /// 任务类型。
+    pub task_type: String,
+    /// 任务状态。
+    pub status: String,
+    /// 错误的前 200 字：退出码在错误文本里，够定位即可；
+    /// 整段错误可能带着中间产物的话，不带全。
+    pub error: Option<String>,
+}
+
 /// 一条日志。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogEntry {

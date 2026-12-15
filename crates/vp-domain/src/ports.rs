@@ -16,7 +16,8 @@ use crate::governance::{
     AuditEvent, ChangeProposal, Evaluation, ProposalStatus, ReleaseRecord,
 };
 use crate::instance::{
-    BackupInfo, DiagnosticReport, InstanceExport, InstancePaths, LogEntry, SetupStatus,
+    BackupInfo, DiagnosticBundle, DiagnosticReport, DiagnosticTask, InstanceExport,
+    InstancePaths, LogEntry, SetupStatus,
 };
 use crate::knowledge::{
     EmbeddingRecord, KnowledgeChunk, KnowledgeFilter, KnowledgeItem, KnowledgeSnapshot,
@@ -772,6 +773,28 @@ pub trait MaintenanceRepository {
     /// **外来包不可信**：条目名、校验和、schema 兼容都要核过才摊。
     /// 与恢复一样，重启后才生效。
     fn import_instance(&self, package_path: &str) -> Result<BackupInfo, RepositoryError>;
+
+    /// 导出诊断包：把内容写成一个 zip，落进导出目录。
+    ///
+    /// **包由用户显式生成**（产品化设计 §9.2）：排除密钥、源资料与
+    /// 完整生成内容——这些在装配时就不该进来，写包的只管落盘。
+    /// 返回包的路径，界面上要把「去哪拿」说给人听。
+    fn export_diagnostic_bundle(
+        &self,
+        bundle: &DiagnosticBundle,
+    ) -> Result<String, RepositoryError>;
+
+    /// 最近的任务摘要：诊断包里给支持看的那份账。
+    ///
+    /// 只带标识、类型、状态与截断后的错误——完整错误可能带着
+    /// 中间产物的话，那不属于诊断包该带的东西。
+    fn recent_task_summaries(&self, limit: usize) -> Result<Vec<DiagnosticTask>, RepositoryError>;
+
+    /// 清空日志。
+    ///
+    /// 日志有轮转（超限就删最旧的），但「现在全清掉」是用户
+    /// 显式要的动作——界面上得有这个入口，先确认再删。
+    fn clear_logs(&self) -> Result<(), RepositoryError>;
 
     /// 出一份诊断报告。
     fn diagnose(&self, app_version: &str, provider_id: &str)

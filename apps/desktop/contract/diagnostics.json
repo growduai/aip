@@ -1,6 +1,8 @@
 {
   "commands": {
     "getDiagnostics": "get_diagnostics",
-    "listLogs": "list_logs"
+    "listLogs": "list_logs",
+    "exportDiagnostics": "export_diagnostics",
+    "clearLogs": "clear_logs"
   }
 }

@@ -10,7 +10,8 @@
 use std::path::{Path, PathBuf};
 
 use vp_domain::instance::{
-    BackupInfo, DiagnosticReport, InstanceExport, InstancePaths, LogEntry, SetupStatus,
+    BackupInfo, DiagnosticBundle, DiagnosticReport, DiagnosticTask, InstanceExport,
+    InstancePaths, LogEntry, SetupStatus,
 };
 use vp_domain::ports::{MaintenanceRepository, RepositoryError, SetupRepository};
 
@@ -104,6 +105,22 @@ impl MaintenanceRepository for OwnedMaintenanceRepository {
         backup::import_package(&self.root, Path::new(package_path)).map_err(|错误| {
             RepositoryError::Storage(错误.to_string())
         })
+    }
+
+    fn export_diagnostic_bundle(
+        &self,
+        bundle: &DiagnosticBundle,
+    ) -> Result<String, RepositoryError> {
+        diagnostics::导出诊断包(&self.root, bundle).map_err(storage_err)
+    }
+
+    fn recent_task_summaries(&self, limit: usize) -> Result<Vec<DiagnosticTask>, RepositoryError> {
+        let 连接 = self.打开数据库()?;
+        diagnostics::最近任务摘要(&连接, limit).map_err(storage_err)
+    }
+
+    fn clear_logs(&self) -> Result<(), RepositoryError> {
+        diagnostics::清空日志(&self.root).map_err(storage_err)
     }
 
     fn diagnose(

@@ -50,3 +50,18 @@ export async function getDiagnostics(): Promise<DiagnosticReport> {
 export async function listLogs(limit = 100): Promise<LogEntry[]> {
   return await invoke<LogEntry[]>(contract.commands.listLogs, { limit });
 }
+
+/**
+ * 导出诊断包：报告与脱敏配置结构落成一个 zip。
+ *
+ * **日志默认不带**（产品化设计 §9.2 的「可选日志片段」）：
+ * 勾了才带。返回包的落盘位置。
+ */
+export async function exportDiagnostics(includeLogs: boolean): Promise<string> {
+  return await invoke<string>(contract.commands.exportDiagnostics, { includeLogs });
+}
+
+/** 清空日志。轮转会自动删旧的，这里是「现在全清」。 */
+export async function clearLogs(): Promise<void> {
+  return await invoke<void>(contract.commands.clearLogs);
+}

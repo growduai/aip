@@ -23,7 +23,7 @@ import {
   restoreBackup,
   type BackupInfo,
 } from '../../services/backup';
-import { getDiagnostics, listLogs } from '../../services/diagnostics';
+import { clearLogs, exportDiagnostics, getDiagnostics, listLogs } from '../../services/diagnostics';
 import {
   checkLocalModel,
   fetchLocalModelEndpoint,
@@ -45,7 +45,13 @@ import { SettingsPage } from './SettingsPage';
 
 vi.mock('../../services/diagnostics', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/diagnostics')>();
-  return { ...actual, getDiagnostics: vi.fn(), listLogs: vi.fn() };
+  return {
+    ...actual,
+    getDiagnostics: vi.fn(),
+    listLogs: vi.fn(),
+    exportDiagnostics: vi.fn(),
+    clearLogs: vi.fn(),
+  };
 });
 
 vi.mock('../../services/backup', async (importOriginal) => {
@@ -131,6 +137,8 @@ const listUserToolsMock = vi.mocked(listUserTools);
 const deleteUserToolMock = vi.mocked(deleteUserTool);
 const createBackupMock = vi.mocked(createBackup);
 const getDiagnosticsMock = vi.mocked(getDiagnostics);
+const exportDiagnosticsMock = vi.mocked(exportDiagnostics);
+const clearLogsMock = vi.mocked(clearLogs);
 const listLogsMock = vi.mocked(listLogs);
 const listBackupsMock = vi.mocked(listBackups);
 const byToolMock = vi.mocked(fetchTasksByTool);
@@ -203,6 +211,8 @@ beforeEach(() => {
     provider_id: 'local',
   });
   listLogsMock.mockResolvedValue([]);
+  exportDiagnosticsMock.mockResolvedValue('/tmp/vpeople/data/exports/diagnostics-1.zip');
+  clearLogsMock.mockResolvedValue(undefined);
   createBackupMock.mockResolvedValue({
     backup_id: 'backup-1',
     created_at: '2026-01-01T00:00:00Z',
@@ -518,6 +528,51 @@ describe('设置页', () => {
       expect(importInstanceMock).toHaveBeenCalledWith('/优盘/带给新机器.zip');
     });
     expect(await screen.findByText(/包 backup-9 已校验并就位，重启应用后生效/)).toBeInTheDocument();
+  });
+
+  it('诊断包默认不带日志，勾了才带；导出后显示落盘位置', async () => {
+    render(<SettingsPage />);
+
+    // **默认不勾**：本机优先，用户不点头就不往外多给东西。
+    expect(screen.getByRole('checkbox', { name: /带上最近 200 条日志/ })).not.toBeChecked();
+
+    await userEvent.click(await screen.findByRole('button', { name: '生成诊断包' }));
+
+    await waitFor(() => {
+      expect(exportDiagnosticsMock).toHaveBeenCalledWith(false);
+    });
+    expect(
+      await screen.findByText(/已导出到：\/tmp\/vpeople\/data\/exports\/diagnostics-1\.zip/),
+    ).toBeInTheDocument();
+
+    // 勾上再生成——这次带日志。
+    await userEvent.click(screen.getByRole('checkbox', { name: /带上最近 200 条日志/ }));
+    await userEvent.click(screen.getByRole('button', { name: '生成诊断包' }));
+    await waitFor(() => {
+      expect(exportDiagnosticsMock).toHaveBeenCalledWith(true);
+    });
+  });
+
+  it('清空日志前先确认；确认才清', async () => {
+    render(<SettingsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: '清空日志' }));
+
+    // **先确认**（docs/ui.md §5.1）：删了找不回，还提示先留诊断包。
+    const 对话框 = await screen.findByRole('alertdialog', { name: '清空日志' });
+    expect(within(对话框).getByText(/删了找不回/)).toBeInTheDocument();
+    expect(clearLogsMock).not.toHaveBeenCalled();
+
+    await userEvent.click(within(对话框).getByRole('button', { name: '取消' }));
+    expect(screen.queryByRole('alertdialog', { name: '清空日志' })).not.toBeInTheDocument();
+    expect(clearLogsMock).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: '清空日志' }));
+    await userEvent.click(screen.getByRole('button', { name: '清空' }));
+    await waitFor(() => {
+      expect(clearLogsMock).toHaveBeenCalled();
+    });
+    expect(await screen.findByText('日志已清空')).toBeInTheDocument();
   });
 
   it('备份恢复说明备份含什么与什么时候生效', async () => {

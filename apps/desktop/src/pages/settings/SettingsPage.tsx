@@ -52,6 +52,8 @@ import {
   type BackupInfo,
 } from '../../services/backup';
 import {
+  clearLogs,
+  exportDiagnostics,
   getDiagnostics,
   listLogs,
   type DiagnosticReport,
@@ -196,6 +198,12 @@ export function SettingsPage() {
   const [导入包路径, set导入包路径] = useState('');
   /** 导入成功的包：把「这是哪一时点的包」说给人听。 */
   const [已导入包, set已导入包] = useState<BackupInfo | null>(null);
+  /** 诊断包要不要带上最近日志：默认不带——不点头就不往外多给东西。 */
+  const [诊断带日志, set诊断带日志] = useState(false);
+  /** 诊断包导出后的位置：界面上要把「去哪拿」说给人听。 */
+  const [诊断包路径, set诊断包路径] = useState('');
+  /** 清日志的确认框挂载位。 */
+  const [待清日志, set待清日志] = useState(false);
 
   /**
    * 引擎配置的表单值。
@@ -498,6 +506,27 @@ export function SettingsPage() {
     });
   }
 
+  /**
+   * 导出诊断包：脱敏在装配时做完，这里只管把「去哪拿」显示出来。
+   */
+  async function 导出诊断包() {
+    set诊断包路径('');
+    await 执行(async () => {
+      const 路径 = await exportDiagnostics(诊断带日志);
+      set诊断包路径(路径);
+      return '诊断包已生成';
+    });
+  }
+
+  /** 清空日志：先确认（docs/ui.md §5.1），删了就没了。 */
+  async function 清日志() {
+    await 执行(async () => {
+      await clearLogs();
+      setLogs([]);
+      return '日志已清空';
+    });
+  }
+
   async function 切换隐私开关(键: string, 值: boolean) {
     await 执行(() => setCapabilitySwitch(能力_隐私, undefined, 键, 值));
   }
@@ -729,6 +758,33 @@ export function SettingsPage() {
             ))}
           </ul>
           {logs.length === 0 ? <p className="settings-note">还没有日志。</p> : null}
+          <p className="settings-note">
+            日志按天轮转：单文件 5 MB，最多留 30 份，更旧的自动删。
+          </p>
+          <button type="button" onClick={() => set待清日志(true)}>
+            清空日志
+          </button>
+
+          <h3 className="settings-subtitle">诊断包</h3>
+          <p className="settings-note">
+            生成一份可以发给支持的人的包：应用与 schema 版本、操作系统、引擎仓的钉住提交、
+            脱敏后的配置结构（只带开关与供应方种类，<strong>不带接口地址与密钥</strong>）、
+            最近任务的标识与状态。
+          </p>
+          <label>
+            <input
+              type="checkbox"
+              checked={诊断带日志}
+              onChange={(事件) => set诊断带日志(事件.target.checked)}
+            />
+            带上最近 200 条日志
+          </label>
+          <button type="button" onClick={() => void 导出诊断包()}>
+            生成诊断包
+          </button>
+          {诊断包路径 !== '' ? (
+            <p className="settings-note">已导出到：{诊断包路径}</p>
+          ) : null}
 
           <h3 className="settings-subtitle">数据管理</h3>
           <dl className="settings-paths">
@@ -1496,6 +1552,23 @@ export function SettingsPage() {
                   将把数据目录换回备份「{待恢复备份}」那一时点的样子——
                   <strong>现在库里的数据会被覆盖</strong>。
                   恢复要重启应用后才生效。
+                </>
+              }
+            />
+          ) : null}
+          {待清日志 ? (
+            <ConfirmDialog
+              标题="清空日志"
+              确认文案="清空"
+              on取消={() => set待清日志(false)}
+              on确认={() => {
+                set待清日志(false);
+                void 清日志();
+              }}
+              说明={
+                <>
+                  将删掉日志目录里的全部日志文件——<strong>删了找不回</strong>。
+                  出了事要留证据的话，先「生成诊断包」再清。
                 </>
               }
             />

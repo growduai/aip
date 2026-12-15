@@ -1487,6 +1487,125 @@ def check_provider_site_contract(root: Path, files: dict[str, str], rep: Report)
         rep.check(False, "代码: 存在 apps/desktop/src-tauri/tests/common/mod.rs")
 
 
+def check_diagnostic_bundle_contract(root: Path, files: dict[str, str], rep: Report) -> None:
+    """诊断包契约：§9.2 的那份账——脱敏、可选日志、壳真的注册了命令。
+
+    盯四件事：
+    - **包由用户显式生成，日志默认不带**——本机优先，不点头不往外多给。
+    - **脱敏在装配层做完**：配置只带结构与开关，不带接口地址与密钥；
+      域层类型自己就是担保（DiagnosticProvider 没有地址字段）。
+    - **日志轮转口径对用户可见**：单文件上限与保留份数是常量，
+      文档抄的是常量的值——常量改了这里就红，逼着文档一起改。
+    - **壳与契约要把命令接通**：规范说了、命令没挂，等于没做。
+    """
+    print("\n[130] 诊断包契约（脱敏、可选日志、命令接通）")
+
+    代码路径 = root / "crates" / "vp-storage" / "src" / "diagnostics.rs"
+    if 代码路径.exists():
+        内容 = 代码路径.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn 导出诊断包" in 内容,
+            "代码: 有导出诊断包（导出诊断包）",
+        )
+        rep.check(
+            "pub fn 清空日志" in 内容,
+            "代码: 有清空日志（清空日志）",
+        )
+        rep.check(
+            "fn 最近任务摘要" in 内容,
+            "代码: 有最近任务摘要——诊断包里给支持看的那份账",
+        )
+        rep.check(
+            "fn 截断" in 内容,
+            "代码: 任务错误截断——中间产物的长篇大论不进诊断包",
+        )
+        rep.check(
+            "pub const 单文件上限: u64 = 5 * 1024 * 1024" in 内容,
+            "代码: 日志单文件上限常量在（5 MB）",
+            "文档抄的是这个值，常量改了文档要跟着改",
+        )
+        rep.check(
+            "pub const 保留份数: usize = 30" in 内容,
+            "代码: 日志保留份数常量在（30 份）",
+        )
+    else:
+        rep.check(False, "代码: 存在 crates/vp-storage/src/diagnostics.rs")
+
+    域路径 = root / "crates" / "vp-domain" / "src" / "instance.rs"
+    if 域路径.exists():
+        域内容 = 域路径.read_text(encoding="utf-8")
+        rep.check(
+            "pub struct DiagnosticProvider" in 域内容 and "不带地址与密钥" in 域内容,
+            "域: 供应方摘要类型没有地址与密钥字段",
+            "脱敏的担保在类型上：想带也带不进去",
+        )
+    else:
+        rep.check(False, "域: 存在 crates/vp-domain/src/instance.rs")
+
+    壳路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "diagnostics.rs"
+    if 壳路径.exists():
+        壳内容 = 壳路径.read_text(encoding="utf-8")
+        rep.check(
+            "pub fn export_diagnostics" in 壳内容,
+            "壳: 注册了导出诊断包命令（export_diagnostics）",
+        )
+        rep.check(
+            "pub fn clear_logs" in 壳内容,
+            "壳: 注册了清空日志命令（clear_logs）",
+        )
+    else:
+        rep.check(False, "壳: 存在 apps/desktop/src-tauri/src/diagnostics.rs")
+
+    登记路径 = root / "apps" / "desktop" / "src-tauri" / "src" / "lib.rs"
+    if 登记路径.exists():
+        登记内容 = 登记路径.read_text(encoding="utf-8")
+        rep.check(
+            "diagnostics::export_diagnostics" in 登记内容,
+            "壳: 导出诊断包命令登记进调用清单",
+        )
+        rep.check(
+            "diagnostics::clear_logs" in 登记内容,
+            "壳: 清空日志命令登记进调用清单",
+        )
+    else:
+        rep.check(False, "壳: 存在 apps/desktop/src-tauri/src/lib.rs")
+
+    契约路径 = root / "apps" / "desktop" / "contract" / "diagnostics.json"
+    if 契约路径.exists():
+        契约 = 契约路径.read_text(encoding="utf-8")
+        rep.check(
+            '"exportDiagnostics"' in 契约 and '"clearLogs"' in 契约,
+            "契约: 前端词汇表里有 exportDiagnostics / clearLogs",
+        )
+    else:
+        rep.check(False, "契约: 存在 apps/desktop/contract/diagnostics.json")
+
+    界面 = files.get(UI, "")
+    rep.check(
+        "诊断包" in 界面 and "清空日志" in 界面,
+        "规范: ui.md 写了诊断包与清空日志",
+    )
+    rep.check(
+        "不带接口地址与密钥" in 界面,
+        "规范: ui.md 写明诊断包不带接口地址与密钥",
+        "脱敏口径不说清，用户不知道发出去的是什么",
+    )
+    rep.check(
+        "5 MB" in 界面 and "30 份" in 界面,
+        "规范: ui.md 写了日志轮转口径（单文件 5 MB、最多 30 份）",
+    )
+
+    手册路径 = root / "docs" / "user-guide.md"
+    if 手册路径.exists():
+        手册 = 手册路径.read_text(encoding="utf-8")
+        rep.check(
+            "诊断包" in 手册 and "排除" in 手册,
+            "手册: 写了诊断包怎么生成、带什么、排除什么",
+        )
+    else:
+        rep.check(False, "手册: 存在 docs/user-guide.md")
+
+
 def check_backup_package_contract(root: Path, files: dict[str, str], rep: Report) -> None:
     """备份包格式：SSOT §10.1 要求的 zip + 校验和，缺一不可。
 
@@ -4574,6 +4693,7 @@ def main() -> int:
         check_platform_provider_contract(root, files, rep)
         check_credentials_contract(root, files, rep)
         check_provider_site_contract(root, files, rep)
+        check_diagnostic_bundle_contract(root, files, rep)
         check_backup_package_contract(root, files, rep)
         check_ops_hygiene_contract(root, files, rep)
         check_keychain_contract(root, files, rep)

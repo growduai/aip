@@ -411,6 +411,8 @@ pub fn run() {
             backup::import_instance,
             diagnostics::get_diagnostics,
             diagnostics::list_logs,
+            diagnostics::export_diagnostics,
+            diagnostics::clear_logs,
             engine::engine_get_config,
             engine::engine_save_config,
             engine::engine_get_status,

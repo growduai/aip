@@ -6,6 +6,7 @@
 //! 日志落在实例自己的 `data/logs/` 里：出了事要能查，
 //! 但日志不能跑到别处去——它是本机的东西。
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
@@ -23,6 +24,12 @@ pub use vp_domain::instance::LogEntry;
 /// 结构定义在领域层（`vp_domain::instance`）——端口接口要提到它，
 /// 而端口属于领域层。这里只是把它带出来。
 pub use vp_domain::instance::DiagnosticReport;
+
+/// 诊断包与任务摘要。
+///
+/// 结构定义在领域层（`vp_domain::instance`）——端口接口要提到它们，
+/// 而端口属于领域层。这里只是把它们带出来。
+pub use vp_domain::instance::{DiagnosticBundle, DiagnosticTask};
 
 /// 单个日志文件的大小上限。超过就轮转。
 pub const 单文件上限: u64 = 5 * 1024 * 1024;
@@ -223,4 +230,110 @@ fn 统计目录(目录: &Path) -> Result<(usize, u64), StorageError> {
         }
     }
     Ok((文件数, 字节数))
+}
+
+/// 清空日志：把日志目录里的本仓日志全部删掉。
+///
+/// 轮转与清理旧文件是自动的，「现在全清」是用户显式要的动作——
+/// 界面上先确认，这里只管删干净。
+pub fn 清空日志(root: &Path) -> Result<(), StorageError> {
+    let 目录 = 日志目录(root);
+    if !目录.exists() {
+        return Ok(());
+    }
+    for 项 in std::fs::read_dir(&目录)? {
+        let 项 = 项?;
+        let 路径 = 项.path();
+        let 是本仓日志 = 路径
+            .file_name()
+            .and_then(|名| 名.to_str())
+            .map(|名| 名.starts_with("vpeople-") && 名.ends_with(".log"))
+            .unwrap_or(false);
+        if 是本仓日志 {
+            std::fs::remove_file(&路径)?;
+        }
+    }
+    Ok(())
+}
+
+/// 最近的任务摘要：诊断包里给支持看的那份账。
+///
+/// **错误截到前 200 字**：退出码在错误文本的开头，够定位即可；
+/// 整段错误可能带着中间产物的话，那不属于诊断包该带的东西。
+pub fn 最近任务摘要(
+    conn: &Connection,
+    limit: usize,
+) -> Result<Vec<DiagnosticTask>, StorageError> {
+    let mut stmt =
+        conn.prepare("SELECT task_id, task_type, status, error FROM tasks ORDER BY created_at DESC LIMIT ?1")?;
+    let 行集 = stmt.query_map([limit as i64], |row| {
+        Ok(DiagnosticTask {
+            task_id: row.get(0)?,
+            task_type: row.get(1)?,
+            status: row.get(2)?,
+            error: row.get::<_, Option<String>>(3)?.map(|错| 截断(&错, 200)),
+        })
+    })?;
+    let mut 摘要 = Vec::new();
+    for 行 in 行集 {
+        摘要.push(行?);
+    }
+    Ok(摘要)
+}
+
+/// 把文本截到前 `上限` 个字符，**别切在多字节字符中间**。
+fn 截断(文本: &str, 上限: usize) -> String {
+    if 文本.chars().count() <= 上限 {
+        return 文本.to_string();
+    }
+    文本.chars().take(上限).collect()
+}
+
+/// 导出诊断包：内容写成一个 zip（`report.json` + 可选的 `logs.txt`），
+/// 落进导出目录，返回包的路径。
+///
+/// **脱敏在装配时做完**（产品化设计 §9.2）：写包的只管落盘，
+/// 不做二次过滤——谁装配谁担保里面没有密钥与源资料。
+pub fn 导出诊断包(root: &Path, 包: &DiagnosticBundle) -> Result<String, StorageError> {
+    let 导出目录 = root.join("data").join("exports");
+    std::fs::create_dir_all(&导出目录)?;
+
+    let 时刻 = chrono::Utc::now();
+    let 文件名 = format!(
+        "diagnostics-{}-{:09}.zip",
+        时刻.format("%Y%m%d-%H%M%S"),
+        时刻.timestamp_subsec_nanos()
+    );
+    let 包路径 = 导出目录.join(&文件名);
+    let 文件 = std::fs::File::create(&包路径)?;
+    let mut 压缩包 = zip::ZipWriter::new(文件);
+    let 选项 =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+
+    let 报告 = serde_json::to_vec_pretty(包)
+        .map_err(|错误| StorageError::InvalidData(format!("诊断包序列化失败：{错误}")))?;
+    // zip 的错误按「包写坏了」报：写不进一个本地新文件，多半是磁盘的事。
+    let mut 落条目 = |名: &str, 内容: &[u8]| -> Result<(), StorageError> {
+        压缩包
+            .start_file(名, 选项)
+            .map_err(|错误| StorageError::InvalidData(format!("诊断包写 {名} 失败：{错误}")))?;
+        压缩包
+            .write_all(内容)
+            .map_err(|错误| StorageError::InvalidData(format!("诊断包写 {名} 失败：{错误}")))?;
+        Ok(())
+    };
+    落条目("report.json", &报告)?;
+
+    if let Some(日志) = &包.logs {
+        let 文本 = 日志
+            .iter()
+            .map(|条目| format!("{} [{}] {}\n", 条目.at, 条目.level.to_ascii_uppercase(), 条目.message))
+            .collect::<String>();
+        落条目("logs.txt", 文本.as_bytes())?;
+    }
+
+    压缩包
+        .finish()
+        .map_err(|错误| StorageError::InvalidData(format!("诊断包收尾失败：{错误}")))?;
+    Ok(包路径.to_string_lossy().to_string())
 }

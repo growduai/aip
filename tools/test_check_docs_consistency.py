@@ -7446,6 +7446,87 @@ fn 检查文件引用完整性(root: &Path) -> Result<Vec<String>, BackupError> 
         self.断言红("欠债: UI-D19/D20（导出/迁移实例）已还清", 报告)
 
 
+class 诊断包契约(守卫夹具):
+    """第 130 组判据：诊断包的脱敏、可选日志与命令接通。
+
+    **为什么要有这一组**：诊断包是要发给外人看的——脱敏不说清、
+    日志默认就带上，都是把用户的东西多给了出去。类型上没有的
+    字段才真的带不出去，所以连域层类型一起钉。
+    """
+
+    def 造齐(self) -> None:
+        self.造仓库({
+            "crates/vp-storage/src/diagnostics.rs": (
+                "pub const 单文件上限: u64 = 5 * 1024 * 1024;\n"
+                "pub const 保留份数: usize = 30;\n"
+                "pub fn 清空日志(root: &Path) -> Result<(), StorageError> { }\n"
+                "fn 最近任务摘要(conn: &Connection, limit: usize) { }\n"
+                "fn 截断(文本: &str, 上限: usize) -> String { }\n"
+                "pub fn 导出诊断包(root: &Path, 包: &DiagnosticBundle) { }\n"
+            ),
+            "crates/vp-domain/src/instance.rs": (
+                "pub struct DiagnosticProvider { /// 供应方的脱敏摘要——不带地址与密钥 }\n"
+            ),
+            "apps/desktop/src-tauri/src/diagnostics.rs": (
+                "pub fn export_diagnostics(state: State<'_, AppState>, include_logs: bool) { }\n"
+                "pub fn clear_logs(state: State<'_, AppState>) { }\n"
+            ),
+            "apps/desktop/src-tauri/src/lib.rs": (
+                "diagnostics::export_diagnostics,\n"
+                "diagnostics::clear_logs,\n"
+            ),
+            "apps/desktop/contract/diagnostics.json": (
+                '{"commands": {"exportDiagnostics": "export_diagnostics", '
+                '"clearLogs": "clear_logs"}}\n'
+            ),
+            "docs/ui.md": (
+                "「清空日志」先确认。生成诊断包：配置结构**不带接口地址与密钥**，"
+                "日志按天轮转：单文件 5 MB，最多留 30 份。\n"
+            ),
+            "docs/user-guide.md": "**诊断包**：生成后发给支持的人，排除接口地址、密钥与源资料。\n",
+            "README.md": "出了事先看诊断。\n",
+        })
+
+    def 改(self, 相对: str, 原文: str, 替换: str) -> None:
+        路径 = self.根 / 相对
+        内容 = 路径.read_text(encoding="utf-8")
+        路径.write_text(内容.replace(原文, 替换), encoding="utf-8")
+
+    def 断言红(self, 判据: str, 报告: "守卫模块.Report") -> None:
+        self.assertIn(判据, 报告.failures, f"这一条判据没报红：{报告.failures}")
+
+    def test_口径一致时必须绿(self) -> None:
+        self.造齐()
+        报告, 输出 = self.跑检查("check_diagnostic_bundle_contract")
+        self.assertEqual([], 报告.failures, f"口径一致时不该报红：{输出}")
+
+    def test_壳没登记清空日志会红(self) -> None:
+        self.造齐()
+        self.改("apps/desktop/src-tauri/src/lib.rs", "diagnostics::clear_logs,", "diagnostics::占位,")
+        报告, _ = self.跑检查("check_diagnostic_bundle_contract")
+        self.断言红("壳: 清空日志命令登记进调用清单", 报告)
+
+    def test_规范不说脱敏口径会红(self) -> None:
+        self.造齐()
+        self.改("docs/ui.md", "不带接口地址与密钥", "配置结构一应俱全")
+        报告, _ = self.跑检查("check_diagnostic_bundle_contract")
+        self.断言红("规范: ui.md 写明诊断包不带接口地址与密钥", 报告)
+
+    def test_日志轮转常量改了文档不改会红(self) -> None:
+        self.造齐()
+        # 常量改成 10 份，文档还写 30 份——文档抄的是常量，这里就该红。
+        self.改("crates/vp-storage/src/diagnostics.rs", "pub const 保留份数: usize = 30", "pub const 保留份数: usize = 10")
+        self.改("docs/ui.md", "最多留 30 份", "最多留 30 份（常量已经改了）")
+        报告, _ = self.跑检查("check_diagnostic_bundle_contract")
+        self.断言红("代码: 日志保留份数常量在（30 份）", 报告)
+
+    def test_任务错误不截断会红(self) -> None:
+        self.造齐()
+        self.改("crates/vp-storage/src/diagnostics.rs", "fn 截断", "fn 占位")
+        报告, _ = self.跑检查("check_diagnostic_bundle_contract")
+        self.断言红("代码: 任务错误截断——中间产物的长篇大论不进诊断包", 报告)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
