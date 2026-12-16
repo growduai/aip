@@ -1,8 +1,0 @@
-{
-  "commands": {
-    "start": "start_creation_task",
-    "rerun": "rerun_creation_step",
-    "identityDoctor": "creation_identity_doctor"
-  },
-  "taskType": "creation"
-}
