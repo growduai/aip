@@ -1,11 +1,11 @@
-# v-people UI 设计说明书 V1.1
+# v-people GUI 设计说明书 V1.2
 
 | 文档属性 | 内容 |
 |---|---|
 | 产品名称 | v-people |
-| 文档名称 | UI 设计说明书 |
-| 文档版本 | V1.1（正文已按实现现状重写） |
-| 文档地位 | **界面与交互的唯一事实来源（SSOT）** |
+| 文档名称 | GUI 设计说明书 |
+| 文档版本 | V1.2（GUI 与 CLI 分册；CLI 设计见 [`cli.md`](cli.md)） |
+| 文档地位 | **GUI 界面与交互的唯一事实来源（SSOT）** |
 | 产品形态 | 单机桌面应用 |
 | 设计风格 | Dark / Modern / AI Workspace |
 | 目标平台 | Windows 与 Linux（macOS 不在交付范围） |
