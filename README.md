@@ -20,4 +20,4 @@
 | **Skill** | 数字人能做什么？ | 有明确输入输出、实现依赖和评估方法的具体能力；可学习、集成、组合和替换 |
 | **Learning & Export** | 如何成长并迁移？ | 记录学习证据与掌握状态；将数字人版本和依赖清单导出，在其他环境校验恢复 |
 
-领域模型、数据组织、技能学习与导出约定见 [`docs/kernel.md`](docs/kernel.md)；技术选型见 [`docs/select.md`](docs/select.md)；命令草案见 [`docs/cli.md`](docs/cli.md)。
+领域模型见 [`docs/kernel.md`](docs/kernel.md)，技术选型见 [`docs/select.md`](docs/select.md)，对话运行时与模块设计见 [`docs/runtime.md`](docs/runtime.md) 和 [`docs/modules.md`](docs/modules.md)，产品差距评估见 [`docs/product-gap.md`](docs/product-gap.md)。预期配置、使用和测试验收见[配置手册](docs/configuration.md)、[用户手册](docs/user-guide.md)与[测试手册](docs/testing.md)；命令草案见 [`docs/cli.md`](docs/cli.md)。当前文档描述目标设计，命令不代表已经实现。
