@@ -62,6 +62,15 @@ pub async fn upsert(pool: &SqlitePool, profile: &ModelProfile) -> Result<()> {
     .bind(&now)
     .execute(pool)
     .await?;
+    crate::services::audit::record(
+        pool,
+        None,
+        None,
+        "user",
+        "model.profile_changed",
+        serde_json::json!({"profile_id": profile.id, "provider": profile.provider}),
+    )
+    .await?;
     Ok(())
 }
 

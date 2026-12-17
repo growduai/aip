@@ -149,6 +149,15 @@ pub async fn chat_turn(
                 .bind(&run_id)
                 .execute(pool)
                 .await?;
+            crate::services::audit::record(
+                pool,
+                Some(&trace_id),
+                Some(&conv.person_id),
+                "system:chat",
+                "chat.turn_completed",
+                serde_json::json!({"run_id": run_id, "conversation_id": conv.conversation_id}),
+            )
+            .await?;
             Ok(TurnOutput {
                 run_id,
                 conversation_id: conv.conversation_id.clone(),
@@ -165,6 +174,15 @@ pub async fn chat_turn(
                 .bind(&run_id)
                 .execute(pool)
                 .await?;
+            crate::services::audit::record(
+                pool,
+                Some(&trace_id),
+                Some(&conv.person_id),
+                "system:chat",
+                "chat.turn_failed",
+                serde_json::json!({"run_id": run_id, "error_class": code}),
+            )
+            .await?;
             Err(crate::error::VpeopleError::Model(e))
         }
     }

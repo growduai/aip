@@ -19,6 +19,53 @@ fn streaming_sink() -> impl FnMut(String) + Send {
     }
 }
 
+pub fn print_conversations(cs: &[conversation::Conversation], json: bool) {
+    if json {
+        print_ok(
+            serde_json::Value::Array(
+                cs.iter()
+                    .map(|c| serde_json::to_value(c).expect("serialize"))
+                    .collect(),
+            ),
+            true,
+        );
+        return;
+    }
+    if cs.is_empty() {
+        println!("（没有活跃会话）");
+        return;
+    }
+    println!("{:<38}  {:<38}  {:<16}  {}", "会话 ID", "Person", "模型", "更新于");
+    for c in cs {
+        println!(
+            "{:<38}  {:<38}  {:<16}  {}",
+            c.conversation_id, c.person_id, c.model_profile, c.updated_at
+        );
+    }
+}
+
+pub fn print_messages(msgs: &[conversation::Message], json: bool) {
+    if json {
+        print_ok(
+            serde_json::Value::Array(
+                msgs.iter()
+                    .map(|m| serde_json::to_value(m).expect("serialize"))
+                    .collect(),
+            ),
+            true,
+        );
+        return;
+    }
+    if msgs.is_empty() {
+        println!("（会话无消息）");
+        return;
+    }
+    for m in msgs {
+        let content = m.content_text.as_deref().unwrap_or("(外置正文)");
+        println!("[{:>3}] {:<9} {}", m.seq, m.role, content);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn run_chat(
     root: &Path,
@@ -31,6 +78,8 @@ pub async fn run_chat(
 ) -> Result<()> {
     let pool = app::open_workspace(root).await?;
     let p = app::person::resolve(&pool, &person_spec).await?;
+    // 对话回合是写操作：全程持有工作区写锁（D9）
+    let _guard = crate::core::workspace::acquire_writer_lock(root)?;
 
     // 适配器解析（§15.1 优先级：CLI > profile > 默认 mock）
     let secrets: Arc<dyn crate::ports::secret::SecretStore> =

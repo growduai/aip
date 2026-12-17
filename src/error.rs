@@ -17,6 +17,9 @@ pub enum VpeopleError {
     #[error("配置缺失：{0}")]
     ConfigMissing(String),
 
+    #[error("另一个写操作进行中（{0}）；请等待其结束后再试")]
+    Busy(String),
+
     #[error("用法错误：{0}")]
     Usage(String),
 
@@ -51,6 +54,7 @@ impl VpeopleError {
             VpeopleError::PersonMissing(_) => "E_PERSON_MISSING",
             VpeopleError::ConversationMissing(_) => "E_CONVERSATION_MISSING",
             VpeopleError::ConfigMissing(_) => "E_CONFIG_MISSING",
+            VpeopleError::Busy(_) => "E_BUSY",
             VpeopleError::ObjectMissing(_) => "E_OBJECT_MISSING",
             VpeopleError::ObjectCorrupt { .. } => "E_OBJECT_CORRUPT",
             VpeopleError::Model(ref m) => crate::ports::chat_model::error_code(m),
@@ -70,8 +74,9 @@ impl VpeopleError {
             | VpeopleError::WorkspaceMissing(_)
             | VpeopleError::PersonMissing(_)
             | VpeopleError::ConversationMissing(_) => 3,
-            // 依赖不可用（模型后端）→ 5；超时/结果未知 → 6
+            // 依赖不可用（模型后端）→ 5；超时/结果未知/写者忙 → 6
             VpeopleError::ConfigMissing(_) => 5,
+            VpeopleError::Busy(_) => 6,
             VpeopleError::Model(ref m) => match m {
                 crate::ports::chat_model::ModelError::Timeout => 6,
                 _ => 5,

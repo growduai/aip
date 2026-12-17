@@ -37,6 +37,15 @@ pub async fn create(pool: &SqlitePool, people_root: &Path, name: &str, bio: &str
     .await?;
 
     write_projection(people_root, &p)?;
+    crate::services::audit::record(
+        pool,
+        None,
+        Some(&p.person_id),
+        "user",
+        "person.created",
+        serde_json::json!({"person_id": p.person_id, "display_name": p.display_name}),
+    )
+    .await?;
     Ok(p)
 }
 

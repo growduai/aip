@@ -40,6 +40,11 @@ pub enum Cmd {
         #[command(subcommand)]
         command: ModelCmd,
     },
+    /// 会话管理
+    Conversation {
+        #[command(subcommand)]
+        command: ConversationCmd,
+    },
     /// 与数字人自然语言对话
     Chat {
         /// Person ID 或精确显示名
@@ -74,6 +79,19 @@ pub enum ModelCmd {
     List,
     /// 连通性测试（不代表质量评测）
     Test { id: String },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ConversationCmd {
+    /// 列出活跃会话（--person 按 ID/名称过滤）
+    List {
+        #[arg(long, value_name = "PERSON")]
+        person: Option<String>,
+    },
+    /// 显示会话消息历史
+    Show { id: String },
+    /// 删除会话（软删；不影响已审核记忆/知识）
+    Delete { id: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -133,6 +151,42 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 Ok(())
             }
         },
+        Cmd::Conversation { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let res = match command {
+                ConversationCmd::List { person } => {
+                    let pid = match person.as_deref() {
+                        Some(spec) => {
+                            let p = crate::app::person::resolve(&pool, spec).await?;
+                            Some(p.person_id)
+                        }
+                        None => None,
+                    };
+                    let cs = crate::app::conversation::list(&pool, pid.as_deref()).await?;
+                    chat::print_conversations(&cs, cli.json);
+                    Ok(())
+                }
+                ConversationCmd::Show { id } => {
+                    let msgs = crate::app::conversation::messages(&pool, &id).await?;
+                    chat::print_messages(&msgs, cli.json);
+                    Ok(())
+                }
+                ConversationCmd::Delete { id } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    crate::app::conversation::soft_delete(&pool, &id).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(json!({"deleted": id}), true);
+                    } else {
+                        println!("会话已删除：{id}");
+                    }
+                    return Ok(());
+                }
+            };
+            pool.close().await;
+            res
+        }
         Cmd::Person { command } => {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
@@ -140,6 +194,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let res = match command {
                 PersonCmd::Create { name, bio } => {
                     let (name, bio) = person::prompt_name_bio(name, bio)?;
+                    let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::create(&pool, &people_root, &name, &bio).await?;
                     person::print_create(&p, cli.json);
                     Ok(())

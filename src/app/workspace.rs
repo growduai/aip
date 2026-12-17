@@ -25,11 +25,22 @@ pub async fn init(root: &Path, adopt: bool) -> Result<InitOutcome> {
     }
     std::fs::create_dir_all(root)?;
     workspace::ensure_dirs(root)?;
+    // 写锁在 init 全程持有（守卫 drop 即释放）
+    let _guard = workspace::acquire_writer_lock(root)?;
 
     let existed = db.exists();
     let pool = sqlite::connect(&db, true).await?;
     sqlite::migrate(&pool).await?;
     let version = sqlite::schema_version(&pool).await?;
+    crate::services::audit::record(
+        &pool,
+        None,
+        None,
+        "user",
+        if existed { "workspace.adopted" } else { "workspace.initialized" },
+        serde_json::json!({"root": root.display().to_string()}),
+    )
+    .await?;
     pool.close().await;
 
     write_config_if_absent(root, "config/workspace.json", &WorkspaceConfig::default())?;
