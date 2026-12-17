@@ -1,6 +1,7 @@
 //! CLI 外壳（detailed-design §14）：每命令 = 一个用例的薄壳；
 //! `--json` 信封 + 退出码是唯一机器界面。
 
+pub mod person;
 pub mod workspace;
 
 use clap::{Parser, Subcommand};
@@ -27,6 +28,26 @@ pub enum Cmd {
         #[command(subcommand)]
         command: WorkspaceCmd,
     },
+    /// 管理数字人
+    Person {
+        #[command(subcommand)]
+        command: PersonCmd,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum PersonCmd {
+    /// 创建数字人（交互输入，或 --name/--bio 非交互）
+    Create {
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
+        #[arg(long, value_name = "TEXT")]
+        bio: Option<String>,
+    },
+    /// 列出全部数字人
+    List,
+    /// 显示某个数字人
+    Show { id: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -71,6 +92,31 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 Ok(())
             }
         },
+        Cmd::Person { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let people_root = root.join("people");
+            let res = match command {
+                PersonCmd::Create { name, bio } => {
+                    let (name, bio) = person::prompt_name_bio(name, bio)?;
+                    let p = crate::app::person::create(&pool, &people_root, &name, &bio).await?;
+                    person::print_create(&p, cli.json);
+                    Ok(())
+                }
+                PersonCmd::List => {
+                    let ps = crate::app::person::list(&pool).await?;
+                    person::print_list(&ps, cli.json);
+                    Ok(())
+                }
+                PersonCmd::Show { id } => {
+                    let p = crate::app::person::get(&pool, &people_root, &id).await?;
+                    person::print_show(&p, cli.json);
+                    Ok(())
+                }
+            };
+            pool.close().await;
+            res
+        }
     }
 }
 

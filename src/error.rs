@@ -8,6 +8,9 @@ pub enum VpeopleError {
     #[error("工作区未找到：{0}（先运行 `vp workspace init` 或用 --workspace 指定路径）")]
     WorkspaceMissing(String),
 
+    #[error("Person 未找到：{0}")]
+    PersonMissing(String),
+
     #[error("用法错误：{0}")]
     Usage(String),
 
@@ -30,6 +33,7 @@ impl VpeopleError {
         match self {
             VpeopleError::WorkspaceExists(_) => "E_WORKSPACE_EXISTS",
             VpeopleError::WorkspaceMissing(_) => "E_WORKSPACE_MISSING",
+            VpeopleError::PersonMissing(_) => "E_PERSON_MISSING",
             VpeopleError::Usage(_) => "E_USAGE",
             VpeopleError::Db(_) => "E_DB",
             VpeopleError::Migrate(_) => "E_DB",
@@ -42,7 +46,9 @@ impl VpeopleError {
     pub fn exit_code(&self) -> i32 {
         match self {
             VpeopleError::Usage(_) => 2,
-            VpeopleError::WorkspaceExists(_) | VpeopleError::WorkspaceMissing(_) => 3,
+            VpeopleError::WorkspaceExists(_)
+            | VpeopleError::WorkspaceMissing(_)
+            | VpeopleError::PersonMissing(_) => 3,
             _ => 1,
         }
     }
