@@ -3,7 +3,7 @@
 | 项目 | 说明 |
 |---|---|
 | 文档地位 | 实现级详细设计：领域模型字段、存储 schema、状态机、协议、算法、CLI、测试与验收的完整约定 |
-| 设计状态 | **实现中（M0 进行中）**：workspace init/status、Person create/list/show、对话运行时骨架（会话/消息/Run 持久化、ChatModel 端口 + mock 适配器、ChatTurn、REPL、`--conversation` 恢复、对象存储写入协议 §4.4）已实现；模型 profile、真实后端适配器（OpenAI 兼容/Ollama）、workspace.lock、审计仍为**预期设计** |
+| 设计状态 | **实现中（M0 进行中）**：workspace、Person、对话运行时（会话/Run 持久化、REPL/单轮、`--conversation` 恢复）、模型 profile（§4.3 表 + configure/list/test）、ChatModel 三适配器（mock/OpenAI 兼容/Ollama，D4）、对象存储 §4.4 已实现；workspace.lock、审计、`conversation list/show` 命令、OS 凭据库为**预期设计**（§12.4 红线：无凭据库时拒绝带鉴权远程 profile，绝不文件回退） |
 | 上位文档 | [核心架构](kernel.md)（领域约束）、[模块设计](modules.md)（模块边界）、[对话与运行时设计](runtime.md)、[技术选型](select.md)、[技术调研与选型](research-and-technology-selection.md)（组件候选、采纳条件与许可复核） |
 | 冲突规则 | 本文不得违反 kernel.md 的领域约束；本文对存储布局、schema、协议给出更具体定义，若与上位文档的示意冲突，以本文为准并回改上位文档 |
 | 变更规则 | 接口 schema、状态机、存储结构、协议细节变化时必须同步更新本文（见 AGENTS.md 文档同步表） |

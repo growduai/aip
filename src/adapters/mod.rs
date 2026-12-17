@@ -2,4 +2,5 @@
 
 pub mod model;
 pub mod objects;
+pub mod secret;
 pub mod sqlite;

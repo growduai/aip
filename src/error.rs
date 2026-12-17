@@ -14,6 +14,9 @@ pub enum VpeopleError {
     #[error("会话未找到：{0}")]
     ConversationMissing(String),
 
+    #[error("配置缺失：{0}")]
+    ConfigMissing(String),
+
     #[error("用法错误：{0}")]
     Usage(String),
 
@@ -47,6 +50,7 @@ impl VpeopleError {
             VpeopleError::WorkspaceMissing(_) => "E_WORKSPACE_MISSING",
             VpeopleError::PersonMissing(_) => "E_PERSON_MISSING",
             VpeopleError::ConversationMissing(_) => "E_CONVERSATION_MISSING",
+            VpeopleError::ConfigMissing(_) => "E_CONFIG_MISSING",
             VpeopleError::ObjectMissing(_) => "E_OBJECT_MISSING",
             VpeopleError::ObjectCorrupt { .. } => "E_OBJECT_CORRUPT",
             VpeopleError::Model(ref m) => crate::ports::chat_model::error_code(m),
@@ -67,6 +71,7 @@ impl VpeopleError {
             | VpeopleError::PersonMissing(_)
             | VpeopleError::ConversationMissing(_) => 3,
             // 依赖不可用（模型后端）→ 5；超时/结果未知 → 6
+            VpeopleError::ConfigMissing(_) => 5,
             VpeopleError::Model(ref m) => match m {
                 crate::ports::chat_model::ModelError::Timeout => 6,
                 _ => 5,

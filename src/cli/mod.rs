@@ -2,6 +2,7 @@
 //! `--json` 信封 + 退出码是唯一机器界面。
 
 pub mod chat;
+pub mod model;
 pub mod person;
 pub mod workspace;
 
@@ -34,6 +35,11 @@ pub enum Cmd {
         #[command(subcommand)]
         command: PersonCmd,
     },
+    /// 配置模型后端（模型是运行依赖，不是数字人本身）
+    Model {
+        #[command(subcommand)]
+        command: ModelCmd,
+    },
     /// 与数字人自然语言对话
     Chat {
         /// Person ID 或精确显示名
@@ -47,6 +53,27 @@ pub enum Cmd {
         #[arg(long, help = "强制本地后端（M0 未实现，会报错）")]
         offline: bool,
     },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ModelCmd {
+    /// 创建/更新模型 profile（交互输入，或全部 --flags 非交互）
+    Configure {
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
+        #[arg(long, value_name = "PROVIDER")]
+        provider: Option<String>,
+        #[arg(long, value_name = "URL", help = "到 /v1 的 base；ollama 可省略")]
+        endpoint: Option<String>,
+        #[arg(long, value_name = "MODEL")]
+        model: Option<String>,
+        #[arg(long, value_name = "REF", help = "凭据引用（如 os-keychain:vpeople/x），不接受明文密钥")]
+        credential_ref: Option<String>,
+    },
+    /// 列出模型 profile
+    List,
+    /// 连通性测试（不代表质量评测）
+    Test { id: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -131,19 +158,31 @@ async fn dispatch(cli: Cli) -> Result<()> {
             pool.close().await;
             res
         }
-        Cmd::Chat { person, conversation, message, model, offline } => {
-            if offline {
-                return Err(VpeopleError::Usage(
-                    "本地后端适配器（Ollama）尚未实现；M0 仅支持 mock 适配器".into(),
-                ));
-            }
-            if model != "mock" {
-                return Err(VpeopleError::Usage(
-                    "模型 profile 体系尚未实现；M0 仅支持 --model mock".into(),
-                ));
-            }
+        Cmd::Model { command } => {
             let root = ws::resolve(cli.workspace.as_deref());
-            chat::run_chat(&root, person, conversation, message, cli.json).await
+            let pool = crate::app::open_workspace(&root).await?;
+            let res = match command {
+                ModelCmd::Configure { id, provider, endpoint, model, credential_ref } => {
+                    model::configure(&pool, id, provider, endpoint, model, credential_ref, cli.json)
+                        .await
+                }
+                ModelCmd::List => {
+                    let ps = crate::app::model::list(&pool).await?;
+                    model::print_list(&ps, cli.json);
+                    Ok(())
+                }
+                ModelCmd::Test { id } => {
+                    let r = crate::app::model::test(&pool, &id).await?;
+                    model::print_test(&r, cli.json);
+                    Ok(())
+                }
+            };
+            pool.close().await;
+            res
+        }
+        Cmd::Chat { person, conversation, message, model, offline } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            chat::run_chat(&root, person, conversation, message, &model, offline, cli.json).await
         }
     }
 }

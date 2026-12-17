@@ -2,7 +2,7 @@
 
 | 项目 | 说明 |
 |---|---|
-| 文档地位 | CLI 交互设计；不是已实现能力清单 |
+| 文档地位 | CLI 交互设计；不是已实现能力清单。已实现子集见 [detailed-design.md](detailed-design.md) 头部（M0：workspace/person/model/chat） |
 | 领域规则 | [核心架构](kernel.md) |
 
 CLI 是管理本地数字人工作区和自然语言对话的入口。目标命令只有在代码具备对应能力后才开放；命令规划不代表当前已实现。
