@@ -318,6 +318,269 @@ fn filename_stem(p: &Path) -> String {
     p.file_stem().and_then(|s| s.to_str()).unwrap_or("doc").to_string()
 }
 
+/// 草稿创建（L1）：写入 people/<id>/documents/drafts/ 的新文档，
+/// 走同一解析/revision 体系（grant_id 以 draft: 前缀标识，不经外部授权门）。
+pub async fn draft_create(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    name: &str,
+    content: &str,
+) -> Result<ImportOutcome> {
+    if name.trim().is_empty() {
+        return Err(VpeopleError::Usage("草稿名不能为空".into()));
+    }
+    let slug = slugify(name);
+    let drafts_dir = ws_root.join("people").join(person_id).join("documents").join("drafts");
+    std::fs::create_dir_all(&drafts_dir)?;
+    let file = drafts_dir.join(format!("{slug}.md"));
+    std::fs::write(&file, content)?;
+    let bytes = std::fs::read(&file)?;
+    let original_hash = objects::put_object(ws_root, pool, &bytes, "text/plain", "draft").await?;
+    let blocks = parser::parse_markdown(content)?;
+    let blocks_json = serde_json::to_string(&blocks)?;
+    let blocks_hash = objects::put_object(ws_root, pool, blocks_json.as_bytes(), "application/json", "parsed_blocks").await?;
+
+    let document_id = format!("{slug}.{}", suffix());
+    let now = ids::now_iso();
+    let rel_path = format!("documents/drafts/{}.md", slug);
+    sqlx::query(
+        "INSERT INTO documents (person_id, document_id, grant_id, rel_path, current_revision, status) \
+         VALUES (?, ?, ?, ?, 1, 'active')",
+    )
+    .bind(person_id)
+    .bind(&document_id)
+    .bind(format!("draft:{person_id}"))
+    .bind(&rel_path)
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO document_revisions (person_id, document_id, revision, content_hash, blocks_hash, parse_version, origin, base_revision, created_at) \
+         VALUES (?, ?, 1, ?, ?, ?, 'import', NULL, ?)",
+    )
+    .bind(person_id)
+    .bind(&document_id)
+    .bind(&original_hash)
+    .bind(&blocks_hash)
+    .bind(parser::MD_PARSE_VERSION)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+    crate::services::audit::record(
+        pool, None, Some(person_id), "user", "document.drafted",
+        serde_json::json!({"document_id": document_id}),
+    ).await?;
+    Ok(ImportOutcome {
+        document_id: document_id.clone(),
+        source_id: document_id,
+        revision: 1,
+        blocks: blocks.len(),
+        chunks: 0,
+        original_hash,
+    })
+}
+
+/// patch 提案：校验 + 生成预览；补丁持久化为对象（patch_id 可引用）。
+pub async fn patch_propose(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    document_id: &str,
+    base_revision: i64,
+    ops: Vec<crate::services::patch::PatchOp>,
+) -> Result<crate::services::patch::PatchSet> {
+    let base = doc_blocks(pool, ws_root, person_id, document_id, Some(base_revision)).await?;
+    let patch = crate::services::patch::new_patch(document_id, base_revision, ops);
+    crate::services::patch::validate(&base, &patch)?;
+    let body = serde_json::to_string_pretty(&patch)?;
+    objects::put_object(ws_root, pool, body.as_bytes(), "application/json", "patchset").await?;
+    Ok(patch)
+}
+
+/// patch 应用（接受动作）：base_revision 必须仍是当前 revision，否则 E_CONFLICT；
+/// 生成新 revision（origin=patch），产物与审计落库。
+pub async fn patch_apply(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    patch: &crate::services::patch::PatchSet,
+) -> Result<i64> {
+    let (current,): (i64,) = sqlx::query_as(
+        "SELECT current_revision FROM documents WHERE person_id=? AND document_id=? AND status='active'",
+    )
+    .bind(person_id)
+    .bind(&patch.document_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| VpeopleError::DocumentMissing(patch.document_id.clone()))?;
+    if current != patch.base_revision {
+        return Err(VpeopleError::Conflict(format!(
+            "补丁基于 rev {}，但当前已是 rev {}（外部修改或并发提交）",
+            patch.base_revision, current
+        )));
+    }
+    let base = doc_blocks(pool, ws_root, person_id, &patch.document_id, Some(current)).await?;
+    let new_blocks = crate::services::patch::apply(&base, patch)?;
+    let blocks_hash = objects::put_object(
+        ws_root,
+        pool,
+        serde_json::to_string(&new_blocks)?.as_bytes(),
+        "application/json",
+        "parsed_blocks",
+    )
+    .await?;
+    // 内容序列化：按块文本重组（草稿链路；源文件覆盖属 L3，走 M2 审批门）
+    let text = new_blocks.iter().map(|b| b.text.clone()).collect::<Vec<_>>().join("\n\n");
+    let content_hash = objects::put_object(ws_root, pool, text.as_bytes(), "text/plain", "patch").await?;
+    let new_rev = current + 1;
+    let now = ids::now_iso();
+    sqlx::query(
+        "INSERT INTO document_revisions (person_id, document_id, revision, content_hash, blocks_hash, parse_version, origin, base_revision, created_at) \
+         VALUES (?, ?, ?, ?, ?, ?, 'patch', ?, ?)",
+    )
+    .bind(person_id)
+    .bind(&patch.document_id)
+    .bind(new_rev)
+    .bind(&content_hash)
+    .bind(&blocks_hash)
+    .bind(parser::MD_PARSE_VERSION)
+    .bind(current)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+    sqlx::query("UPDATE documents SET current_revision=? WHERE person_id=? AND document_id=?")
+        .bind(new_rev)
+        .bind(person_id)
+        .bind(&patch.document_id)
+        .execute(pool)
+        .await?;
+    crate::services::audit::record(
+        pool, None, Some(person_id), "user", "document.committed",
+        serde_json::json!({"document_id": patch.document_id, "revision": new_rev, "base": current, "ops": patch.ops.len()}),
+    ).await?;
+    Ok(new_rev)
+}
+
+/// 外部修改检测（E2E-04）：源文件哈希与最新 import revision 不符 →
+/// 生成 external_change revision 保留外部内容并前移 current。
+pub async fn sync_external(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    document_id: &str,
+) -> Result<Option<i64>> {
+    let (grant_id, rel_path, current): (String, String, i64) = sqlx::query_as(
+        "SELECT grant_id, rel_path, current_revision FROM documents WHERE person_id=? AND document_id=? AND status='active'",
+    )
+    .bind(person_id)
+    .bind(document_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| VpeopleError::DocumentMissing(document_id.to_string()))?;
+    if grant_id.starts_with("draft:") {
+        return Ok(None); // 草稿无外部源
+    }
+    let (root_path,): (String,) = sqlx::query_as(
+        "SELECT root_path FROM workspace_grants WHERE grant_id = ?",
+    )
+    .bind(&grant_id)
+    .fetch_one(pool)
+    .await?;
+    let source = Path::new(&root_path).join(&rel_path);
+    let bytes = std::fs::read(&source)
+        .map_err(|_| VpeopleError::DocumentMissing(format!("源文件丢失：{}", source.display())))?;
+    let hash = ids::sha256_hex(&bytes);
+    let (known,): (String,) = sqlx::query_as(
+        "SELECT content_hash FROM document_revisions WHERE person_id=? AND document_id=? \
+         AND origin IN ('import','external_change') ORDER BY revision DESC LIMIT 1",
+    )
+    .bind(person_id)
+    .bind(document_id)
+    .fetch_one(pool)
+    .await?;
+    if hash == known {
+        return Ok(None);
+    }
+    // 外部内容成为新 revision，基于旧 revision
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    let blocks = match source.extension().and_then(|e| e.to_str()) {
+        Some(e) if e.eq_ignore_ascii_case("md") => parser::parse_markdown(&text)?,
+        _ => parser::parse_txt(&text)?,
+    };
+    let content_hash = objects::put_object(ws_root, pool, &bytes, "text/plain", "external_change").await?;
+    let blocks_hash = objects::put_object(
+        ws_root,
+        pool,
+        serde_json::to_string(&blocks)?.as_bytes(),
+        "application/json",
+        "parsed_blocks",
+    )
+    .await?;
+    let new_rev = current + 1;
+    sqlx::query(
+        "INSERT INTO document_revisions (person_id, document_id, revision, content_hash, blocks_hash, parse_version, origin, base_revision, created_at) \
+         VALUES (?, ?, ?, ?, ?, ?, 'external_change', ?, ?)",
+    )
+    .bind(person_id)
+    .bind(document_id)
+    .bind(new_rev)
+    .bind(&content_hash)
+    .bind(&blocks_hash)
+    .bind(parser::MD_PARSE_VERSION)
+    .bind(current)
+    .bind(ids::now_iso())
+    .execute(pool)
+    .await?;
+    sqlx::query("UPDATE documents SET current_revision=? WHERE person_id=? AND document_id=?")
+        .bind(new_rev)
+        .bind(person_id)
+        .bind(document_id)
+        .execute(pool)
+        .await?;
+    sqlx::query("UPDATE knowledge_sources SET status='source_changed' WHERE person_id=? AND source_id=?")
+        .bind(person_id)
+        .bind(document_id)
+        .execute(pool)
+        .await?;
+    crate::services::audit::record(
+        pool, None, Some(person_id), "system:document", "document.external_change",
+        serde_json::json!({"document_id": document_id, "revision": new_rev}),
+    ).await?;
+    Ok(Some(new_rev))
+}
+
+/// 两 revision 行级差异（§5.3：仅展示）。
+pub async fn doc_diff(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    document_id: &str,
+    a: i64,
+    b: i64,
+) -> Result<Vec<(char, String)>> {
+    let load_hash = |rev: i64| {
+        sqlx::query_as::<_, (String,)>(
+            "SELECT content_hash FROM document_revisions WHERE person_id=? AND document_id=? AND revision=?",
+        )
+        .bind(person_id)
+        .bind(document_id)
+        .bind(rev)
+        .fetch_optional(pool)
+    };
+    let (hash_a,) = load_hash(a)
+        .await?
+        .ok_or_else(|| VpeopleError::DocumentMissing(format!("{document_id}@{a}")))?;
+    let (hash_b,) = load_hash(b)
+        .await?
+        .ok_or_else(|| VpeopleError::DocumentMissing(format!("{document_id}@{b}")))?;
+    let a_bytes = objects::read_object(ws_root, &hash_a).await?;
+    let b_bytes = objects::read_object(ws_root, &hash_b).await?;
+    Ok(crate::services::patch::line_diff(
+        &String::from_utf8_lossy(&a_bytes),
+        &String::from_utf8_lossy(&b_bytes),
+    ))
+}
+
 /// FTS5 检索（D3）：查询 ≥3 字符走 trigram MATCH（bm25 rank）；
 /// 更短查询回退 LIKE 扫描（限 50k 行内）。
 pub async fn search(pool: &SqlitePool, person_id: &str, query: &str, top_k: usize) -> Result<Vec<SearchHit>> {

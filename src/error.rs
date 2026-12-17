@@ -17,6 +17,9 @@ pub enum VpeopleError {
     #[error("文档未找到：{0}")]
     DocumentMissing(String),
 
+    #[error("冲突：{0}")]
+    Conflict(String),
+
     #[error("配置缺失：{0}")]
     ConfigMissing(String),
 
@@ -63,6 +66,7 @@ impl VpeopleError {
             VpeopleError::PersonMissing(_) => "E_PERSON_MISSING",
             VpeopleError::ConversationMissing(_) => "E_CONVERSATION_MISSING",
             VpeopleError::DocumentMissing(_) => "E_DOCUMENT_MISSING",
+            VpeopleError::Conflict(_) => "E_CONFLICT",
             VpeopleError::ConfigMissing(_) => "E_CONFIG_MISSING",
             VpeopleError::Busy(_) => "E_BUSY",
             VpeopleError::PathEscaped(_) => "E_PATH_ESCAPED",
@@ -89,6 +93,8 @@ impl VpeopleError {
             | VpeopleError::DocumentMissing(_)
             | VpeopleError::PathEscaped(_)
             | VpeopleError::FormatNotAllowed(_) => 3,
+            // 冲突（文档/合并/导入）→ 7（§14.2）
+            VpeopleError::Conflict(_) => 7,
             // 依赖不可用（模型后端）→ 5；超时/结果未知/写者忙 → 6
             VpeopleError::ConfigMissing(_) => 5,
             VpeopleError::Busy(_) => 6,

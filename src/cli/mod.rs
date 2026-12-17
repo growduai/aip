@@ -115,6 +115,47 @@ pub enum DocumentCmd {
         #[arg(long, value_name = "REV")]
         revision: Option<i64>,
     },
+    /// 在草稿区创建新文档（L1，不触碰外部目录）
+    Draft {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "NAME")]
+        name: String,
+        #[arg(long, value_name = "FILE", help = "初始内容文件；缺省创建空草稿")]
+        from: Option<String>,
+    },
+    /// 提交 PatchSet 提案并输出预览（不生效）
+    Patch {
+        id: String,
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "REV")]
+        base: i64,
+        #[arg(long, value_name = "FILE", help = "PatchSet JSON 文件")]
+        ops: String,
+    },
+    /// 应用已确认的 PatchSet（base 漂移即 E_CONFLICT）
+    Apply {
+        id: String,
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "FILE", help = "PatchSet JSON 文件")]
+        patch_file: String,
+    },
+    /// 检测源文件外部修改（必要时生成 external_change revision）
+    Sync {
+        id: String,
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+    },
+    /// 两 revision 行级差异
+    Diff {
+        id: String,
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        a: i64,
+        b: i64,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -310,6 +351,65 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     .await?;
                     pool.close().await;
                     document::print_blocks(&id, if rev == 0 { current.0 } else { rev }, &blocks, cli.json);
+                    Ok(())
+                }
+                DocumentCmd::Draft { person, name, from } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let content = match from {
+                        Some(f) => std::fs::read_to_string(&f)?,
+                        None => String::new(),
+                    };
+                    let o = crate::app::document::draft_create(&pool, &root, &p.person_id, &name, &content).await?;
+                    pool.close().await;
+                    document::print_import(&o, cli.json);
+                    Ok(())
+                }
+                DocumentCmd::Patch { id, person, base, ops } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let ops_json = std::fs::read_to_string(&ops)?;
+                    let ops: Vec<crate::services::patch::PatchOp> = serde_json::from_str(&ops_json)?;
+                    let patch = crate::app::document::patch_propose(&pool, &root, &p.person_id, &id, base, ops).await?;
+                    pool.close().await;
+                    document::print_patch(&patch, cli.json);
+                    Ok(())
+                }
+                DocumentCmd::Apply { id, person, patch_file } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let body = std::fs::read_to_string(&patch_file)?;
+                    let patch: crate::services::patch::PatchSet = serde_json::from_str(&body)?;
+                    if patch.document_id != id {
+                        return Err(VpeopleError::Usage("PatchSet 与目标文档不一致".into()));
+                    }
+                    let new_rev = crate::app::document::patch_apply(&pool, &root, &p.person_id, &patch).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(json!({"document_id": id, "revision": new_rev}), true);
+                    } else {
+                        println!("已提交：{id} → rev {new_rev}");
+                    }
+                    Ok(())
+                }
+                DocumentCmd::Sync { id, person } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let r = crate::app::document::sync_external(&pool, &root, &p.person_id, &id).await?;
+                    pool.close().await;
+                    match r {
+                        Some(rev) if !cli.json => println!("检测到外部修改，生成 external_change rev {rev}；基于旧 revision 的补丁将被拒绝"),
+                        Some(rev) => print_ok(json!({"external_change": rev}), true),
+                        None if !cli.json => println!("无外部修改"),
+                        None => print_ok(json!({"external_change": null}), true),
+                    }
+                    Ok(())
+                }
+                DocumentCmd::Diff { id, person, a, b } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let d = crate::app::document::doc_diff(&pool, &root, &p.person_id, &id, a, b).await?;
+                    pool.close().await;
+                    document::print_diff(&d, cli.json);
                     Ok(())
                 }
             };

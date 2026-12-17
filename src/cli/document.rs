@@ -2,6 +2,7 @@
 
 use crate::app::document::{DocumentInfo, Grant, ImportOutcome, SearchHit};
 use crate::cli::print_ok;
+use crate::services::patch::PatchSet;
 use crate::services::parser::DocumentBlock;
 
 pub fn print_grant(g: &Grant, json: bool) {
@@ -109,5 +110,33 @@ pub fn print_hits(hits: &[SearchHit], json: bool) {
             h.heading_path,
             h.text.lines().next().unwrap_or("")
         );
+    }
+}
+
+pub fn print_patch(patch: &PatchSet, json: bool) {
+    if json {
+        print_ok(serde_json::to_value(patch).expect("serialize"), true);
+        return;
+    }
+    println!("PatchSet 提案（未生效）：{}", patch.patch_id);
+    println!("目标：{} @ rev {}", patch.document_id, patch.base_revision);
+    println!("操作数：{}", patch.ops.len());
+    println!("确认后应用：vp document apply {} --patch-file <本文件>", patch.document_id);
+}
+
+pub fn print_diff(d: &[(char, String)], json: bool) {
+    if json {
+        print_ok(
+            serde_json::Value::Array(
+                d.iter()
+                    .map(|(t, line)| serde_json::json!({"tag": t.to_string(), "line": line}))
+                    .collect(),
+            ),
+            true,
+        );
+        return;
+    }
+    for (t, line) in d {
+        println!("{t} {line}");
     }
 }

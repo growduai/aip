@@ -29,6 +29,11 @@ fn block_id(kind: &str, span_start: usize, text: &str) -> String {
     )
 }
 
+/// 为 PatchSet 生成的新块构造 block_id（§8.3；span 未重排前以 0 占位）。
+pub fn reblock(kind: &str, span_start: usize, text: &str) -> String {
+    block_id(kind, span_start, text)
+}
+
 /// Markdown 解析（CommonMark 子集 + 表格扩展）。
 pub fn parse_markdown(source: &str) -> Result<Vec<DocumentBlock>> {
     let mut blocks = Vec::new();
