@@ -3,7 +3,7 @@
 | 项目 | 说明 |
 |---|---|
 | 文档地位 | 实现级详细设计：领域模型字段、存储 schema、状态机、协议、算法、CLI、测试与验收的完整约定 |
-| 设计状态 | **M0–M4 + M5 媒体框架已实现，M3/M4 完整收口**：掌握门（D10 全语义）、**presentation 绑定版本化**（§3.4：live 绑定随 commit 进入树快照、revert 随时间线回滚绑定；解析顺序 CLI > Person 绑定 > 默认；`vp presentation show/configure`）。**待实现**：Piper 本地 TTS、ASR 输入、真实供应商联调：**MiniMax 三通道两通**——voice（65KB 真 MP3 入对象库+artifact）与 image（160KB 真 JPEG）实测成功；video 被账号套餐等级拦截（2068→E_QUOTA_EXCEEDED 正确映射，升级套餐即通）。GLM 对话/工具循环/检索/草稿已实测打通（glm-4.6，thinking disabled）、真实模型质量评测、README 快速上手。迁移进度：0001–0012 |
+| 设计状态 | **M0–M4 + M5 媒体框架已实现，M3/M4 完整收口**：掌握门（D10 全语义）、**presentation 绑定版本化**（§3.4：live 绑定随 commit 进入树快照、revert 随时间线回滚绑定；解析顺序 CLI > Person 绑定 > 默认；`vp presentation show/configure`）。**真实供应商联调已通过**：MiniMax 三通道全通——voice（65KB 真 MP3）、image（160KB 真 JPEG）、video（419KB/791KB 真 MP4，提交→轮询→file_id 检索→下载全流程，OQ10 关闭），产物均入对象库且哈希校验通过；GLM 对话/工具循环/检索/草稿实测打通（glm-4.6，thinking disabled）。**待实现**：Piper 本地 TTS 兜底、ASR 输入、真实模型质量评测。迁移进度：0001–0012 |
 | 上位文档 | [核心架构](kernel.md)（领域约束）、[模块设计](modules.md)（模块边界）、[对话与运行时设计](runtime.md)、[技术选型](select.md)、[技术调研与选型](research-and-technology-selection.md)（组件候选、采纳条件与许可复核） |
 | 冲突规则 | 本文不得违反 kernel.md 的领域约束；本文对存储布局、schema、协议给出更具体定义，若与上位文档的示意冲突，以本文为准并回改上位文档 |
 | 变更规则 | 接口 schema、状态机、存储结构、协议细节变化时必须同步更新本文（见 AGENTS.md 文档同步表） |

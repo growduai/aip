@@ -24,7 +24,7 @@
 
 ## 实现状态
 
-**M0–M4 全部落地，M5 媒体框架落地**（92 项自动化测试全绿）：对话运行时（OpenAI 兼容/Ollama/mock 三后端 + 5 个模型可调用工具）、文档工作区闭环（授权→Markdown/TXT 解析→trigram 中文检索→草稿→PatchSet→冲突检测）、审批协议（nonce + 目标哈希绑定）、任务状态机与断点恢复、学习闭环（规则即记忆 + 回归门 + 掌握门）、时间线 DAG（commit/branch/merge/revert/fsck）、`.vpeople` 导入导出、可插拔媒体通道（MiniMax/GLM 适配器）。
+**M0–M4 全部落地，M5 媒体框架落地**（93 项自动化测试全绿）：对话运行时（OpenAI 兼容/Ollama/mock 三后端 + 5 个模型可调用工具）、文档工作区闭环（授权→Markdown/TXT 解析→trigram 中文检索→草稿→PatchSet→冲突检测）、审批协议（nonce + 目标哈希绑定）、任务状态机与断点恢复、学习闭环（规则即记忆 + 回归门 + 掌握门）、时间线 DAG（commit/branch/merge/revert/fsck）、`.vpeople` 导入导出、可插拔媒体通道（MiniMax/GLM 适配器）。
 
 **真实联调**：GLM（glm-4.6）对话全链路 ✅（工具循环、带 span 引用的来源纪要）；MiniMax 三通道 ✅——语音（真实 MP3）、图片（JPEG）、视频（791KB/419KB 两条 MP4，提交→轮询→file_id 检索→下载全流程）。
 
