@@ -2,6 +2,7 @@
 
 pub mod chat;
 pub mod conversation;
+pub mod document;
 pub mod model;
 pub mod person;
 pub mod workspace;

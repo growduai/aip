@@ -14,11 +14,20 @@ pub enum VpeopleError {
     #[error("会话未找到：{0}")]
     ConversationMissing(String),
 
+    #[error("文档未找到：{0}")]
+    DocumentMissing(String),
+
     #[error("配置缺失：{0}")]
     ConfigMissing(String),
 
     #[error("另一个写操作进行中（{0}）；请等待其结束后再试")]
     Busy(String),
+
+    #[error("路径逃逸授权目录：{0}")]
+    PathEscaped(String),
+
+    #[error("格式不允许：{0}")]
+    FormatNotAllowed(String),
 
     #[error("用法错误：{0}")]
     Usage(String),
@@ -53,8 +62,11 @@ impl VpeopleError {
             VpeopleError::WorkspaceMissing(_) => "E_WORKSPACE_MISSING",
             VpeopleError::PersonMissing(_) => "E_PERSON_MISSING",
             VpeopleError::ConversationMissing(_) => "E_CONVERSATION_MISSING",
+            VpeopleError::DocumentMissing(_) => "E_DOCUMENT_MISSING",
             VpeopleError::ConfigMissing(_) => "E_CONFIG_MISSING",
             VpeopleError::Busy(_) => "E_BUSY",
+            VpeopleError::PathEscaped(_) => "E_PATH_ESCAPED",
+            VpeopleError::FormatNotAllowed(_) => "E_FORMAT_NOT_ALLOWED",
             VpeopleError::ObjectMissing(_) => "E_OBJECT_MISSING",
             VpeopleError::ObjectCorrupt { .. } => "E_OBJECT_CORRUPT",
             VpeopleError::Model(ref m) => crate::ports::chat_model::error_code(m),
@@ -73,7 +85,10 @@ impl VpeopleError {
             VpeopleError::WorkspaceExists(_)
             | VpeopleError::WorkspaceMissing(_)
             | VpeopleError::PersonMissing(_)
-            | VpeopleError::ConversationMissing(_) => 3,
+            | VpeopleError::ConversationMissing(_)
+            | VpeopleError::DocumentMissing(_)
+            | VpeopleError::PathEscaped(_)
+            | VpeopleError::FormatNotAllowed(_) => 3,
             // 依赖不可用（模型后端）→ 5；超时/结果未知/写者忙 → 6
             VpeopleError::ConfigMissing(_) => 5,
             VpeopleError::Busy(_) => 6,

@@ -2,9 +2,12 @@
 //! `--json` 信封 + 退出码是唯一机器界面。
 
 pub mod chat;
+pub mod document;
 pub mod model;
 pub mod person;
 pub mod workspace;
+
+use std::path::Path;
 
 use clap::{Parser, Subcommand};
 use serde_json::json;
@@ -45,6 +48,11 @@ pub enum Cmd {
         #[command(subcommand)]
         command: ConversationCmd,
     },
+    /// 授权文档工作区与文档导入/查看
+    Document {
+        #[command(subcommand)]
+        command: DocumentCmd,
+    },
     /// 与数字人自然语言对话
     Chat {
         /// Person ID 或精确显示名
@@ -79,6 +87,50 @@ pub enum ModelCmd {
     List,
     /// 连通性测试（不代表质量评测）
     Test { id: String },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum DocumentCmd {
+    /// 授权目录管理
+    Workspace {
+        #[command(subcommand)]
+        command: DocumentWorkspaceCmd,
+    },
+    /// 导入文档为 revision 1（须在授权目录内）
+    Add {
+        path: String,
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+    },
+    /// 列出该 Person 的文档
+    List {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+    },
+    /// 显示解析后的块结构
+    Show {
+        id: String,
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "REV")]
+        revision: Option<i64>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum DocumentWorkspaceCmd {
+    /// 授权目录（路径规范化，symlink 逃逸被拒）
+    Add {
+        directory: String,
+        #[arg(long, value_name = "LEVELS", help = "逗号分隔：read,draft,edit-copy,overwrite,external-send,delete")]
+        access: String,
+        #[arg(long, value_name = "FMTS", help = "逗号分隔扩展名，默认 md,txt")]
+        formats: Option<String>,
+    },
+    /// 列出授权
+    List,
+    /// 撤销授权
+    Revoke { grant_id: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -182,6 +234,83 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         println!("会话已删除：{id}");
                     }
                     return Ok(());
+                }
+            };
+            pool.close().await;
+            res
+        }
+        Cmd::Document { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let res = match command {
+                DocumentCmd::Workspace { command } => match command {
+                    DocumentWorkspaceCmd::Add { directory, access, formats } => {
+                        let levels: Vec<String> =
+                            access.split(',').map(|s| s.trim().to_string()).collect();
+                        let fmts: Vec<String> = formats
+                            .map(|f| f.split(',').map(|s| s.trim().to_string()).collect())
+                            .unwrap_or_else(|| {
+                                crate::app::document::DEFAULT_FORMATS
+                                    .iter()
+                                    .map(|s| s.to_string())
+                                    .collect()
+                            });
+                        let _guard = ws::acquire_writer_lock(&root)?;
+                        let g = crate::app::document::grant_add(&pool, Path::new(&directory), &levels, &fmts).await?;
+                        pool.close().await;
+                        document::print_grant(&g, cli.json);
+                        return Ok(());
+                    }
+                    DocumentWorkspaceCmd::List => {
+                        let gs = crate::app::document::grant_list(&pool).await?;
+                        pool.close().await;
+                        document::print_grants(&gs, cli.json);
+                        Ok(())
+                    }
+                    DocumentWorkspaceCmd::Revoke { grant_id } => {
+                        let _guard = ws::acquire_writer_lock(&root)?;
+                        crate::app::document::grant_revoke(&pool, &grant_id).await?;
+                        pool.close().await;
+                        println!("授权已撤销：{grant_id}");
+                        Ok(())
+                    }
+                },
+                DocumentCmd::Add { path, person } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let o = crate::app::document::import(&pool, &root, &p.person_id, Path::new(&path)).await?;
+                    pool.close().await;
+                    document::print_import(&o, cli.json);
+                    Ok(())
+                }
+                DocumentCmd::List { person } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let docs = crate::app::document::doc_list(&pool, &p.person_id).await?;
+                    pool.close().await;
+                    document::print_docs(&docs, cli.json);
+                    Ok(())
+                }
+                DocumentCmd::Show { id, person, revision } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let rev = revision.unwrap_or(0);
+                    let blocks = crate::app::document::doc_blocks(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &id,
+                        if rev == 0 { None } else { Some(rev) },
+                    )
+                    .await?;
+                    let current: (i64,) = sqlx::query_as(
+                        "SELECT current_revision FROM documents WHERE person_id=? AND document_id=?",
+                    )
+                    .bind(&p.person_id)
+                    .bind(&id)
+                    .fetch_one(&pool)
+                    .await?;
+                    pool.close().await;
+                    document::print_blocks(&id, if rev == 0 { current.0 } else { rev }, &blocks, cli.json);
+                    Ok(())
                 }
             };
             pool.close().await;
