@@ -20,4 +20,42 @@
 | **Skill** | 数字人能做什么？ | 有明确输入输出、实现依赖和评估方法的具体能力；可学习、集成、组合和替换 |
 | **Learning & Export** | 如何成长并迁移？ | 记录学习证据与掌握状态；将数字人版本和依赖清单导出，在其他环境校验恢复 |
 
-领域模型见 [`docs/kernel.md`](docs/kernel.md)，产品需求与验收章程见 [`docs/product.md`](docs/product.md)，版本与多模态架构见 [`docs/modules.md`](docs/modules.md)，实现级详细设计（字段、schema、状态机、协议与验收细化）见 [`docs/detailed-design.md`](docs/detailed-design.md)，技术选型见 [`docs/select.md`](docs/select.md)，开源产品与组件调研见 [`docs/research-and-technology-selection.md`](docs/research-and-technology-selection.md)，运行时见 [`docs/runtime.md`](docs/runtime.md)，产品化差距见 [`docs/product-gap.md`](docs/product-gap.md)。预期配置、使用和测试验收见[配置手册](docs/configuration.md)、[用户手册](docs/user-guide.md)与[测试手册](docs/testing.md)；命令草案见 [`docs/cli.md`](docs/cli.md)。当前文档描述目标设计，命令不代表已经实现。
+领域模型见 [`docs/kernel.md`](docs/kernel.md)，产品需求与验收章程见 [`docs/product.md`](docs/product.md)，版本与多模态架构见 [`docs/modules.md`](docs/modules.md)，实现级详细设计（字段、schema、状态机、协议与验收细化）见 [`docs/detailed-design.md`](docs/detailed-design.md)，技术选型见 [`docs/select.md`](docs/select.md)，开源产品与组件调研见 [`docs/research-and-technology-selection.md`](docs/research-and-technology-selection.md)，运行时见 [`docs/runtime.md`](docs/runtime.md)，产品化差距见 [`docs/product-gap.md`](docs/product-gap.md)。预期配置、使用和测试验收见[配置手册](docs/configuration.md)、[用户手册](docs/user-guide.md)与[测试手册](docs/testing.md)；命令设计见 [`docs/cli.md`](docs/cli.md)。
+
+## 实现状态
+
+**M0–M4 全部落地，M5 媒体框架落地**（92 项自动化测试全绿）：对话运行时（OpenAI 兼容/Ollama/mock 三后端 + 5 个模型可调用工具）、文档工作区闭环（授权→Markdown/TXT 解析→trigram 中文检索→草稿→PatchSet→冲突检测）、审批协议（nonce + 目标哈希绑定）、任务状态机与断点恢复、学习闭环（规则即记忆 + 回归门 + 掌握门）、时间线 DAG（commit/branch/merge/revert/fsck）、`.vpeople` 导入导出、可插拔媒体通道（MiniMax/GLM 适配器）。
+
+**真实联调**：GLM（glm-4.6）对话全链路 ✅（工具循环、带 span 引用的来源纪要）；MiniMax 语音 ✅（真实 MP3 合成）、图片 ✅、视频待套餐升级（[OQ10](docs/detailed-design.md)）。
+
+## 快速上手
+
+```bash
+cargo build
+export VP=target/debug/vp
+
+# 工作区与数字人
+$VP --workspace ~/vp workspace init
+$VP --workspace ~/vp person create --name Alice
+
+# 配置对话模型（OpenAI 兼容端点；api_key 明文存于工作区配置，决策 D17）
+$VP --workspace ~/vp model configure --id glm --provider openai-compatible \
+    --endpoint https://open.bigmodel.cn/api/paas/v4 --model glm-4.6 --api-key sk-xxx \
+    --extra-json '{"thinking":{"type":"disabled"}}'
+$VP --workspace ~/vp model test glm
+
+# 授权文档并导入
+$VP --workspace ~/vp document workspace add ~/docs --access read
+$VP --workspace ~/vp document add ~/docs/meeting.md --person Alice
+
+# 对话：带来源起草纪要
+$VP --workspace ~/vp chat Alice --model glm --message "根据会议记录起草决策纪要，每条事实标注来源"
+
+# 媒体通道（可插拔：minimax/glm）
+$VP --workspace ~/vp media provider add --provider minimax \
+    --endpoint https://api.minimaxi.com --api-key eyJ... \
+    --models '{"tts":"speech-2.5-hd-preview","image":"image-01","video":"MiniMax-Hailuo-02"}'
+$VP --workspace ~/vp speak Alice --provider minimax-media "你好，我是 Alice"
+```
+
+更多命令：`vp --help`；测试：`cargo test`。

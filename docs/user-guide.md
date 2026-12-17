@@ -1,6 +1,6 @@
 # v-people 用户手册（预期产品流程）
 
-> 本手册描述 v-people 产品化后的预期使用方式。当前仓库仍以设计文档为主，命令示例是交互设计，不代表已有可执行程序。
+> 本手册描述 v-people 的使用方式。命令示例中的大部分已实现（实现清单见 [detailed-design.md](detailed-design.md) 头部）；标注「预期」的小节仍属设计。快速上手：`cargo build` 后从 §3 开始。
 
 ## 1. v-people 能做什么
 
