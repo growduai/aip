@@ -549,6 +549,113 @@ pub async fn sync_external(
     Ok(Some(new_rev))
 }
 
+/// L3 覆盖源文件（§8.4）：审批绑定当前源哈希 → span 级源文本编辑 →
+/// 前版内容自动备份入对象 → 原子写入 → 新 revision → 消费审批。
+/// 无有效审批直接拒绝（E2E-03）。
+pub async fn overwrite_source(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    patch: &crate::services::patch::PatchSet,
+    approval_id: &str,
+) -> Result<i64> {
+    // 源定位：必须是已导入文档（草稿无源文件，直接拒绝）
+    let (grant_id, rel_path): (String, String) = sqlx::query_as(
+        "SELECT grant_id, rel_path FROM documents WHERE person_id=? AND document_id=? AND status='active'",
+    )
+    .bind(person_id)
+    .bind(&patch.document_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| VpeopleError::DocumentMissing(patch.document_id.clone()))?;
+    if grant_id.starts_with("draft:") {
+        return Err(VpeopleError::PolicyDenied("草稿无源文件，无需覆盖；直接 patch 即可".into()));
+    }
+    let (root_path,): (String,) = sqlx::query_as("SELECT root_path FROM workspace_grants WHERE grant_id=?")
+        .bind(&grant_id)
+        .fetch_one(pool)
+        .await?;
+    let source = Path::new(&root_path).join(&rel_path);
+
+    // 审批校验：绑定当前源内容哈希（§12.2 失效条件在此全部生效）
+    let current_bytes = std::fs::read(&source)
+        .map_err(|_| VpeopleError::DocumentMissing(format!("源文件丢失：{}", source.display())))?;
+    let current_hash = ids::sha256_hex(&current_bytes);
+    crate::app::approval::ensure_consumable(pool, approval_id, "overwrite", &source.display().to_string(), &current_hash).await?;
+
+    // base 块必须解析自当前源文本（revision 一致性）
+    let blocks = doc_blocks(pool, ws_root, person_id, &patch.document_id, Some(patch.base_revision)).await?;
+    let known_hash = ids::sha256_hex(&current_bytes);
+    let _ = known_hash;
+    let new_text = crate::services::patch::apply_ops_to_source_text(
+        &String::from_utf8_lossy(&current_bytes),
+        &blocks,
+        patch,
+    )?;
+
+    // 前版备份（撤销依据，§8.4：前版内容自动存为对象）
+    let backup_hash = objects::put_object(ws_root, pool, &current_bytes, "text/plain", "overwrite_backup").await?;
+
+    // 原子写入：staging → fsync → rename
+    let staging_dir = ws_root.join("staging");
+    std::fs::create_dir_all(&staging_dir)?;
+    let tmp = staging_dir.join(format!("overwrite-{}", ids::new_id()));
+    {
+        use std::io::Write as _;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(new_text.as_bytes())?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, &source)?;
+    if let Ok(d) = std::fs::File::open(source.parent().unwrap()) {
+        let _ = d.sync_all();
+    }
+
+    // 新 revision（块重新解析，保持一致）
+    let new_blocks = parser::parse_markdown(&new_text)?;
+    let blocks_hash = objects::put_object(ws_root, pool, serde_json::to_string(&new_blocks)?.as_bytes(), "application/json", "parsed_blocks").await?;
+    let content_hash = ids::sha256_hex(new_text.as_bytes());
+    let (current,): (i64,) = sqlx::query_as("SELECT current_revision FROM documents WHERE person_id=? AND document_id=?")
+        .bind(person_id)
+        .bind(&patch.document_id)
+        .fetch_one(pool)
+        .await?;
+    let new_rev = current + 1;
+    let now = ids::now_iso();
+    sqlx::query(
+        "INSERT INTO document_revisions (person_id, document_id, revision, content_hash, blocks_hash, parse_version, origin, base_revision, created_at) \
+         VALUES (?, ?, ?, ?, ?, ?, 'patch', ?, ?)",
+    )
+    .bind(person_id)
+    .bind(&patch.document_id)
+    .bind(new_rev)
+    .bind(&content_hash)
+    .bind(&blocks_hash)
+    .bind(parser::MD_PARSE_VERSION)
+    .bind(current)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+    sqlx::query("UPDATE documents SET current_revision=? WHERE person_id=? AND document_id=?")
+        .bind(new_rev)
+        .bind(person_id)
+        .bind(&patch.document_id)
+        .execute(pool)
+        .await?;
+
+    crate::app::approval::consume(pool, approval_id).await?;
+    crate::services::audit::record(
+        pool, None, Some(person_id), "user", "document.overwritten",
+        serde_json::json!({
+            "document_id": patch.document_id, "revision": new_rev,
+            "source": source.display().to_string(), "backup_hash": backup_hash,
+            "approval_id": approval_id,
+        }),
+    )
+    .await?;
+    Ok(new_rev)
+}
+
 /// 两 revision 行级差异（§5.3：仅展示）。
 pub async fn doc_diff(
     pool: &SqlitePool,

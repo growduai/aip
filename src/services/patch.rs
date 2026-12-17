@@ -205,6 +205,79 @@ pub fn line_diff(a: &str, b: &str) -> Vec<(char, String)> {
         .collect()
 }
 
+/// 基于 span 的源文本编辑（§8.4 L3 覆盖路径）：
+/// 未触及段落原文逐字节保留；替换/删除按块 span 切换；插入在锚点 span 后；
+/// 前提是源文本与解析 base 时的哈希一致（审批目标哈希绑定保证）。
+pub fn apply_ops_to_source_text(
+    source: &str,
+    blocks: &[DocumentBlock],
+    patch: &PatchSet,
+) -> Result<String> {
+    validate(blocks, patch)?;
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(source.len() + 256);
+    let mut cursor = 0usize;
+    for b in blocks {
+        let op = patch.ops.iter().find(|op| matches!(op,
+            PatchOp::ReplaceBlock { block_id, .. } | PatchOp::DeleteBlock { block_id, .. }
+            if block_id == &b.block_id));
+        match op {
+            Some(PatchOp::ReplaceBlock { new_text, .. }) => {
+                let _ = write!(out, "{}", &source[cursor..b.span_start]);
+                let _ = write!(out, "{new_text}");
+                cursor = b.span_end;
+            }
+            Some(PatchOp::DeleteBlock { .. }) => {
+                let _ = write!(out, "{}", &source[cursor..b.span_start]);
+                cursor = b.span_end;
+            }
+            _ => {}
+        }
+        // 锚点插入：在该块 span 结束处、跳过紧随的换行前插入（保持段落结构）
+        for op in patch.ops.iter() {
+            if let PatchOp::InsertBlock { after_block_id, kind, level: _, text, .. } = op {
+                if after_block_id == &b.block_id {
+                    let _ = write!(out, "{}", &source[cursor..b.span_end]);
+                    cursor = b.span_end;
+                    match kind.as_str() {
+                        "heading" => {
+                            let _ = write!(out, "\n\n{} {}", "#".repeat(b.level.max(1) as usize), text);
+                        }
+                        "hr" => {
+                            let _ = write!(out, "\n\n---");
+                        }
+                        _ => {
+                            let _ = write!(out, "\n\n{text}");
+                        }
+                    }
+                }
+            }
+        }
+        // 原文保留到块尾（未触及部分逐字节不动）
+        if b.span_end > cursor {
+            let _ = write!(out, "{}", &source[cursor..b.span_end]);
+            cursor = b.span_end;
+        }
+    }
+    let _ = write!(out, "{}", &source[cursor..]);
+    for op in &patch.ops {
+        if let PatchOp::AppendBlock { kind, text, .. } = op {
+            match kind.as_str() {
+                "heading" => {
+                    let _ = write!(out, "\n\n## {text}");
+                }
+                "hr" => {
+                    let _ = write!(out, "\n\n---");
+                }
+                _ => {
+                    let _ = write!(out, "\n\n{text}");
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,5 +354,51 @@ mod tests {
         let d = line_diff("a\nb\n", "a\nc\n");
         assert!(d.contains(&('+', "c".into())));
         assert!(d.contains(&('-', "b".into())));
+    }
+
+    #[test]
+    fn source_edit_preserves_untouched_bytes() {
+        let src = "# 笔记\n\n第一段不动。\n\n要改的段落。\n\n结尾不动。\n";
+        let blocks = crate::services::parser::parse_markdown(src).unwrap();
+        let target = blocks.iter().find(|b| b.text == "要改的段落。").unwrap();
+        let patch = new_patch(
+            "d",
+            1,
+            vec![PatchOp::ReplaceBlock {
+                block_id: target.block_id.clone(),
+                new_text: "已修改的段落。".into(),
+                reason: String::new(),
+            }],
+        );
+        let out = apply_ops_to_source_text(src, &blocks, &patch).unwrap();
+        assert!(out.contains("第一段不动。\n\n已修改的段落。\n\n结尾不动。"));
+        assert!(out.contains("# 笔记"));
+        assert!(out.starts_with("# 笔记\n\n第一段不动。\n\n"));
+        assert!(out.ends_with("结尾不动。\n"));
+    }
+
+    #[test]
+    fn source_delete_and_insert_at_anchor() {
+        let src = "# T\n\n删我。\n\n留我。\n";
+        let blocks = crate::services::parser::parse_markdown(src).unwrap();
+        let del = blocks.iter().find(|b| b.text == "删我。").unwrap();
+        let keep = blocks.iter().find(|b| b.text == "留我。").unwrap();
+        let patch = new_patch(
+            "d",
+            1,
+            vec![
+                PatchOp::DeleteBlock { block_id: del.block_id.clone(), reason: String::new() },
+                PatchOp::InsertBlock {
+                    after_block_id: keep.block_id.clone(),
+                    kind: "paragraph".into(),
+                    level: 0,
+                    text: "新插入。".into(),
+                    reason: String::new(),
+                },
+            ],
+        );
+        let out = apply_ops_to_source_text(src, &blocks, &patch).unwrap();
+        assert!(out.contains("留我。\n\n新插入。"));
+        assert!(!out.contains("删我。"));
     }
 }

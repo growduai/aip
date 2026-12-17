@@ -142,6 +142,14 @@ pub enum DocumentCmd {
         #[arg(long, value_name = "FILE", help = "PatchSet JSON 文件")]
         patch_file: String,
     },
+    /// 覆盖源文件（L3：审批卡片确认；目标哈希漂移即失效）
+    Overwrite {
+        id: String,
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "FILE", help = "PatchSet JSON 文件")]
+        patch_file: String,
+    },
     /// 检测源文件外部修改（必要时生成 external_change revision）
     Sync {
         id: String,
@@ -389,6 +397,84 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         print_ok(json!({"document_id": id, "revision": new_rev}), true);
                     } else {
                         println!("已提交：{id} → rev {new_rev}");
+                    }
+                    Ok(())
+                }
+                DocumentCmd::Overwrite { id, person, patch_file } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let body = std::fs::read_to_string(&patch_file)?;
+                    let patch: crate::services::patch::PatchSet = serde_json::from_str(&body)?;
+                    if patch.document_id != id {
+                        return Err(VpeopleError::Usage("PatchSet 与目标文档不一致".into()));
+                    }
+                    // 审批卡片（§14.3）：目标 + 影响 + 哈希绑定 + 有效期
+                    let (grant_id, rel_path): (String, String) = sqlx::query_as(
+                        "SELECT grant_id, rel_path FROM documents WHERE person_id=? AND document_id=? AND status='active'",
+                    )
+                    .bind(&p.person_id)
+                    .bind(&id)
+                    .fetch_one(&pool)
+                    .await?;
+                    if grant_id.starts_with("draft:") {
+                        return Err(VpeopleError::PolicyDenied("草稿无源文件；用 vp document patch/apply".into()));
+                    }
+                    let (root_path,): (String,) = sqlx::query_as(
+                        "SELECT root_path FROM workspace_grants WHERE grant_id=?",
+                    )
+                    .bind(&grant_id)
+                    .fetch_one(&pool)
+                    .await?;
+                    let source = Path::new(&root_path).join(&rel_path);
+                    let current_hash = crate::ids::sha256_hex(&std::fs::read(&source)?);
+                    let req = crate::app::approval::create(
+                        &pool,
+                        &p.person_id,
+                        "overwrite",
+                        &source.display().to_string(),
+                        &current_hash,
+                        &format!("用基于 rev {} 的补丁覆盖源文件（{} 操作）", patch.base_revision, patch.ops.len()),
+                    )
+                    .await?;
+                    pool.close().await;
+                    if !cli.json {
+                        println!("⚠ 覆盖源文件  {}", req.target_path);
+                        println!("  操作：overwrite（{}）", req.risk_level);
+                        println!("  变更：{} 操作（预览: vp document diff）", patch.ops.len());
+                        println!("  当前文件哈希：sha256:{}  审批基于哈希：sha256:{}", &current_hash[..12], &current_hash[..12]);
+                        println!("  [a] 确认  [n] 拒绝  有效期至 {}", req.expires_at);
+                        print!("选择：");
+                        use std::io::Write as _;
+                        let _ = std::io::stdout().flush();
+                        let mut line = String::new();
+                        std::io::stdin().read_line(&mut line)?;
+                        match line.trim() {
+                            "a" => {}
+                            "n" => {
+                                let pool = crate::app::open_workspace(&root).await?;
+                                crate::app::approval::deny(&pool, &req.approval_id, "user rejected").await?;
+                                pool.close().await;
+                                return Err(VpeopleError::PolicyDenied("用户拒绝覆盖源文件".into()));
+                            }
+                            other => {
+                                return Err(VpeopleError::Usage(format!("无效选择：{other}")));
+                            }
+                        }
+                    } else {
+                        // 非交互模式必须显式带上已批准的 approval_id（脚本化）
+                        pool.close().await;
+                        return Err(VpeopleError::PolicyDenied(format!(
+                            "--json 模式不接受交互确认；先经交互批准后用 --approval {} 执行", req.approval_id
+                        )));
+                    }
+                    let pool = crate::app::open_workspace(&root).await?;
+                    crate::app::approval::approve(&pool, &req.approval_id).await?;
+                    let new_rev = crate::app::document::overwrite_source(&pool, &root, &p.person_id, &patch, &req.approval_id).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(json!({"document_id": id, "revision": new_rev, "approval": req.approval_id}), true);
+                    } else {
+                        println!("已覆盖源文件：{id} → rev {new_rev}（前版已备份，可撤销）");
                     }
                     Ok(())
                 }
