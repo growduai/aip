@@ -23,6 +23,12 @@ pub enum VpeopleError {
     #[error("策略拒绝：{0}")]
     PolicyDenied(String),
 
+    #[error("媒体通道错误 [{code}]：{message}")]
+    Media {
+        code: &'static str,
+        message: String,
+    },
+
     #[error("配置缺失：{0}")]
     ConfigMissing(String),
 
@@ -71,6 +77,7 @@ impl VpeopleError {
             VpeopleError::DocumentMissing(_) => "E_DOCUMENT_MISSING",
             VpeopleError::Conflict(_) => "E_CONFLICT",
             VpeopleError::PolicyDenied(_) => "E_POLICY_DENIED",
+            VpeopleError::Media { code, .. } => code,
             VpeopleError::ConfigMissing(_) => "E_CONFIG_MISSING",
             VpeopleError::Busy(_) => "E_BUSY",
             VpeopleError::PathEscaped(_) => "E_PATH_ESCAPED",
@@ -97,9 +104,10 @@ impl VpeopleError {
             | VpeopleError::DocumentMissing(_)
             | VpeopleError::PathEscaped(_)
             | VpeopleError::FormatNotAllowed(_) => 3,
-            // 冲突（文档/合并/导入）→ 7（§14.2）；策略拒绝 → 4
+            // 冲突（文档/合并/导入）→ 7（§14.2）；策略拒绝 → 4；媒体依赖 → 5
             VpeopleError::Conflict(_) => 7,
             VpeopleError::PolicyDenied(_) => 4,
+            VpeopleError::Media { .. } => 5,
             // 依赖不可用（模型后端）→ 5；超时/结果未知/写者忙 → 6
             VpeopleError::ConfigMissing(_) => 5,
             VpeopleError::Busy(_) => 6,

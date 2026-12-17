@@ -6,6 +6,7 @@ pub mod conversation;
 pub mod document;
 pub mod exchange;
 pub mod learning;
+pub mod media;
 pub mod model;
 pub mod person;
 pub mod task;

@@ -1,0 +1,191 @@
+//! 媒体生成编排（detailed-design §11，决策 D7 修订）：
+//! provider 配置（models.json）→ 通道适配器 → 内容/URL 下载入对象库 →
+//! artifact 落库 + audit。远程发送许可在编排层统一把关（§11.4）。
+
+use std::path::Path;
+
+use serde::Serialize;
+use sqlx::SqlitePool;
+
+use crate::adapters::objects;
+use crate::config::{MediaProviderConfig, ModelsConfig};
+use crate::error::{Result, VpeopleError};
+use crate::ids;
+use crate::ports::media::{ImageAdapter, VideoAdapter, VoiceAdapter};
+
+/// 从 config/models.json 取媒体供应商配置。
+pub fn load_provider(ws_root: &Path, id: &str) -> Result<MediaProviderConfig> {
+    let path = ws_root.join("config/models.json");
+    let body = std::fs::read_to_string(&path)
+        .map_err(|_| VpeopleError::Usage("config/models.json 不存在".into()))?;
+    let cfg: ModelsConfig = serde_json::from_str(&body)?;
+    cfg.media_providers
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| VpeopleError::ConfigMissing(format!("媒体供应商未配置：{id}")))
+}
+
+/// 保存供应商配置到 config/models.json（D17：api_key 明文）。
+pub fn save_provider(ws_root: &Path, cfg: &MediaProviderConfig) -> Result<()> {
+    let path = ws_root.join("config/models.json");
+    let mut mc: ModelsConfig = match std::fs::read_to_string(&path) {
+        Ok(b) => serde_json::from_str(&b)?,
+        Err(_) => ModelsConfig::empty(),
+    };
+    mc.media_providers.retain(|p| p.id != cfg.id);
+    mc.media_providers.push(cfg.clone());
+    std::fs::write(&path, serde_json::to_string_pretty(&mc)? + "\n")?;
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub struct GenerationOutcome {
+    pub artifact_id: String,
+    pub channel: String,
+    pub content_hash: String,
+    pub media_type: String,
+    pub provider_ref: String,
+}
+
+pub async fn store_generation(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    channel: &str,
+    provider_id: &str,
+    bytes: Vec<u8>,
+    media_type: &str,
+    provider_ref: &str,
+) -> Result<GenerationOutcome> {
+    let content_hash = objects::put_object(ws_root, pool, &bytes, media_type, &format!("media:{provider_id}")).await?;
+    let artifact_id = ids::new_id();
+    sqlx::query(
+        "INSERT INTO artifacts (artifact_id, person_id, task_id, run_id, kind, content_hash, format, base_refs, created_at) \
+         VALUES (?, ?, NULL, NULL, 'media', ?, ?, ?, ?)",
+    )
+    .bind(&artifact_id)
+    .bind(person_id)
+    .bind(&content_hash)
+    .bind(media_type)
+    .bind(serde_json::json!({"provider": provider_id, "channel": channel, "provider_ref": provider_ref}).to_string())
+    .bind(&ids::now_iso())
+    .execute(pool)
+    .await?;
+    crate::services::audit::record(
+        pool, None, Some(person_id), "user", "media.generated",
+        serde_json::json!({"artifact_id": artifact_id, "channel": channel, "provider": provider_id}),
+    )
+    .await?;
+    Ok(GenerationOutcome {
+        artifact_id,
+        channel: channel.into(),
+        content_hash,
+        media_type: media_type.into(),
+        provider_ref: provider_ref.into(),
+    })
+}
+
+async fn download(provider_ref: &str) -> Result<Vec<u8>> {
+    // provider_ref 是下载 URL（url: 前缀为内部标记）
+    let url = provider_ref.strip_prefix("url:").unwrap_or(provider_ref);
+    let resp = reqwest::get(url).await.map_err(|e| VpeopleError::Model(crate::ports::chat_model::ModelError::Transient(e.to_string())))?;
+    let bytes = resp.bytes().await.map_err(|e| VpeopleError::Model(crate::ports::chat_model::ModelError::Transient(e.to_string())))?;
+    Ok(bytes.to_vec())
+}
+
+pub async fn speak(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    provider_id: &str,
+    text: &str,
+    voice_model: Option<String>,
+) -> Result<GenerationOutcome> {
+    let cfg = load_provider(ws_root, provider_id)?;
+    let adapter = crate::adapters::media::voice(&cfg)?;
+    let model = voice_model
+        .or_else(|| crate::adapters::media::model_for(&cfg, "tts"))
+        .ok_or_else(|| VpeopleError::ConfigMissing(format!("供应商 {provider_id} 未配置 tts 模型")))?;
+    let out = adapter
+        .synthesize(&crate::ports::media::VoiceRequest {
+            text: text.to_string(),
+            voice_model: model,
+            params: serde_json::json!({}),
+            remote_allowed: true,
+        })
+        .await
+        .map_err(media_err)?;
+    let bytes = match out.bytes {
+        Some(b) => b,
+        None => download(&out.provider_ref).await?,
+    };
+    store_generation(pool, ws_root, person_id, "voice", provider_id, bytes, &out.media_type, &out.provider_ref).await
+}
+
+pub async fn generate_image(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    provider_id: &str,
+    prompt: &str,
+    image_model: Option<String>,
+) -> Result<GenerationOutcome> {
+    let cfg = load_provider(ws_root, provider_id)?;
+    let adapter = crate::adapters::media::image(&cfg)?;
+    let model = image_model
+        .or_else(|| crate::adapters::media::model_for(&cfg, "image"))
+        .ok_or_else(|| VpeopleError::ConfigMissing(format!("供应商 {provider_id} 未配置 image 模型")))?;
+    let out = adapter
+        .generate(&crate::ports::media::ImageRequest {
+            prompt: prompt.to_string(),
+            image_model: model,
+            params: serde_json::json!({}),
+            remote_allowed: true,
+        })
+        .await
+        .map_err(media_err)?;
+    let bytes = match out.bytes {
+        Some(b) => b,
+        None => download(&out.provider_ref).await?,
+    };
+    store_generation(pool, ws_root, person_id, "image", provider_id, bytes, &out.media_type, &out.provider_ref).await
+}
+
+pub async fn generate_video(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    provider_id: &str,
+    prompt: &str,
+    video_model: Option<String>,
+    timeout_secs: u64,
+) -> Result<GenerationOutcome> {
+    let cfg = load_provider(ws_root, provider_id)?;
+    let adapter = crate::adapters::media::video(&cfg)?;
+    let model = video_model
+        .or_else(|| crate::adapters::media::model_for(&cfg, "video"))
+        .ok_or_else(|| VpeopleError::ConfigMissing(format!("供应商 {provider_id} 未配置 video 模型")))?;
+    let submitted = adapter
+        .generate(&crate::ports::media::VideoRequest {
+            prompt: prompt.to_string(),
+            video_model: model,
+            params: serde_json::json!({}),
+            remote_allowed: true,
+        })
+        .await
+        .map_err(media_err)?;
+    let done = adapter
+        .wait(&submitted.provider_ref, timeout_secs)
+        .await
+        .map_err(media_err)?;
+    let bytes = match done.bytes {
+        Some(b) => b,
+        None => download(&done.provider_ref).await?,
+    };
+    store_generation(pool, ws_root, person_id, "video", provider_id, bytes, &done.media_type, &done.provider_ref).await
+}
+
+fn media_err(e: crate::ports::media::MediaError) -> VpeopleError {
+    let code = crate::ports::media::error_code(&e);
+    VpeopleError::Media { code, message: e.to_string() }
+}

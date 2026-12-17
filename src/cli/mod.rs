@@ -4,6 +4,7 @@
 pub mod chat;
 pub mod document;
 pub mod learn;
+pub mod media;
 pub mod model;
 pub mod person;
 pub mod task;
@@ -77,6 +78,43 @@ pub enum Cmd {
     Learn {
         #[command(subcommand)]
         command: LearnCmd,
+    },
+    /// 媒体供应商配置（可插拔：minimax/glm/…，决策 D7 修订）
+    Media {
+        #[command(subcommand)]
+        command: MediaCmd,
+    },
+    /// 生成语音（声音通道）
+    Speak {
+        person: String,
+        #[arg(value_name = "TEXT")]
+        text: String,
+        #[arg(long, value_name = "ID")]
+        provider: String,
+        #[arg(long, value_name = "MODEL")]
+        voice_model: Option<String>,
+    },
+    /// 生成图片（图片通道）
+    Image {
+        person: String,
+        #[arg(value_name = "PROMPT")]
+        prompt: String,
+        #[arg(long, value_name = "ID")]
+        provider: String,
+        #[arg(long, value_name = "MODEL")]
+        image_model: Option<String>,
+    },
+    /// 生成视频（视频通道；生成式为异步任务，--timeout 控制等待上限）
+    Video {
+        person: String,
+        #[arg(value_name = "PROMPT")]
+        prompt: String,
+        #[arg(long, value_name = "ID")]
+        provider: String,
+        #[arg(long, value_name = "MODEL")]
+        video_model: Option<String>,
+        #[arg(long, value_name = "SECS", default_value = "600")]
+        timeout: u64,
     },
     /// 技能记录（Person 私有，经学习形成）
     Skill {
@@ -290,6 +328,25 @@ pub enum EvaluateCmd {
         #[arg(long, value_name = "DOC")]
         artifact: String,
     },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum MediaCmd {
+    /// 配置媒体供应商（D17：api_key 明文写入 config/models.json）
+    ProviderAdd {
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
+        #[arg(long, value_name = "PROVIDER", help = "minimax|glm")]
+        provider: String,
+        #[arg(long, value_name = "URL")]
+        endpoint: String,
+        #[arg(long, value_name = "KEY")]
+        api_key: Option<String>,
+        #[arg(long, value_name = "JSON", help = "通道模型 JSON，如 {\"tts\":\"speech-2.5\",\"image\":\"image-1\"}")]
+        models: Option<String>,
+    },
+    /// 列出媒体供应商（api_key 脱敏）
+    ProviderList,
 }
 
 #[derive(Subcommand, Debug)]
@@ -864,6 +921,72 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     Ok(())
                 }
             }
+        }
+        Cmd::Media { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            match command {
+                MediaCmd::ProviderAdd { id, provider, endpoint, api_key, models } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    if !crate::adapters::media::MEDIA_PROVIDERS.contains(&provider.as_str()) {
+                        return Err(VpeopleError::Usage(format!(
+                            "未知媒体供应商：{provider}（支持：{}）",
+                            crate::adapters::media::MEDIA_PROVIDERS.join(", ")
+                        )));
+                    }
+                    let cfg = crate::config::MediaProviderConfig {
+                        id: id.unwrap_or_else(|| media::auto_provider_id(&provider)),
+                        provider,
+                        endpoint,
+                        api_key: api_key.filter(|s| !s.is_empty()),
+                        models: models
+                            .as_deref()
+                            .and_then(|m| serde_json::from_str(m).ok())
+                            .unwrap_or_else(|| json!({})),
+                    };
+                    crate::app::media::save_provider(&root, &cfg)?;
+                    media::print_providers(&[cfg], cli.json);
+                    Ok(())
+                }
+                MediaCmd::ProviderList => {
+                    let path = root.join("config/models.json");
+                    let mc: crate::config::ModelsConfig = serde_json::from_str(
+                        &std::fs::read_to_string(&path).unwrap_or_else(|_| "{\"schema_version\":1}".into()),
+                    )?;
+                    media::print_providers(&mc.media_providers, cli.json);
+                    Ok(())
+                }
+            }
+        }
+        Cmd::Speak { person, text, provider, voice_model } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let p = crate::app::person::resolve(&pool, &person).await?;
+            let _guard = ws::acquire_writer_lock(&root)?;
+            let o = crate::app::media::speak(&pool, &root, &p.person_id, &provider, &text, voice_model).await?;
+            pool.close().await;
+            media::print_generation(&o, cli.json);
+            Ok(())
+        }
+        Cmd::Image { person, prompt, provider, image_model } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let p = crate::app::person::resolve(&pool, &person).await?;
+            let _guard = ws::acquire_writer_lock(&root)?;
+            let o = crate::app::media::generate_image(&pool, &root, &p.person_id, &provider, &prompt, image_model).await?;
+            pool.close().await;
+            media::print_generation(&o, cli.json);
+            Ok(())
+        }
+        Cmd::Video { person, prompt, provider, video_model, timeout } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let p = crate::app::person::resolve(&pool, &person).await?;
+            let _guard = ws::acquire_writer_lock(&root)?;
+            println!("视频生成中（异步任务，最长等待 {timeout}s）…");
+            let o = crate::app::media::generate_video(&pool, &root, &p.person_id, &provider, &prompt, video_model, timeout).await?;
+            pool.close().await;
+            media::print_generation(&o, cli.json);
+            Ok(())
         }
         Cmd::Person { command } => {
             let root = ws::resolve(cli.workspace.as_deref());

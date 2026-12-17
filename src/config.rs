@@ -34,6 +34,9 @@ pub struct ModelsConfig {
     pub profiles: Vec<serde_json::Value>,
     #[serde(default)]
     pub default_chat_profile: Option<String>,
+    /// 媒体供应商（决策 D7 修订）：可插拔的 TTS/图/视频后端配置
+    #[serde(default)]
+    pub media_providers: Vec<MediaProviderConfig>,
 }
 
 impl ModelsConfig {
@@ -42,8 +45,23 @@ impl ModelsConfig {
             schema_version: SCHEMA_VERSION,
             profiles: vec![],
             default_chat_profile: None,
+            media_providers: vec![],
         }
     }
+}
+
+/// 媒体供应商配置（D17：api_key 明文；D7 修订：provider 可插拔）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MediaProviderConfig {
+    pub id: String,
+    /// minimax | glm |（未来：piper、openai-image…）
+    pub provider: String,
+    pub endpoint: String,
+    #[serde(default)]
+    pub api_key: Option<String>,
+    /// 各通道模型标识 {"tts": "...", "image": "...", "video": "..."}
+    #[serde(default)]
+    pub models: serde_json::Value,
 }
 
 /// 模型 profile（§4.3 model_profiles 表的文件侧对应物）。

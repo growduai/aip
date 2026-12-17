@@ -2,3 +2,4 @@
 //! SecretStore 端口随决策 D17 移除；如未来恢复凭据库方案再 reintroduce。
 
 pub mod chat_model;
+pub mod media;
