@@ -46,7 +46,8 @@ impl ModelsConfig {
     }
 }
 
-/// 模型 profile（§4.3 model_profiles 表的文件侧对应物；密钥只存 credential_ref）。
+/// 模型 profile（§4.3 model_profiles 表的文件侧对应物）。
+/// api_key 明文存放（决策 D17）；展示面必须脱敏，不入日志/导出包。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelProfile {
     pub id: String,
@@ -56,7 +57,8 @@ pub struct ModelProfile {
     pub model: String,
     #[serde(default)]
     pub capabilities: Vec<String>,
-    pub credential_ref: Option<String>,
+    #[serde(default)]
+    pub api_key: Option<String>,
 }
 
 #[cfg(test)]

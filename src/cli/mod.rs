@@ -115,8 +115,8 @@ pub enum ModelCmd {
         endpoint: Option<String>,
         #[arg(long, value_name = "MODEL")]
         model: Option<String>,
-        #[arg(long, value_name = "REF", help = "凭据引用（如 os-keychain:vpeople/x），不接受明文密钥")]
-        credential_ref: Option<String>,
+        #[arg(long, value_name = "KEY", help = "API Key（决策 D17：明文写入工作区配置）")]
+        api_key: Option<String>,
     },
     /// 列出模型 profile
     List,
@@ -1022,8 +1022,8 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
             let res = match command {
-                ModelCmd::Configure { id, provider, endpoint, model, credential_ref } => {
-                    model::configure(&pool, id, provider, endpoint, model, credential_ref, cli.json)
+                ModelCmd::Configure { id, provider, endpoint, model, api_key } => {
+                    model::configure(&pool, id, provider, endpoint, model, api_key, cli.json)
                         .await
                 }
                 ModelCmd::List => {

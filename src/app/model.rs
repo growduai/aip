@@ -11,14 +11,14 @@ pub const DEFAULT_MOCK: &str = "mock";
 
 pub async fn list(pool: &SqlitePool) -> Result<Vec<ModelProfile>> {
     let rows: Vec<(String, String, Option<String>, String, String, String)> = sqlx::query_as(
-        "SELECT profile_id, provider, endpoint, model, capabilities, credential_ref \
+        "SELECT profile_id, provider, endpoint, model, capabilities, api_key \
          FROM model_profiles ORDER BY profile_id",
     )
     .fetch_all(pool)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, provider, endpoint, model, capabilities, credential_ref)| {
+        .map(|(id, provider, endpoint, model, capabilities, api_key)| {
             let capabilities =
                 serde_json::from_str::<Vec<String>>(&capabilities).unwrap_or_default();
             ModelProfile {
@@ -27,7 +27,7 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<ModelProfile>> {
                 endpoint,
                 model,
                 capabilities,
-                credential_ref: if credential_ref.is_empty() { None } else { Some(credential_ref) },
+                api_key: if api_key.is_empty() { None } else { Some(api_key) },
             }
         })
         .collect())
@@ -47,17 +47,17 @@ pub async fn upsert(pool: &SqlitePool, profile: &ModelProfile) -> Result<()> {
     let now = ids::now_iso();
     let caps = serde_json::to_string(&profile.capabilities)?;
     sqlx::query(
-        "INSERT INTO model_profiles (profile_id, provider, endpoint, model, capabilities, credential_ref, created_at, updated_at) \
+        "INSERT INTO model_profiles (profile_id, provider, endpoint, model, capabilities, api_key, created_at, updated_at) \
          VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT(profile_id) DO UPDATE SET provider=excluded.provider, endpoint=excluded.endpoint, \
-         model=excluded.model, capabilities=excluded.capabilities, credential_ref=excluded.credential_ref, updated_at=excluded.updated_at",
+         model=excluded.model, capabilities=excluded.capabilities, api_key=excluded.api_key, updated_at=excluded.updated_at",
     )
     .bind(&profile.id)
     .bind(&profile.provider)
     .bind(&profile.endpoint)
     .bind(&profile.model)
     .bind(&caps)
-    .bind(profile.credential_ref.clone().unwrap_or_default())
+    .bind(profile.api_key.clone().unwrap_or_default())
     .bind(&now)
     .bind(&now)
     .execute(pool)

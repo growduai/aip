@@ -8,38 +8,25 @@ use futures_util::StreamExt;
 use crate::ports::chat_model::{
     ChatModel, FinishReason, ModelCapabilities, ModelError, ModelRequest,
 };
-use crate::ports::secret::{SecretError, SecretStore};
 
 pub struct OpenAiAdapter {
     endpoint: String,
-    credential_ref: Option<String>,
-    secret_store: std::sync::Arc<dyn SecretStore>,
+    /// 明文 API Key（决策 D17：来自工作区配置；不入日志/导出包）
+    api_key: Option<String>,
     client: reqwest::Client,
 }
 
 impl OpenAiAdapter {
-    pub fn new(
-        endpoint: impl Into<String>,
-        credential_ref: Option<String>,
-        secret_store: std::sync::Arc<dyn SecretStore>,
-    ) -> Self {
+    pub fn new(endpoint: impl Into<String>, api_key: Option<String>) -> Self {
         Self {
             endpoint: endpoint.into(),
-            credential_ref,
-            secret_store,
+            api_key: api_key.filter(|s| !s.is_empty()),
             client: reqwest::Client::new(),
         }
     }
 
-    async fn auth_header(&self) -> Result<Option<String>, ModelError> {
-        match &self.credential_ref {
-            None => Ok(None),
-            Some(r) => match self.secret_store.get(r) {
-                Ok(secret) => Ok(Some(format!("Bearer {secret}"))),
-                Err(SecretError::NotFound(_)) => Err(ModelError::ConfigMissing(r.clone())),
-                Err(SecretError::Unavailable(m)) => Err(ModelError::ConfigMissing(m)),
-            },
-        }
+    fn auth_header(&self) -> Option<String> {
+        self.api_key.as_ref().map(|k| format!("Bearer {k}"))
     }
 
     fn map_status(status: u16) -> ModelError {
@@ -58,7 +45,7 @@ impl ChatModel for OpenAiAdapter {
         req: &ModelRequest,
         sink: &mut (dyn FnMut(String) + Send),
     ) -> Result<FinishReason, ModelError> {
-        let auth = self.auth_header().await?;
+        let auth = self.auth_header();
         let messages: Vec<serde_json::Value> = req
             .messages
             .iter()

@@ -82,8 +82,6 @@ pub async fn run_chat(
     let _guard = crate::core::workspace::acquire_writer_lock(root)?;
 
     // 适配器解析（§15.1 优先级：CLI > profile > 默认 mock）
-    let secrets: Arc<dyn crate::ports::secret::SecretStore> =
-        Arc::new(crate::adapters::secret::NoneStore);
     if offline && model_arg == "mock" {
         return Err(VpeopleError::Usage(
             "--offline 需要本地后端：先 vp model configure --provider ollama，再 --model <profile>".into(),
@@ -96,7 +94,7 @@ pub async fn run_chat(
                 "--offline 需要 provider=ollama 的本地 profile（无本地模型时明确报错，§15.1）".into(),
             ));
         }
-        let a = crate::adapters::model::for_profile(&prof, secrets)?;
+        let a = crate::adapters::model::for_profile(&prof)?;
         let m = prof.model.clone();
         (a, m)
     } else {

@@ -91,6 +91,7 @@
 | D14 | **规则即记忆**：个人规则是 `category=rule` 的记忆候选，复用记忆的审核/过期/冲突机制；回归门作用于 rule 类记忆的接受 | 规则与记忆生命周期同构（提议→审核→生效→过期），独立 rule_candidates 是重复建设 | 规则需要记忆没有的结构（如作用域路由）时再拆 |
 | D15 | **Unix 哲学**：命令与模块各做一件事做好；组合界面 = 版本化 JSON 输出 + 退出码 + 文件/对象存储；结构化清单一律纯文本 JSON；无隐藏状态——一切行为可从 workspace 数据与审计流解释 | 组合优于集成：小而单一的能力靠组合产生新行为，扩展不加模式开关、不改已有代码 | 出现必须跨模块共享内存状态才有可接受性能的场景时逐例放宽 |
 | D16 | **微内核**：内核只含数据边界（person_id 隔离/ID/哈希）、时间线七操作、对象存储协议、策略与审批门、审计事件流、端口注册表；对话/文档/学习/评测/交换/媒体皆为可独立实现、替换、禁用的服务；服务间禁止 import，协作只经内核持久状态与用例编排；事件总线延后 | 内核小而稳定 + 外围可换实现，是可扩展的最简路径；服务可独立测试、按编译开关裁剪 | 服务间经持久状态协作出现不可接受的延迟或复杂度时，再评估进程内事件总线 |
+| D17 | **模型凭据允许明文存于工作区配置**（models.json / model_profiles.api_key），推翻「密钥只存 OS 凭据库」红线；**保留**：密钥不入日志、不入 `.vpeople` 包、不入审计、不入 shell 参数 | 用户决策（单机本地优先场景，凭据库后端在无桌面环境不可用且增加复杂度）；E2E-06「归档零密钥」与 INV-12「日志零密钥」断言不变 | 出现多用户共享机器或工作区同步/备份泄漏事故时，恢复凭据库方案（SecretStore 端口形态已验证） |
 
 ## 1. 产品目标与验收总纲
 
@@ -800,7 +801,7 @@ CREATE TABLE model_profiles (
   profile_id TEXT PRIMARY KEY,
   provider TEXT NOT NULL, endpoint TEXT, model TEXT NOT NULL,
   capabilities TEXT NOT NULL,                   -- JSON 数组
-  credential_ref TEXT NOT NULL,                 -- os-keychain:<service>/<key>
+  api_key TEXT NOT NULL DEFAULT '',             -- 明文（决策 D17；展示面脱敏）
   default_for_chat INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
@@ -1338,19 +1339,12 @@ MediaObject 元数据见 §3.3。派生关系：`parent_hash` 链可追溯（原
 
 事件模型见 §3.12；审计表 append-only，随备份走。
 
-### 12.4 密钥管理
+### 12.4 密钥管理（决策 D17）
 
-SecretStore port：
-
-```rust
-pub trait SecretStore: Send + Sync {
-    fn put(&self, cred_ref: &str) -> Result<(), SecretError>;      // 隐藏输入，来自终端
-    fn get(&self, cred_ref: &str) -> Result<Zeroizing<String>, SecretError>;
-    fn delete(&self, cred_ref: &str) -> Result<(), SecretError>;
-}
-```
-
-`credential_ref` 语法：`os-keychain:<service>/<account>`，如 `os-keychain:vpeople/primary-chat`。实现优先级：macOS Keychain → libsecret（Linux）→ Windows Credential Manager；均不可用时拒绝配置远程 profile 并说明，**绝不提供文件回退**。红线：密钥不进配置文件、日志、会话导出、`.vpeople`、shell 参数（AGENTS.md/configuration.md）。
+- 模型凭据（API Key）**明文存放于工作区配置**：`config/models.json` 的 profile 字段 `api_key` / `model_profiles.api_key` 列。配置命令须在交互时明示「Key 将明文写入配置文件」。
+- `vp model list` 等展示面**脱敏**（只显示已配置/未配置），`--json` 同样不回显完整 Key。
+- **不变的红线**：密钥不入日志、不入 `.vpeople` 归档、不入审计事件、不接受 shell 参数传递。
+- OS 凭据库（libsecret/Keychain）降级为后续可选后端；如启用，SecretStore 端口形态沿用本节先前设计。
 
 ### 12.5 路径与归档安全检查清单
 

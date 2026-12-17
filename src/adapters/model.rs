@@ -10,14 +10,10 @@ use std::sync::Arc;
 use crate::config::ModelProfile;
 use crate::error::{Result, VpeopleError};
 use crate::ports::chat_model::ChatModel;
-use crate::ports::secret::SecretStore;
 
 pub const PROVIDERS: &[&str] = &["mock", "openai-compatible", "ollama"];
 
-pub fn for_profile(
-    profile: &ModelProfile,
-    secret_store: Arc<dyn SecretStore>,
-) -> Result<Arc<dyn ChatModel>> {
+pub fn for_profile(profile: &ModelProfile) -> Result<Arc<dyn ChatModel>> {
     match profile.provider.as_str() {
         "mock" => Ok(Arc::new(mock::MockAdapter::new())),
         "openai-compatible" => {
@@ -29,8 +25,7 @@ pub fn for_profile(
             })?;
             Ok(Arc::new(openai::OpenAiAdapter::new(
                 endpoint,
-                profile.credential_ref.clone().filter(|s| !s.is_empty()),
-                secret_store,
+                profile.api_key.clone().filter(|s| !s.is_empty()),
             )))
         }
         "ollama" => Ok(Arc::new(ollama::OllamaAdapter::new(
@@ -49,27 +44,25 @@ pub fn for_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adapters::secret::NoneStore;
 
     #[test]
     fn factory_builds_known_providers_and_rejects_unknown() {
-        let secrets = Arc::new(NoneStore);
         let p = |provider: &str, endpoint: Option<&str>| ModelProfile {
             id: "t".into(),
             provider: provider.into(),
             endpoint: endpoint.map(|s| s.into()),
             model: "m".into(),
             capabilities: vec![],
-            credential_ref: None,
+            api_key: None,
         };
         for (provider, endpoint) in [
             ("mock", None),
             ("ollama", None),
             ("openai-compatible", Some("http://x/v1")),
         ] {
-            assert!(for_profile(&p(provider, endpoint), secrets.clone()).is_ok());
+            assert!(for_profile(&p(provider, endpoint)).is_ok());
         }
-        let err = match for_profile(&p("nope", None), secrets) {
+        let err = match for_profile(&p("nope", None)) {
             Err(e) => e,
             Ok(_) => panic!("unknown provider must fail"),
         };

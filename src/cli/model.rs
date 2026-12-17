@@ -23,7 +23,7 @@ pub async fn configure(
     provider: Option<String>,
     endpoint: Option<String>,
     model: Option<String>,
-    credential_ref: Option<String>,
+    api_key: Option<String>,
     json: bool,
 ) -> Result<()> {
     let id = match id {
@@ -50,19 +50,38 @@ pub async fn configure(
     if model.trim().is_empty() {
         return Err(VpeopleError::Usage("模型 ID 不能为空".into()));
     }
+    let api_key = match api_key {
+        Some(v) => Some(v),
+        None if provider == "openai-compatible" => Some(prompt("API Key（决策 D17：将明文写入工作区配置）", None)?),
+        _ => None,
+    };
+    let api_key = api_key.filter(|s| !s.is_empty());
     let profile = ModelProfile {
         id,
         provider,
         endpoint,
         model,
         capabilities: vec!["chat".into(), "streaming".into()],
-        credential_ref: credential_ref.filter(|s| !s.is_empty()),
+        api_key,
     };
     model::upsert(pool, &profile).await?;
     if json {
-        print_ok(serde_json::to_value(&profile).expect("serialize"), true);
+        // 脱敏：不回显完整 Key
+        let mut v = serde_json::to_value(&profile).expect("serialize");
+        let masked = profile
+            .api_key
+            .as_ref()
+            .map(|k| format!("{}…", &k[..3.min(k.len())]));
+        v["api_key"] = match masked {
+            Some(m) => serde_json::Value::String(m),
+            None => serde_json::Value::Null,
+        };
+        print_ok(v, true);
     } else {
         println!("模型 profile 已保存：{}", profile.id);
+        if profile.api_key.is_some() {
+            println!("⚠ API Key 已明文写入工作区配置（决策 D17）——请保护工作区备份/同步");
+        }
         println!(
             "下一步：vp model test {}（连通性测试 ≠ 质量评测）",
             profile.id
@@ -73,15 +92,19 @@ pub async fn configure(
 
 pub fn print_list(profiles: &[ModelProfile], json: bool) {
     if json {
-        print_ok(
-            serde_json::Value::Array(
-                profiles
-                    .iter()
-                    .map(|p| serde_json::to_value(p).expect("serialize"))
-                    .collect(),
-            ),
-            true,
-        );
+        // 脱敏（D17/FR-W3）：展示面不回显完整 Key
+        let masked: Vec<serde_json::Value> = profiles
+            .iter()
+            .map(|p| {
+                let mut v = serde_json::to_value(p).expect("serialize");
+                v["api_key"] = match p.api_key.as_ref() {
+                    Some(k) => serde_json::Value::String(format!("{}…", &k[..3.min(k.len())])),
+                    None => serde_json::Value::Null,
+                };
+                v
+            })
+            .collect();
+        print_ok(serde_json::Value::Array(masked), true);
         return;
     }
     if profiles.is_empty() {
