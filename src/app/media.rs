@@ -56,8 +56,24 @@ pub async fn store_generation(
     bytes: Vec<u8>,
     media_type: &str,
     provider_ref: &str,
+    refs: serde_json::Value,
 ) -> Result<GenerationOutcome> {
-    let content_hash = objects::put_object(ws_root, pool, &bytes, media_type, &format!("media:{provider_id}")).await?;
+    let content_hash = objects::put_object(
+        ws_root,
+        pool,
+        &bytes,
+        media_type,
+        &format!("media:{provider_id}"),
+    )
+    .await?;
+    // base_refs = 生成器溯源 + 调用方补充引用（ArtifactSet 成员互引、run/revision
+    // 绑定，§11.3：组合对象引用全部输入对象哈希；补充键与溯源键重叠时以溯源为准）
+    let mut base = serde_json::json!({"provider": provider_id, "channel": channel, "provider_ref": provider_ref});
+    if let (Some(dst), Some(add)) = (base.as_object_mut(), refs.as_object()) {
+        for (k, v) in add {
+            dst.entry(k.clone()).or_insert(v.clone());
+        }
+    }
     let artifact_id = ids::new_id();
     sqlx::query(
         "INSERT INTO artifacts (artifact_id, person_id, task_id, run_id, kind, content_hash, format, base_refs, created_at) \
@@ -67,7 +83,7 @@ pub async fn store_generation(
     .bind(person_id)
     .bind(&content_hash)
     .bind(media_type)
-    .bind(serde_json::json!({"provider": provider_id, "channel": channel, "provider_ref": provider_ref}).to_string())
+    .bind(base.to_string())
     .bind(&ids::now_iso())
     .execute(pool)
     .await?;
@@ -88,8 +104,16 @@ pub async fn store_generation(
 async fn download(provider_ref: &str) -> Result<Vec<u8>> {
     // provider_ref 是下载 URL（url: 前缀为内部标记）
     let url = provider_ref.strip_prefix("url:").unwrap_or(provider_ref);
-    let resp = reqwest::get(url).await.map_err(|e| VpeopleError::Model(crate::ports::chat_model::ModelError::Transient(e.to_string())))?;
-    let bytes = resp.bytes().await.map_err(|e| VpeopleError::Model(crate::ports::chat_model::ModelError::Transient(e.to_string())))?;
+    let resp = reqwest::get(url).await.map_err(|e| {
+        VpeopleError::Model(crate::ports::chat_model::ModelError::Transient(
+            e.to_string(),
+        ))
+    })?;
+    let bytes = resp.bytes().await.map_err(|e| {
+        VpeopleError::Model(crate::ports::chat_model::ModelError::Transient(
+            e.to_string(),
+        ))
+    })?;
     Ok(bytes.to_vec())
 }
 
@@ -106,7 +130,9 @@ pub async fn speak(
     let adapter = crate::adapters::media::voice(&cfg)?;
     let model = voice_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "tts"))
-        .ok_or_else(|| VpeopleError::ConfigMissing(format!("供应商 {provider_id} 未配置 tts 模型")))?;
+        .ok_or_else(|| {
+            VpeopleError::ConfigMissing(format!("供应商 {provider_id} 未配置 tts 模型"))
+        })?;
     let out = adapter
         .synthesize(&crate::ports::media::VoiceRequest {
             text: text.to_string(),
@@ -120,7 +146,18 @@ pub async fn speak(
         Some(b) => b,
         None => download(&out.provider_ref).await?,
     };
-    store_generation(pool, ws_root, person_id, "voice", &provider_id, bytes, &out.media_type, &out.provider_ref).await
+    store_generation(
+        pool,
+        ws_root,
+        person_id,
+        "voice",
+        &provider_id,
+        bytes,
+        &out.media_type,
+        &out.provider_ref,
+        serde_json::json!({}),
+    )
+    .await
 }
 
 pub async fn generate_image(
@@ -136,7 +173,9 @@ pub async fn generate_image(
     let adapter = crate::adapters::media::image(&cfg)?;
     let model = image_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "image"))
-        .ok_or_else(|| VpeopleError::ConfigMissing(format!("供应商 {provider_id} 未配置 image 模型")))?;
+        .ok_or_else(|| {
+            VpeopleError::ConfigMissing(format!("供应商 {provider_id} 未配置 image 模型"))
+        })?;
     let out = adapter
         .generate(&crate::ports::media::ImageRequest {
             prompt: prompt.to_string(),
@@ -150,7 +189,18 @@ pub async fn generate_image(
         Some(b) => b,
         None => download(&out.provider_ref).await?,
     };
-    store_generation(pool, ws_root, person_id, "image", &provider_id, bytes, &out.media_type, &out.provider_ref).await
+    store_generation(
+        pool,
+        ws_root,
+        person_id,
+        "image",
+        &provider_id,
+        bytes,
+        &out.media_type,
+        &out.provider_ref,
+        serde_json::json!({}),
+    )
+    .await
 }
 
 /// 提交视频生成任务：task 引用立即持久化（超时后 poll 恢复，不丢任务）。
@@ -167,7 +217,9 @@ pub async fn submit_video(
     let adapter = crate::adapters::media::video(&cfg)?;
     let model = video_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "video"))
-        .ok_or_else(|| VpeopleError::ConfigMissing(format!("供应商 {provider_id} 未配置 video 模型")))?;
+        .ok_or_else(|| {
+            VpeopleError::ConfigMissing(format!("供应商 {provider_id} 未配置 video 模型"))
+        })?;
     let submitted = adapter
         .generate(&crate::ports::media::VideoRequest {
             prompt: prompt.to_string(),
@@ -208,11 +260,25 @@ pub async fn wait_video(
         Some(b) => b,
         None => {
             // provider_ref 可能是 file:（MiniMax 需二次检索）或 url:
-            let url = adapter.resolve_url(&done.provider_ref).await.map_err(media_err)?;
+            let url = adapter
+                .resolve_url(&done.provider_ref)
+                .await
+                .map_err(media_err)?;
             download(&url).await?
         }
     };
-    store_generation(pool, ws_root, person_id, "video", provider_id, bytes, &done.media_type, &done.provider_ref).await
+    store_generation(
+        pool,
+        ws_root,
+        person_id,
+        "video",
+        provider_id,
+        bytes,
+        &done.media_type,
+        &done.provider_ref,
+        serde_json::json!({}),
+    )
+    .await
 }
 
 /// 供应商解析（§15.2）：CLI 显式 > Person presentation 绑定 > 未配置报错。
@@ -236,5 +302,8 @@ async fn resolve_provider(
 
 fn media_err(e: crate::ports::media::MediaError) -> VpeopleError {
     let code = crate::ports::media::error_code(&e);
-    VpeopleError::Media { code, message: e.to_string() }
+    VpeopleError::Media {
+        code,
+        message: e.to_string(),
+    }
 }

@@ -1303,6 +1303,8 @@ pub enum MediaError {
 
 MediaObject 元数据见 §3.3。派生关系：`parent_hash` 链可追溯（原始形象 → 裁剪头像 → 视频帧源）；视频组合对象的 `origin` 记录 `generated:compose-ffmpeg@<ver>/<params_hash>` 并在 params 中引用全部输入对象哈希。重新生成 = 新对象；更新默认形象/音色 = 新 asset + presentation revision + Person 提交（预览后）。
 
+已实现（M5）：`artifacts.base_refs` 支持补充引用（store_generation 的 refs 参数：set_id、run_id、person_revision、先行成员哈希），成员互引经对象库可解析回原文——E2E-07 离线骨架（tests/e2e_multimodal.rs）覆盖；FFmpeg 组合管线本身仍为预期设计。
+
 ### 11.4 就绪与降级规则
 
 - RunContext 冻结时解析 PresentationSnapshot：每通道 status；`unconfigured`/`external_dependency` 通道的生成请求直接返回 `MediaError::NotConfigured`，**不伪造降级成功**（runtime.md §2）。
