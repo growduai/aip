@@ -53,7 +53,7 @@ pub struct ModelCapabilities {
     pub multimodal_input: bool,
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum ModelError {
     #[error("模型配置缺失：{0}")]
     ConfigMissing(String),

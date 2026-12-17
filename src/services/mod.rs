@@ -5,3 +5,4 @@ pub mod audit;
 pub mod conversation;
 pub mod parser;
 pub mod patch;
+pub mod tools;

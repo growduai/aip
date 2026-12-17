@@ -122,11 +122,11 @@ pub async fn append_message(
     Ok(seq.0)
 }
 
-/// 最近 N 轮（上下文装配 §6.2：摘要 + 最近 8 轮；M0 只有原文轮）。
+/// 最近 N 条对话消息（含 tool 结果行——工具循环回填内容，§6.4）。
 pub async fn recent_messages(pool: &SqlitePool, conversation_id: &str, limit: i64) -> Result<Vec<Message>> {
     let rows: Vec<(i64, String, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT seq, role, content_text, content_ref FROM messages \
-         WHERE conversation_id = ? AND role IN ('user','assistant') \
+         WHERE conversation_id = ? AND role IN ('user','assistant','tool') \
          ORDER BY seq DESC LIMIT ?",
     )
     .bind(conversation_id)

@@ -1,7 +1,7 @@
-//! ChatTurn 用例（detailed-design §6.1 回合管线的 M0 子集）：
-//! 策略快照冻结 → Run 创建 → 用户消息落库 → 上下文装配（persona 占位 + 最近 8 轮，
-//! 含本轮）→ 模型流式调用 → 助手消息落库 → Run 收尾。
-//! 候选检测、工具循环、知识/记忆装配随后续里程碑接入。
+//! ChatTurn 用例（detailed-design §6.1 回合管线 + §6.3 工具循环）：
+//! 策略快照冻结 → Run 创建 → 用户消息落库 → 上下文装配 → 模型调用
+//! →【约束解析提取工具调用 → 宿主执行（§7.1 校验链）→ 结果回填 → 下一轮】
+//! → 最终回复落库 → Run 收尾。最多 8 轮（§6.3）。
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -14,21 +14,24 @@ use crate::error::Result;
 use crate::ids;
 use crate::ports::chat_model::{ChatMessage, ChatModel, FinishReason, Role};
 use crate::services::conversation::{self, Conversation};
+use crate::services::tools;
 
-/// M0 时期 Person 尚无版本时间线，用显式哨兵而非伪造 revision。
+/// M0–M1 时期 Person 尚无版本时间线，用显式哨兵而非伪造 revision。
 pub const UNVERSIONED: &str = "unversioned";
+
+pub const MAX_TOOL_ROUNDS: u32 = 8;
 
 /// M0 统一的最小策略快照：会话创建与每回合共用同一 JSON（哈希一致）。
 pub fn m0_policy_json() -> serde_json::Value {
     serde_json::json!({
         "schema_version": 1,
         "remote_allowed": true,
-        "auto_level_max": "A0",
-        "notes": "M0 最小策略快照；工具/授权门随后续里程碑接入"
+        "auto_level_max": "A1",
+        "notes": "M1 策略快照：L0/L1 工具默认允许；L2/L3 审批门随 M2 接入"
     })
 }
 
-/// M0 阶段的隐私快照哈希（创建会话时使用）。
+/// M1 阶段的隐私快照哈希（创建会话时使用）。
 pub fn m0_policy_hash() -> String {
     ids::sha256_hex(m0_policy_json().to_string().as_bytes())
 }
@@ -50,6 +53,58 @@ fn finish_str(f: FinishReason) -> &'static str {
     }
 }
 
+/// 约束解析（§6.4）：从回复中提取 {"tool": ..., "params": {...}}；
+/// 无工具调用 → None（视为最终回答）。
+fn parse_action(reply: &str) -> Option<(String, serde_json::Value)> {
+    let candidates: [Option<String>; 2] = [fenced_json(reply), Some(reply.trim().to_string())];
+    for c in candidates.into_iter().flatten() {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&c) {
+            if let Some(tool) = v.get("tool").and_then(|t| t.as_str()) {
+                return Some((tool.to_string(), v.get("params").cloned().unwrap_or_default()));
+            }
+        }
+    }
+    None
+}
+
+fn fenced_json(reply: &str) -> Option<String> {
+    let start = reply.find("```json")? + 7;
+    let end = reply[start..].find("```")? + start;
+    Some(reply[start..end].trim().to_string())
+}
+
+async fn record_tool_call(
+    pool: &SqlitePool,
+    run_id: &str,
+    tool_id: &str,
+    risk_level: &str,
+    params_hash: &str,
+    params_summary: &str,
+    status: &str,
+    error_code: Option<&str>,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO tool_calls (run_id, call_id, tool_id, contract_version, params_hash, params_summary, \
+         risk_level, authz_result, status, error_code, started_at, ended_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(run_id)
+    .bind(ids::new_id())
+    .bind(tool_id)
+    .bind(tools::TOOL_CONTRACT_VERSION)
+    .bind(params_hash)
+    .bind(params_summary)
+    .bind(risk_level)
+    .bind("allowed")
+    .bind(status)
+    .bind(error_code)
+    .bind(ids::now_iso())
+    .bind(ids::now_iso())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// 单回合执行。`sink` 收到增量时由 CLI 负责流式渲染；回复同时被缓冲用于持久化。
 #[allow(clippy::too_many_arguments)]
 pub async fn chat_turn(
@@ -65,7 +120,7 @@ pub async fn chat_turn(
     let trace_id = ids::new_id();
     let started = ids::now_iso();
 
-    // 1. 策略快照（M0 最小字段）冻结为对象，哈希入 runs（§3.12）
+    // 1. 策略快照冻结为对象，哈希入 runs（§3.12）
     let policy_hash = objects::put_object(
         root,
         pool,
@@ -93,97 +148,166 @@ pub async fn chat_turn(
     .await?;
 
     // 3. 用户消息落库（recent 装配会自然包含本轮输入）
-    let _user_seq =
-        conversation::append_message(pool, &conv.conversation_id, "user", Some(input), None, Some(&run_id))
-            .await?;
+    conversation::append_message(pool, &conv.conversation_id, "user", Some(input), None, Some(&run_id))
+        .await?;
 
-    // 4. 上下文装配（§6.2 顺序的 M0 子集）
-    let mut messages: Vec<ChatMessage> = vec![ChatMessage {
-        role: Role::System,
-        content: "(persona: 该 Person 尚未发布人格契约)".into(),
-    }];
-    for m in conversation::recent_messages(pool, &conv.conversation_id, 8).await? {
-        let role = if m.role == "user" { Role::User } else { Role::Assistant };
-        if let Some(text) = &m.content_text {
-            messages.push(ChatMessage { role, content: text.clone() });
+    // 4–6. 工具循环（§6.3：最多 8 轮；工具结果回填）
+    let buffer = Arc::new(Mutex::new(String::new()));
+    // sink 以共享句柄持有，跨多轮复用（每轮重构 inner 闭包）
+    let sink_cell = Arc::new(Mutex::new(sink));
+    let t0 = std::time::Instant::now();
+    let mut final_reply: Option<String> = None;
+    let mut last_finish = FinishReason::Stop;
+    for round in 0..MAX_TOOL_ROUNDS {
+        let mut messages: Vec<ChatMessage> = vec![ChatMessage {
+            role: Role::System,
+            content: format!(
+                "(persona: 该 Person 尚未发布人格契约)\n\n{}",
+                tools::TOOL_INSTRUCTIONS
+            ),
+        }];
+        for m in conversation::recent_messages(pool, &conv.conversation_id, 40).await? {
+            let text = match &m.content_text {
+                Some(t) => t.clone(),
+                None => continue,
+            };
+            match m.role.as_str() {
+                "user" => messages.push(ChatMessage { role: Role::User, content: text }),
+                "assistant" => messages.push(ChatMessage { role: Role::Assistant, content: text }),
+                "tool" => messages.push(ChatMessage {
+                    role: Role::User,
+                    content: format!("[工具结果] {text}"),
+                }),
+                _ => {}
+            }
+        }
+        buffer.lock().unwrap().clear();
+        let req = crate::ports::chat_model::ModelRequest {
+            model_ref: model_ref.to_string(),
+            messages,
+            max_output_tokens: 1024,
+            temperature: 0.2,
+        };
+        let buf_sink = buffer.clone();
+        let sink_ref = sink_cell.clone();
+        let mut inner_sink = move |delta: String| {
+            buf_sink.lock().unwrap().push_str(&delta);
+            let mut s = sink_ref.lock().unwrap();
+            s(delta);
+        };
+        let call = adapter.complete(&req, &mut inner_sink).await;
+        last_finish = match &call {
+            Ok(f) => *f,
+            Err(e) => {
+                let code = crate::ports::chat_model::error_code(&e);
+                let e = e.clone();
+                sqlx::query("UPDATE runs SET status='failed', error_class=?, ended_at=? WHERE run_id=?")
+                    .bind(code)
+                    .bind(ids::now_iso())
+                    .bind(&run_id)
+                    .execute(pool)
+                    .await?;
+                crate::services::audit::record(
+                    pool,
+                    Some(&trace_id),
+                    Some(&conv.person_id),
+                    "system:chat",
+                    "chat.turn_failed",
+                    serde_json::json!({"run_id": run_id, "error_class": code}),
+                )
+                .await?;
+                return Err(crate::error::VpeopleError::Model(e));
+            }
+        };
+        let reply = buffer.lock().unwrap().clone();
+        match parse_action(&reply) {
+            Some((tool_name, params)) => {
+                let ctx = tools::ToolCtx { pool, ws_root: root, person_id: &conv.person_id };
+                match tools::execute(&tool_name, &params, &ctx).await {
+                    Ok(outcome) => {
+                        let env = tools::envelope(outcome.result.clone());
+                        conversation::append_message(
+                            pool, &conv.conversation_id, "tool", Some(&env), None, Some(&run_id),
+                        )
+                        .await?;
+                        record_tool_call(
+                            pool, &run_id, outcome.tool_id, outcome.risk_level,
+                            &outcome.params_hash, &outcome.params_summary, "ok", None,
+                        )
+                        .await?;
+                        crate::services::audit::record(
+                            pool, Some(&trace_id), Some(&conv.person_id), "model",
+                            "tool.invoked",
+                            serde_json::json!({"tool": outcome.tool_id, "risk": outcome.risk_level}),
+                        )
+                        .await?;
+                    }
+                    Err(e) => {
+                        // 结构化错误回填模型，不中断回合（§7.1）；真实请求名入库
+                        let env = serde_json::json!({"ok": false, "error": e.to_string()}).to_string();
+                        conversation::append_message(
+                            pool, &conv.conversation_id, "tool", Some(&env), None, Some(&run_id),
+                        )
+                        .await?;
+                        record_tool_call(
+                            pool, &run_id, &tool_name, "L0",
+                            &ids::sha256_hex(params.to_string().as_bytes()),
+                            &params.to_string(), "error", Some(e.code()),
+                        )
+                        .await?;
+                    }
+                }
+                if round == MAX_TOOL_ROUNDS - 1 {
+                    // 达到轮数上限：暂停并返回已完成内容（§6.3）
+                    final_reply = Some(format!("（工具轮数上限，回合暂停；Run：{run_id}）\n{reply}"));
+                    last_finish = FinishReason::Length;
+                    break;
+                }
+            }
+            None => {
+                final_reply = Some(reply);
+                break;
+            }
         }
     }
-
-    // 5. 模型流式调用（M0 无工具循环；§6.3 限额随后续接入）
-    let req = crate::ports::chat_model::ModelRequest {
-        model_ref: model_ref.to_string(),
-        messages,
-        max_output_tokens: 1024,
-        temperature: 0.2,
-    };
-    let buffer = Arc::new(Mutex::new(String::new()));
-    let buf_sink = buffer.clone();
-    let mut inner_sink = move |delta: String| {
-        buf_sink.lock().unwrap().push_str(&delta);
-        sink(delta);
-    };
-    let t0 = std::time::Instant::now();
-    let call = adapter.complete(&req, &mut inner_sink).await;
     let elapsed_ms = t0.elapsed().as_millis() as u64;
 
-    match call {
-        Ok(finish) => {
-            let reply = buffer.lock().unwrap().clone();
-            let reply_seq = conversation::append_message(
-                pool,
-                &conv.conversation_id,
-                "assistant",
-                Some(&reply),
-                None,
-                Some(&run_id),
-            )
-            .await?;
-            let usage = serde_json::json!({
-                "elapsed_ms": elapsed_ms,
-                "reply_chars": reply.chars().count(),
-            })
-            .to_string();
-            sqlx::query("UPDATE runs SET status='succeeded', ended_at=?, usage_json=? WHERE run_id=?")
-                .bind(ids::now_iso())
-                .bind(&usage)
-                .bind(&run_id)
-                .execute(pool)
-                .await?;
-            crate::services::audit::record(
-                pool,
-                Some(&trace_id),
-                Some(&conv.person_id),
-                "system:chat",
-                "chat.turn_completed",
-                serde_json::json!({"run_id": run_id, "conversation_id": conv.conversation_id}),
-            )
-            .await?;
-            Ok(TurnOutput {
-                run_id,
-                conversation_id: conv.conversation_id.clone(),
-                message_seq: reply_seq,
-                reply,
-                finish: finish_str(finish).to_string(),
-            })
-        }
-        Err(e) => {
-            let code = crate::ports::chat_model::error_code(&e);
-            sqlx::query("UPDATE runs SET status='failed', error_class=?, ended_at=? WHERE run_id=?")
-                .bind(code)
-                .bind(ids::now_iso())
-                .bind(&run_id)
-                .execute(pool)
-                .await?;
-            crate::services::audit::record(
-                pool,
-                Some(&trace_id),
-                Some(&conv.person_id),
-                "system:chat",
-                "chat.turn_failed",
-                serde_json::json!({"run_id": run_id, "error_class": code}),
-            )
-            .await?;
-            Err(crate::error::VpeopleError::Model(e))
-        }
-    }
+    // 7. 最终回复落库 + Run 收尾
+    let reply = final_reply.unwrap_or_default();
+    let reply_seq = conversation::append_message(
+        pool,
+        &conv.conversation_id,
+        "assistant",
+        Some(&reply),
+        None,
+        Some(&run_id),
+    )
+    .await?;
+    let usage = serde_json::json!({
+        "elapsed_ms": elapsed_ms,
+        "reply_chars": reply.chars().count(),
+    })
+    .to_string();
+    sqlx::query("UPDATE runs SET status='succeeded', ended_at=?, usage_json=? WHERE run_id=?")
+        .bind(ids::now_iso())
+        .bind(&usage)
+        .bind(&run_id)
+        .execute(pool)
+        .await?;
+    crate::services::audit::record(
+        pool,
+        Some(&trace_id),
+        Some(&conv.person_id),
+        "system:chat",
+        "chat.turn_completed",
+        serde_json::json!({"run_id": run_id, "conversation_id": conv.conversation_id}),
+    )
+    .await?;
+    Ok(TurnOutput {
+        run_id,
+        conversation_id: conv.conversation_id.clone(),
+        message_seq: reply_seq,
+        reply,
+        finish: finish_str(last_finish).to_string(),
+    })
 }

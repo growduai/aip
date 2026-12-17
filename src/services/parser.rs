@@ -78,7 +78,8 @@ pub fn parse_markdown(source: &str) -> Result<Vec<DocumentBlock>> {
                     pulldown_cmark::Tag::Item => ("list_item", 1),
                     _ => continue,
                 };
-                if current.is_none() {
+                // Item 优先：列表内的条目按 list_item 成块（外层 List 仅作容器）
+                if kind == "list_item" || current.is_none() {
                     current = Some((kind.into(), level, String::new(), 0, 0));
                 }
             }

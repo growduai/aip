@@ -1,0 +1,168 @@
+//! 宿主工具目录（detailed-design §7）：模型可调用工具的白名单实现。
+//! 校验链：工具存在 → 参数 schema → 风险记录 → 执行；结果回填上限 32 KiB（§6.3）。
+//! `task.*`、审批、删除类不是模型可调用工具——只能由用户经 CLI 触发。
+
+use serde_json::{json, Value};
+use sqlx::SqlitePool;
+
+use crate::app::document;
+use crate::error::{Result, VpeopleError};
+use crate::ids;
+
+pub const MAX_RESULT_BYTES: usize = 32 * 1024;
+pub const TOOL_CONTRACT_VERSION: i64 = 1;
+
+pub struct ToolCtx<'a> {
+    pub pool: &'a SqlitePool,
+    pub ws_root: &'a std::path::Path,
+    pub person_id: &'a str,
+}
+
+pub struct Executed {
+    pub tool_id: &'static str,
+    pub risk_level: &'static str,
+    pub params_hash: String,
+    pub params_summary: String,
+    pub result: Value,
+}
+
+/// 工具描述（发给模型的约束协议说明，§7.1）。
+pub const TOOL_INSTRUCTIONS: &str = r#"你可以使用宿主工具。调用方式：在回复中输出一个 JSON 对象：
+{"tool": "<工具名>", "params": { ... }}
+宿主执行后会把 JSON 结果作为 tool 消息回填给你，你可以继续调用或给出最终回答。
+可用工具：
+1. knowledge.search {"query": "...", "top_k": 1..8} —— 在该 Person 的授权知识库检索片段（带来源定位）
+2. document.read_revision {"document_id": "...", "revision": N} —— 读文档块结构；省略 revision 列出文档
+3. draft.create {"name": "...", "content": "..."} —— 在草稿区创建新文档（L1）
+4. patch.propose {"document_id": "...", "base_revision": N, "ops": [...]} —— 提交修订提案（不生效，待用户接受）
+规则：只用工具返回的资料；无来源的事实标注待确认；最终回答直接给出文本，不要再输出工具调用。"#;
+
+fn risk_of(tool: &str) -> Result<&'static str> {
+    Ok(match tool {
+        "knowledge.search" | "document.read_revision" => "L0",
+        "draft.create" | "patch.propose" => "L1",
+        other => {
+            return Err(VpeopleError::Usage(format!(
+                "未知工具：{other}（白名单外一律拒绝，§7.1）"
+            )))
+        }
+    })
+}
+
+/// 执行一个工具调用。所有模型意图只走这里（§7.1 校验链）。
+pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Executed> {
+    let risk = risk_of(tool)?;
+    let params_hash = ids::sha256_hex(params.to_string().as_bytes());
+    let params_summary = truncate_line(&params.to_string(), 120);
+    let result = match tool {
+        "knowledge.search" => {
+            let query = params
+                .get("query")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| VpeopleError::Usage("knowledge.search 缺 query".into()))?;
+            let top_k = params.get("top_k").and_then(|v| v.as_u64()).unwrap_or(8).min(8) as usize;
+            let hits = document::search(ctx.pool, ctx.person_id, query, top_k).await?;
+            json!({"ok": true, "hits": hits})
+        }
+        "document.read_revision" => {
+            let doc_id = params
+                .get("document_id")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| VpeopleError::Usage("document.read_revision 缺 document_id".into()))?;
+            match params.get("revision").and_then(|v| v.as_i64()) {
+                Some(rev) => {
+                    let blocks = document::doc_blocks(ctx.pool, ctx.ws_root, ctx.person_id, doc_id, Some(rev)).await?;
+                    json!({"ok": true, "document_id": doc_id, "revision": rev, "blocks": blocks})
+                }
+                None => {
+                    let docs = document::doc_list(ctx.pool, ctx.person_id).await?;
+                    json!({"ok": true, "documents": docs})
+                }
+            }
+        }
+        "draft.create" => {
+            let name = params
+                .get("name")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| VpeopleError::Usage("draft.create 缺 name".into()))?;
+            let content = params
+                .get("content")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| VpeopleError::Usage("draft.create 缺 content".into()))?;
+            let o = document::draft_create(ctx.pool, ctx.ws_root, ctx.person_id, name, content).await?;
+            json!({"ok": true, "document_id": o.document_id, "revision": o.revision})
+        }
+        "patch.propose" => {
+            let doc_id = params
+                .get("document_id")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| VpeopleError::Usage("patch.propose 缺 document_id".into()))?;
+            let base = params
+                .get("base_revision")
+                .and_then(|v| v.as_i64())
+                .ok_or_else(|| VpeopleError::Usage("patch.propose 缺 base_revision".into()))?;
+            let ops: Vec<crate::services::patch::PatchOp> = serde_json::from_value(
+                params.get("ops").cloned().ok_or_else(|| VpeopleError::Usage("patch.propose 缺 ops".into()))?,
+            )?;
+            let patch = document::patch_propose(ctx.pool, ctx.ws_root, ctx.person_id, doc_id, base, ops).await?;
+            json!({
+                "ok": true,
+                "patch_id": patch.patch_id,
+                "document_id": patch.document_id,
+                "base_revision": patch.base_revision,
+                "note": "提案已生成，等待用户接受后应用"
+            })
+        }
+        _ => unreachable!("risk_of 已拦截未知工具"),
+    };
+    Ok(Executed {
+        tool_id: match tool {
+            "knowledge.search" => "knowledge.search",
+            "document.read_revision" => "document.read_revision",
+            "draft.create" => "draft.create",
+            _ => "patch.propose",
+        },
+        risk_level: risk,
+        params_hash,
+        params_summary,
+        result,
+    })
+}
+
+fn truncate_line(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        let head: String = s.chars().take(max).collect();
+        head + "…"
+    }
+}
+
+/// 结果信封：超 32KiB 截断并标记（§6.3；全文不落消息，仅摘要回填）。
+pub fn envelope(mut result: Value) -> String {
+    let mut body = serde_json::to_string(&result).unwrap_or_default();
+    if body.len() > MAX_RESULT_BYTES {
+        result = json!({"ok": true, "truncated": true, "note": "结果超上限，已截断；请缩小查询范围"});
+        body = serde_json::to_string(&result).unwrap_or_default();
+    }
+    body
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_tool_rejected_by_risk_table() {
+        let err = risk_of("shell.exec").unwrap_err();
+        assert_eq!(err.code(), "E_USAGE");
+    }
+
+    #[test]
+    fn oversized_results_are_truncated() {
+        let big = json!({"hits": [{"text": "x".repeat(64 * 1024)}]});
+        let env = envelope(big);
+        assert!(env.len() <= MAX_RESULT_BYTES);
+        assert!(env.contains("truncated"));
+    }
+}
