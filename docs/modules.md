@@ -141,7 +141,7 @@ Draft -> Clarifying -> Planned -> AwaitingApproval -> Running
 
 **职责**：对每个工具调用和文件操作应用用户授权、Person 隐私设置、风险级别和工作区边界。
 
-风险层级建议：L0 只读；L1 生成新草稿；L2 修改授权目录中的副本；L3 覆盖原件/批量修改/外发/删除。默认允许 L0，L1 需配置，L2/L3 逐次展示影响并确认。任何模型意图都不能提高授权等级。
+风险层级建议：L0 只读；L1 生成新草稿；L2 修改授权目录中的副本；L3 覆盖原件/批量修改/外发/删除。默认允许 L0，L1 需配置，L2/L3 逐次展示影响并确认。任何模型意图都不能提高授权等级。具体授权等级（`read`/`draft`/`edit-copy`/`overwrite`/`external-send`/`delete`）及其到风险层级的映射见[配置手册](configuration.md)。
 
 审批请求绑定 `request_id`、Person、Task、目标资源哈希、操作摘要、有效期和一次性 nonce，避免确认后目标改变。策略决策和用户裁决进入审计事件。
 
@@ -188,6 +188,8 @@ src/
 └── adapters/
     ├── sqlite/ filesystem/ model/ document/ secret_store/
 ```
+
+本节只列出文档协作相关目录；工作区根目录与 Person 子目录的完整边界以[核心架构](kernel.md)为准。
 
 首期可以一个 Rust binary + 一个 library crate；当某模块需要独立发布或隔离依赖时再拆 crate。领域模块不能互相直接访问对方存储表，只通过应用服务或稳定领域接口交互。
 
