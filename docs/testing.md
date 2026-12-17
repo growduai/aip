@@ -364,13 +364,13 @@ Task / Run ID：
 
 1. **冻结**：记录被测 commit、suite_hash、person_revision、rule_revision、model profile（四元组，detailed-design §10.3）。
 2. **基线**：无同四元组基线时先跑基线；基线与对照使用同一夹具版本。
-3. **执行**：train/dev/holdout 按 suite 定义；评测期间禁止改动夹具、规则与模型配置。
+3. **执行**：全部样例按 suite 定义；`frozen` 样例用于增益对照；评测期间禁止改动夹具、规则与模型配置。
 4. **判分**：确定性断言由宿主代码判定；`model_judge` 按 rubric 执行；`human` 项记录评分人与理由。
 5. **报告**：按 §6 指标逐项输出，附样本数。
 
-judge 校准：双 judge（不同模型或不同种子）对同一批样本判分，一致性 < 0.8 的 rubric 项必须人工复核后才能作为门槛依据；rubric 变更 = 新版本号，历史分数不跨版本比较。
+judge 校准（`model_judge` 启用时执行，首期延后，detailed-design D13）：双 judge（不同模型或不同种子）对同一批样本判分，一致性 < 0.8 的 rubric 项必须人工复核后才能作为门槛依据；rubric 变更 = 新版本号，历史分数不跨版本比较。
 
-样本数要求：每项指标报告 n；n < 10 时标注「方向性结果，不作验收依据」。学习增益判定只使用 holdout（§6），train/dev 不得用于增益声明。
+样本数要求：每项指标报告 n；n < 10 时标注「方向性结果，不作验收依据」。学习增益判定只使用 `frozen` 样例（detailed-design §10.1），非 frozen 样例不得用于增益声明。
 
 ## 15. 与其他文档的关系
 

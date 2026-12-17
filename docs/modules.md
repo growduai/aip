@@ -169,7 +169,7 @@ Draft -> Clarifying -> Planned -> AwaitingApproval -> Running
 
 **技能不是插件包**。技能记录说明 Person 对某类任务的目标、流程理解、限制、证据和当前掌握状态。文档解析、diff、文件读写是宿主工具。所有 Person 可调用同一组宿主工具，但每个 Person 对如何运用工具的学习记录不可互换。
 
-**接口**：`start_learning`、`record_demonstration`、`record_feedback`、`propose_rule`、`review_candidate`、`evaluate_change`、`activate_learning_revision`。新规则先进入候选版本，只有通过用户审核及回归策略后，才进入后续上下文。
+**接口**：`start_learning`、`record_demonstration`、`record_feedback`、`propose_candidate`（规则与记忆统一候选，detailed-design D14）、`review_candidate`、`evaluate_change`、`activate_learning_revision`。新规则先进入候选，只有通过用户审核及回归策略后，才进入后续上下文。
 
 ### 3.10 评测模块
 

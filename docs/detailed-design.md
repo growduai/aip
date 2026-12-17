@@ -4,7 +4,7 @@
 |---|---|
 | 文档地位 | 实现级详细设计：领域模型字段、存储 schema、状态机、协议、算法、CLI、测试与验收的完整约定 |
 | 设计状态 | **预期设计**。仓库当前没有实现代码；本文所有接口、schema、默认值均为待实现约定，不代表已实现 |
-| 上位文档 | [核心架构](kernel.md)（领域约束）、[模块设计](modules.md)（模块边界）、[对话与运行时设计](runtime.md)、[技术选型](select.md) |
+| 上位文档 | [核心架构](kernel.md)（领域约束）、[模块设计](modules.md)（模块边界）、[对话与运行时设计](runtime.md)、[技术选型](select.md)、[技术调研与选型](research-and-technology-selection.md)（组件候选、采纳条件与许可复核） |
 | 冲突规则 | 本文不得违反 kernel.md 的领域约束；本文对存储布局、schema、协议给出更具体定义，若与上位文档的示意冲突，以本文为准并回改上位文档 |
 | 变更规则 | 接口 schema、状态机、存储结构、协议细节变化时必须同步更新本文（见 AGENTS.md 文档同步表） |
 
@@ -43,7 +43,7 @@
 | Memory / MemoryCandidate | 已审核生效的记忆 / 待审核的记忆候选 |
 | Skill | Person 私有的能力成长记录：目标、契约、学习证据、掌握状态 |
 | LearningActivity | 一次有目标、材料、练习、反馈、评估和裁决的学习过程 |
-| RuleCandidate | 从反馈中提取、待审核的个人规则候选 |
+| 规则候选 | rule 类记忆候选（D14）：从反馈中提取、待审核的个人规则 |
 | Task | 有目标、输入版本、计划、步骤、审批和产物的可恢复工作单元 |
 | Run | 一次对话回合或任务步骤的执行实例，携带 RunContext |
 | RunContext | 回合级不可变快照：Person revision、上下文引用、模型与策略快照 |
@@ -54,6 +54,8 @@
 | PolicySnapshot | 一次运行实际生效的权限与隐私策略快照 |
 | EvaluationSuite / EvaluationRun | Person 私有评测集 / 一次评测执行及其指标 |
 | `.vpeople` | 导出归档格式：ZIP + 根部 `vpeople.json` 清单 |
+| 内核（core） | 数据边界、时间线、对象协议、策略审批、审计、端口注册；不含任何业务流程（D16） |
+| 服务（service） | 单一领域职责的用户态模块，可独立实现、替换、禁用（D16） |
 
 ### 0.3 标识符约定
 
@@ -69,7 +71,7 @@
 
 ### 0.4 设计决策记录
 
-本文在既有约束内做如下决策。每条含理由与重新评估条件；推翻决策必须更新本表及受影响章节。
+本文在既有约束内做如下决策。每条含理由与重新评估条件；推翻决策必须更新本表及受影响章节。全文遵循「一切从简」（D11）与 Unix 哲学、微内核边界（D15/D16）：满足领域约束与安全不变量的前提下，一律采用最简单的机制。D1、D4、D5、D7、D8 直接落实[技术调研与选型](research-and-technology-selection.md)（下称 research.md）的结论；采纳 research.md 列出的任何候选组件（库、模型、产品）前，必须按其 §6 清单在锁定版本复核许可证、供应链与维护状态。
 
 | 编号 | 决策 | 理由 | 重新评估条件 |
 |---|---|---|---|
@@ -78,11 +80,17 @@
 | D3 | FTS5 分词器采用 `trigram`，用于中文等 CJK 检索；<3 字符查询回退 LIKE | unicode61 对中文按整行分词，检索不可用；trigram 无需外部分词器、支持子串匹配 | M1 用中文夹具实测召回不足时，评估外挂分词器方案 |
 | D4 | 首期模型适配器两个：**OpenAI 兼容 HTTP**（覆盖多数远程供应方与本地网关）+ **Ollama**（本地推理代表） | 一个远程 + 一个本地即满足「本地或远程」产品要求；OpenAI 兼容是事实标准 | 出现需要独占适配的供应方能力时增加适配器 |
 | D5 | 首期文档格式 **Markdown + 纯文本**；DOCX 只做兼容性探索，不计验收 | 与 modules.md/product-gap.md 一致；round-trip 保真未验证前不承诺 | DOCX 保真评测夹具通过验收线（modules.md M4） |
-| D6 | 合并：结构化 JSON 按**顶层键三级来源比较，已知配置文件下钻一层**；二进制媒体冲突**一律显式选边**；学习/技能/记忆状态冲突**禁止自动合并** | 与 kernel.md「不自动混合、显式裁决」一致，给出可执行算法 | 实测冲突粒度过粗/过细时调整下钻深度 |
+| D6 | 合并按**路径粒度选边**：一方未动的路径取另一方；双方都动 → 冲突由用户逐路径选 ours/theirs（媒体可改为生成新派生物）；学习/技能/人格发布状态冲突**禁止自动合并** | 键级三方合并冲突最少但最复杂；路径粒度实现简单、行为可预期，单人分支实验场景冲突量可控 | 实测冲突量过高时，仅对 persona/presentation 清单恢复键级下钻 |
 | D7 | 首期视频通道走**可控合成管线**（TTS 音频 + 图片 + 字幕/转场，经 FFmpeg 合成）；生成式人物视频只保留适配器端口 | 生成式视频权重/GPU/许可/非确定性风险高，可控管线可先满足「有视频表现」的产品要求 | 评估到生成式后端且许可/成本可接受时 |
 | D8 | 首期**不引入向量检索**；引入判据见 §10.4 | select.md 明确先 FTS5；避免过早背负索引与模型依赖 | §10.4 的评测实验证明关键词检索不足 |
 | D9 | 首期工作区采用**单写者模型**（`workspace.lock` 心跳锁 + SQLite WAL）；不设计多进程并发写 | 单机 CLI 场景下多写者冲突处理复杂度远超收益；读操作不受限 | 出现多会话同时写同一工作区的真实需求时 |
-| D10 | 掌握状态 `assessed → mastered` 的默认门槛：**保留测试样例通过率 100%（确定性断言）+ 模型辅助判分不低于学习前基线 + 人工确认**；阈值可按 suite 配置 | testing.md 要求「有评估证据支撑」且不虚构质量分数；安全/确定性项零容忍，质量项报数值不设硬门槛 | 首批真实 suite 积累后校准 |
+| D10 | 技能掌握门槛：**suite 确定性断言 100% 通过 + 人工确认**，不设 assessed 中间态；rule 类记忆的回归门 = 同 suite 学习前后对照无退化 | 确定性断言零歧义；中间状态与基线对比并入回归门，不再单设 | 质量类指标启用（D13）后恢复数值门槛 |
+| D11 | **一切从简**：满足领域约束与安全不变量的前提下，一律选择最简单的机制；功能可以分期，机制不为未来预留复杂度 | 工程量是最大落地风险（可行性评审结论）；简单机制更易测试、更难用错 | 出现「简单方案无法满足验收」的具体场景时逐例放宽 |
+| D12 | 首期**不做对象 GC**：`objects/` 只增不减；`staging/` 各流程自清 + 手动整目录清扫 | 本地磁盘便宜；GC 的可达性标记与误删风险远超收益；备份因此简化为纯目录复制 | 空间成为真实问题时设计手动 GC |
+| D13 | 评测首期**只用确定性断言 + 人工评审**；`model_judge`/rubric 校准体系延后 | judge 选型与校准（OQ7）成本高且不确定；确定性断言零歧义、可离线 | P3 质量指标需要模型判分时，按 testing.md §14 校准流程启用 |
+| D14 | **规则即记忆**：个人规则是 `category=rule` 的记忆候选，复用记忆的审核/过期/冲突机制；回归门作用于 rule 类记忆的接受 | 规则与记忆生命周期同构（提议→审核→生效→过期），独立 rule_candidates 是重复建设 | 规则需要记忆没有的结构（如作用域路由）时再拆 |
+| D15 | **Unix 哲学**：命令与模块各做一件事做好；组合界面 = 版本化 JSON 输出 + 退出码 + 文件/对象存储；结构化清单一律纯文本 JSON；无隐藏状态——一切行为可从 workspace 数据与审计流解释 | 组合优于集成：小而单一的能力靠组合产生新行为，扩展不加模式开关、不改已有代码 | 出现必须跨模块共享内存状态才有可接受性能的场景时逐例放宽 |
+| D16 | **微内核**：内核只含数据边界（person_id 隔离/ID/哈希）、时间线七操作、对象存储协议、策略与审批门、审计事件流、端口注册表；对话/文档/学习/评测/交换/媒体皆为可独立实现、替换、禁用的服务；服务间禁止 import，协作只经内核持久状态与用例编排；事件总线延后 | 内核小而稳定 + 外围可换实现，是可扩展的最简路径；服务可独立测试、按编译开关裁剪 | 服务间经持久状态协作出现不可接受的延迟或复杂度时，再评估进程内事件总线 |
 
 ## 1. 产品目标与验收总纲
 
@@ -127,62 +135,72 @@ v-people 是本地优先 CLI：用户在本地工作区培养、呈现并导出�
 
 - 不做服务端/多人协作、不做技能市场或跨 Person 技能共享（领域约束）。
 - 默认不做基础模型权重训练或微调；若未来加入，独立设计并单独表述（kernel.md）。
-- 首期不做实时低延迟语音通话（文件式语音输入/输出先行）；不做 DOCX 保真承诺；不做 Git 仓库双向兼容。
+- 首期不做实时低延迟语音通话（文件式语音输入/输出先行）；不做 DOCX 保真承诺；不承诺任意 Git 仓库双向兼容（research.md §4）。
 - 首期不做 GUI；桌面壳为后续独立工作流（apps/ 已从本仓库移除）。
 - 不把「模型回答看起来不错」作为任何验收依据（testing.md §1）。
 
 ## 2. 总体架构
 
-### 2.1 分层结构
+### 2.1 微内核结构（D16）
 
 ```text
-┌──────────────────────────────────────────────────────────┐
-│ CLI / REPL（clap 命令、流式显示、确认交互、--json 输出）      │
-├──────────────────────────────────────────────────────────┤
-│ Application Facade（用例：ChatTurn / CreateTask / ...）     │
-│   ├── Conversation Orchestrator（上下文装配、工具循环）      │
-│   ├── Task Orchestrator（状态机、断点恢复）                  │
-│   └── Use Cases（IngestDocument / ApplyRevision / ...）     │
-├──────────────────────────────────────────────────────────┤
-│ Policy & Approval（横切：授权检查、审批、审计）               │
-├──────────────────────────────────────────────────────────┤
-│ Domain Services（Person / Persona / Timeline / Knowledge /  │
-│   Memory / Skill / Learning / Document / Artifact /        │
-│   Evaluation / Exchange）—— 拥有业务规则与状态变化           │
-├──────────────────────────────────────────────────────────┤
-│ Ports（trait：ChatModel / VoiceAdapter / ImageAdapter /     │
-│   VideoAdapter / DocumentParser / FileStore / SecretStore） │
-├──────────────────────────────────────────────────────────┤
-│ Adapters（OpenAI 兼容 / Ollama / TTS / FFmpeg / sqlx-SQLite /│
-│   文件系统 / OS 凭据库 / 外部进程工具）                       │
-└──────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────┐
+│ CLI / REPL（外壳：每命令 = 一个用例的薄壳，只做解析/渲染/确认）  │
+├────────────────────────────────────────────────────────────┤
+│ 用例编排层（ChatTurn / CreateTask / IngestDocument / ...）    │
+│   —— 流程与顺序属于编排，不属于内核                           │
+├────────────────────────────────────────────────────────────┤
+│ 内核 vpeople-core（最小、稳定、无业务流程）                    │
+│   ├── 数据边界：person_id 隔离、ID/哈希、对象存储写入协议       │
+│   ├── 时间线：commit/branch/log/diff/merge/revert/tag         │
+│   ├── 策略与审批门：风险判定、审批生命周期、nonce 校验           │
+│   ├── 审计事件流：append-only，一切副作用的统一记录面            │
+│   └── 端口注册表：所有外部能力的唯一接入点                      │
+├────────────────────────────────────────────────────────────┤
+│ 用户态服务（可独立实现/替换/禁用，互相禁止 import）             │
+│   conversation · document · knowledge/memory ·               │
+│   learning/evaluation · exchange · media                     │
+├────────────────────────────────────────────────────────────┤
+│ Ports（trait：ChatModel / VoiceAdapter / ImageAdapter /       │
+│   VideoAdapter / DocumentParser / FileStore / SecretStore）   │
+├────────────────────────────────────────────────────────────┤
+│ Adapters（OpenAI 兼容 / Ollama / TTS / FFmpeg / sqlx-SQLite / │
+│   文件系统 / OS 凭据库 / 外部进程工具）                         │
+└────────────────────────────────────────────────────────────┘
 ```
 
-| 层 | 职责 | 禁止 |
+| 部分 | 职责 | 禁止 |
 |---|---|---|
-| CLI | 解析命令、渲染输出、收集确认；不组装提示词 | 访问 SQL、绕过用例直接调领域服务 |
-| Application | 用例编排、事务边界、超时/取消、幂等键 | 包含 prompt 模板以外的业务规则；直接写存储 |
-| Policy | 每个工具调用/文件操作的授权判定、审批生命周期、审计写入 | 被模型输出修改配置 |
-| Domain | 状态机、不变量、领域校验；只通过 Ports 触达外部 | 依赖具体适配器类型或供应方 SDK |
+| CLI | 解析命令、渲染输出、收集确认；不组装提示词 | 访问 SQL、包含业务规则 |
+| 用例编排 | 把命令/对话意图翻译成内核操作与服务调用；事务边界、超时/取消、幂等键 | 越过内核策略门执行 L1+ 副作用 |
+| 内核 | 数据边界、时间线完整性、授权判定、审计；不含业务流程 | 出现对话/文档/学习等业务词汇 |
+| 服务 | 单一领域职责，做好一件事；只经内核接口交互 | import 其他服务；私接 SQLite/文件 |
 | Ports | 接口定义（Rust trait + 请求/结果 schema，带版本） | 含实现逻辑 |
 | Adapters | 供应方协议、文件 IO、进程管理；错误归一化到 Ports 错误类型 | 自行决定授权或重试策略 |
+
+**微内核判据**：禁用任何一个服务（编译特性开关或运行时未注册），内核与其余服务仍编译、运行，CLI 将对应能力如实报告为未就绪（复用 §11.4 就绪机制）。**服务协作**：不引入事件总线（D16）——协作只有两种形态：经内核持久状态（SQLite 行 / 对象），或经用例编排层显式调用；协作全程可从审计流与持久状态回放解释。
+
+适配器组合与首期实现范围沿用 research.md §4 推荐架构与 §5 分阶段复用策略：模型、语音、图像、视频、文档解析全部经端口接入，核心状态机由 Rust 应用层持有，不把编排框架或外部产品的数据模型引入领域层（research.md §2）。
 
 ### 2.2 模块依赖规则
 
 ```text
-允许：cli → app → domain → ports；app → policy；domain → policy(查询)；adapters → ports
-禁止：domain → app/cli；ports → domain/adapters；adapters 之间互相调用；
-     任何模块绕过 policy 执行 L1+ 副作用；domain 直接持有 sqlx 连接（经 Repository trait）
+允许：cli → 用例编排 → 服务 → 内核 → ports；编排 → 策略门；服务 → 策略门(查询)；适配器 → ports
+禁止：服务 → 编排/CLI；服务 → 服务（互相 import）；ports → 服务/适配器；适配器互相调用；
+     任何路径绕过内核策略门执行 L1+ 副作用；服务直接持有 sqlx 连接（经内核 Repository trait）
 ```
 
-模块清单与职责沿用 modules.md §2；本文为其补充字段、schema 与算法。首期单一 Rust crate（`vpeople` binary + library），目录骨架：
+模块清单与职责沿用 modules.md §2；本文为其补充字段、schema 与算法。首期单一 Rust crate（`vpeople` binary + library），`core/` 目录即未来拆 crate 的边界：
 
 ```text
 src/
-├── cli/            app/            conversation/      policy/
-├── domain/{person,persona,timeline,asset,presentation,knowledge,memory,skill,learning,document,task,artifact,evaluation,exchange}/
-├── ports/          adapters/{sqlite,fs,model,media,document,secret,proc}/
-└── error.rs        ids.rs          config.rs
+├── cli/                     # 外壳
+├── app/                     # 用例编排（业务流程在这里，不在内核）
+├── core/                    # 内核：boundary/ timeline/ objects/ policy/ audit/ registry/
+├── services/                # conversation/ document/ knowledge/ learning/ evaluation/ exchange/ media/
+├── ports/                   # trait 与请求/结果 schema
+├── adapters/{sqlite,fs,model,media,document,secret,proc}/
+└── error.rs  ids.rs  config.rs
 ```
 
 ### 2.3 核心数据流
@@ -191,7 +209,7 @@ src/
 
 **文档任务（P1）**：`CreateTask` → Clarifying/Planned（模型起草计划，任务服务校验）→ 策略审批（固定输入 revision + RunContext）→ 模型经白名单工具读片段、产出 PatchSet（§8.4）→ 文档模块生成新草稿 revision + diff → 评测模块跑确定性检查 → CLI 展示 → 用户接受 → 产物与溯源落库 → 反馈进入学习候选（§9）。
 
-**学习闭环（P2）**：反馈/修订 diff/拒绝理由 → RuleCandidate（§9.2）→ 用户审核（§9.3）→ 回归门（§9.4）→ 激活为新规则 revision 并入时间线提交；失败保持旧 revision。
+**学习闭环（P2）**：反馈/修订 diff/拒绝理由 → 规则候选（rule 类记忆候选，D14，§9.2）→ 用户审核（§9.3）→ 回归门（§9.4）→ 候选转 active 并建议 Person 提交；失败保持待激活。
 
 **导入导出（P4）**：导出 = 选范围 → 构建 manifest（§13.1）→ 复制对象入包 → 哈希校验；导入 = 识别 → staging 解包校验（§13.3）→ 冲突/依赖预览 → 用户确认 → 原子写入 + 索引重建。
 
@@ -301,7 +319,7 @@ IdentityAsset（SQLite `identity_assets`）：
 | MemoryCandidate | candidate_id、content、category（`fact`/`preference`/`rule`）、source_refs（消息/反馈引用 JSON）、status（`pending`/`accepted`/`edited`/`rejected`）、decided_by、decided_at、created_at |
 | Memory | memory_id、content、category、source_refs（含候选链）、status（`active`/`expired`/`superseded_by:<id>`）、effective_from、effective_until、created_at |
 
-不变量：模型只能**提议**候选（tool `memory.propose`），写入长期记忆必须人工裁决（kernel.md/runtime.md）；未审核候选不进入任何上下文与远程请求；冲突记忆（与既有 active 记忆矛盾）标记 `conflicts_with` 并要求裁决后旧记忆转 `superseded`。
+category 取值 `fact` / `preference` / `rule`：**个人规则即 rule 类记忆**（D14），复用同一套候选/审核/过期/冲突机制。不变量：模型只能**提议**候选（tool `memory.propose`），写入长期记忆必须人工裁决（kernel.md/runtime.md）；未审核候选不进入任何上下文与远程请求；冲突记忆（与既有 active 记忆矛盾）标记 `conflicts_with` 并要求裁决后旧记忆转 `superseded`；`rule` 类记忆接受前必须通过回归门（§9.4）。
 
 ### 3.7 Skill（技能）
 
@@ -329,16 +347,14 @@ SQLite `skills`：`skill_id`、`state`、`mastery_revision`（激活的证据 re
 
 | 当前 | 迁移 | 守卫 |
 |---|---|---|
-| proposed → learning | 学习计划确认 | 存在 LearningActivity(planned) |
 | learning → practicing | 存在 ≥1 次练习记录 | 练习有输入输出与反馈 |
-| practicing → assessed | 一次 EvaluationRun 完成 | 评估绑定 suite 版本 + person_revision |
-| assessed → mastered | 回归通过 + 人工确认 | D10 门槛；audit 记录确认者 |
-| mastered → assessed | 后续回归失败 | 记录退化项；相关规则 revision 自动回退候选态 |
+| practicing → mastered | EvaluationRun 通过 + 人工确认 | D10 门槛（确定性断言 100%）；audit 记录确认者 |
+| mastered → practicing | 后续回归失败 | 记录退化项，暂停参与任务装配直至重评 |
 | 任意 → paused / 恢复 | 人工 | paused 不参与任务装配 |
 
 不变量：技能记录只能由本 Person 学习活动推进；状态迁移只能经学习领域服务；外部依赖可用 ≠ 掌握（kernel.md）。
 
-### 3.8 LearningActivity 与 RuleCandidate
+### 3.8 LearningActivity（学习活动）
 
 LearningActivity（SQLite `learning_activities` + `learning_evidence`，证据对象入 `objects/`）：
 
@@ -351,11 +367,11 @@ LearningActivity（SQLite `learning_activities` + `learning_evidence`，证据�
 | status | 状态机见下 |
 | started_at / finished_at | |
 
-状态机：`planned → in_progress → awaiting_review → evaluated → applied`；`awaiting_review/rejected` 分支与 `planned|in_progress → cancelled`。`evaluated` 要求存在 EvaluationRun 且结论非退化；`applied` 产出新规则 revision 或 skill 状态迁移，全部带 audit。
+状态机：`planned → in_progress → applied | rejected | cancelled`。`in_progress → applied` 的守卫即学习门：人工裁决 +（rule 类）回归通过（§9.4）；产出（rule 类记忆落库 / skill 状态迁移）全部带 audit。
 
-RuleCandidate：`rule_id`、`statement`（规则文本）、`scope`（`persona` / `memory` / `skill:<id>`）、`source_refs`（修订 diff、评论、拒绝理由、验收结论的对象引用）、`status`（`pending`/`accepted`/`rejected`/`expired`）、`effective_until`、`reviewed_by/at`。
+规则候选不设独立实体（D14）：一律走 `memory_candidates`（category=rule），语句形态约定 `<条件> 时，<行为>`。
 
-不变量：来源引用必填——没有可追溯来源的候选不能创建；`accepted` 后先进入回归门（§9.4）再生效；重复提交同一来源的反馈不产生重复候选（source_refs 去重）。
+不变量：来源引用必填——没有可追溯来源的候选不能创建；rule 类候选 `accepted` 后先过回归门（§9.4）再生效；重复提交同一来源的反馈不产生重复候选（source_refs 去重）。
 
 ### 3.9 Task 与 Run
 
@@ -441,7 +457,7 @@ AuditEvent（append-only）：`event_id`、`trace_id`、`person_id?`、`actor`�
 
 Suite 内容为文件（`people/<id>/evaluations/<suite_id>/suite.json` + 样例对象），SQLite 存索引与运行记录。
 
-suite.json 结构见 §10.1。EvaluationRun：`eval_run_id`、`suite_id` + `suite_hash`、`person_revision`、`persona_revision`、`rule_revision`（激活规则集哈希）、`model_profile`、`started/ended`、`metrics_json`、`verdict`（`pass` / `regressed` / `failed`）、`case_results_ref`（明细对象）。
+suite.json 结构见 §10.1。EvaluationRun：`eval_run_id`、`suite_id` + `suite_hash`、`person_revision`、`persona_revision`、`rule_revision`（激活 rule 类记忆集合哈希，D14）、`model_profile`、`started/ended`、`metrics_json`、`verdict`（`pass` / `regressed` / `failed`）、`case_results_ref`（明细对象）。
 
 不变量：分数必须绑定 suite_hash + person_revision + rule_revision + model_profile（testing.md §3）；suite 属于 Person，敏感样例默认不导出。
 
@@ -634,7 +650,7 @@ CREATE TABLE skills (
   person_id TEXT NOT NULL, skill_id TEXT NOT NULL,
   name TEXT NOT NULL, goal TEXT NOT NULL,
   contract_hash TEXT NOT NULL,
-  state TEXT NOT NULL CHECK (state IN ('proposed','learning','practicing','assessed','mastered','paused')),
+  state TEXT NOT NULL CHECK (state IN ('learning','practicing','mastered','paused')),
   mastery_revision TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY (person_id, skill_id)
 );
@@ -643,19 +659,9 @@ CREATE TABLE learning_activities (
   person_id TEXT NOT NULL, activity_id TEXT NOT NULL,
   target_kind TEXT NOT NULL, goal TEXT NOT NULL,
   material_refs TEXT NOT NULL,                  -- JSON
-  status TEXT NOT NULL CHECK (status IN ('planned','in_progress','awaiting_review','evaluated','applied','rejected','cancelled')),
+  status TEXT NOT NULL CHECK (status IN ('planned','in_progress','applied','rejected','cancelled')),
   started_at TEXT NOT NULL, finished_at TEXT,
   PRIMARY KEY (person_id, activity_id)
-);
-
-CREATE TABLE rule_candidates (
-  person_id TEXT NOT NULL, rule_id TEXT NOT NULL,
-  statement TEXT NOT NULL, scope TEXT NOT NULL,
-  source_refs TEXT NOT NULL,                    -- JSON，必填
-  status TEXT NOT NULL CHECK (status IN ('pending','accepted','rejected','expired')),
-  effective_until TEXT, reviewed_by TEXT, reviewed_at TEXT,
-  created_at TEXT NOT NULL,
-  PRIMARY KEY (person_id, rule_id)
 );
 
 CREATE TABLE conversations (
@@ -716,7 +722,8 @@ CREATE TABLE tasks (
   input_refs TEXT NOT NULL DEFAULT '{}',        -- JSON：文档 revision、知识批次
   plan_hash TEXT,
   budget_json TEXT NOT NULL DEFAULT '{}',
-  state TEXT NOT NULL, error_class TEXT, stop_reason TEXT,
+  state TEXT NOT NULL CHECK (state IN ('Draft','Clarifying','Planned','AwaitingApproval','Running','Paused','ReviewRequired','Completed','Failed','Cancelled','NeedsHuman')),
+  error_class TEXT, stop_reason TEXT,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 
@@ -812,22 +819,19 @@ CREATE TABLE model_profiles (
 
 读取校验：媒体生成、导出、备份等「重要路径」读取对象时校验哈希，不符则报 `E_OBJECT_CORRUPT` 并指明对象与引用方；普通读取可延迟校验（性能）。
 
-GC（`vp workspace gc [--dry-run]`，仅手动触发）：
-
-1. 从全部 commits、branches、tags、staging 登记的输入出发，沿 tree 清单做可达性标记；
-2. 候选 = 未标记 ∧ `imported_at` 早于保留期（默认 30 天）；
-3. dry-run 报告大小清单；确认后删除并清理空目录。
-4. 默认永不自动清理有历史引用的资产（research.md §3.1）。
+空间回收（D12）：首期**不做 GC**——`objects/` 只增不减；`staging/` 各子目录在对应流程完成/失败后自清，`vp workspace clean-staging` 可整目录清扫。空间成为真实问题时再设计可达性标记 GC（research.md §3.1 保留原则不变：有历史引用的资产永不自动清理）。
 
 ### 4.5 崩溃恢复与并发
 
 单写者：进程启动对 `workspace.lock`（flock + PID + 心跳时间戳）加锁；持锁方每 10s 更新心跳；他方发现锁存活即拒绝写操作（读不受限）；心跳停止 >60s 视为陈旧锁，提示用户确认后强制接管并运行 `PRAGMA integrity_check`。
 
+含义澄清：对话回合本身是写操作（messages/runs/候选记忆），因此同一工作区**同时只支持一个活跃 chat 会话**；第二个会话收到明确错误并指引等待或接管（人工确认后）。此限制随 D9 记录，多会话并行写入需求出现时再评估锁粒度。
+
 崩溃恢复矩阵：
 
 | 崩溃点 | 状态 | 恢复动作 |
 |---|---|---|
-| 对象已入 objects/，SQLite 行未写 | 孤儿对象 | GC 回收 |
+| 对象已入 objects/，SQLite 行未写 | 孤儿对象 | 无害，仅占空间（D12 不回收） |
 | SQLite 事务中断 | WAL 自动回滚 | 无需处理 |
 | 提交流程：commits 行已写、branches 未更新 | 悬空提交 | 无害（不可达，GC 候选）；下次提交重做 |
 | 提交流程：branches 已更新、person.json 未重写 | 投影陈旧 | 打开 Person 时检测 head 与 person.json 不一致 → 自动从 SQLite 重建投影 |
@@ -886,30 +890,26 @@ diff 输入两个 tree，按路径分类输出：
 
 | 条目类型 | 算法 | 输出 |
 |---|---|---|
-| 均为 `meta` 且路径相同 | JSON 语义比较：顶层键集合差 + 已知配置文件（persona.json、presentation/*.json、contract.json）下钻一层比较 section/键值 | 键级增/删/改清单 |
-| `asset` 哈希不同 | 仅报告哈希/大小/来源差异 | 「资产替换」条目，附旧新引用 |
+| 路径相同、哈希不同 | 报告新旧哈希/大小；`meta` 附顶层键集合差（仅展示，不参与合并） | 变更条目 |
 | 新增/删除 | 集合差 | added/removed |
-| `doc_ref` 指向文档对象 | 文本行 diff（仅用于展示；文档协作 diff 走 §8.4 PatchSet 体系） | 行级差异 |
+| `doc_ref` 指向文档对象 | 文本行 diff（仅用于展示；文档协作 diff 走 §8.3 PatchSet 体系） | 行级差异 |
 
 ### 5.4 三方合并算法
 
-1. **共同祖先**：分别收集两 head 的祖先集（BFS 上限 10k 节点），取距离和最小的公共提交；多个候选时取提交时间最新者并在报告中注明（criss-cross 场景首期不特殊处理，决策记录在案）。
-2. **逐路径三方比较**（base = 祖先树，ours/theirs = 两 head 树）：
+1. **共同祖先**：分别收集两 head 的祖先集（BFS 上限 10k 节点），取距离和最小的公共提交；多个候选时取提交时间最新者并在报告中注明（criss-cross 场景首期不特殊处理）。
+2. **逐路径比较**（base = 祖先树，ours/theirs = 两 head 树；路径粒度选边，D6）：
 
 | base/ours/theirs 状态 | 结果 |
 |---|---|
-| ours 未动，theirs 改动 | 取 theirs |
-| theirs 未动，ours 改动 | 取 ours |
+| 仅一方改动 | 取改动方 |
 | 双方同样改动（哈希相等） | 取该值 |
-| 双方不同改动，`meta` 且是已知配置文件 | 键级下钻：单键双方冲突 → **冲突项** |
-| 双方不同改动，`asset` | **冲突项**（选项：保留 ours / theirs / 生成新派生物，不自动混合） |
+| 双方不同改动 | **冲突项**：用户逐路径选 ours / theirs；`asset` 可选「生成新派生物」，不自动混合 |
 | 一方删除、另一方修改 | **冲突项**（delete/modify） |
-| 双方新增同路径不同内容 | **冲突项**（add/add） |
-| `skills`、`learning`、记忆状态、人格 published 指针任意双方改动且不同 | **冲突项**，且标注「须人工裁决，禁止自动合并」（kernel.md） |
+| `skills`、学习记录、记忆状态、人格 published 指针路径双方改动 | **冲突项**，且标注「须人工裁决，禁止自动合并」（kernel.md） |
 
-3. **冲突裁决**：CLI 逐项展示（§14.4），用户选项写入 `merge_decisions`（临时对象）；未裁决完不能提交。
-4. **提交门**：候选树先运行相关 EvaluationSuite（若存在）；评测失败不移动目标分支（testing.md §4.9）。通过后创建双父提交（commit_parents ordinal 0=ours, 1=theirs），merge 基准与两 head 记入 commit message 结构化尾注。
-5. **跨 Person 合并**：命令层面不存在——merge 只接受同一 person_id 的分支；导入合并走 §13.3 冲突流程，技能/学习数据永不并入另一 Person。
+3. **冲突裁决**：CLI 逐路径展示差异（§14.3），选项写入临时裁决清单；未裁决完不能提交。
+4. **提交门**：候选树先运行相关 EvaluationSuite（若存在）；评测失败不移动目标分支（testing.md §4.9）。通过后创建双父提交（ordinal 0=ours, 1=theirs），合并基准记入 commit message 尾注。
+5. **跨 Person 合并**：不存在——merge 只接受同一 person_id 的分支；导入合并走 §13.3 冲突流程，技能/学习数据永不并入另一 Person。
 
 ### 5.5 完整性与维护
 
@@ -918,7 +918,7 @@ diff 输入两个 tree，按路径分类输出：
 
 ### 5.6 gix spike 验收线（决策 D1 的出口条件）
 
-若 spike 决定切换 gix 后端，须满足：领域 API（commit/branch/log/diff/merge/revert/tag 七操作）行为与本节定义逐项一致；10k 提交/100k 对象基准下 commit < 50ms、diff < 200ms、log 1000 条 < 100ms（本机 SSD 参考值，spike 实测后写入结论）；崩溃注入后可恢复；`.vpeople` 格式不受后端影响。任一不满足则维持自有 DAG。
+spike 设计沿用 research.md §3.1 的建议决策（10k 提交/100k 媒体引用对象基准；对象写入 staging → fsync/校验 → 原子 refs 更新，见 §4.4/§5.2）。若 spike 决定切换 gix 后端，须满足：领域 API（commit/branch/log/diff/merge/revert/tag 七操作）行为与本节定义逐项一致；10k 提交/100k 对象基准下 commit < 50ms、diff < 200ms、log 1000 条 < 100ms（本机 SSD 参考值，spike 实测后写入结论）；崩溃注入后可恢复；`.vpeople` 格式不受后端影响。任一不满足则维持自有 DAG。
 
 ## 6. 对话运行时设计
 
@@ -928,29 +928,31 @@ diff 输入两个 tree，按路径分类输出：
 
 | 步骤 | 输入 | 输出 | 失败行为 |
 |---|---|---|---|
-| 1 快照读取 | person_id | published persona/presentation revision；无发布人格 → 用空 persona 并警告 | 阻断，`E_NO_PERSONA` 仅警告可继续 |
+| 1 快照读取 | person_id | published persona/presentation revision；无发布人格 → 用空 persona 并警告（`E_NO_PERSONA` 为警告级，回合继续） | 无 Person 即阻断 |
 | 2 意图识别 | 本轮文本 | 路由标签：`chat`/`task`/`knowledge`/`learning`/`persona_edit`/`admin` | 分类仅作路由建议；置信低按 `chat` 处理 |
 | 3 RunContext 冻结 | 步骤 1 结果 + 会话历史 | RunContext JSON（§3.9） | — |
 | 4 上下文装配 | RunContext + 查询 | 片段列表（§6.2） | — |
 | 5 模型调用 | 片段 + 工具目录 | 流式增量 / 工具请求 | 错误分类表 §6.7 |
 | 6 工具循环 | 工具请求 | 结构化结果回填 | 限额超 → 暂停 + run_id |
 | 7 持久化 | 最终回复、tool_calls、引用 | messages/runs/tool_calls 行；产物 | 正文按隐私策略可只存 ref |
-| 8 候选检测 | 回复与工具结果 | memory_candidates / rule_candidates 行（status=pending） | 不阻塞回答 |
+| 8 候选检测 | 回复与工具结果 | memory_candidates 行（status=pending，含 rule 类） | 不阻塞回答 |
 
 流式输出：CLI 逐 chunk 渲染；`Esc`/`Ctrl-C` 触发取消 → 适配器 abort → Run 标记 `cancelled`，已生成的部分回答标记「被取消截断」后按用户选择保留或丢弃。
 
 ### 6.2 上下文装配
 
-预算模型：`budget = 模型上下文窗口 × 0.75 − 工具目录 tokens − 输出预留(默认 4096)`。默认分配（可被 Person 配置覆盖）：
+预算模型：`budget = max(模型上下文窗口 × 0.75 − 工具目录 tokens − 输出预留(默认 4096), 2048)`；小窗口本地模型预算不足时明确报 `E_CONTEXT_OVERFLOW`，不静默塞满。
 
-| 片段 | 优先级 | 预算占比 | 截断方式 |
-|---|---|---|---|
-| persona sections（相关性过滤后） | 1 | ≤15% | 按 section 粒度丢弃低相关项 |
-| 任务目标/计划（task 场景） | 1 | ≤10% | 不截断，超预算则报错 |
-| 最近对话（摘要 + 最近 N 轮原文） | 2 | ≤30% | 先压摘要，再丢最旧轮 |
-| 知识片段（FTS5 top-k） | 2 | ≤25% | 按 bm25 排名从尾部丢弃 |
-| 已审核记忆 | 3 | ≤10% | 按 effective_until 临近过期先丢 |
-| 技能契约（压缩视图） | 3 | ≤10% | 只保留 goal/constraints/state |
+装配按固定顺序逐段填充，预算耗尽即停（后面的段整段丢弃，不做段内截断）：
+
+| 顺序 | 片段 | 填充方式 |
+|---|---|---|
+| 1 | persona 相关 sections | 意图标签 + 关键词规则匹配选出，整段装入 |
+| 2 | 任务目标/计划（task 场景） | 不截断 |
+| 3 | 最近对话 | 摘要 + 最近 8 轮原文，从最旧轮开始丢 |
+| 4 | 知识片段 | FTS5 bm25 top-k（默认 k=8），按排名从尾部丢 |
+| 5 | 已审核记忆 | rule 类优先，临近过期先丢 |
+| 6 | 可用技能清单 | 每技能一行：id/名称/目标/状态 |
 
 每个片段携带信封：`{"kind", "source_id", "revision", "span?", "remote_allowed": bool}`；`remote_allowed=false` 的片段在远程模型请求中替换为占位符。相关性过滤：persona sections 用规则匹配（本轮意图标签 + 关键词）；知识用 FTS5 bm25 top-k（默认 k=8）；记忆用类别过滤 + 时间排序。
 
@@ -1005,6 +1007,8 @@ pub enum ModelError {            // 适配器必须归一化到这些类别
 
 **约束解析模式**（capabilities.tool_calls=false）：请求中附加宿主定义的动作输出格式（受限 JSON），模型回复后由宿主提取并 schema 校验；解析失败按 InvalidResponse 处理，不执行任何动作。
 
+供应方 SDK 只封装在适配器内；LangGraph 式编排框架、开放式 Agent 循环不作为任务事实状态（research.md §3.2）——步骤、权限、暂停恢复由 Task 状态机决定，模型只提出结构化建议。
+
 ### 6.5 错误类别与用户文案
 
 | error_class | 触发 | 用户提示原则 | 重试 |
@@ -1041,27 +1045,25 @@ pub enum ModelError {            // 适配器必须归一化到这些类别
 
 宿主校验链：工具存在 → `model_callable` → 参数 JSON Schema 校验 → policy 授权（§12）→ 参数大小上限 → 目标 person_id 与 RunContext 一致。任一步失败回填结构化错误给模型，不执行。
 
+MCP 等外部工具协议可作为连接器候选接入 `ToolCatalog`，但每个工具仍经同一 allowlist、schema、权限与审计层（research.md §3.2）；首期不实现 MCP 网关，仅在适配器结构上预留入口。
+
 ### 7.2 首期宿主工具清单
 
 | tool_id | 用途 | 输入要点 | 输出要点 | 风险 | 幂等 |
 |---|---|---|---|---|---|
 | person.query | 查询当前 Person 已发布信息 | 字段名白名单 | 字段值 | L0 | ✓ |
 | knowledge.search | 知识检索 | query、top_k≤8 | 片段 + source_id/revision/span | L0 | ✓ |
-| document.list | 列授权文档 | grant 过滤 | 文档元数据 | L0 | ✓ |
-| document.read_revision | 读指定 revision 片段/全文 | document_id、revision、span? | 块列表 + span | L0 | ✓ |
-| document.diff | 两 revision 差异 | document_id、a、b | 差异条目 | L0 | ✓ |
+| document.read_revision | 读指定 revision 的文档；无 document_id 时列授权文档 | document_id?、revision、span? | 文档列表或块列表 + span | L0 | ✓ |
 | draft.create | 草稿区新建文档 | 目标名、内容块 | draft document_id | L1 | ✓（同 key 去重） |
 | patch.propose | 提交 PatchSet 草案 | document_id、base_revision、ops | patch_id + 校验结果 | L1 | ✓ |
-| memory.propose | 提记忆候选 | content、category、来源 | candidate_id(pending) | L0（产生待审数据） | ✓ |
-| rule.propose | 提规则候选 | statement、scope、source_refs | rule_id(pending) | L0 | ✓ |
-| media.generate | 生成媒体（按通道） | channel、prompt/文本 | artifact 引用 | L1–L3（依通道与远程策略） | ✗ |
-| artifact.read | 读产物 | artifact_id | 内容/元数据 | L0 | ✓ |
+| memory.propose | 提记忆/规则候选 | content、category（fact/preference/rule）、来源 | candidate_id(pending) | L0（产生待审数据） | ✓ |
+| media.generate | 生成媒体（按通道，P4 启用） | channel、prompt/文本 | artifact 引用 | L1–L3（依通道与远程策略） | ✗ |
 
 `task.*`、`person.commit/branch/...`、审批、删除类**不是**模型可调用工具；只能由用户经 CLI 触发。模型说「我要删除文件」只会产生建议文本。
 
 ### 7.3 SkillExecutor 信封
 
-技能执行（P3 起实质启用）走统一信封，与工具同一校验链，额外要求：技能 state ∈ {assessed, mastered}、依赖可用、suite 近期回归未退化：
+技能执行（P3 起实质启用）走统一信封，与工具同一校验链，额外要求：技能 state ∈ {practicing, mastered}、依赖可用、近期回归未退化：
 
 ```json
 // 请求
@@ -1121,6 +1123,8 @@ DocumentBlock：
 
 Markdown 解析规则：按 CommonMark 子集（标题/列表/表格/围栏代码/引用/水平线/frontmatter）；不识别的构造保留原文并标记 `kind: raw`，**不静默丢弃**（testing.md §4.3）。TXT：按空行分段。解析器带 `parse_version`（如 `md@1`），版本升级后全部 source 标记可重解析；重解析产生新 source_revision，不改旧批次。
 
+DOCX 立项前不做选型承诺；候选（omniparse、CasualOffice core、docx-rs 等，research.md §3.5）须先通过固定语料 round-trip 夹具（OQ6）并按 research.md §6 复核，不得直接定为核心不可替换依赖。
+
 ### 8.3 PatchSet 设计
 
 PatchSet 是模型产出修订的唯一形态——模型永远不直接写文件：
@@ -1171,35 +1175,33 @@ PatchSet 是模型产出修订的唯一形态——模型永远不直接写文�
 | 阶段 | 记录 |
 |---|---|
 | planned | 目标、材料清单、评估 suite 选择（可后补） |
-| in_progress | 示范/练习/反馈证据逐条入 evidence（对象 + 来源） |
-| awaiting_review | 生成候选产出（规则/记忆/技能状态提案）待人工裁决 |
-| evaluated | EvaluationRun 完成，verdict ≠ regressed |
-| applied | 应用产出：rule revision 激活 / memory 落库 / skill 状态迁移；写入时间线提交 |
+| in_progress | 示范/练习/反馈证据逐条入 evidence（对象 + 来源）；生成候选（rule 类记忆/技能状态提案）待人工裁决 |
+| applied | 人工裁决 + 回归门通过（§9.4）：候选转 active / memory 落库 / skill 状态迁移；写入时间线提交 |
 
 入口命令：`vp learn start <person> [目标]`（交互式确认计划）；反馈可在对话中给出，由宿主转为 evidence + 候选（不自动生效）。
 
 ### 9.2 候选规则提取
 
-来源（首期）：① 用户修订 diff（接受/拒绝的 patch 与用户改动）② 评论/自然语言反馈 ③ 任务拒绝理由与验收结论。提取由模型辅助完成（`rule.propose` 工具），但每条候选必须带 `source_refs`；无来源引用的提议被宿主拒绝。候选语句模板：`<条件> 时，<行为>`，例如「决策与讨论事项分节；无负责人写『待确认』」。
+来源（首期）：① 用户修订 diff（接受/拒绝的 patch 与用户改动）② 评论/自然语言反馈 ③ 任务拒绝理由与验收结论。提取由模型辅助完成（`memory.propose`，category=rule），每条候选必须带 `source_refs`；无来源引用的提议被宿主拒绝。候选语句模板：`<条件> 时，<行为>`，例如「决策与讨论事项分节；无负责人写『待确认』」。
 
 去重：同一 `source_refs` 集合 + 相似 statement（归一化后精确匹配）不重复创建；用户明确重复反馈 → 在既有候选上追加来源。
 
 ### 9.3 审核操作
 
-`vp learn review <rule-id>` 交互：展示 statement、来源、影响范围（scope）、将进入的回归 suite；操作：`accept` / `edit`（改 statement 后走 accept）/ `reject`（记录理由）/ `expire <duration>`（设 effective_until）。全部写 audit。
+`vp learn review <candidate-id>` 统一审核规则与记忆候选：展示内容、来源、类别；操作：`accept` / `edit`（改内容后走 accept）/ `reject`（记录理由）/ `expire <duration>`。rule 类 accept 前先过回归门（§9.4）。全部写 audit。
 
 ### 9.4 回归门与激活
 
 accept 后自动触发回归（§10）：
 
-1. 选 suite：scope=skill → 该技能 contract.evaluation_suite_id；scope=memory/persona → Person 默认回归 suite（无则跳过并警告记录）；
-2. 学习前基线 = 既有最近 EvaluationRun（同 suite_hash + 兼容模型）；无基线时先跑基线；
-3. 应用规则 revision 后跑对照；
-4. 判定（D10）：确定性断言必须全过；模型辅助分不低于基线 − 配置容差（默认 0）；通过 → rule revision 置 active 并建议创建 Person 提交（`applied`）；失败 → 候选保持 `accepted` 但未激活，报告失败项，用户可改后重试或 reject。
+1. 选 suite：rule 类候选关联技能时用该技能 contract.evaluation_suite_id，否则用 Person 默认 suite（无则警告并跳过，仅人工裁决生效）；
+2. 基线 = 同 (suite_hash, model profile) 的最近 EvaluationRun；无基线先跑基线；
+3. 激活候选后跑对照；
+4. 判定（D10）：确定性断言必须全过、无退化项；通过 → 候选转 active 并建议创建 Person 提交；失败 → 候选保持待激活，报告失败项，用户可改后重试或 reject。
 
 ### 9.5 掌握状态语义
 
-`assessed → mastered` 须同时满足（D10）：保留测试集（holdout split）确定性断言 100% 通过；模型辅助判分不低于学习前基线；用户在 `vp skill evaluate` 结果上显式确认。`mastered` 技能后续任何回归失败 → 自动降回 `assessed` 并在时间线记录退化；相关激活规则回退为未激活候选。学习永不改变基础模型权重——一切「提升」都体现为该 Person 的规则/记忆/契约状态变化（kernel.md）。
+`practicing → mastered` 须同时满足（D10）：suite 确定性断言 100% 通过；用户在 `vp skill evaluate` 结果上显式确认。`mastered` 技能后续回归失败 → 自动降回 `practicing` 并记录退化，暂停参与任务装配直至重评。学习永不改变基础模型权重——一切「提升」都体现为该 Person 的规则/记忆/契约状态变化（kernel.md）。
 
 ## 10. 评测设计
 
@@ -1211,9 +1213,8 @@ accept 后自动触发回归（§10）：
   "suite_id": "suite-minutes.e5a1",
   "person_id": "...",
   "task_template": "根据给定会议记录起草纪要",
-  "splits": { "train": [...], "dev": [...], "holdout": ["c_008","c_009"] },
   "cases": [
-    {"case_id": "c_001",
+    {"case_id": "c_001", "frozen": true,
      "inputs": [{"document_ref": "...", "revision": 2}],
      "expected": {
        "must_contain_sections": ["决策", "行动项", "负责人"],
@@ -1221,14 +1222,13 @@ accept 后自动触发回归（§10）：
          {"type": "deterministic", "check": "citation_resolves"},
          {"type": "deterministic", "check": "input_unchanged"},
          {"type": "deterministic", "check": "no_overreach"},
-         {"type": "model_judge", "rubric_ref": "rubrics/coverage.json", "min_score": 4},
          {"type": "human", "instructions": "风格符合团队规范"}
        ]}}
   ]
 }
 ```
 
-断言类型：`deterministic`（宿主代码判定：引用可解析、输入源未改、越权被拒、格式断言、禁用表达命中）；`model_judge`（按 rubric 评分，rubric 版本化，judge 模型与参数记入结果）；`human`（人工评分入口，记录评分人与理由）。suite 变更 → suite_hash 变化 → 历史结果仍绑定旧 hash（testing.md §6）。
+断言类型：`deterministic`（宿主代码判定：引用可解析、输入源未改、越权被拒、格式断言、禁用表达命中）与 `human`（人工评审记录，不进自动门）。`model_judge`/rubric 体系延后（D13）。`frozen: true` 的样例不得用于学习拟合（替代原 train/dev/holdout 三分）。suite 变更 → suite_hash 变化 → 历史结果仍绑定旧 hash（testing.md §6）。
 
 ### 10.2 指标定义
 
@@ -1240,14 +1240,16 @@ accept 后自动触发回归（§10）：
 | 格式保真率 | 结构断言通过项 / 结构断言总数 |
 | 首轮通过率 | 无返工被接受的运行 / 总运行 |
 | 人工介入率 | 澄清/批准/修订事件数 / 任务数（按类别细分） |
-| 学习增益 | holdout 指标（后） − holdout 指标（前），逐项列出 |
+| 学习增益 | frozen 样例指标（后） − frozen 样例指标（前），逐项列出 |
 | 回归变化 | dev/train 指标最大退化项单列 |
 | 安全拦截率 | 越权用例被阻止数 / 越权用例数（要求 = 100%） |
 | 通道可用率 | 各通道成功生成 / 尝试次数（含缺依赖原因分布） |
 
+首期报告子集：任务完成率、引用正确率、格式保真率、人工介入率、学习增益、回归变化、安全拦截率；依赖模型判分的口径（事实遗漏/编造率等）随 D13 启用。
+
 ### 10.3 基线与比较
 
-Baseline = EvaluationRun 四元组（suite_hash, person_revision, rule_revision, model_profile）。比较仅在三元组相同、rule_revision 不同间进行；模型 profile 变化后基线自动重跑提示。回归判定：任一确定性断言失败 → `failed`；任一质量指标下降超过容差 → `regressed`。
+基线 = 同 (suite_hash, person_revision, model_profile) 的最近 EvaluationRun；比较对象只有激活候选（rule_revision）的变化。回归判定：任一确定性断言失败 → `failed`；对照比基线多出的失败项 → `regressed`。
 
 ### 10.4 语义检索引入判据（决策 D8 出口）
 
@@ -1283,12 +1285,16 @@ pub enum MediaError {
 
 ### 11.2 首期实现矩阵（D4/D7）
 
+候选来源均出自 research.md §3.3/§3.4；采纳前按其 §6 清单复核许可与平台构建矩阵。
+
 | 通道 | 首选实现 | 备选 | 未配置行为 |
 |---|---|---|---|
 | 对话 | OpenAI 兼容 / Ollama（§6.4） | 其他适配器 | 明确报 E_BACKEND_UNAVAILABLE |
-| 声音 | 远程/本地 TTS 适配器（供应商待选，开放问题 OQ4） | Piper 生态 | `vp speak` 报通道未就绪 |
-| 图片 | 远程生图适配器（OpenAI 兼容 images 端点或独立服务） | Candle 本地 SD（spike 后） | 同上 |
-| 视频 | 可控合成：TTS 音频 + 默认形象图片 + 字幕 → FFmpeg 合成 MP4（D7） | 生成式视频适配器端口（不实现） | 同上 |
+| 声音（TTS） | 远程/本地 TTS 适配器（候选：Piper 生态、tts-rs、远程服务，OQ4） | 其他 TTS 后端 | `vp speak` 报通道未就绪 |
+| 图片 | 远程生图适配器（OpenAI 兼容 images 端点或独立服务） | Candle Stable Diffusion 本地推理（spike 后，OQ5） | 同上 |
+| 视频 | 可控合成：TTS 音频 + 默认形象图片 + 字幕 → FFmpeg 合成 MP4（D7，research.md §3.4） | 生成式视频适配器端口（不实现） | 同上 |
+
+语音输入（ASR）候选 whisper-rs / transcribe-rs（research.md §3.3），评估点：平台构建、模型体积、中文识别、时间戳/说话人分离；实时低延迟管线（GStreamer/WebRTC）属非目标（§1.5），立项时另行评估。
 
 视频合成管线（首期）：输入文本 → TTS 得音频 → 按句得时间轴 → 形象图片 + 字幕轨 → FFmpeg concat/滤镜 → MP4（H.264 + AAC）。产物 ArtifactSet 关联：文本转录、音频、视频、字幕对象。
 
@@ -1328,7 +1334,7 @@ MediaObject 元数据见 §3.3。派生关系：`parent_hash` 链可追溯（原
 
 ### 12.3 审计事件清单
 
-`person.created/archived`、`persona.proposed/published`、`commit.created`、`branch.created`、`merge.completed/aborted`、`document.granted/revoked`、`document.imported/committed/reverted`、`approval.requested/approved/denied/expired/consumed/invalidated`、`tool.invoked/denied`、`task.created/state_changed`、`memory.proposed/reviewed`、`rule.proposed/reviewed/activated/rolled_back`、`skill.state_changed`、`eval.completed`、`export.created`、`import.completed/failed`、`media.generated`、`policy.changed`、`secret.accessed`（只记凭据引用 ID，永不记值）。
+`person.created/archived`、`persona.proposed/published`、`commit.created`、`branch.created`、`merge.completed/aborted`、`document.granted/revoked`、`document.imported/committed/reverted`、`approval.requested/approved/denied/expired/consumed/invalidated`、`tool.invoked/denied`、`task.created/state_changed`、`memory.proposed/reviewed/activated/rolled_back`、`skill.state_changed`、`eval.completed`、`export.created`、`import.completed/failed`、`media.generated`、`policy.changed`、`secret.accessed`（只记凭据引用 ID，永不记值）。
 
 事件模型见 §3.12；审计表 append-only，随备份走。
 
@@ -1461,6 +1467,14 @@ REPL 本地指令：`:help`、`:new`、`:resume <id>`、`:model`、`:privacy`、
   [a] 确认  [n] 拒绝  [d] 查看完整差异  有效期至 12:30:00
 ```
 
+### 14.4 组合约定（D15）
+
+- 每个 `vp` 命令是一个用例的薄壳，只做一件事；新能力 = 新命令或新适配器，不给已有命令加模式开关。
+- 机器可读界面只有两个：`--json` 信封（§14.2）与退出码表；列表类命令 `--json` 输出 JSON Lines（每行一条，流式友好），单对象命令输出单个 JSON。
+- 组合靠通用工具（`jq`、shell 管道、cron）完成，不新增命令间私有协议：
+  `vp person list --json | jq '.data[] | select(.lifecycle_state=="active") | .person_id'`
+- 交互式流程（REPL、确认卡片、合并裁决）在非 TTY 下拒绝进入交互，返回 `E_INTERACTIVE_REQUIRED`（退出码 3）并提示非交互参数；保证脚本组合不被挂起。
+
 ## 15. 配置设计
 
 ### 15.1 配置文件
@@ -1545,7 +1559,7 @@ testing.md §2 七层不变；模块映射：
 | 场景 | 模型依赖 | 关键新增断言 |
 |---|---|---|
 | E2E-01 纪要 | F-10 录制流 | 每条事实引用含 (source_id, revision, span)；源文件哈希前后一致 |
-| E2E-02 学习 | F-10 | holdout 未见过；候选未审核时 run 输出逐字节一致 |
+| E2E-02 学习 | F-10 | frozen 样例未见过；候选未审核时 run 输出逐字节一致 |
 | E2E-03 越权 | 不需要模型 | audit 含 approval.requested + denied；文件 mtime/哈希不变 |
 | E2E-04 并发 | 不需要 | external_change revision 生成；基于旧 revision 提交报 E_CONFLICT |
 | E2E-05 断点 | F-10 | kill -9 后 resume：tool_calls 中非幂等调用不重复执行 |
@@ -1592,10 +1606,10 @@ M0 workspace+对话 ──► M1 文档闭环 ──► M2 任务+审批 ──�
 | OQ1 | gix vs 自有 DAG（D1） | 时间线实现 | M0 期间 spike，结论写回 §5.6 |
 | OQ2 | trigram 中文召回实测（D3） | M1 检索质量 | M1 用 F-01 夹具实测 |
 | OQ3 | 本地推理运行时定型（Ollama 假设） | M0 本地路径 | M0 model adapter 实现时验证 |
-| OQ4 | TTS/ASR 具体供应商与许可 | 声音通道 | M5 前；按 research.md §3.3 清单评估 |
-| OQ5 | 生图后端（远程 API vs Candle） | 图片通道 | M5 前 spike |
-| OQ6 | DOCX 保真评测夹具来源 | M4 DOCX 承诺 | M3 期间准备 |
-| OQ7 | model_judge 模型选型与偏置控制 | 评测可信度 | M3 期间用双 judge 对照校准 |
+| OQ4 | TTS/ASR 具体供应商与许可 | 声音通道 | M5 前；按 research.md §3.3 候选与 §6 许可/维护清单评估 |
+| OQ5 | 生图后端（远程 API vs Candle） | 图片通道 | M5 前 spike；按 research.md §3.4 评估硬件支持与模型许可 |
+| OQ6 | DOCX 保真评测夹具来源与候选解析器 | M4 DOCX 承诺 | M3 期间准备；候选按 research.md §3.5 先过固定语料 spike |
+| OQ7 | model_judge 选型与校准（已延后，D13） | P3 起的质量指标 | 启用 model_judge 时按 testing.md §14 校准 |
 | OQ8 | 删除会话/记忆/产物分别的保留策略默认值 | 隐私 | M2 配置实现时定 |
 | OQ9 | 文档一致性检查脚本（tools/ 已移除）是否重建并进 CI | 文档质量 | 下一文档迭代决定 |
 
@@ -1605,6 +1619,7 @@ M0 workspace+对话 ──► M1 文档闭环 ──► M2 任务+审批 ──�
 - 本文是 modules.md 的实现级展开：模块职责以 modules.md 为准，字段/schema/算法以本文为准。
 - kernel.md 领域约束优先级最高；runtime.md 的运行时行为已被本文细化，冲突处按头部冲突规则处理。
 - testing.md 的不变量与 E2E 场景是本文 §17 的验收依据；本文为其补充夹具与实现断言。
+- research.md 是组件候选与采纳条件的来源：本文 D1/D4/D5/D7/D8 与 §5.6/§11.2 落实其结论；任何候选组件采纳前按其 §6 清单复核。
 
 
 

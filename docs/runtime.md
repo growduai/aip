@@ -73,7 +73,7 @@ trait VideoAdapter { async fn generate(&self, request: VideoRequest) -> Result<M
 
 技能是 Person 私有的能力成长记录。自然语言可以启动学习，例如“教你写 Rust 异步服务”，但系统先将目标、边界、可评估结果和所需资料整理为学习计划，展示给用户确认。学习活动记录材料来源、示范、练习、反馈、评估方法和裁决。评估可由模型辅助，但需保存评估输入/输出、评分规则和人工裁决；模型自评不能单独提升为已掌握。
 
-技能记录建议字段：`skill_id`（Person 内唯一）、`name`、`goal`、`contract`、`state`（proposed/learning/practicing/assessed/mastered/paused）、`learning_activity_ids`、`evidence_refs`、`mastery_revision`。状态变化只能经学习领域服务完成。运行时若技能未达到相应状态，可将其作为学习材料或建议，不得当成已具备能力。
+技能记录建议字段：`skill_id`（Person 内唯一）、`name`、`goal`、`contract`、`state`（learning/practicing/mastered/paused；detailed-design D10 简化）、`learning_activity_ids`、`evidence_refs`、`mastery_revision`。状态变化只能经学习领域服务完成。运行时若技能未达到相应状态，可将其作为学习材料或建议，不得当成已具备能力。
 
 执行复杂任务时模型可以提出使用某项技能，但宿主检查该 Person 是否拥有该技能记录、状态是否允许、实现依赖是否可用、权限是否授权。技能调用只通过 `SkillExecutor` 信封执行，输入输出均校验 schema 并记录版本和结果。模型可提供推理与语言生成能力，但不得以“模型本来会”覆盖 Person 的技能状态语义。
 
