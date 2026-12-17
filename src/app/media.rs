@@ -206,7 +206,11 @@ pub async fn wait_video(
         .map_err(media_err)?;
     let bytes = match done.bytes {
         Some(b) => b,
-        None => download(&done.provider_ref).await?,
+        None => {
+            // provider_ref 可能是 file:（MiniMax 需二次检索）或 url:
+            let url = adapter.resolve_url(&done.provider_ref).await.map_err(media_err)?;
+            download(&url).await?
+        }
     };
     store_generation(pool, ws_root, person_id, "video", provider_id, bytes, &done.media_type, &done.provider_ref).await
 }

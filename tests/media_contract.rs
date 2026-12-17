@@ -53,7 +53,12 @@ fn minimax_contract_parse() {
     let done = minimax::parse_video_status(&serde_json::json!({
         "status": "FileReady", "file": {"download_url": "https://cdn/v.mp4"}
     })).unwrap().unwrap();
-    assert_eq!(done.provider_ref, "https://cdn/v.mp4");
+    assert_eq!(done.provider_ref, "url:https://cdn/v.mp4");
+    // 真实响应形态（联调实测）：Success + 顶层 file_id → file: 前缀待检索
+    let by_id = minimax::parse_video_status(&serde_json::json!({
+        "status": "Success", "file_id": "474978705052215"
+    })).unwrap().unwrap();
+    assert_eq!(by_id.provider_ref, "file:474978705052215");
     let err = minimax::parse_video_status(&serde_json::json!({"status": "Fail", "fail_reason": "policy"}))
         .unwrap_err();
     assert_eq!(vpeople::ports::media::error_code(&err), "E_CONTENT_REJECTED");

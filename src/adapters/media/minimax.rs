@@ -6,6 +6,7 @@
 //! POLL  GET  {base}/v1/query/video_generation?task_id= → {status, file:{...url}}
 
 use async_trait::async_trait;
+use std::error::Error as _;
 use serde_json::json;
 
 use crate::config::MediaProviderConfig;
@@ -53,11 +54,17 @@ impl MiniMaxAdapter {
     }
 
     async fn get(&self, path: &str) -> Result<serde_json::Value, MediaError> {
+        let url = format!("{}{path}", self.cfg.endpoint);
         let resp = self
-            .auth(self.client.get(format!("{}{path}", self.cfg.endpoint)))
+            .auth(self.client.get(&url))
             .send()
             .await
-            .map_err(|e| MediaError::Transient(e.to_string()))?;
+            .map_err(|e| {
+                MediaError::Transient(format!(
+                    "GET {url} → {e} / source: {}",
+                    e.source().map(|s| s.to_string()).unwrap_or_default()
+                ))
+            })?;
         let status = resp.status().as_u16();
         let v: serde_json::Value =
             resp.json().await.map_err(|e| MediaError::Upstream(e.to_string()))?;
@@ -232,7 +239,7 @@ impl VideoAdapter for MiniMaxVideo {
             .json(&json!({"model": req.video_model, "prompt": req.prompt}))
             .send()
             .await
-            .map_err(|e| MediaError::Transient(e.to_string()))?;
+            .map_err(|e| MediaError::Transient(format!("{e} / source: {}", e.source().map(|s| s.to_string()).unwrap_or_default())))?;
         let status = resp.status().as_u16();
         let v: serde_json::Value =
             resp.json().await.map_err(|e| MediaError::Upstream(e.to_string()))?;
@@ -243,12 +250,14 @@ impl VideoAdapter for MiniMaxVideo {
     async fn wait(&self, provider_ref: &str, timeout_secs: u64) -> Result<MediaObjectRef, MediaError> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
         loop {
+            let url = format!("/v1/query/video_generation?task_id={provider_ref}");
             let v = MiniMaxAdapter {
                 cfg: self.cfg.clone(),
                 client: self.client.clone(),
             }
-            .get(&format!("/v1/query/video_generation?task_id={provider_ref}"))
-            .await?;
+            .get(&url)
+            .await
+            .map_err(|e| MediaError::Transient(format!("{e} / source: {:?}", e.source().map(|s| s.to_string()))))?;
             if let Some(done) = parse_video_status(&v)? {
                 return Ok(done);
             }
@@ -256,6 +265,23 @@ impl VideoAdapter for MiniMaxVideo {
                 return Err(MediaError::Timeout);
             }
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+    }
+
+    async fn resolve_url(&self, provider_ref: &str) -> Result<String, MediaError> {
+        if let Some(file_id) = provider_ref.strip_prefix("file:") {
+            let v = MiniMaxAdapter {
+                cfg: self.cfg.clone(),
+                client: self.client.clone(),
+            }
+            .get(&format!("/v1/files/retrieve?file_id={file_id}"))
+            .await?;
+            let url = v["file"]["download_url"]
+                .as_str()
+                .ok_or_else(|| MediaError::GenerationValidationFailed("files/retrieve 缺少 download_url".into()))?;
+            Ok(url.to_string())
+        } else {
+            Ok(provider_ref.trim_start_matches("url:").to_string())
         }
     }
 }
@@ -269,18 +295,28 @@ pub fn parse_video_task(v: &serde_json::Value) -> Result<MediaObjectRef, MediaEr
     Ok(MediaObjectRef { hash: String::new(), media_type: "video/*".into(), provider_ref: task_id.to_string(), bytes: None })
 }
 
-/// 契约面：轮询状态 → 完成（file url）/未完成（None）/失败（Err）。
+/// 契约面：轮询状态 → 完成（下载引用）/未完成（None）/失败（Err）。
+/// 真实响应（联调实测）：Success + 顶层 file_id（无 file.download_url）——
+/// 下载 URL 需经 /v1/files/retrieve 二次获取（file: 前缀标记）。
 pub fn parse_video_status(v: &serde_json::Value) -> Result<Option<MediaObjectRef>, MediaError> {
     match v["status"].as_str() {
         Some("FileReady") | Some("Success") => {
-            let url = v["file"]["download_url"]
+            if let Some(url) = v["file"]["download_url"].as_str() {
+                return Ok(Some(MediaObjectRef {
+                    hash: url_hash(url),
+                    media_type: "video/*".into(),
+                    provider_ref: format!("url:{url}"),
+                    bytes: None,
+                }));
+            }
+            let file_id = v["file_id"]
                 .as_str()
-                .or_else(|| v["file_id"].as_str())
-                .ok_or_else(|| MediaError::GenerationValidationFailed("完成但缺少文件".into()))?;
+                .filter(|t| !t.is_empty())
+                .ok_or_else(|| MediaError::GenerationValidationFailed("完成但缺少 file_id".into()))?;
             Ok(Some(MediaObjectRef {
-                hash: url_hash(url),
+                hash: String::new(),
                 media_type: "video/*".into(),
-                provider_ref: url.to_string(),
+                provider_ref: format!("file:{file_id}"),
                 bytes: None,
             }))
         }

@@ -111,6 +111,10 @@ pub trait VideoAdapter: Send + Sync {
         provider_ref: &str,
         timeout_secs: u64,
     ) -> std::result::Result<MediaObjectRef, MediaError>;
+    /// 将 provider_ref 解析为可下载 URL（如 MiniMax file_id → files/retrieve）。
+    async fn resolve_url(&self, provider_ref: &str) -> std::result::Result<String, MediaError> {
+        Ok(provider_ref.trim_start_matches("url:").to_string())
+    }
 }
 
 #[cfg(test)]
