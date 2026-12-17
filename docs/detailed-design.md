@@ -3,7 +3,7 @@
 | 项目 | 说明 |
 |---|---|
 | 文档地位 | 实现级详细设计：领域模型字段、存储 schema、状态机、协议、算法、CLI、测试与验收的完整约定 |
-| 设计状态 | **M0–M4 + M5 媒体框架已实现**：新增媒体可插拔通道（§11.1 三端口 + 注册表 + MiniMax/GLM 两参考适配器，D7 修订版决策；`vp media provider` 配置 + `vp speak/image/video` 生成 → 对象库 + artifacts 表 + 审计；远程许可拒绝不发请求 §11.4；契约测试固化两家端点 fixture）。**待实现**：mastered 门与回归降级、presentation 按通道版本化绑定（当前 CLI 直传 --provider）、Piper 本地 TTS、ASR 输入、真实供应商联调（需 Key）、真实模型质量评测。迁移进度：0001–0011 |
+| 设计状态 | **M0–M4 + M5 媒体框架已实现，M3 完整收口**：新增掌握门（§3.7+D10：learning→practicing 需练习、practicing→mastered 需 pass 评测 + 人工确认（audit）、回归失败自动降级 practicing + skill.regressed 审计；`vp skill practice/evaluate/master/regression`）。**待实现**：presentation 按通道版本化绑定（当前 CLI 直传 --provider）、Piper 本地 TTS、ASR 输入、真实供应商联调（需 Key）、真实模型质量评测。迁移进度：0001–0011 |
 | 上位文档 | [核心架构](kernel.md)（领域约束）、[模块设计](modules.md)（模块边界）、[对话与运行时设计](runtime.md)、[技术选型](select.md)、[技术调研与选型](research-and-technology-selection.md)（组件候选、采纳条件与许可复核） |
 | 冲突规则 | 本文不得违反 kernel.md 的领域约束；本文对存储布局、schema、协议给出更具体定义，若与上位文档的示意冲突，以本文为准并回改上位文档 |
 | 变更规则 | 接口 schema、状态机、存储结构、协议细节变化时必须同步更新本文（见 AGENTS.md 文档同步表） |

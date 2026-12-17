@@ -205,3 +205,150 @@ pub async fn accept_rule_candidate(
     let memory_id = memory::accept(pool, person_id, candidate_id, effective_until).await?;
     Ok((Some(memory_id), None))
 }
+
+// —— 技能掌握门（§3.7 状态机 + 决策 D10）——
+
+async fn load_skill(pool: &SqlitePool, person_id: &str, skill_id: &str) -> Result<(String, Option<String>)> {
+    let r: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT state, suite_id FROM skills WHERE person_id=? AND skill_id=?",
+    )
+    .bind(person_id)
+    .bind(skill_id)
+    .fetch_optional(pool)
+    .await?;
+    r.ok_or_else(|| VpeopleError::Usage(format!("技能不存在：{skill_id}")))
+}
+
+async fn set_skill_state(
+    pool: &SqlitePool,
+    person_id: &str,
+    skill_id: &str,
+    state: &str,
+    mastery_revision: Option<&str>,
+) -> Result<()> {
+    sqlx::query("UPDATE skills SET state=?, mastery_revision=COALESCE(?, mastery_revision), updated_at=? WHERE person_id=? AND skill_id=?")
+        .bind(state)
+        .bind(mastery_revision)
+        .bind(ids::now_iso())
+        .bind(person_id)
+        .bind(skill_id)
+        .execute(pool)
+        .await?;
+    crate::services::audit::record(
+        pool, None, Some(person_id), "system:learning", "skill.state_changed",
+        serde_json::json!({"skill_id": skill_id, "state": state, "mastery_revision": mastery_revision}),
+    )
+    .await?;
+    Ok(())
+}
+
+/// 记录一次练习：learning → practicing（守卫：存在练习记录）。
+pub async fn practice(pool: &SqlitePool, person_id: &str, skill_id: &str) -> Result<String> {
+    let (state, _) = load_skill(pool, person_id, skill_id).await?;
+    if !matches!(state.as_str(), "learning" | "practicing") {
+        return Err(VpeopleError::Usage(format!("状态 {state} 不可记录练习")));
+    }
+    if state == "learning" {
+        set_skill_state(pool, person_id, skill_id, "practicing", None).await?;
+    }
+    Ok("practicing".into())
+}
+
+/// 评测运行（技能路径）：绑定技能的 suite 或显式 suite；不改变状态。
+pub async fn evaluate(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    skill_id: &str,
+    suite_id: Option<&str>,
+    artifact_doc_id: &str,
+    model_profile: &str,
+) -> Result<EvalReport> {
+    let (_, bound_suite) = load_skill(pool, person_id, skill_id).await?;
+    let suite = suite_id
+        .map(|s| s.to_string())
+        .or(bound_suite)
+        .ok_or_else(|| VpeopleError::Usage("技能未绑定 suite 且未指定 --suite（contract.evaluation_suite_id）".into()))?;
+    let report = run_suite(pool, ws_root, person_id, &suite, artifact_doc_id, model_profile).await?;
+    // 绑定 suite 到技能（首次）
+    sqlx::query("UPDATE skills SET suite_id=?, updated_at=? WHERE person_id=? AND skill_id=? AND (suite_id IS NULL OR suite_id='')")
+        .bind(&report.suite_id)
+        .bind(ids::now_iso())
+        .bind(person_id)
+        .bind(skill_id)
+        .execute(pool)
+        .await?;
+    Ok(report)
+}
+
+/// 人工确认 mastered（D10）：须存在本技能的 pass EvaluationRun；
+/// practicing/mastered → mastered，绑定 eval_run_id 作为 mastery_revision。
+pub async fn master(pool: &SqlitePool, person_id: &str, skill_id: &str, eval_run_id: &str) -> Result<()> {
+    let (state, _) = load_skill(pool, person_id, skill_id).await?;
+    if !matches!(state.as_str(), "practicing" | "mastered") {
+        return Err(VpeopleError::Usage(format!(
+            "状态 {state} 不可直接 mastered（须先练习；D10：确定性断言 100% + 人工确认）"
+        )));
+    }
+    let (verdict, suite): (String, String) = sqlx::query_as(
+        "SELECT verdict, suite_id FROM evaluation_runs WHERE eval_run_id=? AND person_id=?",
+    )
+    .bind(eval_run_id)
+    .bind(person_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| VpeopleError::Usage(format!("评测记录不存在：{eval_run_id}")))?;
+    if verdict != "pass" {
+        return Err(VpeopleError::PolicyDenied(format!(
+            "评测结论为 {verdict}，不满足 D10 门槛（确定性断言须 100%）"
+        )));
+    }
+    set_skill_state(pool, person_id, skill_id, "mastered", Some(eval_run_id)).await?;
+    sqlx::query("UPDATE skills SET suite_id=? WHERE person_id=? AND skill_id=?")
+        .bind(&suite)
+        .bind(person_id)
+        .bind(skill_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// 回归检查：mastered 技能回归失败 → 自动降级 practicing 并记录退化（§3.7）。
+pub async fn regression_check(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    skill_id: &str,
+    suite_id: &str,
+    artifact_doc_id: &str,
+    model_profile: &str,
+) -> Result<(String, EvalReport)> {
+    let (state, _) = load_skill(pool, person_id, skill_id).await?;
+    let report = run_suite(pool, ws_root, person_id, suite_id, artifact_doc_id, model_profile).await?;
+    if report.verdict == "pass" {
+        return Ok((state, report));
+    }
+    if state == "mastered" {
+        set_skill_state(pool, person_id, skill_id, "practicing", None).await?;
+        crate::services::audit::record(
+            pool, None, Some(person_id), "system:learning", "skill.regressed",
+            serde_json::json!({"skill_id": skill_id, "eval_run_id": report.eval_run_id}),
+        )
+        .await?;
+        return Ok(("practicing".into(), report));
+    }
+    Ok((state, report))
+}
+
+/// 最近一次 pass 评测（master 确认入口用）。
+pub async fn latest_pass_eval(pool: &SqlitePool, person_id: &str, suite_id: &str) -> Result<Option<String>> {
+    let r: Option<(String,)> = sqlx::query_as(
+        "SELECT eval_run_id FROM evaluation_runs WHERE person_id=? AND suite_id=? AND verdict='pass' \
+         ORDER BY started_at DESC LIMIT 1",
+    )
+    .bind(person_id)
+    .bind(suite_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(r.map(|x| x.0))
+}

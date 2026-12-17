@@ -316,6 +316,34 @@ pub enum LearnCmd {
 #[derive(Subcommand, Debug)]
 pub enum SkillCmd {
     List { person: String },
+    Show { person: String, skill_id: String },
+    /// 记录一次练习（learning → practicing）
+    Practice { person: String, skill_id: String },
+    /// 运行技能评测（绑定 suite 或 --suite；不改变状态）
+    Evaluate {
+        person: String,
+        skill_id: String,
+        #[arg(long, value_name = "SUITE")]
+        suite: Option<String>,
+        #[arg(long, value_name = "DOC")]
+        artifact: String,
+    },
+    /// 人工确认 mastered（D10：须引用一次 pass 评测）
+    Master {
+        person: String,
+        skill_id: String,
+        #[arg(long, value_name = "EVAL_RUN_ID")]
+        eval: String,
+    },
+    /// 回归检查（mastered 技能回归失败自动降级 practicing）
+    Regression {
+        person: String,
+        skill_id: String,
+        #[arg(long, value_name = "SUITE")]
+        suite: Option<String>,
+        #[arg(long, value_name = "DOC")]
+        artifact: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -903,6 +931,78 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         for (skill_id, name, goal, state) in rows {
                             println!("{}  {:<12} {:<10} {}", skill_id, name, state, goal);
                         }
+                    }
+                    Ok(())
+                }
+                SkillCmd::Show { person, skill_id } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let row: Option<(String, String, String, String, Option<String>)> = sqlx::query_as(
+                        "SELECT skill_id, name, goal, state, mastery_revision FROM skills WHERE person_id=? AND skill_id=?",
+                    )
+                    .bind(&p.person_id)
+                    .bind(&skill_id)
+                    .fetch_optional(&pool)
+                    .await?;
+                    pool.close().await;
+                    let Some((sid, name, goal, state, mastery)) = row else {
+                        return Err(VpeopleError::Usage(format!("技能不存在：{skill_id}")));
+                    };
+                    if cli.json {
+                        print_ok(json!({"skill_id": sid, "name": name, "goal": goal, "state": state, "mastery_revision": mastery}), true);
+                    } else {
+                        println!("技能：{sid}");
+                        println!("名称：{name}  状态：{state}");
+                        println!("目标：{goal}");
+                        let mastery_disp = mastery.clone().unwrap_or_else(|| "-".into());
+                        println!("掌握依据：{mastery_disp}");
+                    }
+                    Ok(())
+                }
+                SkillCmd::Practice { person, skill_id } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let state = crate::app::learning::practice(&pool, &p.person_id, &skill_id).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(json!({"skill_id": skill_id, "state": state}), true);
+                    } else {
+                        println!("技能 {skill_id} → {state}");
+                    }
+                    Ok(())
+                }
+                SkillCmd::Evaluate { person, skill_id, suite, artifact } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let r = crate::app::learning::evaluate(&pool, &root, &p.person_id, &skill_id, suite.as_deref(), &artifact, "cli").await?;
+                    pool.close().await;
+                    learn::print_eval(&r, cli.json);
+                    if !cli.json && r.verdict == "pass" {
+                        println!("确认 mastered：vp skill master {} {} --eval {}", person, skill_id, r.eval_run_id);
+                    }
+                    Ok(())
+                }
+                SkillCmd::Master { person, skill_id, eval } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    crate::app::learning::master(&pool, &p.person_id, &skill_id, &eval).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(json!({"skill_id": skill_id, "state": "mastered", "mastery_revision": eval}), true);
+                    } else {
+                        println!("技能 {skill_id} → mastered（依据 {eval}，已审计）");
+                    }
+                    Ok(())
+                }
+                SkillCmd::Regression { person, skill_id, suite, artifact } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let (state, r) = crate::app::learning::regression_check(
+                        &pool, &root, &p.person_id, &skill_id, suite.as_deref().unwrap_or(""), &artifact, "cli",
+                    )
+                    .await?;
+                    pool.close().await;
+                    learn::print_eval(&r, cli.json);
+                    if !cli.json {
+                        println!("技能状态：{state}{}", if state == "practicing" && r.verdict != "pass" { "（回归失败，已从 mastered 降级）" } else { "" });
                     }
                     Ok(())
                 }
