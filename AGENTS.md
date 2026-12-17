@@ -27,14 +27,15 @@ v-people 是本地优先的 CLI 产品。每个数字人必须以对话、声音
 
 1. [README.md](README.md)：产品定位与文档入口。
 2. [docs/kernel.md](docs/kernel.md)：领域模型、数据边界和数字人交换格式。
-3. [docs/product-gap.md](docs/product-gap.md)：目标产品、阶段和端到端验收场景。
-4. [docs/modules.md](docs/modules.md)：模块责任、接口和依赖。
-5. [docs/detailed-design.md](docs/detailed-design.md)：实现级详细设计（字段、schema、状态机、协议、算法与验收细化）。
-6. [docs/runtime.md](docs/runtime.md)：对话、模型编排、会话和上下文。
-7. [docs/select.md](docs/select.md)：技术选择和工程约束。
-8. [docs/research-and-technology-selection.md](docs/research-and-technology-selection.md)：可复用开源产品/库、候选对比和复核要求。
-9. [docs/configuration.md](docs/configuration.md)、[docs/user-guide.md](docs/user-guide.md)、[docs/cli.md](docs/cli.md)：预期配置与用户流程。
-10. [docs/testing.md](docs/testing.md)：测试策略、不变量和验收标准。
+3. [docs/product.md](docs/product.md)：产品需求、用户故事、阶段范围与验收章程。
+4. [docs/product-gap.md](docs/product-gap.md)：目标产品、阶段和端到端验收场景。
+5. [docs/modules.md](docs/modules.md)：模块责任、接口和依赖。
+6. [docs/detailed-design.md](docs/detailed-design.md)：实现级详细设计（字段、schema、状态机、协议、算法与验收细化）。
+7. [docs/runtime.md](docs/runtime.md)：对话、模型编排、会话和上下文。
+8. [docs/select.md](docs/select.md)：技术选择和工程约束。
+9. [docs/research-and-technology-selection.md](docs/research-and-technology-selection.md)：可复用开源产品/库、候选对比和复核要求。
+10. [docs/configuration.md](docs/configuration.md)、[docs/user-guide.md](docs/user-guide.md)、[docs/cli.md](docs/cli.md)：预期配置与用户流程。
+11. [docs/testing.md](docs/testing.md)：测试策略、不变量和验收标准。
 
 若本文与更具体的领域文档冲突，先以用户当前明确指示为准，并在同一变更中协调更新相关文档，消除冲突；不得只挑选方便实现的一处规范。
 
@@ -70,7 +71,7 @@ v-people 是本地优先的 CLI 产品。每个数字人必须以对话、声音
 | 配置字段、默认值、优先级、凭据和隐私策略 | `docs/configuration.md`、相关运行时/选型文档 |
 | 安装、初始化、日常使用或排障流程 | `docs/user-guide.md`、`docs/configuration.md`、`README.md` |
 | 新功能、行为变化、缺陷修复 | `docs/testing.md` 添加/修订覆盖用例；同步产品验收场景时更新 `docs/product-gap.md` |
-| 产品阶段、验收门槛、目标或范围变化 | `docs/product-gap.md`、`README.md`、相关模块/测试文档 |
+| 产品阶段、验收门槛、目标或范围变化 | `docs/product.md`、`docs/product-gap.md`、`README.md`、相关模块/测试文档 |
 | 技术栈或依赖决策 | `docs/select.md`、受影响的模块/配置文档 |
 | 采用/替换开源产品、库、模型或媒体适配器 | `docs/research-and-technology-selection.md`、`docs/select.md`、受影响的配置/模块/测试文档 |
 
