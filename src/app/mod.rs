@@ -4,6 +4,7 @@ pub mod approval;
 pub mod chat;
 pub mod conversation;
 pub mod document;
+pub mod exchange;
 pub mod learning;
 pub mod model;
 pub mod person;

@@ -356,6 +356,14 @@ pub enum PersonCmd {
     },
     /// 回滚到历史提交（生成新提交，不删历史）
     Revert { person: String, commit: String },
+    /// 导出 .vpeople 包
+    Export {
+        person: String,
+        #[arg(long, value_name = "FILE")]
+        output: String,
+    },
+    /// 导入 .vpeople 包（校验通过才写入；同 ID 冲突转新副本）
+    Import { file: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -981,6 +989,29 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     let cid = crate::app::timeline_ops::revert(&pool, &root, &p.person_id, &p.current_branch, &commit).await?;
                     pool.close().await;
                     person::print_commit(&cid, cli.json);
+                    Ok(())
+                }
+                PersonCmd::Export { person, output } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let m = crate::app::exchange::export(&pool, &root, &p.person_id, Path::new(&output)).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(serde_json::to_value(&m).expect("serialize"), true);
+                    } else {
+                        println!("已导出：{output}（revision {}，{} 条目）", m.person_revision, m.entries.len());
+                    }
+                    Ok(())
+                }
+                PersonCmd::Import { file } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let (new_id, m) = crate::app::exchange::import(&pool, &root, Path::new(&file)).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(json!({"person_id": new_id, "package_id": m.package_id}), true);
+                    } else {
+                        println!("已导入：{new_id}（{}；校验 {} 条目全部通过）", m.display_name, m.entries.len());
+                        println!("导入后技能不会自动执行、模型不会自动连接（kernel.md）");
+                    }
                     Ok(())
                 }
             };
