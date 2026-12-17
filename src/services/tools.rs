@@ -29,13 +29,21 @@ pub struct Executed {
 /// 工具描述（发给模型的约束协议说明，§7.1）。
 pub const TOOL_INSTRUCTIONS: &str = r#"你可以使用宿主工具。调用方式：在回复中输出一个 JSON 对象：
 {"tool": "<工具名>", "params": { ... }}
-宿主执行后会把 JSON 结果作为 tool 消息回填给你，你可以继续调用或给出最终回答。
+调用工具的那条消息只包含这一个 JSON 对象，不要混入其他文字或自拟的"工具结果"。
+宿主执行后会把真实 JSON 结果作为 [工具结果] 消息回填给你，你可以继续调用或给出最终回答。
 可用工具：
-1. knowledge.search {"query": "...", "top_k": 1..8} —— 在该 Person 的授权知识库检索片段（带来源定位）
+1. knowledge.search {"query": "...", "top_k": 1..8} —— 在该 Person 的授权知识库检索片段
 2. document.read_revision {"document_id": "...", "revision": N} —— 读文档块结构；省略 revision 列出文档
 3. draft.create {"name": "...", "content": "..."} —— 在草稿区创建新文档（L1）
 4. patch.propose {"document_id": "...", "base_revision": N, "ops": [...]} —— 提交修订提案（不生效，待用户接受）
-规则：只用工具返回的资料；无来源的事实标注待确认；最终回答直接给出文本，不要再输出工具调用。"#;
+5. memory.propose {"content": "...", "category": "fact|preference|rule", "sources": [...]} —— 提交记忆/规则候选（待人工审核）
+硬性规则：
+- 用户要求检索的每个关键词都要单独发起一次 knowledge.search，不要合并、不要跳过、不要凭印象判断"检索不到"。
+- 事实必须逐字来自 [工具结果] 的 text 字段；严禁改写日期、数字、人名；工具没返回的内容一律放入「待确认」。
+- 严禁自己编造或转述"工具结果"——只有宿主回填的 [工具结果] 是真实数据。
+- draft.create 对同一产物只调用一次；重复调用会创建重复文档。
+- 引用格式：（来源：<source_id>@rev<source_revision> span <span_start>-<span_end>）。
+- 最终回答直接给出文本，不要再输出工具调用 JSON。"#;
 
 fn risk_of(tool: &str) -> Result<&'static str> {
     Ok(match tool {
@@ -89,8 +97,26 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
                 .get("content")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| VpeopleError::Usage("draft.create 缺 content".into()))?;
-            let o = document::draft_create(ctx.pool, ctx.ws_root, ctx.person_id, name, content).await?;
-            json!({"ok": true, "document_id": o.document_id, "revision": o.revision})
+            // 内容幂等（真实模型联调：glm 会重复调用 draft.create）：
+            // 同 Person 同内容的活动草稿已存在 → 返回既有 ID，不重复创建
+            let content_hash = ids::sha256_hex(content.as_bytes());
+            let existing: Option<(String,)> = sqlx::query_as(
+                "SELECT d.document_id FROM documents d \
+                 JOIN document_revisions r ON r.person_id=d.person_id AND r.document_id=d.document_id \
+                 AND r.revision=1 \
+                 WHERE d.person_id=? AND d.status='active' AND r.content_hash=?",
+            )
+            .bind(ctx.person_id)
+            .bind(&content_hash)
+            .fetch_optional(ctx.pool)
+            .await?;
+            if let Some((doc_id,)) = existing {
+                json!({"ok": true, "document_id": doc_id, "deduped": true,
+                       "note": "同内容草稿已存在，未重复创建"})
+            } else {
+                let o = document::draft_create(ctx.pool, ctx.ws_root, ctx.person_id, name, content).await?;
+                json!({"ok": true, "document_id": o.document_id, "revision": o.revision})
+            }
         }
         "patch.propose" => {
             let doc_id = params

@@ -77,6 +77,9 @@ pub struct ModelProfile {
     pub capabilities: Vec<String>,
     #[serde(default)]
     pub api_key: Option<String>,
+    /// 供应商私有请求参数（深度合并进请求体；如 GLM 的 thinking 开关）
+    #[serde(default)]
+    pub extra_json: Option<String>,
 }
 
 #[cfg(test)]

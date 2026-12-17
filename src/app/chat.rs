@@ -53,18 +53,66 @@ fn finish_str(f: FinishReason) -> &'static str {
     }
 }
 
-/// 约束解析（§6.4）：从回复中提取 {"tool": ..., "params": {...}}；
+/// 约束解析（§6.4）：从回复中提取 {"tool": ..., "params": {...}}。
+/// 健壮性（真实模型联调教训）：模型常把动作 JSON 混在叙述文字里——
+/// 用括号配平扫描提取全部候选 JSON，取最后一个含 tool 键者；
 /// 无工具调用 → None（视为最终回答）。
 fn parse_action(reply: &str) -> Option<(String, serde_json::Value)> {
-    let candidates: [Option<String>; 2] = [fenced_json(reply), Some(reply.trim().to_string())];
-    for c in candidates.into_iter().flatten() {
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&c) {
-            if let Some(tool) = v.get("tool").and_then(|t| t.as_str()) {
-                return Some((tool.to_string(), v.get("params").cloned().unwrap_or_default()));
-            }
+    // 1) 围栏块优先
+    if let Some(c) = fenced_json(reply) {
+        if let Some(found) = try_tool_json(&c) {
+            return Some(found);
         }
     }
-    None
+    // 2) 全文配平扫描
+    let bytes = reply.as_bytes();
+    let mut depth = 0i32;
+    let mut start: Option<usize> = None;
+    let mut in_str = false;
+    let mut esc = false;
+    let mut last_tool: Option<(String, serde_json::Value)> = None;
+    for (i, &c) in bytes.iter().enumerate() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if c == b'\\' {
+                esc = true;
+            } else if c == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match c {
+            b'"' => in_str = true,
+            b'{' => {
+                if depth == 0 {
+                    start = Some(i);
+                }
+                depth += 1;
+            }
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    if let (Some(s), true) = (start, i + 1 <= bytes.len()) {
+                        let cand = &reply[s..i + 1];
+                        if let Some(found) = try_tool_json(cand) {
+                            last_tool = Some(found);
+                        }
+                    }
+                    start = None;
+                }
+            }
+            _ => {}
+        }
+    }
+    last_tool
+}
+
+fn try_tool_json(cand: &str) -> Option<(String, serde_json::Value)> {
+    let v: serde_json::Value = serde_json::from_str(cand).ok()?;
+    let tool = v.get("tool")?.as_str()?.to_string();
+    let params = v.get("params").cloned().unwrap_or_default();
+    Some((tool, params))
 }
 
 fn fenced_json(reply: &str) -> Option<String> {

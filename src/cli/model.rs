@@ -24,6 +24,7 @@ pub async fn configure(
     endpoint: Option<String>,
     model: Option<String>,
     api_key: Option<String>,
+    extra_json: Option<String>,
     json: bool,
 ) -> Result<()> {
     let id = match id {
@@ -42,7 +43,7 @@ pub async fn configure(
         None if provider == "mock" => None,
         None => Some(prompt("endpoint（到 /v1 的 base；ollama 可留空用默认）", None)?),
     };
-    let endpoint = endpoint.filter(|s| !s.is_empty());
+    let endpoint = endpoint.map(|e| e.trim().to_string()).filter(|e| !e.is_empty());
     let model = match model {
         Some(v) => v,
         None => prompt("模型 ID（如 qwen2.5:7b）", None)?,
@@ -55,7 +56,7 @@ pub async fn configure(
         None if provider == "openai-compatible" => Some(prompt("API Key（决策 D17：将明文写入工作区配置）", None)?),
         _ => None,
     };
-    let api_key = api_key.filter(|s| !s.is_empty());
+    let api_key = api_key.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let profile = ModelProfile {
         id,
         provider,
@@ -63,6 +64,7 @@ pub async fn configure(
         model,
         capabilities: vec!["chat".into(), "streaming".into()],
         api_key,
+        extra_json: extra_json.filter(|s| !s.is_empty()),
     };
     model::upsert(pool, &profile).await?;
     if json {

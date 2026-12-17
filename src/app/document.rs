@@ -701,6 +701,22 @@ pub async fn search(pool: &SqlitePool, person_id: &str, query: &str, top_k: usiz
         return Ok(vec![]);
     }
     if query.chars().count() >= 3 {
+        // trigram 短语查询：分词后各词独立引号、AND 连接；
+        // 整句包一个短语会要求词邻接出现，几乎必然零命中（联调实测教训）
+        let terms: Vec<String> = query
+            .split_whitespace()
+            .map(|t| t.to_string())
+            .filter(|t| t.chars().count() >= 3)
+            .collect();
+        let match_q = if terms.is_empty() {
+            format!("\"{query}\"")
+        } else {
+            terms
+                .iter()
+                .map(|t| format!("\"{t}\""))
+                .collect::<Vec<_>>()
+                .join(" AND ")
+        };
         let rows: Vec<(String, i64, String, i64, i64, String, String)> = sqlx::query_as(
             "SELECT c.source_id, c.source_revision, c.chunk_id, c.span_start, c.span_end, \
                     c.heading_path, c.text \
@@ -711,7 +727,7 @@ pub async fn search(pool: &SqlitePool, person_id: &str, query: &str, top_k: usiz
              WHERE knowledge_fts MATCH ? AND f.person_id = ? \
              ORDER BY rank LIMIT ?",
         )
-        .bind(format!("\"{query}\""))
+        .bind(match_q)
         .bind(person_id)
         .bind(top_k as i64)
         .fetch_all(pool)

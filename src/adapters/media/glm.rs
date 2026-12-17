@@ -21,6 +21,12 @@ fn auth(cfg: &MediaProviderConfig, rb: reqwest::RequestBuilder) -> reqwest::Requ
     }
 }
 
+/// 端点归一化：适配器自行拼 /paas/v4 路径，配置里带了同前缀则剥掉（防双重前缀 404）。
+fn base(cfg: &MediaProviderConfig) -> String {
+    let e = cfg.endpoint.trim_end_matches('/');
+    e.strip_suffix("/paas/v4").unwrap_or(e).to_string()
+}
+
 fn check_remote(allowed: bool) -> Result<(), MediaError> {
     if allowed {
         Ok(())
@@ -35,7 +41,7 @@ async fn post_json(
     body: serde_json::Value,
 ) -> Result<serde_json::Value, MediaError> {
     let client = reqwest::Client::new();
-    let resp = auth(cfg, client.post(format!("{}{path}", cfg.endpoint)))
+    let resp = auth(cfg, client.post(format!("{}{path}", base(cfg))))
         .json(&body)
         .send()
         .await
@@ -47,7 +53,7 @@ async fn post_json(
 
 async fn get_json(cfg: &MediaProviderConfig, path: &str) -> Result<serde_json::Value, MediaError> {
     let client = reqwest::Client::new();
-    let resp = auth(cfg, client.get(format!("{}{path}", cfg.endpoint)))
+    let resp = auth(cfg, client.get(format!("{}{path}", base(cfg))))
         .send()
         .await
         .map_err(|e| MediaError::Transient(e.to_string()))?;
@@ -89,7 +95,7 @@ impl VoiceAdapter for GlmAdapter {
         let client = reqwest::Client::new();
         let resp = auth(
             &self.cfg,
-            client.post(format!("{}/paas/v4/audio/speech", self.cfg.endpoint)),
+            client.post(format!("{}/paas/v4/audio/speech", base(&self.cfg))),
         )
         .json(&json!({"model": req.voice_model, "input": req.text}))
         .send()

@@ -13,14 +13,17 @@ pub struct OpenAiAdapter {
     endpoint: String,
     /// 明文 API Key（决策 D17：来自工作区配置；不入日志/导出包）
     api_key: Option<String>,
+    /// 供应商私有参数（深度合并进请求体；如 GLM thinking 开关）
+    extra_json: Option<String>,
     client: reqwest::Client,
 }
 
 impl OpenAiAdapter {
-    pub fn new(endpoint: impl Into<String>, api_key: Option<String>) -> Self {
+    pub fn new(endpoint: impl Into<String>, api_key: Option<String>, extra_json: Option<String>) -> Self {
         Self {
             endpoint: endpoint.into(),
             api_key: api_key.filter(|s| !s.is_empty()),
+            extra_json,
             client: reqwest::Client::new(),
         }
     }
@@ -51,13 +54,25 @@ impl ChatModel for OpenAiAdapter {
             .iter()
             .map(|m| serde_json::json!({"role": m.role.as_str(), "content": m.content}))
             .collect();
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "model": req.model_ref,
             "messages": messages,
             "stream": true,
             "temperature": req.temperature,
             "max_tokens": req.max_output_tokens,
         });
+        // 供应商私有参数深度合并（D17 决策附带：profile.extra_json）
+        if let Some(extra) = &self.extra_json {
+            if let Ok(serde_json::Value::Object(extra_map)) =
+                serde_json::from_str::<serde_json::Value>(extra)
+            {
+                if let serde_json::Value::Object(body_map) = &mut body {
+                    for (k, v) in extra_map {
+                        body_map.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+        }
         let mut request = self
             .client
             .post(format!("{}/chat/completions", self.endpoint))

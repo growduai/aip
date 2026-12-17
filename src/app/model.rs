@@ -10,15 +10,15 @@ use crate::ids;
 pub const DEFAULT_MOCK: &str = "mock";
 
 pub async fn list(pool: &SqlitePool) -> Result<Vec<ModelProfile>> {
-    let rows: Vec<(String, String, Option<String>, String, String, String)> = sqlx::query_as(
-        "SELECT profile_id, provider, endpoint, model, capabilities, api_key \
+    let rows: Vec<(String, String, Option<String>, String, String, String, String)> = sqlx::query_as(
+        "SELECT profile_id, provider, endpoint, model, capabilities, api_key, extra_json \
          FROM model_profiles ORDER BY profile_id",
     )
     .fetch_all(pool)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, provider, endpoint, model, capabilities, api_key)| {
+        .map(|(id, provider, endpoint, model, capabilities, api_key, extra_json)| {
             let capabilities =
                 serde_json::from_str::<Vec<String>>(&capabilities).unwrap_or_default();
             ModelProfile {
@@ -28,6 +28,7 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<ModelProfile>> {
                 model,
                 capabilities,
                 api_key: if api_key.is_empty() { None } else { Some(api_key) },
+                extra_json: if extra_json.is_empty() { None } else { Some(extra_json) },
             }
         })
         .collect())
@@ -47,10 +48,10 @@ pub async fn upsert(pool: &SqlitePool, profile: &ModelProfile) -> Result<()> {
     let now = ids::now_iso();
     let caps = serde_json::to_string(&profile.capabilities)?;
     sqlx::query(
-        "INSERT INTO model_profiles (profile_id, provider, endpoint, model, capabilities, api_key, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
+        "INSERT INTO model_profiles (profile_id, provider, endpoint, model, capabilities, api_key, extra_json, created_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT(profile_id) DO UPDATE SET provider=excluded.provider, endpoint=excluded.endpoint, \
-         model=excluded.model, capabilities=excluded.capabilities, api_key=excluded.api_key, updated_at=excluded.updated_at",
+         model=excluded.model, capabilities=excluded.capabilities, api_key=excluded.api_key, extra_json=excluded.extra_json, updated_at=excluded.updated_at",
     )
     .bind(&profile.id)
     .bind(&profile.provider)
@@ -58,6 +59,7 @@ pub async fn upsert(pool: &SqlitePool, profile: &ModelProfile) -> Result<()> {
     .bind(&profile.model)
     .bind(&caps)
     .bind(profile.api_key.clone().unwrap_or_default())
+    .bind(profile.extra_json.clone().unwrap_or_default())
     .bind(&now)
     .bind(&now)
     .execute(pool)
@@ -131,22 +133,49 @@ pub async fn test(pool: &SqlitePool, id: &str) -> Result<TestReport> {
             let base = profile.endpoint.clone().ok_or_else(|| {
                 VpeopleError::Usage("openai-compatible 需要 --endpoint（到 /v1 的 base）".into())
             })?;
-            match client.get(format!("{base}/models")).send().await {
+            // 探测用真实 chat 请求（部分供应方无 /models 端点，如 open.bigmodel.cn）
+            let ping = serde_json::json!({
+                "model": profile.model,
+                "messages": [{"role": "user", "content": "ping"}],
+                "max_tokens": 1,
+                "stream": false,
+            });
+            let mut probe = client.post(format!("{base}/chat/completions")).json(&ping);
+            if let Some(k) = profile.api_key.as_deref().filter(|k| !k.is_empty()) {
+                probe = probe.header("Authorization", format!("Bearer {k}"));
+            }
+            match probe.send().await {
                 Ok(resp) if resp.status().is_success() => Ok(TestReport {
                     profile_id: profile.id,
                     provider: profile.provider,
                     reachable: true,
-                    note: "端点可达（连通性 ≠ 质量评测）".into(),
+                    note: format!("chat 端点可达（模型 {}；连通性 ≠ 质量评测）", profile.model),
                 }),
-                Ok(resp) => Ok(TestReport {
-                    profile_id: profile.id,
-                    provider: profile.provider,
-                    reachable: false,
-                    note: format!(
-                        "HTTP {}（401/403 多为凭据问题；OS 凭据库 M0 未实现）",
-                        resp.status()
-                    ),
-                }),
+                Ok(resp) => {
+                    let code = resp.status().as_u16();
+                    let detail = resp.text().await.unwrap_or_default();
+                    let note = match code {
+                        401 | 403 => "认证失败：检查 api_key".to_string(),
+                        404 => "模型不存在或端点路径不符".to_string(),
+                        _ => {
+                            let msg = serde_json::from_str::<serde_json::Value>(&detail)
+                                .ok()
+                                .and_then(|v| {
+                                    v["error"]["message"]
+                                        .as_str()
+                                        .map(|s| s.to_string())
+                                })
+                                .unwrap_or_else(|| detail.chars().take(120).collect());
+                            format!("HTTP {code}：{msg}")
+                        }
+                    };
+                    Ok(TestReport {
+                        profile_id: profile.id,
+                        provider: profile.provider,
+                        reachable: false,
+                        note,
+                    })
+                }
                 Err(e) => Ok(TestReport {
                     profile_id: profile.id,
                     provider: profile.provider,

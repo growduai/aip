@@ -160,6 +160,8 @@ pub enum ModelCmd {
         model: Option<String>,
         #[arg(long, value_name = "KEY", help = "API Key（决策 D17：明文写入工作区配置）")]
         api_key: Option<String>,
+        #[arg(long, value_name = "JSON", help = "供应商私有参数透传（如 GLM: {\"thinking\":{\"type\":\"disabled\"}}）")]
+        extra_json: Option<String>,
     },
     /// 列出模型 profile
     List,
@@ -365,21 +367,11 @@ pub enum EvaluateCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum MediaCmd {
-    /// 配置媒体供应商（D17：api_key 明文写入 config/models.json）
-    ProviderAdd {
-        #[arg(long, value_name = "ID")]
-        id: Option<String>,
-        #[arg(long, value_name = "PROVIDER", help = "minimax|glm")]
-        provider: String,
-        #[arg(long, value_name = "URL")]
-        endpoint: String,
-        #[arg(long, value_name = "KEY")]
-        api_key: Option<String>,
-        #[arg(long, value_name = "JSON", help = "通道模型 JSON，如 {\"tts\":\"speech-2.5\",\"image\":\"image-1\"}")]
-        models: Option<String>,
+    /// 媒体供应商管理
+    Provider {
+        #[command(subcommand)]
+        command: MediaProviderCmd,
     },
-    /// 列出媒体供应商（api_key 脱敏）
-    ProviderList,
 }
 
 #[derive(Subcommand, Debug)]
@@ -396,6 +388,23 @@ pub enum PresentationCmd {
         #[arg(long, value_name = "MODEL")]
         model: Option<String>,
     },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum MediaProviderCmd {
+    Add {
+        #[arg(long, value_name = "ID")]
+        id: Option<String>,
+        #[arg(long, value_name = "PROVIDER", help = "minimax|glm")]
+        provider: String,
+        #[arg(long, value_name = "URL")]
+        endpoint: String,
+        #[arg(long, value_name = "KEY")]
+        api_key: Option<String>,
+        #[arg(long, value_name = "JSON", help = "通道模型 JSON")]
+        models: Option<String>,
+    },
+    List,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1046,7 +1055,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
         Cmd::Media { command } => {
             let root = ws::resolve(cli.workspace.as_deref());
             match command {
-                MediaCmd::ProviderAdd { id, provider, endpoint, api_key, models } => {
+                MediaCmd::Provider { command: MediaProviderCmd::Add { id, provider, endpoint, api_key, models } } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     if !crate::adapters::media::MEDIA_PROVIDERS.contains(&provider.as_str()) {
                         return Err(VpeopleError::Usage(format!(
@@ -1068,7 +1077,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     media::print_providers(&[cfg], cli.json);
                     Ok(())
                 }
-                MediaCmd::ProviderList => {
+                MediaCmd::Provider { command: MediaProviderCmd::List } => {
                     let path = root.join("config/models.json");
                     let mc: crate::config::ModelsConfig = serde_json::from_str(
                         &std::fs::read_to_string(&path).unwrap_or_else(|_| "{\"schema_version\":1}".into()),
@@ -1318,8 +1327,8 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
             let res = match command {
-                ModelCmd::Configure { id, provider, endpoint, model, api_key } => {
-                    model::configure(&pool, id, provider, endpoint, model, api_key, cli.json)
+                ModelCmd::Configure { id, provider, endpoint, model, api_key, extra_json } => {
+                    model::configure(&pool, id, provider, endpoint, model, api_key, extra_json, cli.json)
                         .await
                 }
                 ModelCmd::List => {

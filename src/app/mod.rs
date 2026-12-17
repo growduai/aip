@@ -22,10 +22,13 @@ use crate::adapters::sqlite;
 use crate::error::{Result, VpeopleError};
 
 /// 打开既有工作区的数据库；不存在时报 E_WORKSPACE_MISSING。
+/// 打开时应用未跑的迁移（§4.3：迁移可升级本地工作区；迁移只追加，安全）。
 pub async fn open_workspace(root: &Path) -> Result<SqlitePool> {
     let db = crate::core::workspace::db_path(root);
     if !db.exists() {
         return Err(VpeopleError::WorkspaceMissing(root.display().to_string()));
     }
-    sqlite::connect(&db, false).await
+    let pool = sqlite::connect(&db, false).await?;
+    sqlite::migrate(&pool).await?;
+    Ok(pool)
 }

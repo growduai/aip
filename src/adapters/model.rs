@@ -26,6 +26,7 @@ pub fn for_profile(profile: &ModelProfile) -> Result<Arc<dyn ChatModel>> {
             Ok(Arc::new(openai::OpenAiAdapter::new(
                 endpoint,
                 profile.api_key.clone().filter(|s| !s.is_empty()),
+                profile.extra_json.clone().filter(|s| !s.is_empty()),
             )))
         }
         "ollama" => Ok(Arc::new(ollama::OllamaAdapter::new(
@@ -54,6 +55,7 @@ mod tests {
             model: "m".into(),
             capabilities: vec![],
             api_key: None,
+            extra_json: None,
         };
         for (provider, endpoint) in [
             ("mock", None),
