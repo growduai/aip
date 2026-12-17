@@ -18,7 +18,12 @@ pub struct Binding {
     pub model: Option<String>,
 }
 
-pub async fn bind(pool: &SqlitePool, person_id: &str, channel: &str, binding: &Binding) -> Result<()> {
+pub async fn bind(
+    pool: &SqlitePool,
+    person_id: &str,
+    channel: &str,
+    binding: &Binding,
+) -> Result<()> {
     if !CHANNELS.contains(&channel) {
         return Err(VpeopleError::Usage(format!(
             "未知通道 {channel}（支持：{}）",
@@ -41,7 +46,11 @@ pub async fn bind(pool: &SqlitePool, person_id: &str, channel: &str, binding: &B
     .execute(pool)
     .await?;
     crate::services::audit::record(
-        pool, None, Some(person_id), "user", "policy.changed",
+        pool,
+        None,
+        Some(person_id),
+        "user",
+        "policy.changed",
         serde_json::json!({"presentation": channel, "binding": binding}),
     )
     .await?;
@@ -57,12 +66,24 @@ pub async fn list(pool: &SqlitePool, person_id: &str) -> Result<Vec<(String, Bin
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(c, b)| (c, serde_json::from_str(&b).unwrap_or(Binding { provider: String::new(), model: None })))
+        .map(|(c, b)| {
+            (
+                c,
+                serde_json::from_str(&b).unwrap_or(Binding {
+                    provider: String::new(),
+                    model: None,
+                }),
+            )
+        })
         .collect())
 }
 
 /// 媒体通道供应商解析：presentation 绑定（§15.2 优先级：CLI > Person）。
-pub async fn media_provider(pool: &SqlitePool, person_id: &str, channel: &str) -> Result<Option<String>> {
+pub async fn media_provider(
+    pool: &SqlitePool,
+    person_id: &str,
+    channel: &str,
+) -> Result<Option<String>> {
     let r: Option<(String,)> = sqlx::query_as(
         "SELECT binding FROM presentations WHERE person_id=? AND revision_id='live' AND channel=?",
     )
@@ -70,7 +91,8 @@ pub async fn media_provider(pool: &SqlitePool, person_id: &str, channel: &str) -
     .bind(channel)
     .fetch_optional(pool)
     .await?;
-    Ok(r.and_then(|(b,)| serde_json::from_str::<Binding>(&b).ok()).map(|b| b.provider))
+    Ok(r.and_then(|(b,)| serde_json::from_str::<Binding>(&b).ok())
+        .map(|b| b.provider))
 }
 
 /// 对话模型 profile 解析。

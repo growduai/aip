@@ -35,7 +35,10 @@ pub fn print_conversations(cs: &[conversation::Conversation], json: bool) {
         println!("（没有活跃会话）");
         return;
     }
-    println!("{:<38}  {:<38}  {:<16}  {}", "会话 ID", "Person", "模型", "更新于");
+    println!(
+        "{:<38}  {:<38}  {:<16}  {}",
+        "会话 ID", "Person", "模型", "更新于"
+    );
     for c in cs {
         println!(
             "{:<38}  {:<38}  {:<16}  {}",
@@ -84,14 +87,16 @@ pub async fn run_chat(
     // 适配器解析（§15.1 优先级：CLI > profile > 默认 mock）
     if offline && model_arg == "mock" {
         return Err(VpeopleError::Usage(
-            "--offline 需要本地后端：先 vp model configure --provider ollama，再 --model <profile>".into(),
+            "--offline 需要本地后端：先 vp model configure --provider ollama，再 --model <profile>"
+                .into(),
         ));
     }
     let (adapter, model_ref): (Arc<dyn ChatModel>, String) = if offline || model_arg != "mock" {
         let prof = app::model::get(&pool, model_arg).await?;
         if offline && prof.provider != "ollama" {
             return Err(VpeopleError::Usage(
-                "--offline 需要 provider=ollama 的本地 profile（无本地模型时明确报错，§15.1）".into(),
+                "--offline 需要 provider=ollama 的本地 profile（无本地模型时明确报错，§15.1）"
+                    .into(),
             ));
         }
         let a = crate::adapters::model::for_profile(&prof)?;
@@ -115,15 +120,21 @@ pub async fn run_chat(
             c
         }
         None => {
-            conversation::create(&pool, &p.person_id, &model_profile_id, &chat::m0_policy_hash())
-                .await?
+            conversation::create(
+                &pool,
+                &p.person_id,
+                &model_profile_id,
+                &chat::m0_policy_hash(),
+            )
+            .await?
         }
     };
 
     let result = match single_message {
         Some(msg) => {
             let mut sink = streaming_sink();
-            let out = chat::chat_turn(root, &pool, &adapter, &model_ref, &conv, &msg, &mut sink).await?;
+            let out =
+                chat::chat_turn(root, &pool, &adapter, &model_ref, &conv, &msg, &mut sink).await?;
             println!();
             if json {
                 print_ok(serde_json::to_value(&out).expect("serialize"), true);
@@ -132,8 +143,19 @@ pub async fn run_chat(
             }
             Ok(())
         }
-        None => repl_loop(root, &pool, &adapter, &model_ref, &model_profile_id, &p.display_name, conv, json)
-            .await,
+        None => {
+            repl_loop(
+                root,
+                &pool,
+                &adapter,
+                &model_ref,
+                &model_profile_id,
+                &p.display_name,
+                conv,
+                json,
+            )
+            .await
+        }
     };
     pool.close().await;
     result

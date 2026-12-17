@@ -8,9 +8,16 @@ use crate::core::person::{self, Person};
 use crate::error::{Result, VpeopleError};
 use crate::ids;
 
-pub async fn create(pool: &SqlitePool, people_root: &Path, name: &str, bio: &str) -> Result<Person> {
+pub async fn create(
+    pool: &SqlitePool,
+    people_root: &Path,
+    name: &str,
+    bio: &str,
+) -> Result<Person> {
     if name.trim().is_empty() {
-        return Err(VpeopleError::Usage("display_name 不能为空（--name 或交互输入）".into()));
+        return Err(VpeopleError::Usage(
+            "display_name 不能为空（--name 或交互输入）".into(),
+        ));
     }
     let now = ids::now_iso();
     let p = Person {
@@ -58,15 +65,25 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<Person>> {
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(person_id, display_name, bio, lifecycle_state, current_branch, created_at, updated_at)| Person {
-            person_id,
-            display_name,
-            bio,
-            lifecycle_state,
-            current_branch,
-            created_at,
-            updated_at,
-        })
+        .map(
+            |(
+                person_id,
+                display_name,
+                bio,
+                lifecycle_state,
+                current_branch,
+                created_at,
+                updated_at,
+            )| Person {
+                person_id,
+                display_name,
+                bio,
+                lifecycle_state,
+                current_branch,
+                created_at,
+                updated_at,
+            },
+        )
         .collect())
 }
 
@@ -98,7 +115,10 @@ pub fn write_projection(people_root: &Path, p: &Person) -> Result<()> {
     let dir = people_root.join(&p.person_id);
     std::fs::create_dir_all(&dir)?;
     let body = serde_json::to_string_pretty(&person::projection(p))?;
-    std::fs::write(person::projection_path(people_root, &p.person_id), body + "\n")?;
+    std::fs::write(
+        person::projection_path(people_root, &p.person_id),
+        body + "\n",
+    )?;
     Ok(())
 }
 

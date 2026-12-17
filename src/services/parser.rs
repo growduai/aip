@@ -170,22 +170,21 @@ pub fn parse_txt(source: &str) -> Result<Vec<DocumentBlock>> {
     let mut para_start = 0usize;
     let mut offset = 0usize;
     {
-        let mut flush =
-            |para: &mut Vec<&str>, s: usize, blocks: &mut Vec<DocumentBlock>| {
-                if !para.is_empty() {
-                    let text = para.join("\n");
-                    blocks.push(DocumentBlock {
-                        block_id: block_id("paragraph", s, &text),
-                        kind: "paragraph".into(),
-                        level: 0,
-                        text: text.clone(),
-                        span_start: s,
-                        span_end: s + text.len(),
-                        attrs: serde_json::json!({}),
-                    });
-                    para.clear();
-                }
-            };
+        let mut flush = |para: &mut Vec<&str>, s: usize, blocks: &mut Vec<DocumentBlock>| {
+            if !para.is_empty() {
+                let text = para.join("\n");
+                blocks.push(DocumentBlock {
+                    block_id: block_id("paragraph", s, &text),
+                    kind: "paragraph".into(),
+                    level: 0,
+                    text: text.clone(),
+                    span_start: s,
+                    span_end: s + text.len(),
+                    attrs: serde_json::json!({}),
+                });
+                para.clear();
+            }
+        };
         for line in source.lines() {
             let line_len = line.len() + 1;
             if line.trim().is_empty() {
@@ -258,7 +257,9 @@ mod tests {
     fn html_block_kept_as_raw_not_dropped() {
         let src = "正文。\n\n<div>自定义块</div>\n";
         let blocks = parse_markdown(src).unwrap();
-        assert!(blocks.iter().any(|b| b.kind == "raw" && b.text.contains("<div>")));
+        assert!(blocks
+            .iter()
+            .any(|b| b.kind == "raw" && b.text.contains("<div>")));
     }
 
     #[test]
@@ -267,7 +268,10 @@ mod tests {
         let blocks = parse_txt(src).unwrap();
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0].text, "段一第一行\n段一第二行");
-        assert_eq!(&src[blocks[0].span_start..blocks[0].span_end], "段一第一行\n段一第二行");
+        assert_eq!(
+            &src[blocks[0].span_start..blocks[0].span_end],
+            "段一第一行\n段一第二行"
+        );
     }
 
     #[test]

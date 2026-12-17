@@ -47,7 +47,10 @@ async fn post_json(
         .await
         .map_err(|e| MediaError::Transient(e.to_string()))?;
     let status = resp.status().as_u16();
-    let v: serde_json::Value = resp.json().await.map_err(|e| MediaError::Upstream(e.to_string()))?;
+    let v: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| MediaError::Upstream(e.to_string()))?;
     map_status(status, &v)
 }
 
@@ -58,7 +61,10 @@ async fn get_json(cfg: &MediaProviderConfig, path: &str) -> Result<serde_json::V
         .await
         .map_err(|e| MediaError::Transient(e.to_string()))?;
     let status = resp.status().as_u16();
-    let v: serde_json::Value = resp.json().await.map_err(|e| MediaError::Upstream(e.to_string()))?;
+    let v: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| MediaError::Upstream(e.to_string()))?;
     map_status(status, &v)
 }
 
@@ -106,7 +112,10 @@ impl VoiceAdapter for GlmAdapter {
             let v: serde_json::Value = resp.json().await.unwrap_or_default();
             return map_status(status, &v).map(|_| unreachable!());
         }
-        let bytes = resp.bytes().await.map_err(|e| MediaError::Transient(e.to_string()))?;
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| MediaError::Transient(e.to_string()))?;
         Ok(parse_audio_bytes(&bytes))
     }
 }
@@ -181,7 +190,11 @@ impl VideoAdapter for GlmVideo {
         parse_video_task(&v)
     }
 
-    async fn wait(&self, provider_ref: &str, timeout_secs: u64) -> Result<MediaObjectRef, MediaError> {
+    async fn wait(
+        &self,
+        provider_ref: &str,
+        timeout_secs: u64,
+    ) -> Result<MediaObjectRef, MediaError> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
         loop {
             let v = get_json(
@@ -206,16 +219,21 @@ pub fn parse_video_task(v: &serde_json::Value) -> Result<MediaObjectRef, MediaEr
         .as_str()
         .filter(|t| !t.is_empty())
         .ok_or_else(|| MediaError::GenerationValidationFailed("提交失败：id 缺失或为空".into()))?;
-    Ok(MediaObjectRef { hash: String::new(), media_type: "video/*".into(), provider_ref: id.to_string(), bytes: None })
+    Ok(MediaObjectRef {
+        hash: String::new(),
+        media_type: "video/*".into(),
+        provider_ref: id.to_string(),
+        bytes: None,
+    })
 }
 
 /// 契约面：轮询状态 → SUCCESS（url）/失败（Err）/处理中（None）。
 pub fn parse_video_status(v: &serde_json::Value) -> Result<Option<MediaObjectRef>, MediaError> {
     match v["task_status"].as_str() {
         Some("SUCCESS") => {
-            let url = v["video_result"][0]["url"]
-                .as_str()
-                .ok_or_else(|| MediaError::GenerationValidationFailed("成功但缺少 video_result".into()))?;
+            let url = v["video_result"][0]["url"].as_str().ok_or_else(|| {
+                MediaError::GenerationValidationFailed("成功但缺少 video_result".into())
+            })?;
             Ok(Some(MediaObjectRef {
                 hash: format!("url:{}", crate::ids::sha256_hex(url.as_bytes())),
                 media_type: "video/*".into(),

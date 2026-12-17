@@ -33,7 +33,11 @@ pub struct CommitSummary {
 pub const UNCOMMITTED: &str = "uncommitted";
 
 /// 从活表构建树清单（快照语义：knowledge/documents/memories/skills）。
-pub async fn build_tree(pool: &SqlitePool, ws_root: &Path, person_id: &str) -> Result<(Vec<TreeEntry>, String)> {
+pub async fn build_tree(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+) -> Result<(Vec<TreeEntry>, String)> {
     let mut entries: Vec<TreeEntry> = Vec::new();
     // 知识源（doc_ref）
     let ks: Vec<(String, String, String, String)> = sqlx::query_as(
@@ -44,7 +48,9 @@ pub async fn build_tree(pool: &SqlitePool, ws_root: &Path, person_id: &str) -> R
     .await?;
     for (source_id, hash, rel_path, media_type) in ks {
         let size: (i64,) = sqlx::query_as("SELECT size FROM objects WHERE object_hash=?")
-            .bind(&hash).fetch_one(pool).await?;
+            .bind(&hash)
+            .fetch_one(pool)
+            .await?;
         entries.push(TreeEntry {
             path: format!("knowledge/{source_id}"),
             kind: "doc_ref".into(),
@@ -65,7 +71,9 @@ pub async fn build_tree(pool: &SqlitePool, ws_root: &Path, person_id: &str) -> R
     .await?;
     for (document_id, rel_path, rev, hash) in docs {
         let size: (i64,) = sqlx::query_as("SELECT size FROM objects WHERE object_hash=?")
-            .bind(&hash).fetch_one(pool).await?;
+            .bind(&hash)
+            .fetch_one(pool)
+            .await?;
         entries.push(TreeEntry {
             path: format!("documents/{document_id}"),
             kind: "doc_ref".into(),
@@ -82,7 +90,14 @@ pub async fn build_tree(pool: &SqlitePool, ws_root: &Path, person_id: &str) -> R
     .fetch_all(pool)
     .await?;
     for (memory_id, content, category) in mems {
-        let hash = objects::put_object(ws_root, pool, content.as_bytes(), "text/plain", "memory_snapshot").await?;
+        let hash = objects::put_object(
+            ws_root,
+            pool,
+            content.as_bytes(),
+            "text/plain",
+            "memory_snapshot",
+        )
+        .await?;
         entries.push(TreeEntry {
             path: format!("memories/{memory_id}"),
             kind: "meta".into(),
@@ -92,15 +107,21 @@ pub async fn build_tree(pool: &SqlitePool, ws_root: &Path, person_id: &str) -> R
         });
     }
     // 技能状态（meta）
-    let skills: Vec<(String, String, String, String)> = sqlx::query_as(
-        "SELECT skill_id, name, goal, state FROM skills WHERE person_id=?",
-    )
-    .bind(person_id)
-    .fetch_all(pool)
-    .await?;
+    let skills: Vec<(String, String, String, String)> =
+        sqlx::query_as("SELECT skill_id, name, goal, state FROM skills WHERE person_id=?")
+            .bind(person_id)
+            .fetch_all(pool)
+            .await?;
     for (skill_id, name, goal, state) in skills {
         let meta = serde_json::json!({"name": name, "goal": goal, "state": state});
-        let hash = objects::put_object(ws_root, pool, meta.to_string().as_bytes(), "application/json", "skill_snapshot").await?;
+        let hash = objects::put_object(
+            ws_root,
+            pool,
+            meta.to_string().as_bytes(),
+            "application/json",
+            "skill_snapshot",
+        )
+        .await?;
         entries.push(TreeEntry {
             path: format!("skills/{skill_id}"),
             kind: "meta".into(),
@@ -117,7 +138,14 @@ pub async fn build_tree(pool: &SqlitePool, ws_root: &Path, person_id: &str) -> R
     .fetch_all(pool)
     .await?;
     for (channel, binding) in pres {
-        let hash = objects::put_object(ws_root, pool, binding.as_bytes(), "application/json", "presentation").await?;
+        let hash = objects::put_object(
+            ws_root,
+            pool,
+            binding.as_bytes(),
+            "application/json",
+            "presentation",
+        )
+        .await?;
         entries.push(TreeEntry {
             path: format!("presentation/{channel}"),
             kind: "meta".into(),
@@ -139,14 +167,28 @@ pub async fn build_tree(pool: &SqlitePool, ws_root: &Path, person_id: &str) -> R
     Ok((entries, tree_hash))
 }
 
-pub async fn tree_entries(pool: &SqlitePool, ws_root: &Path, tree_hash: &str) -> Result<Vec<TreeEntry>> {
+pub async fn tree_entries(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    tree_hash: &str,
+) -> Result<Vec<TreeEntry>> {
     let bytes = objects::read_object(ws_root, tree_hash).await?;
     let v: serde_json::Value = serde_json::from_slice(&bytes)?;
     Ok(serde_json::from_value(v["entries"].clone())?)
 }
 
-fn commit_id_of(tree_hash: &str, parents: &[String], author: &str, at: &str, message: &str, changes_digest: &str) -> String {
-    let canon = format!("{tree_hash}\u{1}{}\u{1}{author}\u{1}{at}\u{1}{message}\u{1}{changes_digest}", parents.join("\u{2}"));
+fn commit_id_of(
+    tree_hash: &str,
+    parents: &[String],
+    author: &str,
+    at: &str,
+    message: &str,
+    changes_digest: &str,
+) -> String {
+    let canon = format!(
+        "{tree_hash}\u{1}{}\u{1}{author}\u{1}{at}\u{1}{message}\u{1}{changes_digest}",
+        parents.join("\u{2}")
+    );
     format!("sha256:{}", ids::sha256_hex(canon.as_bytes()))
 }
 
@@ -182,7 +224,10 @@ pub async fn commit(
             .collect(),
     };
     let now = ids::now_iso();
-    let parents: Vec<String> = parent.as_ref().map(|(c, _)| vec![c.clone()]).unwrap_or_default();
+    let parents: Vec<String> = parent
+        .as_ref()
+        .map(|(c, _)| vec![c.clone()])
+        .unwrap_or_default();
     let changes_digest = ids::sha256_hex(
         changes
             .iter()
@@ -224,13 +269,15 @@ pub async fn commit(
     }
     match parent {
         Some((p, _)) => {
-            sqlx::query("UPDATE branches SET head_commit_id=?, updated_at=? WHERE person_id=? AND name=?")
-                .bind(&commit_id)
-                .bind(&now)
-                .bind(person_id)
-                .bind(branch)
-                .execute(pool)
-                .await?;
+            sqlx::query(
+                "UPDATE branches SET head_commit_id=?, updated_at=? WHERE person_id=? AND name=?",
+            )
+            .bind(&commit_id)
+            .bind(&now)
+            .bind(person_id)
+            .bind(branch)
+            .execute(pool)
+            .await?;
             let _ = p;
         }
         None => {
@@ -244,7 +291,11 @@ pub async fn commit(
         }
     }
     crate::services::audit::record(
-        pool, None, Some(person_id), "user", "commit.created",
+        pool,
+        None,
+        Some(person_id),
+        "user",
+        "commit.created",
         serde_json::json!({"commit_id": commit_id, "branch": branch, "changes": changes.len()}),
     )
     .await?;
@@ -263,9 +314,12 @@ pub fn diff_trees(
     for (p, e) in &ma {
         match mb.get(p) {
             None => out.push(((*p).to_string(), "removed", Some(e.hash.clone()), None)),
-            Some(o) if o.hash != e.hash => {
-                out.push(((*p).to_string(), "modified", Some(e.hash.clone()), Some(o.hash.clone())))
-            }
+            Some(o) if o.hash != e.hash => out.push((
+                (*p).to_string(),
+                "modified",
+                Some(e.hash.clone()),
+                Some(o.hash.clone()),
+            )),
             _ => {}
         }
     }
@@ -279,13 +333,12 @@ pub fn diff_trees(
 }
 
 pub async fn head(pool: &SqlitePool, person_id: &str, branch: &str) -> Result<Option<String>> {
-    let r: Option<(String,)> = sqlx::query_as(
-        "SELECT head_commit_id FROM branches WHERE person_id=? AND name=?",
-    )
-    .bind(person_id)
-    .bind(branch)
-    .fetch_optional(pool)
-    .await?;
+    let r: Option<(String,)> =
+        sqlx::query_as("SELECT head_commit_id FROM branches WHERE person_id=? AND name=?")
+            .bind(person_id)
+            .bind(branch)
+            .fetch_optional(pool)
+            .await?;
     Ok(r.map(|x| x.0))
 }
 
@@ -300,7 +353,9 @@ pub async fn log(pool: &SqlitePool, head_commit: &str, limit: i64) -> Result<Vec
         .bind(&cur)
         .fetch_optional(pool)
         .await?;
-        let Some((commit_id, tree_hash, message, author, committed_at)) = row else { break };
+        let Some((commit_id, tree_hash, message, author, committed_at)) = row else {
+            break;
+        };
         let parents: Vec<(String,)> = sqlx::query_as(
             "SELECT parent_id FROM commit_parents WHERE commit_id=? ORDER BY ordinal",
         )
@@ -324,47 +379,64 @@ pub async fn log(pool: &SqlitePool, head_commit: &str, limit: i64) -> Result<Vec
     Ok(out)
 }
 
-pub async fn branch_create(pool: &SqlitePool, person_id: &str, name: &str, from: Option<&str>) -> Result<String> {
+pub async fn branch_create(
+    pool: &SqlitePool,
+    person_id: &str,
+    name: &str,
+    from: Option<&str>,
+) -> Result<String> {
     let head_commit = match from {
         Some(c) => c.to_string(),
         None => {
             // 从当前分支头分叉
-            let cur: (String,) = sqlx::query_as("SELECT current_branch FROM people WHERE person_id=?")
-                .bind(person_id)
-                .fetch_one(pool)
-                .await?;
+            let cur: (String,) =
+                sqlx::query_as("SELECT current_branch FROM people WHERE person_id=?")
+                    .bind(person_id)
+                    .fetch_one(pool)
+                    .await?;
             head(pool, person_id, &cur.0)
                 .await?
                 .ok_or_else(|| VpeopleError::Usage("当前分支无提交；先 vp person commit".into()))?
         }
     };
-    let exists: Option<(String,)> = sqlx::query_as("SELECT name FROM branches WHERE person_id=? AND name=?")
-        .bind(person_id)
-        .bind(name)
-        .fetch_optional(pool)
-        .await?;
+    let exists: Option<(String,)> =
+        sqlx::query_as("SELECT name FROM branches WHERE person_id=? AND name=?")
+            .bind(person_id)
+            .bind(name)
+            .fetch_optional(pool)
+            .await?;
     if exists.is_some() {
         return Err(VpeopleError::Usage(format!("分支已存在：{name}")));
     }
-    sqlx::query("INSERT INTO branches (person_id, name, head_commit_id, updated_at) VALUES (?, ?, ?, ?)")
-        .bind(person_id)
-        .bind(name)
-        .bind(&head_commit)
-        .bind(ids::now_iso())
-        .execute(pool)
-        .await?;
-    crate::services::audit::record(pool, None, Some(person_id), "user", "branch.created",
-        serde_json::json!({"branch": name, "from": head_commit})).await?;
+    sqlx::query(
+        "INSERT INTO branches (person_id, name, head_commit_id, updated_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(person_id)
+    .bind(name)
+    .bind(&head_commit)
+    .bind(ids::now_iso())
+    .execute(pool)
+    .await?;
+    crate::services::audit::record(
+        pool,
+        None,
+        Some(person_id),
+        "user",
+        "branch.created",
+        serde_json::json!({"branch": name, "from": head_commit}),
+    )
+    .await?;
     Ok(head_commit)
 }
 
 /// checkout：只切换 current_branch 引用（§5.2；不重排活表）。
 pub async fn checkout(pool: &SqlitePool, person_id: &str, branch: &str) -> Result<()> {
-    let exists: Option<(String,)> = sqlx::query_as("SELECT name FROM branches WHERE person_id=? AND name=?")
-        .bind(person_id)
-        .bind(branch)
-        .fetch_optional(pool)
-        .await?;
+    let exists: Option<(String,)> =
+        sqlx::query_as("SELECT name FROM branches WHERE person_id=? AND name=?")
+            .bind(person_id)
+            .bind(branch)
+            .fetch_optional(pool)
+            .await?;
     if exists.is_none() {
         return Err(VpeopleError::Usage(format!("分支不存在：{branch}")));
     }
@@ -378,11 +450,12 @@ pub async fn checkout(pool: &SqlitePool, person_id: &str, branch: &str) -> Resul
 }
 
 pub async fn tag(pool: &SqlitePool, person_id: &str, name: &str, commit_id: &str) -> Result<()> {
-    let exists: Option<(String,)> = sqlx::query_as("SELECT name FROM tags WHERE person_id=? AND name=?")
-        .bind(person_id)
-        .bind(name)
-        .fetch_optional(pool)
-        .await?;
+    let exists: Option<(String,)> =
+        sqlx::query_as("SELECT name FROM tags WHERE person_id=? AND name=?")
+            .bind(person_id)
+            .bind(name)
+            .fetch_optional(pool)
+            .await?;
     if exists.is_some() {
         return Err(VpeopleError::Usage(format!("标签已存在：{name}")));
     }
@@ -399,19 +472,17 @@ pub async fn tag(pool: &SqlitePool, person_id: &str, name: &str, commit_id: &str
 /// fsck（§5.5）：parents 存在、tree 可解析、entries 哈希有对象。
 pub async fn fsck(pool: &SqlitePool, ws_root: &Path, person_id: &str) -> Result<Vec<String>> {
     let mut problems = Vec::new();
-    let commits: Vec<(String, String)> = sqlx::query_as(
-        "SELECT commit_id, tree_hash FROM commits WHERE person_id=?",
-    )
-    .bind(person_id)
-    .fetch_all(pool)
-    .await?;
+    let commits: Vec<(String, String)> =
+        sqlx::query_as("SELECT commit_id, tree_hash FROM commits WHERE person_id=?")
+            .bind(person_id)
+            .fetch_all(pool)
+            .await?;
     for (commit_id, tree_hash) in &commits {
-        let parents: Vec<(String,)> = sqlx::query_as(
-            "SELECT parent_id FROM commit_parents WHERE commit_id=?",
-        )
-        .bind(commit_id)
-        .fetch_all(pool)
-        .await?;
+        let parents: Vec<(String,)> =
+            sqlx::query_as("SELECT parent_id FROM commit_parents WHERE commit_id=?")
+                .bind(commit_id)
+                .fetch_all(pool)
+                .await?;
         for (p,) in parents {
             if !commits.iter().any(|(c, _)| *c == p) {
                 problems.push(format!("提交 {commit_id} 的父 {p} 不存在"));
@@ -420,12 +491,11 @@ pub async fn fsck(pool: &SqlitePool, ws_root: &Path, person_id: &str) -> Result<
         match tree_entries(pool, ws_root, tree_hash).await {
             Ok(entries) => {
                 for e in entries {
-                    let exists: Option<(String,)> = sqlx::query_as(
-                        "SELECT object_hash FROM objects WHERE object_hash=?",
-                    )
-                    .bind(&e.hash)
-                    .fetch_optional(pool)
-                    .await?;
+                    let exists: Option<(String,)> =
+                        sqlx::query_as("SELECT object_hash FROM objects WHERE object_hash=?")
+                            .bind(&e.hash)
+                            .fetch_optional(pool)
+                            .await?;
                     if exists.is_none() {
                         problems.push(format!("提交 {commit_id} 条目 {} 的对象缺失", e.path));
                     }
@@ -455,18 +525,20 @@ pub async fn common_ancestor(pool: &SqlitePool, a: &str, b: &str) -> Result<Opti
     Ok(best.map(|(c, _)| c))
 }
 
-async fn ancestors_walk(pool: &SqlitePool, start: &str) -> Result<std::collections::HashMap<String, usize>> {
+async fn ancestors_walk(
+    pool: &SqlitePool,
+    start: &str,
+) -> Result<std::collections::HashMap<String, usize>> {
     let mut dist = std::collections::HashMap::new();
     let mut queue = std::collections::VecDeque::new();
     dist.insert(start.to_string(), 0);
     queue.push_back((start.to_string(), 0usize));
     while let Some((c, d)) = queue.pop_front() {
-        let parents: Vec<(String,)> = sqlx::query_as(
-            "SELECT parent_id FROM commit_parents WHERE commit_id=?",
-        )
-        .bind(&c)
-        .fetch_all(pool)
-        .await?;
+        let parents: Vec<(String,)> =
+            sqlx::query_as("SELECT parent_id FROM commit_parents WHERE commit_id=?")
+                .bind(&c)
+                .fetch_all(pool)
+                .await?;
         for (p,) in parents {
             if !dist.contains_key(&p) {
                 dist.insert(p.clone(), d + 1);
@@ -574,8 +646,14 @@ pub async fn commit_merge(
         .bind(branch)
         .execute(pool)
         .await?;
-    crate::services::audit::record(pool, None, Some(person_id), "user", "merge.completed",
-        serde_json::json!({"commit_id": commit_id, "branch": branch, "theirs": theirs_head}))
-        .await?;
+    crate::services::audit::record(
+        pool,
+        None,
+        Some(person_id),
+        "user",
+        "merge.completed",
+        serde_json::json!({"commit_id": commit_id, "branch": branch, "theirs": theirs_head}),
+    )
+    .await?;
     Ok(commit_id)
 }

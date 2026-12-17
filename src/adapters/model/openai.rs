@@ -19,7 +19,11 @@ pub struct OpenAiAdapter {
 }
 
 impl OpenAiAdapter {
-    pub fn new(endpoint: impl Into<String>, api_key: Option<String>, extra_json: Option<String>) -> Self {
+    pub fn new(
+        endpoint: impl Into<String>,
+        api_key: Option<String>,
+        extra_json: Option<String>,
+    ) -> Self {
         Self {
             endpoint: endpoint.into(),
             api_key: api_key.filter(|s| !s.is_empty()),

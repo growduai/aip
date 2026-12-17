@@ -4,7 +4,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::services::parser::DocumentBlock;
-use crate::{error::{Result, VpeopleError}, ids};
+use crate::{
+    error::{Result, VpeopleError},
+    ids,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op")]
@@ -65,8 +68,15 @@ pub fn validate(base: &[DocumentBlock], patch: &PatchSet) -> Result<()> {
         base.iter().map(|b| b.block_id.as_str()).collect();
     let mut touched: std::collections::HashSet<&str> = std::collections::HashSet::new();
     let allowed_kinds = [
-        "heading", "paragraph", "list_item", "ordered_item", "table_row", "code_block", "quote",
-        "hr", "raw",
+        "heading",
+        "paragraph",
+        "list_item",
+        "ordered_item",
+        "table_row",
+        "code_block",
+        "quote",
+        "hr",
+        "raw",
     ];
     for (i, op) in patch.ops.iter().enumerate() {
         // 目标占用检查只针对 Replace/Delete（修改类目标不得重复）；
@@ -137,9 +147,15 @@ pub fn apply(base: &[DocumentBlock], patch: &PatchSet) -> Result<Vec<DocumentBlo
     }
     for b in base {
         let handled = patch.ops.iter().any(|op| match op {
-            PatchOp::ReplaceBlock { block_id, new_text, .. } if block_id == &b.block_id => {
+            PatchOp::ReplaceBlock {
+                block_id, new_text, ..
+            } if block_id == &b.block_id => {
                 out.push(DocumentBlock {
-                    block_id: crate::services::parser::reblock(b.kind.as_str(), b.span_start, new_text),
+                    block_id: crate::services::parser::reblock(
+                        b.kind.as_str(),
+                        b.span_start,
+                        new_text,
+                    ),
                     kind: b.kind.clone(),
                     level: b.level,
                     text: new_text.clone(),
@@ -175,8 +191,16 @@ pub fn apply(base: &[DocumentBlock], patch: &PatchSet) -> Result<Vec<DocumentBlo
 
 fn op_to_block(op: &PatchOp) -> Result<DocumentBlock> {
     match op {
-        PatchOp::InsertBlock { after_block_id: _, kind, level, text, .. }
-        | PatchOp::AppendBlock { kind, level, text, .. } => Ok(DocumentBlock {
+        PatchOp::InsertBlock {
+            after_block_id: _,
+            kind,
+            level,
+            text,
+            ..
+        }
+        | PatchOp::AppendBlock {
+            kind, level, text, ..
+        } => Ok(DocumentBlock {
             block_id: crate::services::parser::reblock(kind.as_str(), 0, text),
             kind: kind.clone(),
             level: *level,
@@ -185,7 +209,9 @@ fn op_to_block(op: &PatchOp) -> Result<DocumentBlock> {
             span_end: 0,
             attrs: serde_json::json!({}),
         }),
-        _ => Err(VpeopleError::Usage("内部错误：op_to_block 用于插入类操作".into())),
+        _ => Err(VpeopleError::Usage(
+            "内部错误：op_to_block 用于插入类操作".into(),
+        )),
     }
 }
 
@@ -218,9 +244,11 @@ pub fn apply_ops_to_source_text(
     let mut out = String::with_capacity(source.len() + 256);
     let mut cursor = 0usize;
     for b in blocks {
-        let op = patch.ops.iter().find(|op| matches!(op,
+        let op = patch.ops.iter().find(|op| {
+            matches!(op,
             PatchOp::ReplaceBlock { block_id, .. } | PatchOp::DeleteBlock { block_id, .. }
-            if block_id == &b.block_id));
+            if block_id == &b.block_id)
+        });
         match op {
             Some(PatchOp::ReplaceBlock { new_text, .. }) => {
                 let _ = write!(out, "{}", &source[cursor..b.span_start]);
@@ -235,13 +263,21 @@ pub fn apply_ops_to_source_text(
         }
         // 锚点插入：在该块 span 结束处、跳过紧随的换行前插入（保持段落结构）
         for op in patch.ops.iter() {
-            if let PatchOp::InsertBlock { after_block_id, kind, level: _, text, .. } = op {
+            if let PatchOp::InsertBlock {
+                after_block_id,
+                kind,
+                level: _,
+                text,
+                ..
+            } = op
+            {
                 if after_block_id == &b.block_id {
                     let _ = write!(out, "{}", &source[cursor..b.span_end]);
                     cursor = b.span_end;
                     match kind.as_str() {
                         "heading" => {
-                            let _ = write!(out, "\n\n{} {}", "#".repeat(b.level.max(1) as usize), text);
+                            let _ =
+                                write!(out, "\n\n{} {}", "#".repeat(b.level.max(1) as usize), text);
                         }
                         "hr" => {
                             let _ = write!(out, "\n\n---");
@@ -296,14 +332,31 @@ mod tests {
 
     #[test]
     fn replace_delete_insert_append_apply_in_order() {
-        let base = vec![mk("heading", "标题"), mk("paragraph", "旧段"), mk("paragraph", "尾段")];
+        let base = vec![
+            mk("heading", "标题"),
+            mk("paragraph", "旧段"),
+            mk("paragraph", "尾段"),
+        ];
         let patch = new_patch(
             "d",
             1,
             vec![
-                PatchOp::ReplaceBlock { block_id: base[1].block_id.clone(), new_text: "新段".into(), reason: String::new() },
-                PatchOp::DeleteBlock { block_id: base[0].block_id.clone(), reason: String::new() },
-                PatchOp::InsertBlock { after_block_id: base[1].block_id.clone(), kind: "paragraph".into(), level: 0, text: "插入段".into(), reason: String::new() },
+                PatchOp::ReplaceBlock {
+                    block_id: base[1].block_id.clone(),
+                    new_text: "新段".into(),
+                    reason: String::new(),
+                },
+                PatchOp::DeleteBlock {
+                    block_id: base[0].block_id.clone(),
+                    reason: String::new(),
+                },
+                PatchOp::InsertBlock {
+                    after_block_id: base[1].block_id.clone(),
+                    kind: "paragraph".into(),
+                    level: 0,
+                    text: "插入段".into(),
+                    reason: String::new(),
+                },
             ],
         );
         let out = apply(&base, &patch).unwrap();
@@ -317,7 +370,10 @@ mod tests {
         let patch = new_patch(
             "d",
             1,
-            vec![PatchOp::DeleteBlock { block_id: "b_missing".into(), reason: String::new() }],
+            vec![PatchOp::DeleteBlock {
+                block_id: "b_missing".into(),
+                reason: String::new(),
+            }],
         );
         let err = apply(&base, &patch).unwrap_err();
         assert_eq!(err.code(), "E_USAGE");
@@ -330,8 +386,15 @@ mod tests {
             "d",
             1,
             vec![
-                PatchOp::ReplaceBlock { block_id: base[0].block_id.clone(), new_text: "x".into(), reason: String::new() },
-                PatchOp::DeleteBlock { block_id: base[0].block_id.clone(), reason: String::new() },
+                PatchOp::ReplaceBlock {
+                    block_id: base[0].block_id.clone(),
+                    new_text: "x".into(),
+                    reason: String::new(),
+                },
+                PatchOp::DeleteBlock {
+                    block_id: base[0].block_id.clone(),
+                    reason: String::new(),
+                },
             ],
         );
         assert_eq!(apply(&base, &patch).unwrap_err().code(), "E_USAGE");
@@ -343,7 +406,12 @@ mod tests {
         let patch = new_patch(
             "d",
             1,
-            vec![PatchOp::AppendBlock { kind: "paragraph".into(), level: 0, text: "末尾".into(), reason: String::new() }],
+            vec![PatchOp::AppendBlock {
+                kind: "paragraph".into(),
+                level: 0,
+                text: "末尾".into(),
+                reason: String::new(),
+            }],
         );
         let out = apply(&base, &patch).unwrap();
         assert_eq!(out.last().unwrap().text, "末尾");
@@ -387,7 +455,10 @@ mod tests {
             "d",
             1,
             vec![
-                PatchOp::DeleteBlock { block_id: del.block_id.clone(), reason: String::new() },
+                PatchOp::DeleteBlock {
+                    block_id: del.block_id.clone(),
+                    reason: String::new(),
+                },
                 PatchOp::InsertBlock {
                     after_block_id: keep.block_id.clone(),
                     kind: "paragraph".into(),

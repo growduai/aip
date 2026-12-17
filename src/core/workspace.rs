@@ -51,7 +51,12 @@ pub fn acquire_writer_lock(root: &Path) -> crate::error::Result<WorkspaceGuard> 
         ));
     }
     file.set_len(0)?;
-    writeln!(file, "pid={} at={}", std::process::id(), crate::ids::now_iso())?;
+    writeln!(
+        file,
+        "pid={} at={}",
+        std::process::id(),
+        crate::ids::now_iso()
+    )?;
     file.sync_all()?;
     Ok(WorkspaceGuard {
         _file: file,
@@ -84,8 +89,7 @@ pub fn ensure_dirs(root: &Path) -> std::io::Result<()> {
 }
 
 pub fn missing_dirs(root: &Path) -> Vec<String> {
-    DIRS
-        .iter()
+    DIRS.iter()
         .filter(|d| !root.join(d).is_dir())
         .map(|d| (*d).to_string())
         .collect()

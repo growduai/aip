@@ -82,8 +82,14 @@ mod tests {
         let req = ModelRequest {
             model_ref: "mock".into(),
             messages: vec![
-                ChatMessage { role: Role::System, content: "persona".into() },
-                ChatMessage { role: Role::User, content: "你好".into() },
+                ChatMessage {
+                    role: Role::System,
+                    content: "persona".into(),
+                },
+                ChatMessage {
+                    role: Role::User,
+                    content: "你好".into(),
+                },
             ],
             max_output_tokens: 256,
             temperature: 0.0,

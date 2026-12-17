@@ -8,7 +8,9 @@ pub fn print_candidates(cs: &[MemoryCandidate], json: bool) {
     if json {
         print_ok(
             serde_json::Value::Array(
-                cs.iter().map(|c| serde_json::to_value(c).expect("serialize")).collect(),
+                cs.iter()
+                    .map(|c| serde_json::to_value(c).expect("serialize"))
+                    .collect(),
             ),
             true,
         );
@@ -25,7 +27,13 @@ pub fn print_candidates(cs: &[MemoryCandidate], json: bool) {
     println!("审核：vp learn review <candidate-id>");
 }
 
-pub fn print_review_done(candidate_id: &str, decision: &str, memory_id: Option<&str>, report: Option<&EvalReport>, json: bool) {
+pub fn print_review_done(
+    candidate_id: &str,
+    decision: &str,
+    memory_id: Option<&str>,
+    report: Option<&EvalReport>,
+    json: bool,
+) {
     if json {
         print_ok(
             serde_json::json!({"candidate_id": candidate_id, "decision": decision,
@@ -37,7 +45,10 @@ pub fn print_review_done(candidate_id: &str, decision: &str, memory_id: Option<&
     match decision {
         "accept" => {
             if let Some(r) = report {
-                println!("回归门：{}（pass {}/failed {}）", r.verdict, r.passed, r.failed);
+                println!(
+                    "回归门：{}（pass {}/failed {}）",
+                    r.verdict, r.passed, r.failed
+                );
             } else {
                 println!("（未提供回归 suite；仅人工裁决生效）");
             }
@@ -57,7 +68,12 @@ pub fn print_eval(r: &EvalReport, json: bool) {
         print_ok(serde_json::to_value(r).expect("serialize"), true);
         return;
     }
-    println!("评测：{}（{}）→ {}", r.suite_id, &r.suite_hash[..12], r.verdict);
+    println!(
+        "评测：{}（{}）→ {}",
+        r.suite_id,
+        &r.suite_hash[..12],
+        r.verdict
+    );
     println!("通过 {} / 失败 {}", r.passed, r.failed);
     for f in &r.failures {
         println!("  ✗ {f}");

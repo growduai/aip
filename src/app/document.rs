@@ -13,7 +13,12 @@ use crate::ids;
 use crate::services::parser;
 
 pub const ACCESS_LEVELS: &[&str] = &[
-    "read", "draft", "edit-copy", "overwrite", "external-send", "delete",
+    "read",
+    "draft",
+    "edit-copy",
+    "overwrite",
+    "external-send",
+    "delete",
 ];
 pub const DEFAULT_FORMATS: &[&str] = &["md", "txt"];
 
@@ -66,7 +71,15 @@ pub fn slug(name: &str) -> String {
 fn slugify(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else if c == '-' || c == '_' { '-' } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c
+            } else if c == '-' || c == '_' {
+                '-'
+            } else {
+                '-'
+            }
+        })
         .collect();
     let trimmed = cleaned.trim_matches('-').to_string();
     if trimmed.is_empty() {
@@ -87,7 +100,9 @@ pub async fn grant_add(
     formats: &[String],
 ) -> Result<Grant> {
     if access_levels.is_empty() {
-        return Err(VpeopleError::Usage("--access 至少需要一级（如 read）".into()));
+        return Err(VpeopleError::Usage(
+            "--access 至少需要一级（如 read）".into(),
+        ));
     }
     for a in access_levels {
         if !ACCESS_LEVELS.contains(&a.as_str()) {
@@ -138,14 +153,16 @@ pub async fn grant_list(pool: &SqlitePool) -> Result<Vec<Grant>> {
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(grant_id, root_path, access_levels, formats, status)| Grant {
-            grant_id,
-            root_path,
-            access_levels: serde_json::from_str(&access_levels).unwrap_or_default(),
-            formats: serde_json::from_str(&formats).unwrap_or_default(),
-            status,
-            granted_at: String::new(),
-        })
+        .map(
+            |(grant_id, root_path, access_levels, formats, status)| Grant {
+                grant_id,
+                root_path,
+                access_levels: serde_json::from_str(&access_levels).unwrap_or_default(),
+                formats: serde_json::from_str(&formats).unwrap_or_default(),
+                status,
+                granted_at: String::new(),
+            },
+        )
         .collect())
 }
 
@@ -156,9 +173,19 @@ pub async fn grant_revoke(pool: &SqlitePool, grant_id: &str) -> Result<()> {
         .execute(pool)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(VpeopleError::Usage(format!("授权不存在或已撤销：{grant_id}")));
+        return Err(VpeopleError::Usage(format!(
+            "授权不存在或已撤销：{grant_id}"
+        )));
     }
-    crate::services::audit::record(pool, None, None, "user", "document.revoked", serde_json::json!({"grant_id": grant_id})).await?;
+    crate::services::audit::record(
+        pool,
+        None,
+        None,
+        "user",
+        "document.revoked",
+        serde_json::json!({"grant_id": grant_id}),
+    )
+    .await?;
     Ok(())
 }
 
@@ -173,7 +200,9 @@ async fn find_grant(pool: &SqlitePool, real: &Path) -> Result<Grant> {
     for g in grants {
         let root = g.root_path.trim_end_matches('/');
         if (s == g.root_path || s.starts_with(&format!("{root}/")))
-            && best.as_ref().map_or(true, |b| g.root_path.len() > b.root_path.len())
+            && best
+                .as_ref()
+                .map_or(true, |b| g.root_path.len() > b.root_path.len())
         {
             best = Some(g);
         }
@@ -209,8 +238,12 @@ pub async fn import(
 
     let text = String::from_utf8_lossy(&bytes).to_string();
     let (parse_version, blocks) = match real.extension().and_then(|e| e.to_str()) {
-        Some(e) if e.eq_ignore_ascii_case("md") => (parser::MD_PARSE_VERSION, parser::parse_markdown(&text)?),
-        Some(e) if e.eq_ignore_ascii_case("txt") => (parser::TXT_PARSE_VERSION, parser::parse_txt(&text)?),
+        Some(e) if e.eq_ignore_ascii_case("md") => {
+            (parser::MD_PARSE_VERSION, parser::parse_markdown(&text)?)
+        }
+        Some(e) if e.eq_ignore_ascii_case("txt") => {
+            (parser::TXT_PARSE_VERSION, parser::parse_txt(&text)?)
+        }
         Some(other) => return Err(VpeopleError::FormatNotAllowed(other.to_string())),
         None => return Err(VpeopleError::FormatNotAllowed("(无扩展名)".into())),
     };
@@ -320,7 +353,10 @@ pub async fn import(
 }
 
 fn filename_stem(p: &Path) -> String {
-    p.file_stem().and_then(|s| s.to_str()).unwrap_or("doc").to_string()
+    p.file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("doc")
+        .to_string()
 }
 
 /// 草稿创建（L1）：写入 people/<id>/documents/drafts/ 的新文档，
@@ -336,7 +372,11 @@ pub async fn draft_create(
         return Err(VpeopleError::Usage("草稿名不能为空".into()));
     }
     let slug = slugify(name);
-    let drafts_dir = ws_root.join("people").join(person_id).join("documents").join("drafts");
+    let drafts_dir = ws_root
+        .join("people")
+        .join(person_id)
+        .join("documents")
+        .join("drafts");
     std::fs::create_dir_all(&drafts_dir)?;
     let file = drafts_dir.join(format!("{slug}.md"));
     std::fs::write(&file, content)?;
@@ -344,7 +384,14 @@ pub async fn draft_create(
     let original_hash = objects::put_object(ws_root, pool, &bytes, "text/plain", "draft").await?;
     let blocks = parser::parse_markdown(content)?;
     let blocks_json = serde_json::to_string(&blocks)?;
-    let blocks_hash = objects::put_object(ws_root, pool, blocks_json.as_bytes(), "application/json", "parsed_blocks").await?;
+    let blocks_hash = objects::put_object(
+        ws_root,
+        pool,
+        blocks_json.as_bytes(),
+        "application/json",
+        "parsed_blocks",
+    )
+    .await?;
 
     let document_id = format!("{slug}.{}", suffix());
     let now = ids::now_iso();
@@ -372,9 +419,14 @@ pub async fn draft_create(
     .execute(pool)
     .await?;
     crate::services::audit::record(
-        pool, None, Some(person_id), "user", "document.drafted",
+        pool,
+        None,
+        Some(person_id),
+        "user",
+        "document.drafted",
         serde_json::json!({"document_id": document_id}),
-    ).await?;
+    )
+    .await?;
     Ok(ImportOutcome {
         document_id: document_id.clone(),
         source_id: document_id,
@@ -398,7 +450,14 @@ pub async fn patch_propose(
     let patch = crate::services::patch::new_patch(document_id, base_revision, ops);
     crate::services::patch::validate(&base, &patch)?;
     let body = serde_json::to_string_pretty(&patch)?;
-    objects::put_object(ws_root, pool, body.as_bytes(), "application/json", "patchset").await?;
+    objects::put_object(
+        ws_root,
+        pool,
+        body.as_bytes(),
+        "application/json",
+        "patchset",
+    )
+    .await?;
     Ok(patch)
 }
 
@@ -435,8 +494,13 @@ pub async fn patch_apply(
     )
     .await?;
     // 内容序列化：按块文本重组（草稿链路；源文件覆盖属 L3，走 M2 审批门）
-    let text = new_blocks.iter().map(|b| b.text.clone()).collect::<Vec<_>>().join("\n\n");
-    let content_hash = objects::put_object(ws_root, pool, text.as_bytes(), "text/plain", "patch").await?;
+    let text = new_blocks
+        .iter()
+        .map(|b| b.text.clone())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let content_hash =
+        objects::put_object(ws_root, pool, text.as_bytes(), "text/plain", "patch").await?;
     let new_rev = current + 1;
     let now = ids::now_iso();
     sqlx::query(
@@ -485,12 +549,11 @@ pub async fn sync_external(
     if grant_id.starts_with("draft:") {
         return Ok(None); // 草稿无外部源
     }
-    let (root_path,): (String,) = sqlx::query_as(
-        "SELECT root_path FROM workspace_grants WHERE grant_id = ?",
-    )
-    .bind(&grant_id)
-    .fetch_one(pool)
-    .await?;
+    let (root_path,): (String,) =
+        sqlx::query_as("SELECT root_path FROM workspace_grants WHERE grant_id = ?")
+            .bind(&grant_id)
+            .fetch_one(pool)
+            .await?;
     let source = Path::new(&root_path).join(&rel_path);
     let bytes = std::fs::read(&source)
         .map_err(|_| VpeopleError::DocumentMissing(format!("源文件丢失：{}", source.display())))?;
@@ -512,7 +575,8 @@ pub async fn sync_external(
         Some(e) if e.eq_ignore_ascii_case("md") => parser::parse_markdown(&text)?,
         _ => parser::parse_txt(&text)?,
     };
-    let content_hash = objects::put_object(ws_root, pool, &bytes, "text/plain", "external_change").await?;
+    let content_hash =
+        objects::put_object(ws_root, pool, &bytes, "text/plain", "external_change").await?;
     let blocks_hash = objects::put_object(
         ws_root,
         pool,
@@ -542,15 +606,22 @@ pub async fn sync_external(
         .bind(document_id)
         .execute(pool)
         .await?;
-    sqlx::query("UPDATE knowledge_sources SET status='source_changed' WHERE person_id=? AND source_id=?")
-        .bind(person_id)
-        .bind(document_id)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "UPDATE knowledge_sources SET status='source_changed' WHERE person_id=? AND source_id=?",
+    )
+    .bind(person_id)
+    .bind(document_id)
+    .execute(pool)
+    .await?;
     crate::services::audit::record(
-        pool, None, Some(person_id), "system:document", "document.external_change",
+        pool,
+        None,
+        Some(person_id),
+        "system:document",
+        "document.external_change",
         serde_json::json!({"document_id": document_id, "revision": new_rev}),
-    ).await?;
+    )
+    .await?;
     Ok(Some(new_rev))
 }
 
@@ -574,22 +645,39 @@ pub async fn overwrite_source(
     .await?
     .ok_or_else(|| VpeopleError::DocumentMissing(patch.document_id.clone()))?;
     if grant_id.starts_with("draft:") {
-        return Err(VpeopleError::PolicyDenied("草稿无源文件，无需覆盖；直接 patch 即可".into()));
+        return Err(VpeopleError::PolicyDenied(
+            "草稿无源文件，无需覆盖；直接 patch 即可".into(),
+        ));
     }
-    let (root_path,): (String,) = sqlx::query_as("SELECT root_path FROM workspace_grants WHERE grant_id=?")
-        .bind(&grant_id)
-        .fetch_one(pool)
-        .await?;
+    let (root_path,): (String,) =
+        sqlx::query_as("SELECT root_path FROM workspace_grants WHERE grant_id=?")
+            .bind(&grant_id)
+            .fetch_one(pool)
+            .await?;
     let source = Path::new(&root_path).join(&rel_path);
 
     // 审批校验：绑定当前源内容哈希（§12.2 失效条件在此全部生效）
     let current_bytes = std::fs::read(&source)
         .map_err(|_| VpeopleError::DocumentMissing(format!("源文件丢失：{}", source.display())))?;
     let current_hash = ids::sha256_hex(&current_bytes);
-    crate::app::approval::ensure_consumable(pool, approval_id, "overwrite", &source.display().to_string(), &current_hash).await?;
+    crate::app::approval::ensure_consumable(
+        pool,
+        approval_id,
+        "overwrite",
+        &source.display().to_string(),
+        &current_hash,
+    )
+    .await?;
 
     // base 块必须解析自当前源文本（revision 一致性）
-    let blocks = doc_blocks(pool, ws_root, person_id, &patch.document_id, Some(patch.base_revision)).await?;
+    let blocks = doc_blocks(
+        pool,
+        ws_root,
+        person_id,
+        &patch.document_id,
+        Some(patch.base_revision),
+    )
+    .await?;
     let known_hash = ids::sha256_hex(&current_bytes);
     let _ = known_hash;
     let new_text = crate::services::patch::apply_ops_to_source_text(
@@ -599,7 +687,14 @@ pub async fn overwrite_source(
     )?;
 
     // 前版备份（撤销依据，§8.4：前版内容自动存为对象）
-    let backup_hash = objects::put_object(ws_root, pool, &current_bytes, "text/plain", "overwrite_backup").await?;
+    let backup_hash = objects::put_object(
+        ws_root,
+        pool,
+        &current_bytes,
+        "text/plain",
+        "overwrite_backup",
+    )
+    .await?;
 
     // 原子写入：staging → fsync → rename
     let staging_dir = ws_root.join("staging");
@@ -618,13 +713,22 @@ pub async fn overwrite_source(
 
     // 新 revision（块重新解析，保持一致）
     let new_blocks = parser::parse_markdown(&new_text)?;
-    let blocks_hash = objects::put_object(ws_root, pool, serde_json::to_string(&new_blocks)?.as_bytes(), "application/json", "parsed_blocks").await?;
+    let blocks_hash = objects::put_object(
+        ws_root,
+        pool,
+        serde_json::to_string(&new_blocks)?.as_bytes(),
+        "application/json",
+        "parsed_blocks",
+    )
+    .await?;
     let content_hash = ids::sha256_hex(new_text.as_bytes());
-    let (current,): (i64,) = sqlx::query_as("SELECT current_revision FROM documents WHERE person_id=? AND document_id=?")
-        .bind(person_id)
-        .bind(&patch.document_id)
-        .fetch_one(pool)
-        .await?;
+    let (current,): (i64,) = sqlx::query_as(
+        "SELECT current_revision FROM documents WHERE person_id=? AND document_id=?",
+    )
+    .bind(person_id)
+    .bind(&patch.document_id)
+    .fetch_one(pool)
+    .await?;
     let new_rev = current + 1;
     let now = ids::now_iso();
     sqlx::query(
@@ -650,7 +754,11 @@ pub async fn overwrite_source(
 
     crate::app::approval::consume(pool, approval_id).await?;
     crate::services::audit::record(
-        pool, None, Some(person_id), "user", "document.overwritten",
+        pool,
+        None,
+        Some(person_id),
+        "user",
+        "document.overwritten",
         serde_json::json!({
             "document_id": patch.document_id, "revision": new_rev,
             "source": source.display().to_string(), "backup_hash": backup_hash,
@@ -695,7 +803,12 @@ pub async fn doc_diff(
 
 /// FTS5 检索（D3）：查询 ≥3 字符走 trigram MATCH（bm25 rank）；
 /// 更短查询回退 LIKE 扫描（限 50k 行内）。
-pub async fn search(pool: &SqlitePool, person_id: &str, query: &str, top_k: usize) -> Result<Vec<SearchHit>> {
+pub async fn search(
+    pool: &SqlitePool,
+    person_id: &str,
+    query: &str,
+    top_k: usize,
+) -> Result<Vec<SearchHit>> {
     let query = query.trim();
     if query.is_empty() {
         return Ok(vec![]);
@@ -734,15 +847,25 @@ pub async fn search(pool: &SqlitePool, person_id: &str, query: &str, top_k: usiz
         .await?;
         return Ok(rows
             .into_iter()
-            .map(|(source_id, source_revision, chunk_id, span_start, span_end, heading_path, text)| SearchHit {
-                source_id,
-                source_revision,
-                chunk_id,
-                span_start: span_start as usize,
-                span_end: span_end as usize,
-                heading_path,
-                text,
-            })
+            .map(
+                |(
+                    source_id,
+                    source_revision,
+                    chunk_id,
+                    span_start,
+                    span_end,
+                    heading_path,
+                    text,
+                )| SearchHit {
+                    source_id,
+                    source_revision,
+                    chunk_id,
+                    span_start: span_start as usize,
+                    span_end: span_end as usize,
+                    heading_path,
+                    text,
+                },
+            )
             .collect());
     }
     // LIKE 回退（<3 字符）
@@ -757,15 +880,19 @@ pub async fn search(pool: &SqlitePool, person_id: &str, query: &str, top_k: usiz
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(source_id, source_revision, chunk_id, span_start, span_end, heading_path, text)| SearchHit {
-            source_id,
-            source_revision,
-            chunk_id,
-            span_start: span_start as usize,
-            span_end: span_end as usize,
-            heading_path,
-            text,
-        })
+        .map(
+            |(source_id, source_revision, chunk_id, span_start, span_end, heading_path, text)| {
+                SearchHit {
+                    source_id,
+                    source_revision,
+                    chunk_id,
+                    span_start: span_start as usize,
+                    span_end: span_end as usize,
+                    heading_path,
+                    text,
+                }
+            },
+        )
         .collect())
 }
 
@@ -779,14 +906,16 @@ pub async fn doc_list(pool: &SqlitePool, person_id: &str) -> Result<Vec<Document
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(document_id, grant_id, rel_path, current_revision, status)| DocumentInfo {
-            person_id: person_id.to_string(),
-            document_id,
-            grant_id,
-            rel_path,
-            current_revision,
-            status,
-        })
+        .map(
+            |(document_id, grant_id, rel_path, current_revision, status)| DocumentInfo {
+                person_id: person_id.to_string(),
+                document_id,
+                grant_id,
+                rel_path,
+                current_revision,
+                status,
+            },
+        )
         .collect())
 }
 

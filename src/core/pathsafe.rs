@@ -7,11 +7,19 @@ use crate::error::{Result, VpeopleError};
 
 /// 规范化并校验目标路径位于授权根内；返回 realpath。
 pub fn check_path(grant_root: &Path, target: &Path) -> Result<PathBuf> {
-    if let Some(c) = target.components().find(|c| matches!(c, Component::ParentDir)) {
+    if let Some(c) = target
+        .components()
+        .find(|c| matches!(c, Component::ParentDir))
+    {
         let _ = c;
         return Err(VpeopleError::PathEscaped(target.display().to_string()));
     }
-    if target.as_os_str().to_string_lossy().chars().any(|c| c.is_control()) {
+    if target
+        .as_os_str()
+        .to_string_lossy()
+        .chars()
+        .any(|c| c.is_control())
+    {
         return Err(VpeopleError::PathEscaped(target.display().to_string()));
     }
     let real_target = std::fs::canonicalize(target)

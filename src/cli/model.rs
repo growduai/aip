@@ -33,17 +33,19 @@ pub async fn configure(
     };
     let provider = match provider {
         Some(v) => v,
-        None => prompt(
-            "provider（mock/openai-compatible/ollama）",
-            Some("ollama"),
-        )?,
+        None => prompt("provider（mock/openai-compatible/ollama）", Some("ollama"))?,
     };
     let endpoint = match endpoint {
         Some(v) => Some(v),
         None if provider == "mock" => None,
-        None => Some(prompt("endpoint（到 /v1 的 base；ollama 可留空用默认）", None)?),
+        None => Some(prompt(
+            "endpoint（到 /v1 的 base；ollama 可留空用默认）",
+            None,
+        )?),
     };
-    let endpoint = endpoint.map(|e| e.trim().to_string()).filter(|e| !e.is_empty());
+    let endpoint = endpoint
+        .map(|e| e.trim().to_string())
+        .filter(|e| !e.is_empty());
     let model = match model {
         Some(v) => v,
         None => prompt("模型 ID（如 qwen2.5:7b）", None)?,
@@ -53,10 +55,14 @@ pub async fn configure(
     }
     let api_key = match api_key {
         Some(v) => Some(v),
-        None if provider == "openai-compatible" => Some(prompt("API Key（决策 D17：将明文写入工作区配置）", None)?),
+        None if provider == "openai-compatible" => {
+            Some(prompt("API Key（决策 D17：将明文写入工作区配置）", None)?)
+        }
         _ => None,
     };
-    let api_key = api_key.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let api_key = api_key
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let profile = ModelProfile {
         id,
         provider,

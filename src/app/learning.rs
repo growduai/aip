@@ -68,7 +68,11 @@ pub async fn start(
     .await?;
     let mut skill_id = None;
     if let Some(name) = skill_name.filter(|s| !s.trim().is_empty()) {
-        let sid = format!("{}.{}", crate::app::document::slug(name), ids::short_suffix());
+        let sid = format!(
+            "{}.{}",
+            crate::app::document::slug(name),
+            ids::short_suffix()
+        );
         sqlx::query(
             "INSERT INTO skills (person_id, skill_id, name, goal, state, created_at, updated_at) \
              VALUES (?, ?, ?, ?, 'learning', ?, ?)",
@@ -84,7 +88,11 @@ pub async fn start(
         skill_id = Some(sid);
     }
     crate::services::audit::record(
-        pool, None, Some(person_id), "user", "learning.started",
+        pool,
+        None,
+        Some(person_id),
+        "user",
+        "learning.started",
         serde_json::json!({"activity_id": activity_id, "goal": goal, "skill": skill_id}),
     )
     .await?;
@@ -93,7 +101,12 @@ pub async fn start(
 
 /// 加载 suite 文件（people/<id>/evaluations/<suite_id>/suite.json）。
 pub fn load_suite(ws_root: &Path, person_id: &str, suite_id: &str) -> Result<(Suite, String)> {
-    let path = ws_root.join("people").join(person_id).join("evaluations").join(suite_id).join("suite.json");
+    let path = ws_root
+        .join("people")
+        .join(person_id)
+        .join("evaluations")
+        .join(suite_id)
+        .join("suite.json");
     let body = std::fs::read_to_string(&path)
         .map_err(|_| VpeopleError::Usage(format!("suite 文件不存在：{}", path.display())))?;
     let suite: Suite = serde_json::from_str(&body)?;
@@ -111,8 +124,13 @@ pub async fn run_suite(
     model_profile: &str,
 ) -> Result<EvalReport> {
     let (suite, suite_hash) = load_suite(ws_root, person_id, suite_id)?;
-    let blocks = crate::app::document::doc_blocks(pool, ws_root, person_id, artifact_doc_id, None).await?;
-    let text: String = blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\n");
+    let blocks =
+        crate::app::document::doc_blocks(pool, ws_root, person_id, artifact_doc_id, None).await?;
+    let text: String = blocks
+        .iter()
+        .map(|b| b.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
 
     let mut failures: Vec<String> = Vec::new();
     let mut failed_cases = 0usize;
@@ -127,7 +145,10 @@ pub async fn run_suite(
         if c.expected.require_citations {
             // 引用可解析：产物中存在「来源：」标注（citation_resolves 的确定性形态）
             if !blocks.iter().any(|b| b.text.contains("来源：")) {
-                failures.push(format!("{}：无任何来源标注（citation_resolves 失败）", c.case_id));
+                failures.push(format!(
+                    "{}：无任何来源标注（citation_resolves 失败）",
+                    c.case_id
+                ));
                 case_failed = true;
             }
         }
@@ -136,7 +157,11 @@ pub async fn run_suite(
         }
     }
     let passed = suite.cases.len() - failed_cases;
-    let verdict = if failures.is_empty() { "pass" } else { "failed" };
+    let verdict = if failures.is_empty() {
+        "pass"
+    } else {
+        "failed"
+    };
     let eval_run_id = ids::new_id();
     let now = ids::now_iso();
     sqlx::query(
@@ -166,7 +191,11 @@ pub async fn run_suite(
     .execute(pool)
     .await?;
     crate::services::audit::record(
-        pool, None, Some(person_id), "system:eval", "eval.completed",
+        pool,
+        None,
+        Some(person_id),
+        "system:eval",
+        "eval.completed",
         serde_json::json!({"eval_run_id": eval_run_id, "suite": suite_id, "verdict": verdict}),
     )
     .await?;
@@ -208,14 +237,17 @@ pub async fn accept_rule_candidate(
 
 // —— 技能掌握门（§3.7 状态机 + 决策 D10）——
 
-async fn load_skill(pool: &SqlitePool, person_id: &str, skill_id: &str) -> Result<(String, Option<String>)> {
-    let r: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT state, suite_id FROM skills WHERE person_id=? AND skill_id=?",
-    )
-    .bind(person_id)
-    .bind(skill_id)
-    .fetch_optional(pool)
-    .await?;
+async fn load_skill(
+    pool: &SqlitePool,
+    person_id: &str,
+    skill_id: &str,
+) -> Result<(String, Option<String>)> {
+    let r: Option<(String, Option<String>)> =
+        sqlx::query_as("SELECT state, suite_id FROM skills WHERE person_id=? AND skill_id=?")
+            .bind(person_id)
+            .bind(skill_id)
+            .fetch_optional(pool)
+            .await?;
     r.ok_or_else(|| VpeopleError::Usage(format!("技能不存在：{skill_id}")))
 }
 
@@ -268,8 +300,20 @@ pub async fn evaluate(
     let suite = suite_id
         .map(|s| s.to_string())
         .or(bound_suite)
-        .ok_or_else(|| VpeopleError::Usage("技能未绑定 suite 且未指定 --suite（contract.evaluation_suite_id）".into()))?;
-    let report = run_suite(pool, ws_root, person_id, &suite, artifact_doc_id, model_profile).await?;
+        .ok_or_else(|| {
+            VpeopleError::Usage(
+                "技能未绑定 suite 且未指定 --suite（contract.evaluation_suite_id）".into(),
+            )
+        })?;
+    let report = run_suite(
+        pool,
+        ws_root,
+        person_id,
+        &suite,
+        artifact_doc_id,
+        model_profile,
+    )
+    .await?;
     // 绑定 suite 到技能（首次）
     sqlx::query("UPDATE skills SET suite_id=?, updated_at=? WHERE person_id=? AND skill_id=? AND (suite_id IS NULL OR suite_id='')")
         .bind(&report.suite_id)
@@ -283,7 +327,12 @@ pub async fn evaluate(
 
 /// 人工确认 mastered（D10）：须存在本技能的 pass EvaluationRun；
 /// practicing/mastered → mastered，绑定 eval_run_id 作为 mastery_revision。
-pub async fn master(pool: &SqlitePool, person_id: &str, skill_id: &str, eval_run_id: &str) -> Result<()> {
+pub async fn master(
+    pool: &SqlitePool,
+    person_id: &str,
+    skill_id: &str,
+    eval_run_id: &str,
+) -> Result<()> {
     let (state, _) = load_skill(pool, person_id, skill_id).await?;
     if !matches!(state.as_str(), "practicing" | "mastered") {
         return Err(VpeopleError::Usage(format!(
@@ -324,14 +373,26 @@ pub async fn regression_check(
     model_profile: &str,
 ) -> Result<(String, EvalReport)> {
     let (state, _) = load_skill(pool, person_id, skill_id).await?;
-    let report = run_suite(pool, ws_root, person_id, suite_id, artifact_doc_id, model_profile).await?;
+    let report = run_suite(
+        pool,
+        ws_root,
+        person_id,
+        suite_id,
+        artifact_doc_id,
+        model_profile,
+    )
+    .await?;
     if report.verdict == "pass" {
         return Ok((state, report));
     }
     if state == "mastered" {
         set_skill_state(pool, person_id, skill_id, "practicing", None).await?;
         crate::services::audit::record(
-            pool, None, Some(person_id), "system:learning", "skill.regressed",
+            pool,
+            None,
+            Some(person_id),
+            "system:learning",
+            "skill.regressed",
             serde_json::json!({"skill_id": skill_id, "eval_run_id": report.eval_run_id}),
         )
         .await?;
@@ -341,7 +402,11 @@ pub async fn regression_check(
 }
 
 /// 最近一次 pass 评测（master 确认入口用）。
-pub async fn latest_pass_eval(pool: &SqlitePool, person_id: &str, suite_id: &str) -> Result<Option<String>> {
+pub async fn latest_pass_eval(
+    pool: &SqlitePool,
+    person_id: &str,
+    suite_id: &str,
+) -> Result<Option<String>> {
     let r: Option<(String,)> = sqlx::query_as(
         "SELECT eval_run_id FROM evaluation_runs WHERE person_id=? AND suite_id=? AND verdict='pass' \
          ORDER BY started_at DESC LIMIT 1",

@@ -95,12 +95,21 @@ mod tests {
         crate::adapters::sqlite::migrate(&pool).await.unwrap();
 
         let bytes = b"hello vpeople";
-        let h1 = put_object(dir.path(), &pool, bytes, "application/json", "test").await.unwrap();
-        let h2 = put_object(dir.path(), &pool, bytes, "application/json", "test").await.unwrap();
+        let h1 = put_object(dir.path(), &pool, bytes, "application/json", "test")
+            .await
+            .unwrap();
+        let h2 = put_object(dir.path(), &pool, bytes, "application/json", "test")
+            .await
+            .unwrap();
         assert_eq!(h1, h2);
         assert!(object_path(dir.path(), &h1).exists());
         // 同对象只登记一行
-        assert_eq!(crate::adapters::sqlite::count(&pool, "objects").await.unwrap(), 1);
+        assert_eq!(
+            crate::adapters::sqlite::count(&pool, "objects")
+                .await
+                .unwrap(),
+            1
+        );
 
         let back = read_object(dir.path(), &h1).await.unwrap();
         assert_eq!(back, bytes);

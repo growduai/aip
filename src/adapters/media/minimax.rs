@@ -6,13 +6,13 @@
 //! POLL  GET  {base}/v1/query/video_generation?task_id= → {status, file:{...url}}
 
 use async_trait::async_trait;
-use std::error::Error as _;
 use serde_json::json;
+use std::error::Error as _;
 
 use crate::config::MediaProviderConfig;
 use crate::ports::media::{
-    error_code, ImageAdapter, ImageRequest, MediaError, MediaObjectRef, VideoAdapter,
-    VideoRequest, VoiceAdapter, VoiceRequest,
+    error_code, ImageAdapter, ImageRequest, MediaError, MediaObjectRef, VideoAdapter, VideoRequest,
+    VoiceAdapter, VoiceRequest,
 };
 
 pub struct MiniMaxAdapter {
@@ -22,7 +22,10 @@ pub struct MiniMaxAdapter {
 
 impl MiniMaxAdapter {
     pub fn new(cfg: MediaProviderConfig) -> Self {
-        Self { cfg, client: reqwest::Client::new() }
+        Self {
+            cfg,
+            client: reqwest::Client::new(),
+        }
     }
 
     fn auth(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -40,7 +43,11 @@ impl MiniMaxAdapter {
         }
     }
 
-    async fn post(&self, path: &str, body: serde_json::Value) -> Result<serde_json::Value, MediaError> {
+    async fn post(
+        &self,
+        path: &str,
+        body: serde_json::Value,
+    ) -> Result<serde_json::Value, MediaError> {
         let resp = self
             .auth(self.client.post(format!("{}{path}", self.cfg.endpoint)))
             .json(&body)
@@ -48,26 +55,26 @@ impl MiniMaxAdapter {
             .await
             .map_err(|e| MediaError::Transient(e.to_string()))?;
         let status = resp.status().as_u16();
-        let v: serde_json::Value =
-            resp.json().await.map_err(|e| MediaError::Upstream(e.to_string()))?;
+        let v: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| MediaError::Upstream(e.to_string()))?;
         map_status(status, &v)
     }
 
     async fn get(&self, path: &str) -> Result<serde_json::Value, MediaError> {
         let url = format!("{}{path}", self.cfg.endpoint);
-        let resp = self
-            .auth(self.client.get(&url))
-            .send()
-            .await
-            .map_err(|e| {
-                MediaError::Transient(format!(
-                    "GET {url} → {e} / source: {}",
-                    e.source().map(|s| s.to_string()).unwrap_or_default()
-                ))
-            })?;
+        let resp = self.auth(self.client.get(&url)).send().await.map_err(|e| {
+            MediaError::Transient(format!(
+                "GET {url} → {e} / source: {}",
+                e.source().map(|s| s.to_string()).unwrap_or_default()
+            ))
+        })?;
         let status = resp.status().as_u16();
-        let v: serde_json::Value =
-            resp.json().await.map_err(|e| MediaError::Upstream(e.to_string()))?;
+        let v: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| MediaError::Upstream(e.to_string()))?;
         map_status(status, &v)
     }
 }
@@ -86,7 +93,10 @@ fn map_status(status: u16, v: &serde_json::Value) -> Result<serde_json::Value, M
                 .or_else(|| v["base_resp"]["status"].as_i64())
                 .unwrap_or(0);
             if bs != 0 {
-                let msg = v["base_resp"]["status_msg"].as_str().unwrap_or("unknown").to_string();
+                let msg = v["base_resp"]["status_msg"]
+                    .as_str()
+                    .unwrap_or("unknown")
+                    .to_string();
                 return Err(match bs {
                     1004 | 2013 => MediaError::UpstreamAuthFailed,
                     1027 | 2068 => MediaError::QuotaExceeded,
@@ -118,12 +128,12 @@ impl VoiceAdapter for MiniMaxAdapter {
             .get("voice_setting")
             .cloned()
             .filter(|v| v.get("voice_id").is_some())
-            .unwrap_or_else(|| json!({"voice_id": "male-qn-qingse", "speed": 1.0, "vol": 1.0, "pitch": 0}));
-        let audio_setting = req
-            .params
-            .get("audio_setting")
-            .cloned()
-            .unwrap_or_else(|| json!({"sample_rate": 32000, "bitrate": 128000, "format": "mp3", "channel": 1}));
+            .unwrap_or_else(
+                || json!({"voice_id": "male-qn-qingse", "speed": 1.0, "vol": 1.0, "pitch": 0}),
+            );
+        let audio_setting = req.params.get("audio_setting").cloned().unwrap_or_else(
+            || json!({"sample_rate": 32000, "bitrate": 128000, "format": "mp3", "channel": 1}),
+        );
         let body = json!({
             "model": req.voice_model,
             "text": req.text,
@@ -172,7 +182,10 @@ pub struct MiniMaxImage {
 
 impl MiniMaxImage {
     pub fn new(cfg: MediaProviderConfig) -> Self {
-        Self { cfg, client: reqwest::Client::new() }
+        Self {
+            cfg,
+            client: reqwest::Client::new(),
+        }
     }
 }
 
@@ -185,15 +198,21 @@ impl ImageAdapter for MiniMaxImage {
             .post(format!("{}/v1/image_generation", self.cfg.endpoint))
             .header(
                 "Authorization",
-                self.cfg.api_key.as_deref().map(|k| format!("Bearer {k}")).unwrap_or_default(),
+                self.cfg
+                    .api_key
+                    .as_deref()
+                    .map(|k| format!("Bearer {k}"))
+                    .unwrap_or_default(),
             )
             .json(&json!({"model": req.image_model, "prompt": req.prompt}))
             .send()
             .await
             .map_err(|e| MediaError::Transient(e.to_string()))?;
         let status = resp.status().as_u16();
-        let v: serde_json::Value =
-            resp.json().await.map_err(|e| MediaError::Upstream(e.to_string()))?;
+        let v: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| MediaError::Upstream(e.to_string()))?;
         let v = map_status(status, &v)?;
         parse_image_url(&v)
     }
@@ -221,7 +240,10 @@ pub struct MiniMaxVideo {
 
 impl MiniMaxVideo {
     pub fn new(cfg: MediaProviderConfig) -> Self {
-        Self { cfg, client: reqwest::Client::new() }
+        Self {
+            cfg,
+            client: reqwest::Client::new(),
+        }
     }
 }
 
@@ -234,20 +256,35 @@ impl VideoAdapter for MiniMaxVideo {
             .post(format!("{}/v1/video_generation", self.cfg.endpoint))
             .header(
                 "Authorization",
-                self.cfg.api_key.as_deref().map(|k| format!("Bearer {k}")).unwrap_or_default(),
+                self.cfg
+                    .api_key
+                    .as_deref()
+                    .map(|k| format!("Bearer {k}"))
+                    .unwrap_or_default(),
             )
             .json(&json!({"model": req.video_model, "prompt": req.prompt}))
             .send()
             .await
-            .map_err(|e| MediaError::Transient(format!("{e} / source: {}", e.source().map(|s| s.to_string()).unwrap_or_default())))?;
+            .map_err(|e| {
+                MediaError::Transient(format!(
+                    "{e} / source: {}",
+                    e.source().map(|s| s.to_string()).unwrap_or_default()
+                ))
+            })?;
         let status = resp.status().as_u16();
-        let v: serde_json::Value =
-            resp.json().await.map_err(|e| MediaError::Upstream(e.to_string()))?;
+        let v: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| MediaError::Upstream(e.to_string()))?;
         let v = map_status(status, &v)?;
         parse_video_task(&v)
     }
 
-    async fn wait(&self, provider_ref: &str, timeout_secs: u64) -> Result<MediaObjectRef, MediaError> {
+    async fn wait(
+        &self,
+        provider_ref: &str,
+        timeout_secs: u64,
+    ) -> Result<MediaObjectRef, MediaError> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
         loop {
             let url = format!("/v1/query/video_generation?task_id={provider_ref}");
@@ -257,7 +294,12 @@ impl VideoAdapter for MiniMaxVideo {
             }
             .get(&url)
             .await
-            .map_err(|e| MediaError::Transient(format!("{e} / source: {:?}", e.source().map(|s| s.to_string()))))?;
+            .map_err(|e| {
+                MediaError::Transient(format!(
+                    "{e} / source: {:?}",
+                    e.source().map(|s| s.to_string())
+                ))
+            })?;
             if let Some(done) = parse_video_status(&v)? {
                 return Ok(done);
             }
@@ -276,9 +318,9 @@ impl VideoAdapter for MiniMaxVideo {
             }
             .get(&format!("/v1/files/retrieve?file_id={file_id}"))
             .await?;
-            let url = v["file"]["download_url"]
-                .as_str()
-                .ok_or_else(|| MediaError::GenerationValidationFailed("files/retrieve 缺少 download_url".into()))?;
+            let url = v["file"]["download_url"].as_str().ok_or_else(|| {
+                MediaError::GenerationValidationFailed("files/retrieve 缺少 download_url".into())
+            })?;
             Ok(url.to_string())
         } else {
             Ok(provider_ref.trim_start_matches("url:").to_string())
@@ -291,8 +333,15 @@ pub fn parse_video_task(v: &serde_json::Value) -> Result<MediaObjectRef, MediaEr
     let task_id = v["task_id"]
         .as_str()
         .filter(|t| !t.is_empty())
-        .ok_or_else(|| MediaError::GenerationValidationFailed("提交失败：task_id 缺失或为空".into()))?;
-    Ok(MediaObjectRef { hash: String::new(), media_type: "video/*".into(), provider_ref: task_id.to_string(), bytes: None })
+        .ok_or_else(|| {
+            MediaError::GenerationValidationFailed("提交失败：task_id 缺失或为空".into())
+        })?;
+    Ok(MediaObjectRef {
+        hash: String::new(),
+        media_type: "video/*".into(),
+        provider_ref: task_id.to_string(),
+        bytes: None,
+    })
 }
 
 /// 契约面：轮询状态 → 完成（下载引用）/未完成（None）/失败（Err）。
@@ -312,7 +361,9 @@ pub fn parse_video_status(v: &serde_json::Value) -> Result<Option<MediaObjectRef
             let file_id = v["file_id"]
                 .as_str()
                 .filter(|t| !t.is_empty())
-                .ok_or_else(|| MediaError::GenerationValidationFailed("完成但缺少 file_id".into()))?;
+                .ok_or_else(|| {
+                    MediaError::GenerationValidationFailed("完成但缺少 file_id".into())
+                })?;
             Ok(Some(MediaObjectRef {
                 hash: String::new(),
                 media_type: "video/*".into(),

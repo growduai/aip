@@ -148,7 +148,12 @@ pub enum Cmd {
         conversation: Option<String>,
         #[arg(long, value_name = "TEXT", help = "单轮模式（脚本化）")]
         message: Option<String>,
-        #[arg(long, value_name = "PROFILE", default_value = "mock", help = "模型 profile（M0 仅 mock）")]
+        #[arg(
+            long,
+            value_name = "PROFILE",
+            default_value = "mock",
+            help = "模型 profile（M0 仅 mock）"
+        )]
         model: String,
         #[arg(long, help = "强制本地后端（M0 未实现，会报错）")]
         offline: bool,
@@ -167,9 +172,17 @@ pub enum ModelCmd {
         endpoint: Option<String>,
         #[arg(long, value_name = "MODEL")]
         model: Option<String>,
-        #[arg(long, value_name = "KEY", help = "API Key（决策 D17：明文写入工作区配置）")]
+        #[arg(
+            long,
+            value_name = "KEY",
+            help = "API Key（决策 D17：明文写入工作区配置）"
+        )]
         api_key: Option<String>,
-        #[arg(long, value_name = "JSON", help = "供应商私有参数透传（如 GLM: {\"thinking\":{\"type\":\"disabled\"}}）")]
+        #[arg(
+            long,
+            value_name = "JSON",
+            help = "供应商私有参数透传（如 GLM: {\"thinking\":{\"type\":\"disabled\"}}）"
+        )]
         extra_json: Option<String>,
     },
     /// 列出模型 profile
@@ -260,7 +273,11 @@ pub enum DocumentWorkspaceCmd {
     /// 授权目录（路径规范化，symlink 逃逸被拒）
     Add {
         directory: String,
-        #[arg(long, value_name = "LEVELS", help = "逗号分隔：read,draft,edit-copy,overwrite,external-send,delete")]
+        #[arg(
+            long,
+            value_name = "LEVELS",
+            help = "逗号分隔：read,draft,edit-copy,overwrite,external-send,delete"
+        )]
         access: String,
         #[arg(long, value_name = "FMTS", help = "逗号分隔扩展名，默认 md,txt")]
         formats: Option<String>,
@@ -289,14 +306,26 @@ pub enum TaskCmd {
         #[arg(long, value_name = "PERSON")]
         person: Option<String>,
     },
-    Show { id: String },
+    Show {
+        id: String,
+    },
     /// 运行到 review 门/完成/失败
-    Run { id: String },
+    Run {
+        id: String,
+    },
     /// 暂停 / 恢复 / 取消 / 审阅接受
-    Pause { id: String },
-    Resume { id: String },
-    Cancel { id: String },
-    Accept { id: String },
+    Pause {
+        id: String,
+    },
+    Resume {
+        id: String,
+    },
+    Cancel {
+        id: String,
+    },
+    Accept {
+        id: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -316,7 +345,12 @@ pub enum LearnCmd {
         candidate_id: String,
         #[arg(long, value_name = "PERSON")]
         person: String,
-        #[arg(long, value_name = "ACTION", default_value = "accept", help = "accept|edit|reject")]
+        #[arg(
+            long,
+            value_name = "ACTION",
+            default_value = "accept",
+            help = "accept|edit|reject"
+        )]
         action: String,
         #[arg(long, value_name = "TEXT", help = "edit 时的新内容 / reject 时的理由")]
         text: Option<String>,
@@ -331,10 +365,18 @@ pub enum LearnCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum SkillCmd {
-    List { person: String },
-    Show { person: String, skill_id: String },
+    List {
+        person: String,
+    },
+    Show {
+        person: String,
+        skill_id: String,
+    },
     /// 记录一次练习（learning → practicing）
-    Practice { person: String, skill_id: String },
+    Practice {
+        person: String,
+        skill_id: String,
+    },
     /// 运行技能评测（绑定 suite 或 --suite；不改变状态）
     Evaluate {
         person: String,
@@ -460,7 +502,11 @@ pub enum PersonCmd {
         limit: i64,
     },
     /// 两个提交的树差异
-    Diff { person: String, a: String, b: String },
+    Diff {
+        person: String,
+        a: String,
+        b: String,
+    },
     /// 打标签
     Tag {
         person: String,
@@ -498,8 +544,13 @@ pub enum BranchCmd {
         #[arg(long, value_name = "REV")]
         from: Option<String>,
     },
-    Checkout { person: String, name: String },
-    List { person: String },
+    Checkout {
+        person: String,
+        name: String,
+    },
+    List {
+        person: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -585,7 +636,11 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let pool = crate::app::open_workspace(&root).await?;
             let res = match command {
                 DocumentCmd::Workspace { command } => match command {
-                    DocumentWorkspaceCmd::Add { directory, access, formats } => {
+                    DocumentWorkspaceCmd::Add {
+                        directory,
+                        access,
+                        formats,
+                    } => {
                         let levels: Vec<String> =
                             access.split(',').map(|s| s.trim().to_string()).collect();
                         let fmts: Vec<String> = formats
@@ -597,7 +652,13 @@ async fn dispatch(cli: Cli) -> Result<()> {
                                     .collect()
                             });
                         let _guard = ws::acquire_writer_lock(&root)?;
-                        let g = crate::app::document::grant_add(&pool, Path::new(&directory), &levels, &fmts).await?;
+                        let g = crate::app::document::grant_add(
+                            &pool,
+                            Path::new(&directory),
+                            &levels,
+                            &fmts,
+                        )
+                        .await?;
                         pool.close().await;
                         document::print_grant(&g, cli.json);
                         return Ok(());
@@ -619,7 +680,9 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 DocumentCmd::Add { path, person } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
-                    let o = crate::app::document::import(&pool, &root, &p.person_id, Path::new(&path)).await?;
+                    let o =
+                        crate::app::document::import(&pool, &root, &p.person_id, Path::new(&path))
+                            .await?;
                     pool.close().await;
                     document::print_import(&o, cli.json);
                     Ok(())
@@ -631,7 +694,11 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     document::print_docs(&docs, cli.json);
                     Ok(())
                 }
-                DocumentCmd::Show { id, person, revision } => {
+                DocumentCmd::Show {
+                    id,
+                    person,
+                    revision,
+                } => {
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let rev = revision.unwrap_or(0);
                     let blocks = crate::app::document::doc_blocks(
@@ -650,7 +717,12 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     .fetch_one(&pool)
                     .await?;
                     pool.close().await;
-                    document::print_blocks(&id, if rev == 0 { current.0 } else { rev }, &blocks, cli.json);
+                    document::print_blocks(
+                        &id,
+                        if rev == 0 { current.0 } else { rev },
+                        &blocks,
+                        cli.json,
+                    );
                     Ok(())
                 }
                 DocumentCmd::Draft { person, name, from } => {
@@ -660,22 +732,47 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         Some(f) => std::fs::read_to_string(&f)?,
                         None => String::new(),
                     };
-                    let o = crate::app::document::draft_create(&pool, &root, &p.person_id, &name, &content).await?;
+                    let o = crate::app::document::draft_create(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &name,
+                        &content,
+                    )
+                    .await?;
                     pool.close().await;
                     document::print_import(&o, cli.json);
                     Ok(())
                 }
-                DocumentCmd::Patch { id, person, base, ops } => {
+                DocumentCmd::Patch {
+                    id,
+                    person,
+                    base,
+                    ops,
+                } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let ops_json = std::fs::read_to_string(&ops)?;
-                    let ops: Vec<crate::services::patch::PatchOp> = serde_json::from_str(&ops_json)?;
-                    let patch = crate::app::document::patch_propose(&pool, &root, &p.person_id, &id, base, ops).await?;
+                    let ops: Vec<crate::services::patch::PatchOp> =
+                        serde_json::from_str(&ops_json)?;
+                    let patch = crate::app::document::patch_propose(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &id,
+                        base,
+                        ops,
+                    )
+                    .await?;
                     pool.close().await;
                     document::print_patch(&patch, cli.json);
                     Ok(())
                 }
-                DocumentCmd::Apply { id, person, patch_file } => {
+                DocumentCmd::Apply {
+                    id,
+                    person,
+                    patch_file,
+                } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let body = std::fs::read_to_string(&patch_file)?;
@@ -683,7 +780,9 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     if patch.document_id != id {
                         return Err(VpeopleError::Usage("PatchSet 与目标文档不一致".into()));
                     }
-                    let new_rev = crate::app::document::patch_apply(&pool, &root, &p.person_id, &patch).await?;
+                    let new_rev =
+                        crate::app::document::patch_apply(&pool, &root, &p.person_id, &patch)
+                            .await?;
                     pool.close().await;
                     if cli.json {
                         print_ok(json!({"document_id": id, "revision": new_rev}), true);
@@ -692,7 +791,11 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     }
                     Ok(())
                 }
-                DocumentCmd::Overwrite { id, person, patch_file } => {
+                DocumentCmd::Overwrite {
+                    id,
+                    person,
+                    patch_file,
+                } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let body = std::fs::read_to_string(&patch_file)?;
@@ -709,14 +812,15 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     .fetch_one(&pool)
                     .await?;
                     if grant_id.starts_with("draft:") {
-                        return Err(VpeopleError::PolicyDenied("草稿无源文件；用 vp document patch/apply".into()));
+                        return Err(VpeopleError::PolicyDenied(
+                            "草稿无源文件；用 vp document patch/apply".into(),
+                        ));
                     }
-                    let (root_path,): (String,) = sqlx::query_as(
-                        "SELECT root_path FROM workspace_grants WHERE grant_id=?",
-                    )
-                    .bind(&grant_id)
-                    .fetch_one(&pool)
-                    .await?;
+                    let (root_path,): (String,) =
+                        sqlx::query_as("SELECT root_path FROM workspace_grants WHERE grant_id=?")
+                            .bind(&grant_id)
+                            .fetch_one(&pool)
+                            .await?;
                     let source = Path::new(&root_path).join(&rel_path);
                     let current_hash = crate::ids::sha256_hex(&std::fs::read(&source)?);
                     let req = crate::app::approval::create(
@@ -725,7 +829,11 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         "overwrite",
                         &source.display().to_string(),
                         &current_hash,
-                        &format!("用基于 rev {} 的补丁覆盖源文件（{} 操作）", patch.base_revision, patch.ops.len()),
+                        &format!(
+                            "用基于 rev {} 的补丁覆盖源文件（{} 操作）",
+                            patch.base_revision,
+                            patch.ops.len()
+                        ),
                     )
                     .await?;
                     pool.close().await;
@@ -733,7 +841,11 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         println!("⚠ 覆盖源文件  {}", req.target_path);
                         println!("  操作：overwrite（{}）", req.risk_level);
                         println!("  变更：{} 操作（预览: vp document diff）", patch.ops.len());
-                        println!("  当前文件哈希：sha256:{}  审批基于哈希：sha256:{}", &current_hash[..12], &current_hash[..12]);
+                        println!(
+                            "  当前文件哈希：sha256:{}  审批基于哈希：sha256:{}",
+                            &current_hash[..12],
+                            &current_hash[..12]
+                        );
                         println!("  [a] 确认  [n] 拒绝  有效期至 {}", req.expires_at);
                         print!("选择：");
                         use std::io::Write as _;
@@ -744,9 +856,16 @@ async fn dispatch(cli: Cli) -> Result<()> {
                             "a" => {}
                             "n" => {
                                 let pool = crate::app::open_workspace(&root).await?;
-                                crate::app::approval::deny(&pool, &req.approval_id, "user rejected").await?;
+                                crate::app::approval::deny(
+                                    &pool,
+                                    &req.approval_id,
+                                    "user rejected",
+                                )
+                                .await?;
                                 pool.close().await;
-                                return Err(VpeopleError::PolicyDenied("用户拒绝覆盖源文件".into()));
+                                return Err(VpeopleError::PolicyDenied(
+                                    "用户拒绝覆盖源文件".into(),
+                                ));
                             }
                             other => {
                                 return Err(VpeopleError::Usage(format!("无效选择：{other}")));
@@ -756,15 +875,26 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         // 非交互模式必须显式带上已批准的 approval_id（脚本化）
                         pool.close().await;
                         return Err(VpeopleError::PolicyDenied(format!(
-                            "--json 模式不接受交互确认；先经交互批准后用 --approval {} 执行", req.approval_id
+                            "--json 模式不接受交互确认；先经交互批准后用 --approval {} 执行",
+                            req.approval_id
                         )));
                     }
                     let pool = crate::app::open_workspace(&root).await?;
                     crate::app::approval::approve(&pool, &req.approval_id).await?;
-                    let new_rev = crate::app::document::overwrite_source(&pool, &root, &p.person_id, &patch, &req.approval_id).await?;
+                    let new_rev = crate::app::document::overwrite_source(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &patch,
+                        &req.approval_id,
+                    )
+                    .await?;
                     pool.close().await;
                     if cli.json {
-                        print_ok(json!({"document_id": id, "revision": new_rev, "approval": req.approval_id}), true);
+                        print_ok(
+                            json!({"document_id": id, "revision": new_rev, "approval": req.approval_id}),
+                            true,
+                        );
                     } else {
                         println!("已覆盖源文件：{id} → rev {new_rev}（前版已备份，可撤销）");
                     }
@@ -773,7 +903,8 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 DocumentCmd::Sync { id, person } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
-                    let r = crate::app::document::sync_external(&pool, &root, &p.person_id, &id).await?;
+                    let r = crate::app::document::sync_external(&pool, &root, &p.person_id, &id)
+                        .await?;
                     pool.close().await;
                     match r {
                         Some(rev) if !cli.json => println!("检测到外部修改，生成 external_change rev {rev}；基于旧 revision 的补丁将被拒绝"),
@@ -785,7 +916,8 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 }
                 DocumentCmd::Diff { id, person, a, b } => {
                     let p = crate::app::person::resolve(&pool, &person).await?;
-                    let d = crate::app::document::doc_diff(&pool, &root, &p.person_id, &id, a, b).await?;
+                    let d = crate::app::document::doc_diff(&pool, &root, &p.person_id, &id, a, b)
+                        .await?;
                     pool.close().await;
                     document::print_diff(&d, cli.json);
                     Ok(())
@@ -803,11 +935,18 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     ws::acquire_writer_lock(&root)?;
                 }
                 match command {
-                    TaskCmd::Create { person, title, goal, steps } => {
+                    TaskCmd::Create {
+                        person,
+                        title,
+                        goal,
+                        steps,
+                    } => {
                         let p = crate::app::person::resolve(&pool, &person).await?;
                         let body = std::fs::read_to_string(&steps)?;
                         let specs: Vec<crate::app::task::StepSpec> = serde_json::from_str(&body)?;
-                        let id = crate::app::task::create(&pool, &p.person_id, &title, &goal, &specs).await?;
+                        let id =
+                            crate::app::task::create(&pool, &p.person_id, &title, &goal, &specs)
+                                .await?;
                         if cli.json {
                             print_ok(json!({"task_id": id}), true);
                         } else {
@@ -818,7 +957,9 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     }
                     TaskCmd::List { person } => {
                         let pid = match person.as_deref() {
-                            Some(spec) => Some(crate::app::person::resolve(&pool, spec).await?.person_id),
+                            Some(spec) => {
+                                Some(crate::app::person::resolve(&pool, spec).await?.person_id)
+                            }
                             None => None,
                         };
                         let ts = crate::app::task::list(&pool, pid.as_deref()).await?;
@@ -842,8 +983,11 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     }
                     TaskCmd::Resume { id } => {
                         // Paused → 继续运行；NeedsHuman → 需显式人工确认（不盲目重跑）
-                        let (state, _): (String, String) = sqlx::query_as("SELECT state, person_id FROM tasks WHERE task_id=?")
-                            .bind(&id).fetch_one(&pool).await?;
+                        let (state, _): (String, String) =
+                            sqlx::query_as("SELECT state, person_id FROM tasks WHERE task_id=?")
+                                .bind(&id)
+                                .fetch_one(&pool)
+                                .await?;
                         let state = match state.as_str() {
                             "NeedsHuman" => {
                                 return Err(VpeopleError::PolicyDenied(
@@ -875,11 +1019,21 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
             let res = match command {
-                LearnCmd::Start { person, goal, skill } => {
+                LearnCmd::Start {
+                    person,
+                    goal,
+                    skill,
+                } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let goal_text = goal.unwrap_or_else(|| "未填写目标".into());
-                    let (activity, sid) = crate::app::learning::start(&pool, &p.person_id, &goal_text, skill.as_deref()).await?;
+                    let (activity, sid) = crate::app::learning::start(
+                        &pool,
+                        &p.person_id,
+                        &goal_text,
+                        skill.as_deref(),
+                    )
+                    .await?;
                     pool.close().await;
                     learn::print_started(&activity, &sid, cli.json);
                     Ok(())
@@ -891,7 +1045,15 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     learn::print_candidates(&cs, cli.json);
                     Ok(())
                 }
-                LearnCmd::Review { candidate_id, person, action, text, expire, suite, artifact } => {
+                LearnCmd::Review {
+                    candidate_id,
+                    person,
+                    action,
+                    text,
+                    expire,
+                    suite,
+                    artifact,
+                } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let until = expire.as_ref().map(|e| {
@@ -901,31 +1063,56 @@ async fn dispatch(cli: Cli) -> Result<()> {
                             .and_then(|n| n.parse().ok())
                             .unwrap_or(30);
                         let t = time::OffsetDateTime::now_utc() + time::Duration::days(days);
-                        t.format(&time::format_description::well_known::Rfc3339).expect("rfc3339")
+                        t.format(&time::format_description::well_known::Rfc3339)
+                            .expect("rfc3339")
                     });
                     match action.as_str() {
                         "accept" => {
                             let (memory_id, report) = crate::app::learning::accept_rule_candidate(
-                                &pool, &root, &p.person_id, &candidate_id,
-                                until.as_deref(), suite.as_deref(), artifact.as_deref(), "scripted",
+                                &pool,
+                                &root,
+                                &p.person_id,
+                                &candidate_id,
+                                until.as_deref(),
+                                suite.as_deref(),
+                                artifact.as_deref(),
+                                "scripted",
                             )
                             .await?;
                             pool.close().await;
-                            learn::print_review_done(&candidate_id, "accept", memory_id.as_deref(), report.as_ref(), cli.json);
+                            learn::print_review_done(
+                                &candidate_id,
+                                "accept",
+                                memory_id.as_deref(),
+                                report.as_ref(),
+                                cli.json,
+                            );
                             Ok(())
                         }
                         "edit" => {
                             let text = text.clone().ok_or_else(|| {
                                 VpeopleError::Usage("edit 需要 --text 新内容".into())
                             })?;
-                            crate::services::memory::edit(&pool, &p.person_id, &candidate_id, &text).await?;
+                            crate::services::memory::edit(
+                                &pool,
+                                &p.person_id,
+                                &candidate_id,
+                                &text,
+                            )
+                            .await?;
                             pool.close().await;
                             learn::print_review_done(&candidate_id, "edit", None, None, cli.json);
                             Ok(())
                         }
                         "reject" => {
                             let reason = text.clone().unwrap_or_default();
-                            crate::services::memory::reject(&pool, &p.person_id, &candidate_id, &reason).await?;
+                            crate::services::memory::reject(
+                                &pool,
+                                &p.person_id,
+                                &candidate_id,
+                                &reason,
+                            )
+                            .await?;
                             pool.close().await;
                             learn::print_review_done(&candidate_id, "reject", None, None, cli.json);
                             Ok(())
@@ -987,7 +1174,10 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         return Err(VpeopleError::Usage(format!("技能不存在：{skill_id}")));
                     };
                     if cli.json {
-                        print_ok(json!({"skill_id": sid, "name": name, "goal": goal, "state": state, "mastery_revision": mastery}), true);
+                        print_ok(
+                            json!({"skill_id": sid, "name": name, "goal": goal, "state": state, "mastery_revision": mastery}),
+                            true,
+                        );
                     } else {
                         println!("技能：{sid}");
                         println!("名称：{name}  状态：{state}");
@@ -1000,7 +1190,8 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 SkillCmd::Practice { person, skill_id } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
-                    let state = crate::app::learning::practice(&pool, &p.person_id, &skill_id).await?;
+                    let state =
+                        crate::app::learning::practice(&pool, &p.person_id, &skill_id).await?;
                     pool.close().await;
                     if cli.json {
                         print_ok(json!({"skill_id": skill_id, "state": state}), true);
@@ -1009,39 +1200,81 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     }
                     Ok(())
                 }
-                SkillCmd::Evaluate { person, skill_id, suite, artifact } => {
+                SkillCmd::Evaluate {
+                    person,
+                    skill_id,
+                    suite,
+                    artifact,
+                } => {
                     let p = crate::app::person::resolve(&pool, &person).await?;
-                    let r = crate::app::learning::evaluate(&pool, &root, &p.person_id, &skill_id, suite.as_deref(), &artifact, "cli").await?;
+                    let r = crate::app::learning::evaluate(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &skill_id,
+                        suite.as_deref(),
+                        &artifact,
+                        "cli",
+                    )
+                    .await?;
                     pool.close().await;
                     learn::print_eval(&r, cli.json);
                     if !cli.json && r.verdict == "pass" {
-                        println!("确认 mastered：vp skill master {} {} --eval {}", person, skill_id, r.eval_run_id);
+                        println!(
+                            "确认 mastered：vp skill master {} {} --eval {}",
+                            person, skill_id, r.eval_run_id
+                        );
                     }
                     Ok(())
                 }
-                SkillCmd::Master { person, skill_id, eval } => {
+                SkillCmd::Master {
+                    person,
+                    skill_id,
+                    eval,
+                } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     crate::app::learning::master(&pool, &p.person_id, &skill_id, &eval).await?;
                     pool.close().await;
                     if cli.json {
-                        print_ok(json!({"skill_id": skill_id, "state": "mastered", "mastery_revision": eval}), true);
+                        print_ok(
+                            json!({"skill_id": skill_id, "state": "mastered", "mastery_revision": eval}),
+                            true,
+                        );
                     } else {
                         println!("技能 {skill_id} → mastered（依据 {eval}，已审计）");
                     }
                     Ok(())
                 }
-                SkillCmd::Regression { person, skill_id, suite, artifact } => {
+                SkillCmd::Regression {
+                    person,
+                    skill_id,
+                    suite,
+                    artifact,
+                } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let (state, r) = crate::app::learning::regression_check(
-                        &pool, &root, &p.person_id, &skill_id, suite.as_deref().unwrap_or(""), &artifact, "cli",
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &skill_id,
+                        suite.as_deref().unwrap_or(""),
+                        &artifact,
+                        "cli",
                     )
                     .await?;
                     pool.close().await;
                     learn::print_eval(&r, cli.json);
                     if !cli.json {
-                        println!("技能状态：{state}{}", if state == "practicing" && r.verdict != "pass" { "（回归失败，已从 mastered 降级）" } else { "" });
+                        println!(
+                            "技能状态：{state}{}",
+                            if state == "practicing" && r.verdict != "pass" {
+                                "（回归失败，已从 mastered 降级）"
+                            } else {
+                                ""
+                            }
+                        );
                     }
                     Ok(())
                 }
@@ -1051,10 +1284,21 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
             match command {
-                EvaluateCmd::Run { person, suite, artifact } => {
+                EvaluateCmd::Run {
+                    person,
+                    suite,
+                    artifact,
+                } => {
                     let p = crate::app::person::resolve(&pool, &person).await?;
-                    let r = crate::app::learning::run_suite(&pool, &root, &p.person_id, &suite, &artifact, "cli")
-                        .await?;
+                    let r = crate::app::learning::run_suite(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &suite,
+                        &artifact,
+                        "cli",
+                    )
+                    .await?;
                     pool.close().await;
                     learn::print_eval(&r, cli.json);
                     Ok(())
@@ -1064,7 +1308,16 @@ async fn dispatch(cli: Cli) -> Result<()> {
         Cmd::Media { command } => {
             let root = ws::resolve(cli.workspace.as_deref());
             match command {
-                MediaCmd::Provider { command: MediaProviderCmd::Add { id, provider, endpoint, api_key, models } } => {
+                MediaCmd::Provider {
+                    command:
+                        MediaProviderCmd::Add {
+                            id,
+                            provider,
+                            endpoint,
+                            api_key,
+                            models,
+                        },
+                } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     if !crate::adapters::media::MEDIA_PROVIDERS.contains(&provider.as_str()) {
                         return Err(VpeopleError::Usage(format!(
@@ -1086,60 +1339,124 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     media::print_providers(&[cfg], cli.json);
                     Ok(())
                 }
-                MediaCmd::Provider { command: MediaProviderCmd::List } => {
+                MediaCmd::Provider {
+                    command: MediaProviderCmd::List,
+                } => {
                     let path = root.join("config/models.json");
                     let mc: crate::config::ModelsConfig = serde_json::from_str(
-                        &std::fs::read_to_string(&path).unwrap_or_else(|_| "{\"schema_version\":1}".into()),
+                        &std::fs::read_to_string(&path)
+                            .unwrap_or_else(|_| "{\"schema_version\":1}".into()),
                     )?;
                     media::print_providers(&mc.media_providers, cli.json);
                     Ok(())
                 }
             }
         }
-        Cmd::Speak { person, text, provider, voice_model } => {
+        Cmd::Speak {
+            person,
+            text,
+            provider,
+            voice_model,
+        } => {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
             let p = crate::app::person::resolve(&pool, &person).await?;
             let _guard = ws::acquire_writer_lock(&root)?;
-            let o = crate::app::media::speak(&pool, &root, &p.person_id, provider.as_deref(), &text, voice_model).await?;
+            let o = crate::app::media::speak(
+                &pool,
+                &root,
+                &p.person_id,
+                provider.as_deref(),
+                &text,
+                voice_model,
+            )
+            .await?;
             pool.close().await;
             media::print_generation(&o, cli.json);
             Ok(())
         }
-        Cmd::Image { person, prompt, provider, image_model } => {
+        Cmd::Image {
+            person,
+            prompt,
+            provider,
+            image_model,
+        } => {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
             let p = crate::app::person::resolve(&pool, &person).await?;
             let _guard = ws::acquire_writer_lock(&root)?;
-            let o = crate::app::media::generate_image(&pool, &root, &p.person_id, provider.as_deref(), &prompt, image_model).await?;
+            let o = crate::app::media::generate_image(
+                &pool,
+                &root,
+                &p.person_id,
+                provider.as_deref(),
+                &prompt,
+                image_model,
+            )
+            .await?;
             pool.close().await;
             media::print_generation(&o, cli.json);
             Ok(())
         }
-        Cmd::Video { person, prompt, provider, video_model, timeout } => {
+        Cmd::Video {
+            person,
+            prompt,
+            provider,
+            video_model,
+            timeout,
+        } => {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
             let p = crate::app::person::resolve(&pool, &person).await?;
             let _guard = ws::acquire_writer_lock(&root)?;
-            let (provider_id, task_id) = crate::app::media::submit_video(&pool, &root, &p.person_id, provider.as_deref(), &prompt, video_model).await?;
+            let (provider_id, task_id) = crate::app::media::submit_video(
+                &pool,
+                &root,
+                &p.person_id,
+                provider.as_deref(),
+                &prompt,
+                video_model,
+            )
+            .await?;
             pool.close().await;
-            println!("任务已提交：{task_id}（provider {provider_id}）；等待完成（最长 {timeout}s）…");
+            println!(
+                "任务已提交：{task_id}（provider {provider_id}）；等待完成（最长 {timeout}s）…"
+            );
             let pool = crate::app::open_workspace(&root).await?;
-            let o = crate::app::media::wait_video(&pool, &root, &p.person_id, &provider_id, &task_id, timeout).await;
+            let o = crate::app::media::wait_video(
+                &pool,
+                &root,
+                &p.person_id,
+                &provider_id,
+                &task_id,
+                timeout,
+            )
+            .await;
             pool.close().await;
             match o {
                 Ok(o) => {
                     media::print_generation(&o, cli.json);
                     Ok(())
                 }
-                Err(VpeopleError::Media { code: "E_TIMEOUT", message: _ }) => {
+                Err(VpeopleError::Media {
+                    code: "E_TIMEOUT",
+                    message: _,
+                }) => {
                     eprintln!("等待超时。任务仍在供应商侧进行，恢复：vp video poll {person} {task_id} --provider {provider_id}");
-                    Err(VpeopleError::Media { code: "E_TIMEOUT", message: format!("任务 {task_id} 等待超时，可用 poll 恢复") })
+                    Err(VpeopleError::Media {
+                        code: "E_TIMEOUT",
+                        message: format!("任务 {task_id} 等待超时，可用 poll 恢复"),
+                    })
                 }
                 Err(e) => Err(e),
             }
         }
-        Cmd::VideoPoll { person, task_id, provider, timeout } => {
+        Cmd::VideoPoll {
+            person,
+            task_id,
+            provider,
+            timeout,
+        } => {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
             let p = crate::app::person::resolve(&pool, &person).await?;
@@ -1147,19 +1464,33 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 Some(id) => id.to_string(),
                 None => crate::app::presentation::media_provider(&pool, &p.person_id, "video")
                     .await?
-                    .ok_or_else(|| VpeopleError::ConfigMissing("未绑定 video 供应商；--provider 指定".into()))?,
+                    .ok_or_else(|| {
+                        VpeopleError::ConfigMissing("未绑定 video 供应商；--provider 指定".into())
+                    })?,
             };
             let _guard = ws::acquire_writer_lock(&root)?;
-            let o = crate::app::media::wait_video(&pool, &root, &p.person_id, &provider_id, &task_id, timeout).await;
+            let o = crate::app::media::wait_video(
+                &pool,
+                &root,
+                &p.person_id,
+                &provider_id,
+                &task_id,
+                timeout,
+            )
+            .await;
             pool.close().await;
             match o {
                 Ok(o) => {
                     media::print_generation(&o, cli.json);
                     Ok(())
                 }
-                Err(VpeopleError::Media { code: "E_TIMEOUT", message: _ }) => {
-                    Err(VpeopleError::Media { code: "E_TIMEOUT", message: format!("任务 {task_id} 仍在进行，稍后再 poll") })
-                }
+                Err(VpeopleError::Media {
+                    code: "E_TIMEOUT",
+                    message: _,
+                }) => Err(VpeopleError::Media {
+                    code: "E_TIMEOUT",
+                    message: format!("任务 {task_id} 仍在进行，稍后再 poll"),
+                }),
                 Err(e) => Err(e),
             }
         }
@@ -1195,19 +1526,30 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     }
                     Ok(())
                 }
-                PresentationCmd::Configure { person, channel, provider, model } => {
+                PresentationCmd::Configure {
+                    person,
+                    channel,
+                    provider,
+                    model,
+                } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     crate::app::presentation::bind(
                         &pool,
                         &p.person_id,
                         &channel,
-                        &crate::app::presentation::Binding { provider: provider.clone(), model: model.clone() },
+                        &crate::app::presentation::Binding {
+                            provider: provider.clone(),
+                            model: model.clone(),
+                        },
                     )
                     .await?;
                     pool.close().await;
                     if cli.json {
-                        print_ok(json!({"channel": channel, "provider": provider, "model": model}), true);
+                        print_ok(
+                            json!({"channel": channel, "provider": provider, "model": model}),
+                            true,
+                        );
                     } else {
                         println!("已绑定：{channel} → {provider}");
                     }
@@ -1240,7 +1582,15 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 PersonCmd::Commit { person, message } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
-                    let cid = crate::core::timeline::commit(&pool, &root, &p.person_id, &p.current_branch, &message, "user").await?;
+                    let cid = crate::core::timeline::commit(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &p.current_branch,
+                        &message,
+                        "user",
+                    )
+                    .await?;
                     pool.close().await;
                     person::print_commit(&cid, cli.json);
                     Ok(())
@@ -1249,7 +1599,13 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     BranchCmd::Create { person, name, from } => {
                         let _guard = ws::acquire_writer_lock(&root)?;
                         let p = crate::app::person::resolve(&pool, &person).await?;
-                        let head = crate::core::timeline::branch_create(&pool, &p.person_id, &name, from.as_deref()).await?;
+                        let head = crate::core::timeline::branch_create(
+                            &pool,
+                            &p.person_id,
+                            &name,
+                            from.as_deref(),
+                        )
+                        .await?;
                         pool.close().await;
                         person::print_branch_created(&name, &head, cli.json);
                         Ok(())
@@ -1277,7 +1633,8 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 },
                 PersonCmd::History { person, limit } => {
                     let p = crate::app::person::resolve(&pool, &person).await?;
-                    let head = crate::core::timeline::head(&pool, &p.person_id, &p.current_branch).await?;
+                    let head =
+                        crate::core::timeline::head(&pool, &p.person_id, &p.current_branch).await?;
                     pool.close().await;
                     let Some(h) = head else {
                         println!("（当前分支还没有提交；vp person commit）");
@@ -1296,7 +1653,11 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     person::print_tree_diff(&a, &b, &d, cli.json);
                     Ok(())
                 }
-                PersonCmd::Tag { person, name, commit } => {
+                PersonCmd::Tag {
+                    person,
+                    name,
+                    commit,
+                } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     crate::core::timeline::tag(&pool, &p.person_id, &name, &commit).await?;
@@ -1311,18 +1672,31 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     person::print_fsck(&problems, cli.json);
                     Ok(())
                 }
-                PersonCmd::Merge { person, source_branch, into, decisions } => {
+                PersonCmd::Merge {
+                    person,
+                    source_branch,
+                    into,
+                    decisions,
+                } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let into = into.unwrap_or_else(|| p.current_branch.clone());
                     let mut dmap = std::collections::HashMap::new();
                     for d in &decisions {
-                        let (path, choice) = d
-                            .split_once('=')
-                            .ok_or_else(|| VpeopleError::Usage("--decision 需要 PATH=ours|theirs".into()))?;
+                        let (path, choice) = d.split_once('=').ok_or_else(|| {
+                            VpeopleError::Usage("--decision 需要 PATH=ours|theirs".into())
+                        })?;
                         dmap.insert(path.to_string(), choice.to_string());
                     }
-                    let (cid, conflicts) = crate::app::timeline_ops::merge(&pool, &root, &p.person_id, &into, &source_branch, &dmap).await?;
+                    let (cid, conflicts) = crate::app::timeline_ops::merge(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &into,
+                        &source_branch,
+                        &dmap,
+                    )
+                    .await?;
                     pool.close().await;
                     person::print_merge(&cid, &conflicts, cli.json);
                     if !conflicts.is_empty() {
@@ -1336,30 +1710,55 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 PersonCmd::Revert { person, commit } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
-                    let cid = crate::app::timeline_ops::revert(&pool, &root, &p.person_id, &p.current_branch, &commit).await?;
+                    let cid = crate::app::timeline_ops::revert(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &p.current_branch,
+                        &commit,
+                    )
+                    .await?;
                     pool.close().await;
                     person::print_commit(&cid, cli.json);
                     Ok(())
                 }
                 PersonCmd::Export { person, output } => {
                     let p = crate::app::person::resolve(&pool, &person).await?;
-                    let m = crate::app::exchange::export(&pool, &root, &p.person_id, Path::new(&output)).await?;
+                    let m = crate::app::exchange::export(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        Path::new(&output),
+                    )
+                    .await?;
                     pool.close().await;
                     if cli.json {
                         print_ok(serde_json::to_value(&m).expect("serialize"), true);
                     } else {
-                        println!("已导出：{output}（revision {}，{} 条目）", m.person_revision, m.entries.len());
+                        println!(
+                            "已导出：{output}（revision {}，{} 条目）",
+                            m.person_revision,
+                            m.entries.len()
+                        );
                     }
                     Ok(())
                 }
                 PersonCmd::Import { file } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
-                    let (new_id, m) = crate::app::exchange::import(&pool, &root, Path::new(&file)).await?;
+                    let (new_id, m) =
+                        crate::app::exchange::import(&pool, &root, Path::new(&file)).await?;
                     pool.close().await;
                     if cli.json {
-                        print_ok(json!({"person_id": new_id, "package_id": m.package_id}), true);
+                        print_ok(
+                            json!({"person_id": new_id, "package_id": m.package_id}),
+                            true,
+                        );
                     } else {
-                        println!("已导入：{new_id}（{}；校验 {} 条目全部通过）", m.display_name, m.entries.len());
+                        println!(
+                            "已导入：{new_id}（{}；校验 {} 条目全部通过）",
+                            m.display_name,
+                            m.entries.len()
+                        );
                         println!("导入后技能不会自动执行、模型不会自动连接（kernel.md）");
                     }
                     Ok(())
@@ -1372,9 +1771,18 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
             let res = match command {
-                ModelCmd::Configure { id, provider, endpoint, model, api_key, extra_json } => {
-                    model::configure(&pool, id, provider, endpoint, model, api_key, extra_json, cli.json)
-                        .await
+                ModelCmd::Configure {
+                    id,
+                    provider,
+                    endpoint,
+                    model,
+                    api_key,
+                    extra_json,
+                } => {
+                    model::configure(
+                        &pool, id, provider, endpoint, model, api_key, extra_json, cli.json,
+                    )
+                    .await
                 }
                 ModelCmd::List => {
                     let ps = crate::app::model::list(&pool).await?;
@@ -1390,9 +1798,24 @@ async fn dispatch(cli: Cli) -> Result<()> {
             pool.close().await;
             res
         }
-        Cmd::Chat { person, conversation, message, model, offline } => {
+        Cmd::Chat {
+            person,
+            conversation,
+            message,
+            model,
+            offline,
+        } => {
             let root = ws::resolve(cli.workspace.as_deref());
-            chat::run_chat(&root, person, conversation, message, &model, offline, cli.json).await
+            chat::run_chat(
+                &root,
+                person,
+                conversation,
+                message,
+                &model,
+                offline,
+                cli.json,
+            )
+            .await
         }
     }
 }

@@ -40,7 +40,9 @@ pub fn print_list(ps: &[Person], json: bool) {
     if json {
         print_ok(
             serde_json::Value::Array(
-                ps.iter().map(|p| serde_json::to_value(p).expect("serialize")).collect(),
+                ps.iter()
+                    .map(|p| serde_json::to_value(p).expect("serialize"))
+                    .collect(),
             ),
             true,
         );
@@ -52,7 +54,10 @@ pub fn print_list(ps: &[Person], json: bool) {
     }
     println!("{:<38}  {:<12}  {:<8}  {}", "ID", "名称", "状态", "分支");
     for p in ps {
-        println!("{:<38}  {:<12}  {:<8}  {}", p.person_id, p.display_name, p.lifecycle_state, p.current_branch);
+        println!(
+            "{:<38}  {:<12}  {:<8}  {}",
+            p.person_id, p.display_name, p.lifecycle_state, p.current_branch
+        );
     }
 }
 
@@ -115,7 +120,9 @@ pub fn print_history(log: &[crate::core::timeline::CommitSummary], json: bool) {
     if json {
         print_ok(
             serde_json::Value::Array(
-                log.iter().map(|c| serde_json::to_value(c).expect("serialize")).collect(),
+                log.iter()
+                    .map(|c| serde_json::to_value(c).expect("serialize"))
+                    .collect(),
             ),
             true,
         );
@@ -150,7 +157,11 @@ pub fn print_tree_diff(
     }
     println!("差异 {a} → {b}（{} 项）", d.len());
     for (p, k, o, n) in d {
-        println!("{k:<9} {p}  {} → {}", o.as_deref().unwrap_or("-"), n.as_deref().unwrap_or("-"));
+        println!(
+            "{k:<9} {p}  {} → {}",
+            o.as_deref().unwrap_or("-"),
+            n.as_deref().unwrap_or("-")
+        );
     }
 }
 
@@ -164,7 +175,10 @@ pub fn print_tagged(name: &str, commit: &str, json: bool) {
 
 pub fn print_fsck(problems: &[String], json: bool) {
     if json {
-        print_ok(serde_json::json!({"problems": problems, "ok": problems.is_empty()}), true);
+        print_ok(
+            serde_json::json!({"problems": problems, "ok": problems.is_empty()}),
+            true,
+        );
         return;
     }
     if problems.is_empty() {

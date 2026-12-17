@@ -9,7 +9,9 @@ use vpeople::services::memory;
 async fn setup(ws: &Path) -> sqlx::SqlitePool {
     app::workspace::init(ws, false).await.unwrap();
     let pool = app::open_workspace(ws).await.unwrap();
-    app::person::create(&pool, &ws.join("people"), "Alice", "").await.unwrap();
+    app::person::create(&pool, &ws.join("people"), "Alice", "")
+        .await
+        .unwrap();
     pool
 }
 
@@ -22,18 +24,61 @@ async fn export_import_roundtrip_restores_private_growth() {
     // 组装 Person 私有成长数据：知识 + 草稿 + 规则记忆 + 技能
     let corpus = ws.path().join("c");
     std::fs::create_dir_all(&corpus).unwrap();
-    std::fs::write(corpus.join("guide.md"), "# 规范\n\n纪要必须分节且带来源。\n").unwrap();
-    document::grant_add(&pool, &corpus, &["read".into()], &["md".into(), "txt".into()]).await.unwrap();
-    document::import(&pool, ws.path(), &pid, &corpus.join("guide.md")).await.unwrap();
-    document::draft_create(&pool, ws.path(), &pid, "minutes", "# 纪要\n\n分节内容（来源：guide.md@rev1）\n").await.unwrap();
-    let c = memory::propose(&pool, &pid, "纪要必须分节", "rule",
-        serde_json::json!([{"kind":"feedback"}])).await.unwrap();
-    learning::accept_rule_candidate(&pool, ws.path(), &pid, &c.candidate_id, None, None, None, "x").await.unwrap();
-    learning::start(&pool, &pid, "学会纪要", Some("纪要起草")).await.unwrap();
+    std::fs::write(
+        corpus.join("guide.md"),
+        "# 规范\n\n纪要必须分节且带来源。\n",
+    )
+    .unwrap();
+    document::grant_add(
+        &pool,
+        &corpus,
+        &["read".into()],
+        &["md".into(), "txt".into()],
+    )
+    .await
+    .unwrap();
+    document::import(&pool, ws.path(), &pid, &corpus.join("guide.md"))
+        .await
+        .unwrap();
+    document::draft_create(
+        &pool,
+        ws.path(),
+        &pid,
+        "minutes",
+        "# 纪要\n\n分节内容（来源：guide.md@rev1）\n",
+    )
+    .await
+    .unwrap();
+    let c = memory::propose(
+        &pool,
+        &pid,
+        "纪要必须分节",
+        "rule",
+        serde_json::json!([{"kind":"feedback"}]),
+    )
+    .await
+    .unwrap();
+    learning::accept_rule_candidate(
+        &pool,
+        ws.path(),
+        &pid,
+        &c.candidate_id,
+        None,
+        None,
+        None,
+        "x",
+    )
+    .await
+    .unwrap();
+    learning::start(&pool, &pid, "学会纪要", Some("纪要起草"))
+        .await
+        .unwrap();
 
     // 导出
     let out = ws.path().join("alice.vpeople");
-    let m = exchange::export(&pool, ws.path(), &pid, &out).await.unwrap();
+    let m = exchange::export(&pool, ws.path(), &pid, &out)
+        .await
+        .unwrap();
     assert!(out.exists());
 
     // 归档扫描：无密钥痕迹（E2E-06 断言；本工作区本就无密钥，扫描 manifest+文本条目）
@@ -52,8 +97,13 @@ async fn export_import_roundtrip_restores_private_growth() {
     // 私有成长数据恢复（guide.md 导入文档 + minutes 草稿）
     let docs = document::doc_list(&pool2, &new_id).await.unwrap();
     assert_eq!(docs.len(), 2, "知识文档与草稿均恢复");
-    let ctx = memory::active_for_context(&pool2, &new_id, 10).await.unwrap();
-    assert!(ctx.iter().any(|m| m.content.contains("纪要必须分节")), "规则记忆恢复");
+    let ctx = memory::active_for_context(&pool2, &new_id, 10)
+        .await
+        .unwrap();
+    assert!(
+        ctx.iter().any(|m| m.content.contains("纪要必须分节")),
+        "规则记忆恢复"
+    );
     let skills: Vec<(String,)> = sqlx::query_as("SELECT skill_id FROM skills WHERE person_id=?")
         .bind(&new_id)
         .fetch_all(&pool2)
@@ -61,7 +111,9 @@ async fn export_import_roundtrip_restores_private_growth() {
         .unwrap();
     assert_eq!(skills.len(), 1, "技能记录恢复");
     // 检索可用（知识重解析恢复 chunks+FTS）
-    let hits = document::search(&pool2, &new_id, "纪要必须分节且带来源", 8).await.unwrap();
+    let hits = document::search(&pool2, &new_id, "纪要必须分节且带来源", 8)
+        .await
+        .unwrap();
     assert!(!hits.is_empty(), "导入后 FTS 可检索");
 
     // 再次导入同包 → 同 person_id 冲突 → 新副本
@@ -80,10 +132,21 @@ async fn corrupted_archive_fails_safely() {
     let corpus = ws.path().join("c");
     std::fs::create_dir_all(&corpus).unwrap();
     std::fs::write(corpus.join("doc.md"), "# 内容\n\n正文\n").unwrap();
-    document::grant_add(&pool, &corpus, &["read".into()], &["md".into(), "txt".into()]).await.unwrap();
-    document::import(&pool, ws.path(), &pid, &corpus.join("doc.md")).await.unwrap();
+    document::grant_add(
+        &pool,
+        &corpus,
+        &["read".into()],
+        &["md".into(), "txt".into()],
+    )
+    .await
+    .unwrap();
+    document::import(&pool, ws.path(), &pid, &corpus.join("doc.md"))
+        .await
+        .unwrap();
     let out = ws.path().join("a.vpeople");
-    exchange::export(&pool, ws.path(), &pid, &out).await.unwrap();
+    exchange::export(&pool, ws.path(), &pid, &out)
+        .await
+        .unwrap();
 
     // 篡改归档内一条目内容 → 导入校验拒绝且不留半个 Person
     let f = std::fs::File::open(&out).unwrap();
@@ -94,8 +157,8 @@ async fn corrupted_archive_fails_safely() {
         for i in 0..archive.len() {
             let mut zf = archive.by_index(i).unwrap();
             let name = zf.name().to_string();
-            let opts: zip::write::SimpleFileOptions =
-                zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            let opts: zip::write::SimpleFileOptions = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
             w.start_file(name.as_str(), opts).unwrap();
             let mut buf = Vec::new();
             zf.read_to_end(&mut buf).unwrap();
@@ -114,7 +177,10 @@ async fn corrupted_archive_fails_safely() {
     let err = exchange::import(&pool2, ws2.path(), &ws.path().join("bad.vpeople"))
         .await
         .unwrap_err();
-    assert!(matches!(err.code(), "E_POLICY_DENIED"), "哈希校验拒绝，实际 {err}");
+    assert!(
+        matches!(err.code(), "E_POLICY_DENIED"),
+        "哈希校验拒绝，实际 {err}"
+    );
     // 不留半个 Person
     let people: Vec<(String,)> = sqlx::query_as("SELECT person_id FROM people")
         .fetch_all(&pool2)

@@ -74,7 +74,16 @@ pub async fn get(pool: &SqlitePool, conversation_id: &str) -> Result<Option<Conv
     .fetch_optional(pool)
     .await?;
     Ok(row.map(
-        |(conversation_id, person_id, title, status, model_profile, privacy_snapshot_hash, created_at, updated_at)| Conversation {
+        |(
+            conversation_id,
+            person_id,
+            title,
+            status,
+            model_profile,
+            privacy_snapshot_hash,
+            created_at,
+            updated_at,
+        )| Conversation {
             conversation_id,
             person_id,
             title,
@@ -95,12 +104,11 @@ pub async fn append_message(
     content_ref: Option<&str>,
     run_id: Option<&str>,
 ) -> Result<i64> {
-    let seq: (i64,) = sqlx::query_as(
-        "SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE conversation_id = ?",
-    )
-    .bind(conversation_id)
-    .fetch_one(pool)
-    .await?;
+    let seq: (i64,) =
+        sqlx::query_as("SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE conversation_id = ?")
+            .bind(conversation_id)
+            .fetch_one(pool)
+            .await?;
     sqlx::query(
         "INSERT INTO messages (conversation_id, seq, role, content_text, content_ref, run_id, created_at) \
          VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -123,7 +131,11 @@ pub async fn append_message(
 }
 
 /// 最近 N 条对话消息（含 tool 结果行——工具循环回填内容，§6.4）。
-pub async fn recent_messages(pool: &SqlitePool, conversation_id: &str, limit: i64) -> Result<Vec<Message>> {
+pub async fn recent_messages(
+    pool: &SqlitePool,
+    conversation_id: &str,
+    limit: i64,
+) -> Result<Vec<Message>> {
     let rows: Vec<(i64, String, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT seq, role, content_text, content_ref FROM messages \
          WHERE conversation_id = ? AND role IN ('user','assistant','tool') \

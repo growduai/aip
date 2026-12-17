@@ -18,27 +18,40 @@ pub async fn restore_tree(
     let keep: HashSet<&str> = entries.iter().map(|e| e.path.as_str()).collect();
 
     // knowledge：树外删除，树内恢复（原文对象重解析 → chunks + FTS）
-    let ks: Vec<(String,)> = sqlx::query_as("SELECT source_id FROM knowledge_sources WHERE person_id=?")
-        .bind(person_id)
-        .fetch_all(pool)
-        .await?;
+    let ks: Vec<(String,)> =
+        sqlx::query_as("SELECT source_id FROM knowledge_sources WHERE person_id=?")
+            .bind(person_id)
+            .fetch_all(pool)
+            .await?;
     for (sid,) in ks {
         if !keep.contains(&format!("knowledge/{sid}").as_str()) {
             sqlx::query("DELETE FROM knowledge_chunks WHERE person_id=? AND source_id=?")
-                .bind(person_id).bind(&sid).execute(pool).await?;
+                .bind(person_id)
+                .bind(&sid)
+                .execute(pool)
+                .await?;
             sqlx::query("DELETE FROM knowledge_sources WHERE person_id=? AND source_id=?")
-                .bind(person_id).bind(&sid).execute(pool).await?;
+                .bind(person_id)
+                .bind(&sid)
+                .execute(pool)
+                .await?;
         }
     }
     // documents：树外软删
-    let docs: Vec<(String,)> = sqlx::query_as("SELECT document_id FROM documents WHERE person_id=? AND status='active'")
-        .bind(person_id)
-        .fetch_all(pool)
-        .await?;
+    let docs: Vec<(String,)> =
+        sqlx::query_as("SELECT document_id FROM documents WHERE person_id=? AND status='active'")
+            .bind(person_id)
+            .fetch_all(pool)
+            .await?;
     for (d,) in docs {
         if !keep.contains(&format!("documents/{d}").as_str()) {
-            sqlx::query("UPDATE documents SET status='deleted' WHERE person_id=? AND document_id=?")
-                .bind(person_id).bind(&d).execute(pool).await?;
+            sqlx::query(
+                "UPDATE documents SET status='deleted' WHERE person_id=? AND document_id=?",
+            )
+            .bind(person_id)
+            .bind(&d)
+            .execute(pool)
+            .await?;
         }
     }
     // memories：树外删除，树内恢复
@@ -49,7 +62,10 @@ pub async fn restore_tree(
     for (m,) in mems {
         if !keep.contains(&format!("memories/{m}").as_str()) {
             sqlx::query("DELETE FROM memories WHERE person_id=? AND memory_id=?")
-                .bind(person_id).bind(&m).execute(pool).await?;
+                .bind(person_id)
+                .bind(&m)
+                .execute(pool)
+                .await?;
         }
     }
     // skills：树外删除，树内恢复
@@ -60,7 +76,10 @@ pub async fn restore_tree(
     for (s,) in skills {
         if !keep.contains(&format!("skills/{s}").as_str()) {
             sqlx::query("DELETE FROM skills WHERE person_id=? AND skill_id=?")
-                .bind(person_id).bind(&s).execute(pool).await?;
+                .bind(person_id)
+                .bind(&s)
+                .execute(pool)
+                .await?;
         }
     }
     // 恢复树内条目
@@ -70,7 +89,10 @@ pub async fn restore_tree(
                 let exists: Option<(String,)> = sqlx::query_as(
                     "SELECT source_id FROM knowledge_sources WHERE person_id=? AND source_id=?",
                 )
-                .bind(person_id).bind(sid).fetch_optional(pool).await?;
+                .bind(person_id)
+                .bind(sid)
+                .fetch_optional(pool)
+                .await?;
                 if exists.is_none() {
                     let rel = e.meta["rel_path"].as_str().unwrap_or("restored");
                     let mt = e.meta["media_type"].as_str().unwrap_or("text/plain");
@@ -91,7 +113,9 @@ pub async fn restore_tree(
                     .bind(ids::now_iso())
                     .execute(pool).await?;
                     let chunks = crate::services::parser::chunks_from_blocks(&blocks, &text);
-                    for (chunk_id, ordinal, span_start, span_end, heading_path, chunk_text) in &chunks {
+                    for (chunk_id, ordinal, span_start, span_end, heading_path, chunk_text) in
+                        &chunks
+                    {
                         sqlx::query(
                             "INSERT INTO knowledge_chunks (person_id, source_id, source_revision, chunk_id, ordinal, span_start, span_end, heading_path, text) \
                              VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?)",
@@ -135,7 +159,10 @@ pub async fn restore_tree(
                 let exists: Option<(String,)> = sqlx::query_as(
                     "SELECT memory_id FROM memories WHERE person_id=? AND memory_id=?",
                 )
-                .bind(person_id).bind(m).fetch_optional(pool).await?;
+                .bind(person_id)
+                .bind(m)
+                .fetch_optional(pool)
+                .await?;
                 if exists.is_none() {
                     let bytes = crate::adapters::objects::read_object(ws_root, &e.hash).await?;
                     let content = String::from_utf8_lossy(&bytes).to_string();
@@ -165,10 +192,12 @@ pub async fn restore_tree(
                 .execute(pool).await?;
             }
             Some(("skills", s)) => {
-                let exists: Option<(String,)> = sqlx::query_as(
-                    "SELECT skill_id FROM skills WHERE person_id=? AND skill_id=?",
-                )
-                .bind(person_id).bind(s).fetch_optional(pool).await?;
+                let exists: Option<(String,)> =
+                    sqlx::query_as("SELECT skill_id FROM skills WHERE person_id=? AND skill_id=?")
+                        .bind(person_id)
+                        .bind(s)
+                        .fetch_optional(pool)
+                        .await?;
                 if exists.is_none() {
                     let now = ids::now_iso();
                     sqlx::query(
@@ -197,15 +226,24 @@ pub async fn revert(
     branch: &str,
     target_commit: &str,
 ) -> Result<String> {
-    let (tree_hash,): (String,) = sqlx::query_as("SELECT tree_hash FROM commits WHERE commit_id=? AND person_id=?")
-        .bind(target_commit)
-        .bind(person_id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| VpeopleError::Usage(format!("目标提交不存在：{target_commit}")))?;
+    let (tree_hash,): (String,) =
+        sqlx::query_as("SELECT tree_hash FROM commits WHERE commit_id=? AND person_id=?")
+            .bind(target_commit)
+            .bind(person_id)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| VpeopleError::Usage(format!("目标提交不存在：{target_commit}")))?;
     let entries = timeline::tree_entries(pool, ws_root, &tree_hash).await?;
     restore_tree(pool, ws_root, person_id, &entries).await?;
-    timeline::commit(pool, ws_root, person_id, branch, &format!("revert to {target_commit}"), "user").await
+    timeline::commit(
+        pool,
+        ws_root,
+        person_id,
+        branch,
+        &format!("revert to {target_commit}"),
+        "user",
+    )
+    .await
 }
 
 /// merge（§5.4/D6 路径选边）：共同祖先 → 三方合并 → 冲突须逐条裁决；
@@ -245,7 +283,8 @@ pub async fn merge(
         .await?;
     let ours = timeline::tree_entries(pool, ws_root, &th_ours).await?;
     let theirs = timeline::tree_entries(pool, ws_root, &th_theirs).await?;
-    let (mut merged, mut conflicts) = timeline::merge_trees(base_tree.as_deref().unwrap_or(&empty), &ours, &theirs);
+    let (mut merged, mut conflicts) =
+        timeline::merge_trees(base_tree.as_deref().unwrap_or(&empty), &ours, &theirs);
 
     // 应用裁决：冲突路径按 decisions 选边
     conflicts.retain(|(path, _)| {
@@ -271,6 +310,14 @@ pub async fn merge(
     merged.sort_by(|a, b| a.path.cmp(&b.path));
     // 合并树落活表 + 双父提交
     restore_tree(pool, ws_root, person_id, &merged).await?;
-    let commit_id = timeline::commit_merge(pool, ws_root, person_id, branch, &theirs_head, &format!("merge {source_branch} into {branch}")).await?;
+    let commit_id = timeline::commit_merge(
+        pool,
+        ws_root,
+        person_id,
+        branch,
+        &theirs_head,
+        &format!("merge {source_branch} into {branch}"),
+    )
+    .await?;
     Ok((commit_id, conflicts))
 }

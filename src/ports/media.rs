@@ -91,20 +91,16 @@ pub trait VoiceAdapter: Send + Sync {
 /// 图片通道。
 #[async_trait]
 pub trait ImageAdapter: Send + Sync {
-    async fn generate(
-        &self,
-        req: &ImageRequest,
-    ) -> std::result::Result<MediaObjectRef, MediaError>;
+    async fn generate(&self, req: &ImageRequest)
+        -> std::result::Result<MediaObjectRef, MediaError>;
 }
 
 /// 视频通道。生成式视频通常是异步任务：generate 提交，wait 完成取回。
 #[async_trait]
 pub trait VideoAdapter: Send + Sync {
     /// 提交生成任务，返回 provider_ref（任务 ID）。
-    async fn generate(
-        &self,
-        req: &VideoRequest,
-    ) -> std::result::Result<MediaObjectRef, MediaError>;
+    async fn generate(&self, req: &VideoRequest)
+        -> std::result::Result<MediaObjectRef, MediaError>;
     /// 轮询任务状态；completed → 返回结果（含 URL/内容引用）。
     async fn wait(
         &self,

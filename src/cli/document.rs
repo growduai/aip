@@ -2,8 +2,8 @@
 
 use crate::app::document::{DocumentInfo, Grant, ImportOutcome, SearchHit};
 use crate::cli::print_ok;
-use crate::services::patch::PatchSet;
 use crate::services::parser::DocumentBlock;
+use crate::services::patch::PatchSet;
 
 pub fn print_grant(g: &Grant, json: bool) {
     if json {
@@ -11,7 +11,11 @@ pub fn print_grant(g: &Grant, json: bool) {
         return;
     }
     println!("授权已添加：{} → {}", g.grant_id, g.root_path);
-    println!("级别：{}  格式：{}", g.access_levels.join(","), g.formats.join(","));
+    println!(
+        "级别：{}  格式：{}",
+        g.access_levels.join(","),
+        g.formats.join(",")
+    );
     println!("下一步：vp document add <文件> --person <person>");
 }
 
@@ -19,7 +23,9 @@ pub fn print_grants(gs: &[Grant], json: bool) {
     if json {
         print_ok(
             serde_json::Value::Array(
-                gs.iter().map(|g| serde_json::to_value(g).expect("serialize")).collect(),
+                gs.iter()
+                    .map(|g| serde_json::to_value(g).expect("serialize"))
+                    .collect(),
             ),
             true,
         );
@@ -55,7 +61,9 @@ pub fn print_docs(docs: &[DocumentInfo], json: bool) {
     if json {
         print_ok(
             serde_json::Value::Array(
-                docs.iter().map(|d| serde_json::to_value(d).expect("serialize")).collect(),
+                docs.iter()
+                    .map(|d| serde_json::to_value(d).expect("serialize"))
+                    .collect(),
             ),
             true,
         );
@@ -67,7 +75,10 @@ pub fn print_docs(docs: &[DocumentInfo], json: bool) {
     }
     println!("{:<28}  {:<10}  {}", "文档 ID", "revision", "相对路径");
     for d in docs {
-        println!("{:<28}  {:<10}  {}", d.document_id, d.current_revision, d.rel_path);
+        println!(
+            "{:<28}  {:<10}  {}",
+            d.document_id, d.current_revision, d.rel_path
+        );
     }
 }
 
@@ -83,7 +94,11 @@ pub fn print_blocks(document_id: &str, revision: i64, blocks: &[DocumentBlock], 
     for b in blocks {
         println!(
             "[{}] {:<12} L{}  {}..{}  {}",
-            b.block_id, b.kind, b.level, b.span_start, b.span_end,
+            b.block_id,
+            b.kind,
+            b.level,
+            b.span_start,
+            b.span_end,
             b.text.lines().next().unwrap_or("").to_string()
         );
     }
@@ -93,7 +108,9 @@ pub fn print_hits(hits: &[SearchHit], json: bool) {
     if json {
         print_ok(
             serde_json::Value::Array(
-                hits.iter().map(|h| serde_json::to_value(h).expect("serialize")).collect(),
+                hits.iter()
+                    .map(|h| serde_json::to_value(h).expect("serialize"))
+                    .collect(),
             ),
             true,
         );
@@ -106,7 +123,10 @@ pub fn print_hits(hits: &[SearchHit], json: bool) {
     for h in hits {
         println!(
             "{}@{}  {}..{}  [{}]  {}",
-            h.source_id, h.source_revision, h.span_start, h.span_end,
+            h.source_id,
+            h.source_revision,
+            h.span_start,
+            h.span_end,
             h.heading_path,
             h.text.lines().next().unwrap_or("")
         );
@@ -121,7 +141,10 @@ pub fn print_patch(patch: &PatchSet, json: bool) {
     println!("PatchSet 提案（未生效）：{}", patch.patch_id);
     println!("目标：{} @ rev {}", patch.document_id, patch.base_revision);
     println!("操作数：{}", patch.ops.len());
-    println!("确认后应用：vp document apply {} --patch-file <本文件>", patch.document_id);
+    println!(
+        "确认后应用：vp document apply {} --patch-file <本文件>",
+        patch.document_id
+    );
 }
 
 pub fn print_diff(d: &[(char, String)], json: bool) {

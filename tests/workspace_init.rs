@@ -8,7 +8,9 @@ async fn init_creates_tree_schema_and_config() {
     let out = workspace::init(dir.path(), false).await.unwrap();
     assert!(out.schema_version >= 1, "migrations applied");
     assert!(!out.adopted);
-    for d in ["config", "people", "objects", "staging", "backups", "exports", "models"] {
+    for d in [
+        "config", "people", "objects", "staging", "backups", "exports", "models",
+    ] {
         assert!(dir.path().join(d).is_dir(), "missing dir {d}");
     }
     assert!(dir.path().join("vpeople.sqlite").exists());

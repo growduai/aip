@@ -33,7 +33,11 @@ pub fn print_providers(ps: &[MediaProviderConfig], json: bool) {
             p.id,
             p.provider,
             p.endpoint,
-            if p.api_key.is_some() { "已配置" } else { "无" },
+            if p.api_key.is_some() {
+                "已配置"
+            } else {
+                "无"
+            },
             p.models.to_string()
         );
     }
@@ -44,10 +48,7 @@ pub fn print_generation(o: &GenerationOutcome, json: bool) {
         print_ok(serde_json::to_value(o).expect("serialize"), true);
         return;
     }
-    println!(
-        "已生成 {}（artifact {}）",
-        o.channel, o.artifact_id
-    );
+    println!("已生成 {}（artifact {}）", o.channel, o.artifact_id);
     println!("内容哈希：{}", o.content_hash);
 }
 

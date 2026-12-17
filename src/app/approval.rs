@@ -63,7 +63,15 @@ pub async fn create(
     .bind(&req.expires_at)
     .execute(pool)
     .await?;
-    audit(pool, &req.approval_id, person_id, "approval.requested", json_target(&req), None).await?;
+    audit(
+        pool,
+        &req.approval_id,
+        person_id,
+        "approval.requested",
+        json_target(&req),
+        None,
+    )
+    .await?;
     Ok(req)
 }
 
@@ -71,21 +79,40 @@ pub async fn create(
 pub async fn approve(pool: &SqlitePool, approval_id: &str) -> Result<()> {
     let row = load(pool, approval_id).await?;
     if row.status != "pending" {
-        return Err(VpeopleError::PolicyDenied(format!("审批状态为 {}，不可批准", row.status)));
+        return Err(VpeopleError::PolicyDenied(format!(
+            "审批状态为 {}，不可批准",
+            row.status
+        )));
     }
     if expired(&row.expires_at) {
         set_status(pool, approval_id, "expired").await?;
         return Err(VpeopleError::PolicyDenied("审批请求已过期".into()));
     }
     set_status(pool, approval_id, "approved").await?;
-    audit(pool, approval_id, &row.person_id, "approval.approved", json_target(&row), Some("approve")).await?;
+    audit(
+        pool,
+        approval_id,
+        &row.person_id,
+        "approval.approved",
+        json_target(&row),
+        Some("approve"),
+    )
+    .await?;
     Ok(())
 }
 
 pub async fn deny(pool: &SqlitePool, approval_id: &str, reason: &str) -> Result<()> {
     let row = load(pool, approval_id).await?;
     set_status(pool, approval_id, "denied").await?;
-    audit(pool, approval_id, &row.person_id, "approval.denied", json_target(&row), Some(reason)).await?;
+    audit(
+        pool,
+        approval_id,
+        &row.person_id,
+        "approval.denied",
+        json_target(&row),
+        Some(reason),
+    )
+    .await?;
     Ok(())
 }
 
@@ -103,7 +130,15 @@ pub async fn ensure_consumable(
         let r = row.clone();
         async move {
             set_status(pool, approval_id, "invalidated").await?;
-            audit(pool, approval_id, &r.person_id, "approval.invalidated", json_target(&r), Some(&why)).await?;
+            audit(
+                pool,
+                approval_id,
+                &r.person_id,
+                "approval.invalidated",
+                json_target(&r),
+                Some(&why),
+            )
+            .await?;
             Err::<(), VpeopleError>(VpeopleError::PolicyDenied(format!("审批失效：{why}")))
         }
     };
@@ -117,7 +152,11 @@ pub async fn ensure_consumable(
         return fail(format!("动作不匹配（{} ≠ {}）", row.action, action)).await;
     }
     if row.target_path != target_path {
-        return fail(format!("目标路径漂移（{} ≠ {}）", row.target_path, target_path)).await;
+        return fail(format!(
+            "目标路径漂移（{} ≠ {}）",
+            row.target_path, target_path
+        ))
+        .await;
     }
     if row.target_hash != target_hash {
         return fail(format!(
@@ -134,7 +173,15 @@ pub async fn ensure_consumable(
 pub async fn consume(pool: &SqlitePool, approval_id: &str) -> Result<()> {
     let row = load(pool, approval_id).await?;
     set_status(pool, approval_id, "consumed").await?;
-    audit(pool, approval_id, &row.person_id, "approval.consumed", json_target(&row), None).await?;
+    audit(
+        pool,
+        approval_id,
+        &row.person_id,
+        "approval.consumed",
+        json_target(&row),
+        None,
+    )
+    .await?;
     Ok(())
 }
 
@@ -147,17 +194,29 @@ async fn load(pool: &SqlitePool, approval_id: &str) -> Result<ApprovalRequest> {
         .bind(approval_id)
         .fetch_optional(pool)
         .await?;
-    row.map(|(approval_id, person_id, action, target_path, target_hash, risk_level, summary, status, expires_at)| ApprovalRequest {
-        approval_id,
-        person_id,
-        action,
-        target_path,
-        target_hash,
-        risk_level,
-        summary,
-        status,
-        expires_at,
-    })
+    row.map(
+        |(
+            approval_id,
+            person_id,
+            action,
+            target_path,
+            target_hash,
+            risk_level,
+            summary,
+            status,
+            expires_at,
+        )| ApprovalRequest {
+            approval_id,
+            person_id,
+            action,
+            target_path,
+            target_hash,
+            risk_level,
+            summary,
+            status,
+            expires_at,
+        },
+    )
     .ok_or_else(|| VpeopleError::PolicyDenied(format!("审批请求不存在：{approval_id}")))
 }
 

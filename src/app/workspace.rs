@@ -37,7 +37,11 @@ pub async fn init(root: &Path, adopt: bool) -> Result<InitOutcome> {
         None,
         None,
         "user",
-        if existed { "workspace.adopted" } else { "workspace.initialized" },
+        if existed {
+            "workspace.adopted"
+        } else {
+            "workspace.initialized"
+        },
         serde_json::json!({"root": root.display().to_string()}),
     )
     .await?;
@@ -53,11 +57,7 @@ pub async fn init(root: &Path, adopt: bool) -> Result<InitOutcome> {
     })
 }
 
-fn write_config_if_absent<T: serde::Serialize>(
-    root: &Path,
-    rel: &str,
-    value: &T,
-) -> Result<()> {
+fn write_config_if_absent<T: serde::Serialize>(root: &Path, rel: &str, value: &T) -> Result<()> {
     let path = root.join(rel);
     if path.exists() {
         return Ok(());

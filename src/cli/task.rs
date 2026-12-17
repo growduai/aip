@@ -7,7 +7,9 @@ pub fn print_list(ts: &[TaskInfo], json: bool) {
     if json {
         print_ok(
             serde_json::Value::Array(
-                ts.iter().map(|t| serde_json::to_value(t).expect("serialize")).collect(),
+                ts.iter()
+                    .map(|t| serde_json::to_value(t).expect("serialize"))
+                    .collect(),
             ),
             true,
         );
@@ -17,7 +19,10 @@ pub fn print_list(ts: &[TaskInfo], json: bool) {
         println!("（没有任务）");
         return;
     }
-    println!("{:<38}  {:<16}  {:<24}  {}", "任务 ID", "状态", "标题", "停止原因");
+    println!(
+        "{:<38}  {:<16}  {:<24}  {}",
+        "任务 ID", "状态", "标题", "停止原因"
+    );
     for t in ts {
         println!(
             "{:<38}  {:<16}  {:<24}  {}",
@@ -53,7 +58,10 @@ pub fn print_show(t: &TaskInfo, json: bool) {
 
 pub fn print_state(task_id: &str, state: &str, json: bool) {
     if json {
-        print_ok(serde_json::json!({"task_id": task_id, "state": state}), true);
+        print_ok(
+            serde_json::json!({"task_id": task_id, "state": state}),
+            true,
+        );
         return;
     }
     println!("任务 {} → {}", task_id, state);

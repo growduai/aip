@@ -24,10 +24,7 @@ pub enum VpeopleError {
     PolicyDenied(String),
 
     #[error("媒体通道错误 [{code}]：{message}")]
-    Media {
-        code: &'static str,
-        message: String,
-    },
+    Media { code: &'static str, message: String },
 
     #[error("配置缺失：{0}")]
     ConfigMissing(String),

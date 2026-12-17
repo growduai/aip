@@ -51,7 +51,8 @@ mod tests {
     #[test]
     fn iso_timestamp_parses_back() {
         let s = now_iso();
-        let parsed = time::OffsetDateTime::parse(&s, &time::format_description::well_known::Rfc3339);
+        let parsed =
+            time::OffsetDateTime::parse(&s, &time::format_description::well_known::Rfc3339);
         assert!(parsed.is_ok(), "bad timestamp: {s}");
     }
 }

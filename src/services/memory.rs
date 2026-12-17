@@ -62,7 +62,9 @@ pub async fn propose(
     .fetch_optional(pool)
     .await?;
     if dup.is_some() {
-        return Err(VpeopleError::Usage("相同候选已存在（pending），不重复创建".into()));
+        return Err(VpeopleError::Usage(
+            "相同候选已存在（pending），不重复创建".into(),
+        ));
     }
     let c = MemoryCandidate {
         candidate_id: ids::new_id(),
@@ -86,7 +88,11 @@ pub async fn propose(
     .execute(pool)
     .await?;
     crate::services::audit::record(
-        pool, None, Some(person_id), "model", "memory.proposed",
+        pool,
+        None,
+        Some(person_id),
+        "model",
+        "memory.proposed",
         serde_json::json!({"candidate_id": c.candidate_id, "category": c.category}),
     )
     .await?;
@@ -103,20 +109,27 @@ pub async fn list_pending(pool: &SqlitePool, person_id: &str) -> Result<Vec<Memo
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(candidate_id, content, category, source_refs, created_at)| MemoryCandidate {
-            candidate_id,
-            person_id: person_id.to_string(),
-            content,
-            category,
-            source_refs: serde_json::from_str(&source_refs).unwrap_or_default(),
-            status: "pending".into(),
-            created_at,
-        })
+        .map(
+            |(candidate_id, content, category, source_refs, created_at)| MemoryCandidate {
+                candidate_id,
+                person_id: person_id.to_string(),
+                content,
+                category,
+                source_refs: serde_json::from_str(&source_refs).unwrap_or_default(),
+                status: "pending".into(),
+                created_at,
+            },
+        )
         .collect())
 }
 
 /// 接受：候选 → active 记忆。rule 类由编排层在调用前先过回归门（§9.4）。
-pub async fn accept(pool: &SqlitePool, person_id: &str, candidate_id: &str, effective_until: Option<&str>) -> Result<String> {
+pub async fn accept(
+    pool: &SqlitePool,
+    person_id: &str,
+    candidate_id: &str,
+    effective_until: Option<&str>,
+) -> Result<String> {
     let (content, category, source_refs): (String, String, String) = sqlx::query_as(
         "SELECT content, category, source_refs FROM memory_candidates WHERE person_id=? AND candidate_id=? AND status='pending'",
     )
@@ -155,7 +168,12 @@ pub async fn accept(pool: &SqlitePool, person_id: &str, candidate_id: &str, effe
     Ok(memory_id)
 }
 
-pub async fn edit(pool: &SqlitePool, person_id: &str, candidate_id: &str, new_content: &str) -> Result<()> {
+pub async fn edit(
+    pool: &SqlitePool,
+    person_id: &str,
+    candidate_id: &str,
+    new_content: &str,
+) -> Result<()> {
     let res = sqlx::query("UPDATE memory_candidates SET content=?, status='edited', decided_by='user', decided_at=? WHERE person_id=? AND candidate_id=? AND status='pending'")
         .bind(new_content.trim())
         .bind(ids::now_iso())
@@ -164,12 +182,19 @@ pub async fn edit(pool: &SqlitePool, person_id: &str, candidate_id: &str, new_co
         .execute(pool)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(VpeopleError::Usage(format!("候选不存在或已裁决：{candidate_id}")));
+        return Err(VpeopleError::Usage(format!(
+            "候选不存在或已裁决：{candidate_id}"
+        )));
     }
     Ok(())
 }
 
-pub async fn reject(pool: &SqlitePool, person_id: &str, candidate_id: &str, reason: &str) -> Result<()> {
+pub async fn reject(
+    pool: &SqlitePool,
+    person_id: &str,
+    candidate_id: &str,
+    reason: &str,
+) -> Result<()> {
     let res = sqlx::query("UPDATE memory_candidates SET status='rejected', decided_by='user', decided_at=? WHERE person_id=? AND candidate_id=? AND status='pending'")
         .bind(ids::now_iso())
         .bind(person_id)
@@ -177,10 +202,16 @@ pub async fn reject(pool: &SqlitePool, person_id: &str, candidate_id: &str, reas
         .execute(pool)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(VpeopleError::Usage(format!("候选不存在或已裁决：{candidate_id}")));
+        return Err(VpeopleError::Usage(format!(
+            "候选不存在或已裁决：{candidate_id}"
+        )));
     }
     crate::services::audit::record(
-        pool, None, Some(person_id), "user", "memory.reviewed",
+        pool,
+        None,
+        Some(person_id),
+        "user",
+        "memory.reviewed",
         serde_json::json!({"candidate_id": candidate_id, "decision": "reject", "reason": reason}),
     )
     .await?;
@@ -195,15 +226,28 @@ pub async fn expire(pool: &SqlitePool, person_id: &str, memory_id: &str) -> Resu
         .execute(pool)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(VpeopleError::Usage(format!("记忆不存在或非 active：{memory_id}")));
+        return Err(VpeopleError::Usage(format!(
+            "记忆不存在或非 active：{memory_id}"
+        )));
     }
-    crate::services::audit::record(pool, None, Some(person_id), "user", "memory.expired",
-        serde_json::json!({"memory_id": memory_id})).await?;
+    crate::services::audit::record(
+        pool,
+        None,
+        Some(person_id),
+        "user",
+        "memory.expired",
+        serde_json::json!({"memory_id": memory_id}),
+    )
+    .await?;
     Ok(())
 }
 
 /// 上下文装配用（§6.2 段 5）：active 且未过期；rule 类优先，临近过期先丢。
-pub async fn active_for_context(pool: &SqlitePool, person_id: &str, limit: i64) -> Result<Vec<Memory>> {
+pub async fn active_for_context(
+    pool: &SqlitePool,
+    person_id: &str,
+    limit: i64,
+) -> Result<Vec<Memory>> {
     let rows: Vec<(String, String, String, String, Option<String>)> = sqlx::query_as(
         "SELECT memory_id, content, category, status, effective_until FROM memories \
          WHERE person_id=? AND status='active' \
@@ -218,13 +262,15 @@ pub async fn active_for_context(pool: &SqlitePool, person_id: &str, limit: i64) 
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(memory_id, content, category, status, effective_until)| Memory {
-            memory_id,
-            content,
-            category,
-            status,
-            effective_until,
-        })
+        .map(
+            |(memory_id, content, category, status, effective_until)| Memory {
+                memory_id,
+                content,
+                category,
+                status,
+                effective_until,
+            },
+        )
         .collect())
 }
 

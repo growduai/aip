@@ -42,14 +42,18 @@ pub struct ManifestEntry {
 }
 
 /// 导出：快照当前分支头树 → ZIP。
-pub async fn export(pool: &SqlitePool, ws_root: &Path, person_id: &str, output: &Path) -> Result<Manifest> {
-    let (display_name, branch): (String, String) = sqlx::query_as(
-        "SELECT display_name, current_branch FROM people WHERE person_id=?",
-    )
-    .bind(person_id)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| VpeopleError::Usage(format!("Person 不存在：{person_id}")))?;
+pub async fn export(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    output: &Path,
+) -> Result<Manifest> {
+    let (display_name, branch): (String, String) =
+        sqlx::query_as("SELECT display_name, current_branch FROM people WHERE person_id=?")
+            .bind(person_id)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| VpeopleError::Usage(format!("Person 不存在：{person_id}")))?;
     // 无提交则先提交一次（导出必须指向确定 revision）
     let head = timeline::head(pool, person_id, &branch).await?;
     let head = match head {
@@ -75,7 +79,11 @@ pub async fn export(pool: &SqlitePool, ws_root: &Path, person_id: &str, output: 
             .map(|e| ManifestEntry {
                 path: format!("person/{}", e.path),
                 size: e.size as u64,
-                media_type: if e.kind == "meta" { "application/json".into() } else { "text/plain".into() },
+                media_type: if e.kind == "meta" {
+                    "application/json".into()
+                } else {
+                    "text/plain".into()
+                },
                 sha256: e.hash.trim_start_matches("sha256:").to_string(),
             })
             .collect(),
@@ -83,8 +91,8 @@ pub async fn export(pool: &SqlitePool, ws_root: &Path, person_id: &str, output: 
 
     let file = std::fs::File::create(output)?;
     let mut zip = zip::ZipWriter::new(file);
-    let opts: zip::write::SimpleFileOptions =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let opts: zip::write::SimpleFileOptions = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
     let mut add_bytes = |path: &str, bytes: &[u8]| -> Result<()> {
         zip.start_file(path, opts.clone())
             .map_err(|e| VpeopleError::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
@@ -101,20 +109,33 @@ pub async fn export(pool: &SqlitePool, ws_root: &Path, person_id: &str, output: 
         "display_name": manifest.display_name,
         "exported_revision": head,
     });
-    add_bytes("person/person.json", serde_json::to_string_pretty(&projection)?.as_bytes())?;
+    add_bytes(
+        "person/person.json",
+        serde_json::to_string_pretty(&projection)?.as_bytes(),
+    )?;
     // 历史（沿首父）
     let log = timeline::log(pool, &head, 10_000).await?;
     let _ = &head;
-    add_bytes("person/history/commits.json", serde_json::to_string_pretty(&log)?.as_bytes())?;
+    add_bytes(
+        "person/history/commits.json",
+        serde_json::to_string_pretty(&log)?.as_bytes(),
+    )?;
     // 树条目（内容 + 元数据）
     let mut seen_blobs = std::collections::HashSet::new();
     for e in &entries {
         let body = objects::read_object(ws_root, &e.hash).await?; // 重要路径校验哈希（§4.4）
         add_bytes(&format!("person/{}", e.path), &body)?;
-        let meta_line = serde_json::json!({"path": e.path, "kind": e.kind, "meta": e.meta}).to_string();
-        add_bytes(&format!("person/{}.meta.json", e.path), meta_line.as_bytes())?;
+        let meta_line =
+            serde_json::json!({"path": e.path, "kind": e.kind, "meta": e.meta}).to_string();
+        add_bytes(
+            &format!("person/{}.meta.json", e.path),
+            meta_line.as_bytes(),
+        )?;
         if seen_blobs.insert(e.hash.clone()) {
-            add_bytes(&format!("blobs/{}", e.hash.trim_start_matches("sha256:")), &body)?;
+            add_bytes(
+                &format!("blobs/{}", e.hash.trim_start_matches("sha256:")),
+                &body,
+            )?;
         }
     }
     zip.finish()
@@ -130,20 +151,29 @@ pub async fn import(pool: &SqlitePool, ws_root: &Path, file: &Path) -> Result<(S
     let f = std::fs::File::open(file)
         .map_err(|_| VpeopleError::Usage(format!("文件不存在：{}", file.display())))?;
     // 1 识别：ZIP 头（不看扩展名）
-    let mut archive = zip::ZipArchive::new(f)
-        .map_err(|_| VpeopleError::Usage("不是有效的 ZIP 归档".into()))?;
+    let mut archive =
+        zip::ZipArchive::new(f).map_err(|_| VpeopleError::Usage("不是有效的 ZIP 归档".into()))?;
     // 2 解包校验（§12.5 限额 + 路径）
     if archive.len() > MAX_ENTRIES {
-        return Err(VpeopleError::PolicyDenied(format!("条目数超限：{}", archive.len())));
+        return Err(VpeopleError::PolicyDenied(format!(
+            "条目数超限：{}",
+            archive.len()
+        )));
     }
     let manifest_bytes = extract(&mut archive, "vpeople.json")?;
     let manifest: Manifest = serde_json::from_slice(&manifest_bytes)
         .map_err(|_| VpeopleError::Usage("manifest 无效".into()))?;
     if manifest.format != FORMAT {
-        return Err(VpeopleError::Usage(format!("格式标识不符：{}", manifest.format)));
+        return Err(VpeopleError::Usage(format!(
+            "格式标识不符：{}",
+            manifest.format
+        )));
     }
     if manifest.format_version != FORMAT_VERSION {
-        return Err(VpeopleError::Usage(format!("不支持的 format_version：{}", manifest.format_version)));
+        return Err(VpeopleError::Usage(format!(
+            "不支持的 format_version：{}",
+            manifest.format_version
+        )));
     }
     // 逐条目校验哈希与限额
     let mut total: u64 = 0;
@@ -151,22 +181,33 @@ pub async fn import(pool: &SqlitePool, ws_root: &Path, file: &Path) -> Result<(S
         let body = extract(&mut archive, &e.path)?;
         total += body.len() as u64;
         if e.size != body.len() as u64 {
-            return Err(VpeopleError::PolicyDenied(format!("条目大小不符：{}", e.path)));
+            return Err(VpeopleError::PolicyDenied(format!(
+                "条目大小不符：{}",
+                e.path
+            )));
         }
         let actual = ids::sha256_hex(&body);
         if actual != e.sha256 {
-            return Err(VpeopleError::PolicyDenied(format!("条目哈希不符：{}", e.path)));
+            return Err(VpeopleError::PolicyDenied(format!(
+                "条目哈希不符：{}",
+                e.path
+            )));
         }
         if total > MAX_TOTAL_UNCOMPRESSED {
             return Err(VpeopleError::PolicyDenied("解压总量超限".into()));
         }
     }
     // 3 冲突预览：同 person_id → 新副本 ID（永不静默覆盖）
-    let conflict: Option<(String,)> = sqlx::query_as("SELECT person_id FROM people WHERE person_id=?")
-        .bind(&manifest.person_id)
-        .fetch_optional(pool)
-        .await?;
-    let new_person_id = if conflict.is_some() { ids::new_id() } else { manifest.person_id.clone() };
+    let conflict: Option<(String,)> =
+        sqlx::query_as("SELECT person_id FROM people WHERE person_id=?")
+            .bind(&manifest.person_id)
+            .fetch_optional(pool)
+            .await?;
+    let new_person_id = if conflict.is_some() {
+        ids::new_id()
+    } else {
+        manifest.person_id.clone()
+    };
 
     // 4 写入：people 行 + 对象 + 活表重建
     let now = ids::now_iso();
@@ -183,13 +224,22 @@ pub async fn import(pool: &SqlitePool, ws_root: &Path, file: &Path) -> Result<(S
     for e in &manifest.entries {
         let body = extract(&mut archive, &e.path)?;
         let blob_hash = e.sha256.clone();
-        objects::put_object(ws_root, pool, &body, &e.media_type, &format!("import:{}", manifest.package_id)).await?;
+        objects::put_object(
+            ws_root,
+            pool,
+            &body,
+            &e.media_type,
+            &format!("import:{}", manifest.package_id),
+        )
+        .await?;
         let _ = blob_hash;
     }
     // 树条目恢复（去 person/ 前缀，映射到新 person_id）
     let mut restored: Vec<TreeEntry> = Vec::new();
     for e in &manifest.entries {
-        if !e.path.starts_with("person/") || e.path.ends_with(".meta.json") || e.path.ends_with("person.json")
+        if !e.path.starts_with("person/")
+            || e.path.ends_with(".meta.json")
+            || e.path.ends_with("person.json")
             || e.path.ends_with("commits.json")
         {
             continue;
@@ -208,7 +258,11 @@ pub async fn import(pool: &SqlitePool, ws_root: &Path, file: &Path) -> Result<(S
     }
     crate::app::timeline_ops::restore_tree(pool, ws_root, &new_person_id, &restored).await?;
     crate::services::audit::record(
-        pool, None, Some(&new_person_id), "user", "import.completed",
+        pool,
+        None,
+        Some(&new_person_id),
+        "user",
+        "import.completed",
         serde_json::json!({"package_id": manifest.package_id, "source_person": manifest.person_id,
                            "was_conflict": conflict.is_some(), "entries": manifest.entries.len()}),
     )
@@ -216,7 +270,10 @@ pub async fn import(pool: &SqlitePool, ws_root: &Path, file: &Path) -> Result<(S
     Ok((new_person_id, manifest))
 }
 
-fn extract<R: Read + std::io::Seek>(archive: &mut zip::ZipArchive<R>, name: &str) -> Result<Vec<u8>> {
+fn extract<R: Read + std::io::Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    name: &str,
+) -> Result<Vec<u8>> {
     let mut f = archive
         .by_name(name)
         .map_err(|_| VpeopleError::Usage(format!("归档缺少条目：{name}")))?;

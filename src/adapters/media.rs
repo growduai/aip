@@ -39,5 +39,8 @@ pub fn video(cfg: &MediaProviderConfig) -> Result<Box<dyn VideoAdapter>> {
 
 /// 通道模型标识：从 provider.models JSON 取通道对应模型名。
 pub fn model_for(cfg: &MediaProviderConfig, channel: &str) -> Option<String> {
-    cfg.models.get(channel).and_then(|m| m.as_str()).map(|s| s.to_string())
+    cfg.models
+        .get(channel)
+        .and_then(|m| m.as_str())
+        .map(|s| s.to_string())
 }

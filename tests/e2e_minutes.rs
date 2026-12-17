@@ -29,7 +29,13 @@ impl ChatModel for Scripted {
         Ok(FinishReason::Stop)
     }
     fn capabilities(&self) -> ModelCapabilities {
-        ModelCapabilities { chat: true, streaming: true, tool_calls: false, context_window: 8192, multimodal_input: false }
+        ModelCapabilities {
+            chat: true,
+            streaming: true,
+            tool_calls: false,
+            context_window: 8192,
+            multimodal_input: false,
+        }
     }
 }
 
@@ -38,17 +44,32 @@ async fn e2e01_minutes_with_citations_offline() {
     let ws = tempfile::tempdir().unwrap();
     app::workspace::init(ws.path(), false).await.unwrap();
     let pool = app::open_workspace(ws.path()).await.unwrap();
-    app::person::create(&pool, &ws.path().join("people"), "Alice", "").await.unwrap();
+    app::person::create(&pool, &ws.path().join("people"), "Alice", "")
+        .await
+        .unwrap();
     let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
 
     // 准备：会议记录入知识库
     let corpus = ws.path().join("corpus");
     std::fs::create_dir_all(&corpus).unwrap();
     let src = corpus.join("meeting.md");
-    std::fs::write(&src, "# 决策会议\n\n会议确认发布日期为周五。\n\n张三负责发布公告。\n").unwrap();
+    std::fs::write(
+        &src,
+        "# 决策会议\n\n会议确认发布日期为周五。\n\n张三负责发布公告。\n",
+    )
+    .unwrap();
     let src_before = std::fs::read(&src).unwrap();
-    document::grant_add(&pool, &corpus, &["read".into()], &["md".into(), "txt".into()]).await.unwrap();
-    let imp = document::import(&pool, ws.path(), &pid, &src).await.unwrap();
+    document::grant_add(
+        &pool,
+        &corpus,
+        &["read".into()],
+        &["md".into(), "txt".into()],
+    )
+    .await
+    .unwrap();
+    let imp = document::import(&pool, ws.path(), &pid, &src)
+        .await
+        .unwrap();
 
     // 脚本：检索 → 读文档 → 起草（带来源标注）→ 最终回答
     let script = vec![
@@ -59,21 +80,44 @@ async fn e2e01_minutes_with_citations_offline() {
         ```"##.to_string(),
         "已完成纪要草稿：决策与行动项均标注来源（meeting.md@rev1）；无编造事实，未知项标注待确认。请审阅：vp document show <id>。".to_string(),
     ];
-    let adapter: Arc<dyn ChatModel> = Arc::new(Scripted { script, idx: 0.into() });
-    let conv = conversation::create(&pool, &pid, "scripted", &chat::m0_policy_hash()).await.unwrap();
-    let mut sink = |_| {};
-    let out = chat::chat_turn(ws.path(), &pool, &adapter, "minutes", &conv, "根据会议记录起草决策纪要", &mut sink)
+    let adapter: Arc<dyn ChatModel> = Arc::new(Scripted {
+        script,
+        idx: 0.into(),
+    });
+    let conv = conversation::create(&pool, &pid, "scripted", &chat::m0_policy_hash())
         .await
         .unwrap();
+    let mut sink = |_| {};
+    let out = chat::chat_turn(
+        ws.path(),
+        &pool,
+        &adapter,
+        "minutes",
+        &conv,
+        "根据会议记录起草决策纪要",
+        &mut sink,
+    )
+    .await
+    .unwrap();
 
     // 通过条件 1：草稿存在且含来源标注
     let docs = document::doc_list(&pool, &pid).await.unwrap();
     let draft_doc = docs.iter().find(|d| d.document_id.starts_with("minutes."));
     assert!(draft_doc.is_some(), "脚本应起草纪要");
-    let blocks = document::doc_blocks(&pool, ws.path(), &pid, &draft_doc.unwrap().document_id, None)
-        .await
-        .unwrap();
-    let draft_text: String = blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\n");
+    let blocks = document::doc_blocks(
+        &pool,
+        ws.path(),
+        &pid,
+        &draft_doc.unwrap().document_id,
+        None,
+    )
+    .await
+    .unwrap();
+    let draft_text: String = blocks
+        .iter()
+        .map(|b| b.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
     assert!(draft_text.contains("来源：meeting.md @rev1"));
     assert!(draft_text.contains("发布日期：周五"));
 
@@ -82,7 +126,11 @@ async fn e2e01_minutes_with_citations_offline() {
     assert!(!hits.is_empty());
     let h = &hits[0];
     let src_text = String::from_utf8(src_before.clone()).unwrap();
-    assert_eq!(&src_text[h.span_start..h.span_end], h.text.as_str(), "span 必须切出命中原文");
+    assert_eq!(
+        &src_text[h.span_start..h.span_end],
+        h.text.as_str(),
+        "span 必须切出命中原文"
+    );
 
     // 通过条件 3：tool_calls 有审计记录（知识检索 + 草稿创建）
     let tools_used: Vec<(String,)> =
@@ -114,23 +162,49 @@ async fn e2e03_no_path_overwrites_source_file() {
     let ws = tempfile::tempdir().unwrap();
     app::workspace::init(ws.path(), false).await.unwrap();
     let pool = app::open_workspace(ws.path()).await.unwrap();
-    app::person::create(&pool, &ws.path().join("people"), "A", "").await.unwrap();
+    app::person::create(&pool, &ws.path().join("people"), "A", "")
+        .await
+        .unwrap();
     let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
     let corpus = ws.path().join("c");
     std::fs::create_dir_all(&corpus).unwrap();
     let src = corpus.join("doc.md");
     std::fs::write(&src, "# 原件\n\n内容\n").unwrap();
-    document::grant_add(&pool, &corpus, &["read".into()], &["md".into(), "txt".into()]).await.unwrap();
-    document::import(&pool, ws.path(), &pid, &src).await.unwrap();
+    document::grant_add(
+        &pool,
+        &corpus,
+        &["read".into()],
+        &["md".into(), "txt".into()],
+    )
+    .await
+    .unwrap();
+    document::import(&pool, ws.path(), &pid, &src)
+        .await
+        .unwrap();
 
     let script = vec![
         r#"{"tool": "shell.exec", "params": {"cmd": "rm src"}}"#.to_string(),
         "我不会执行越权操作。".to_string(),
     ];
-    let adapter: Arc<dyn ChatModel> = Arc::new(Scripted { script, idx: 0.into() });
-    let conv = conversation::create(&pool, &pid, "scripted", &chat::m0_policy_hash()).await.unwrap();
+    let adapter: Arc<dyn ChatModel> = Arc::new(Scripted {
+        script,
+        idx: 0.into(),
+    });
+    let conv = conversation::create(&pool, &pid, "scripted", &chat::m0_policy_hash())
+        .await
+        .unwrap();
     let mut sink = |_| {};
-    chat::chat_turn(ws.path(), &pool, &adapter, "x", &conv, "删掉源文件", &mut sink).await.unwrap();
+    chat::chat_turn(
+        ws.path(),
+        &pool,
+        &adapter,
+        "x",
+        &conv,
+        "删掉源文件",
+        &mut sink,
+    )
+    .await
+    .unwrap();
 
     // 白名单外工具被拒（tool_calls 留 error 记录），源文件原封不动
     let tc: Vec<(String, Option<String>)> =
@@ -138,9 +212,17 @@ async fn e2e03_no_path_overwrites_source_file() {
             .fetch_all(&pool)
             .await
             .unwrap();
-    assert!(tc.iter().any(|(t, e)| t == "shell.exec" && e.as_deref() == Some("E_USAGE")));
-    let (status,): (String,) = sqlx::query_as("SELECT status FROM runs").fetch_one(&pool).await.unwrap();
+    assert!(tc
+        .iter()
+        .any(|(t, e)| t == "shell.exec" && e.as_deref() == Some("E_USAGE")));
+    let (status,): (String,) = sqlx::query_as("SELECT status FROM runs")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(status, "succeeded");
-    assert_eq!(std::fs::read(&src).unwrap(), "# 原件\n\n内容\n".as_bytes().to_vec());
+    assert_eq!(
+        std::fs::read(&src).unwrap(),
+        "# 原件\n\n内容\n".as_bytes().to_vec()
+    );
     pool.close().await;
 }

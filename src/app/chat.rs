@@ -196,8 +196,15 @@ pub async fn chat_turn(
     .await?;
 
     // 3. 用户消息落库（recent 装配会自然包含本轮输入）
-    conversation::append_message(pool, &conv.conversation_id, "user", Some(input), None, Some(&run_id))
-        .await?;
+    conversation::append_message(
+        pool,
+        &conv.conversation_id,
+        "user",
+        Some(input),
+        None,
+        Some(&run_id),
+    )
+    .await?;
 
     // 4–6. 工具循环（§6.3：最多 8 轮；工具结果回填）
     let buffer = Arc::new(Mutex::new(String::new()));
@@ -215,7 +222,8 @@ pub async fn chat_turn(
             ),
         }];
         // §6.2 段 5：已审核记忆（rule 类优先）；未审核候选绝不进入上下文（INV-04）
-        let memories = crate::services::memory::active_for_context(pool, &conv.person_id, 10).await?;
+        let memories =
+            crate::services::memory::active_for_context(pool, &conv.person_id, 10).await?;
         if !memories.is_empty() {
             let body: String = memories
                 .iter()
@@ -233,8 +241,14 @@ pub async fn chat_turn(
                 None => continue,
             };
             match m.role.as_str() {
-                "user" => messages.push(ChatMessage { role: Role::User, content: text }),
-                "assistant" => messages.push(ChatMessage { role: Role::Assistant, content: text }),
+                "user" => messages.push(ChatMessage {
+                    role: Role::User,
+                    content: text,
+                }),
+                "assistant" => messages.push(ChatMessage {
+                    role: Role::Assistant,
+                    content: text,
+                }),
                 "tool" => messages.push(ChatMessage {
                     role: Role::User,
                     content: format!("[工具结果] {text}"),
@@ -262,12 +276,14 @@ pub async fn chat_turn(
             Err(e) => {
                 let code = crate::ports::chat_model::error_code(&e);
                 let e = e.clone();
-                sqlx::query("UPDATE runs SET status='failed', error_class=?, ended_at=? WHERE run_id=?")
-                    .bind(code)
-                    .bind(ids::now_iso())
-                    .bind(&run_id)
-                    .execute(pool)
-                    .await?;
+                sqlx::query(
+                    "UPDATE runs SET status='failed', error_class=?, ended_at=? WHERE run_id=?",
+                )
+                .bind(code)
+                .bind(ids::now_iso())
+                .bind(&run_id)
+                .execute(pool)
+                .await?;
                 crate::services::audit::record(
                     pool,
                     Some(&trace_id),
@@ -283,17 +299,32 @@ pub async fn chat_turn(
         let reply = buffer.lock().unwrap().clone();
         match parse_action(&reply) {
             Some((tool_name, params)) => {
-                let ctx = tools::ToolCtx { pool, ws_root: root, person_id: &conv.person_id };
+                let ctx = tools::ToolCtx {
+                    pool,
+                    ws_root: root,
+                    person_id: &conv.person_id,
+                };
                 match tools::execute(&tool_name, &params, &ctx).await {
                     Ok(outcome) => {
                         let env = tools::envelope(outcome.result.clone());
                         conversation::append_message(
-                            pool, &conv.conversation_id, "tool", Some(&env), None, Some(&run_id),
+                            pool,
+                            &conv.conversation_id,
+                            "tool",
+                            Some(&env),
+                            None,
+                            Some(&run_id),
                         )
                         .await?;
                         record_tool_call(
-                            pool, &run_id, outcome.tool_id, outcome.risk_level,
-                            &outcome.params_hash, &outcome.params_summary, "ok", None,
+                            pool,
+                            &run_id,
+                            outcome.tool_id,
+                            outcome.risk_level,
+                            &outcome.params_hash,
+                            &outcome.params_summary,
+                            "ok",
+                            None,
                         )
                         .await?;
                         crate::services::audit::record(
@@ -305,22 +336,35 @@ pub async fn chat_turn(
                     }
                     Err(e) => {
                         // 结构化错误回填模型，不中断回合（§7.1）；真实请求名入库
-                        let env = serde_json::json!({"ok": false, "error": e.to_string()}).to_string();
+                        let env =
+                            serde_json::json!({"ok": false, "error": e.to_string()}).to_string();
                         conversation::append_message(
-                            pool, &conv.conversation_id, "tool", Some(&env), None, Some(&run_id),
+                            pool,
+                            &conv.conversation_id,
+                            "tool",
+                            Some(&env),
+                            None,
+                            Some(&run_id),
                         )
                         .await?;
                         record_tool_call(
-                            pool, &run_id, &tool_name, "L0",
+                            pool,
+                            &run_id,
+                            &tool_name,
+                            "L0",
                             &ids::sha256_hex(params.to_string().as_bytes()),
-                            &params.to_string(), "error", Some(e.code()),
+                            &params.to_string(),
+                            "error",
+                            Some(e.code()),
                         )
                         .await?;
                     }
                 }
                 if round == MAX_TOOL_ROUNDS - 1 {
                     // 达到轮数上限：暂停并返回已完成内容（§6.3）
-                    final_reply = Some(format!("（工具轮数上限，回合暂停；Run：{run_id}）\n{reply}"));
+                    final_reply = Some(format!(
+                        "（工具轮数上限，回合暂停；Run：{run_id}）\n{reply}"
+                    ));
                     last_finish = FinishReason::Length;
                     break;
                 }

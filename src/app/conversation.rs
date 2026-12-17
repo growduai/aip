@@ -27,7 +27,16 @@ pub async fn list(pool: &SqlitePool, person_id: Option<&str>) -> Result<Vec<Conv
     Ok(rows
         .into_iter()
         .map(
-            |(conversation_id, person_id, title, status, model_profile, privacy_snapshot_hash, created_at, updated_at)| Conversation {
+            |(
+                conversation_id,
+                person_id,
+                title,
+                status,
+                model_profile,
+                privacy_snapshot_hash,
+                created_at,
+                updated_at,
+            )| Conversation {
                 conversation_id,
                 person_id,
                 title,
@@ -51,29 +60,35 @@ pub async fn messages(pool: &SqlitePool, conversation_id: &str) -> Result<Vec<Me
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(seq, role, content_text, content_ref, created_at)| Message {
-            conversation_id: conversation_id.to_string(),
-            seq,
-            role,
-            content_text,
-            content_ref,
-            sensitive_level: "private".into(),
-            run_id: None,
-            created_at,
-        })
+        .map(
+            |(seq, role, content_text, content_ref, created_at)| Message {
+                conversation_id: conversation_id.to_string(),
+                seq,
+                role,
+                content_text,
+                content_ref,
+                sensitive_level: "private".into(),
+                run_id: None,
+                created_at,
+            },
+        )
         .collect())
 }
 
 pub async fn soft_delete(pool: &SqlitePool, conversation_id: &str) -> Result<()> {
     let exists = conversation::get(pool, conversation_id).await?;
     if exists.is_none() {
-        return Err(VpeopleError::ConversationMissing(conversation_id.to_string()));
+        return Err(VpeopleError::ConversationMissing(
+            conversation_id.to_string(),
+        ));
     }
-    sqlx::query("UPDATE conversations SET status='deleted', updated_at=? WHERE conversation_id = ?")
-        .bind(crate::ids::now_iso())
-        .bind(conversation_id)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "UPDATE conversations SET status='deleted', updated_at=? WHERE conversation_id = ?",
+    )
+    .bind(crate::ids::now_iso())
+    .bind(conversation_id)
+    .execute(pool)
+    .await?;
     crate::services::audit::record(
         pool,
         None,

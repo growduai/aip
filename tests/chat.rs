@@ -14,7 +14,9 @@ use vpeople::services::conversation;
 async fn setup(dir: &std::path::Path) -> sqlx::SqlitePool {
     app::workspace::init(dir, false).await.unwrap();
     let pool = app::open_workspace(dir).await.unwrap();
-    app::person::create(&pool, &dir.join("people"), "Alice", "").await.unwrap();
+    app::person::create(&pool, &dir.join("people"), "Alice", "")
+        .await
+        .unwrap();
     pool
 }
 
@@ -29,14 +31,30 @@ async fn two_turns_persist_messages_and_succeed_runs() {
         .unwrap();
 
     let mut sink = |_| {};
-    let t1 = chat::chat_turn(dir.path(), &pool, &adapter, "mock", &conv, "第一轮", &mut sink)
-        .await
-        .unwrap();
+    let t1 = chat::chat_turn(
+        dir.path(),
+        &pool,
+        &adapter,
+        "mock",
+        &conv,
+        "第一轮",
+        &mut sink,
+    )
+    .await
+    .unwrap();
     assert_eq!(t1.reply, "[mock] echo: 第一轮");
     assert_eq!(t1.finish, "stop");
-    let t2 = chat::chat_turn(dir.path(), &pool, &adapter, "mock", &conv, "第二轮", &mut sink)
-        .await
-        .unwrap();
+    let t2 = chat::chat_turn(
+        dir.path(),
+        &pool,
+        &adapter,
+        "mock",
+        &conv,
+        "第二轮",
+        &mut sink,
+    )
+    .await
+    .unwrap();
     assert_eq!(t2.reply, "[mock] echo: 第二轮");
 
     // 消息：2 用户 + 2 助手，seq 连续
@@ -110,7 +128,9 @@ async fn failed_model_call_marks_run_failed_with_error_class() {
             .unwrap();
     assert_eq!(status, "failed");
     assert_eq!(error_class.as_deref(), Some("E_CONFIG_MISSING"));
-    let history = conversation::recent_messages(&pool, &conv.conversation_id, 10).await.unwrap();
+    let history = conversation::recent_messages(&pool, &conv.conversation_id, 10)
+        .await
+        .unwrap();
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].role, "user");
     pool.close().await;
@@ -126,9 +146,17 @@ async fn conversation_resume_replays_history() {
         .await
         .unwrap();
     let mut sink = |_| {};
-    chat::chat_turn(dir.path(), &pool, &adapter, "mock", &conv, "记住这句话", &mut sink)
-        .await
-        .unwrap();
+    chat::chat_turn(
+        dir.path(),
+        &pool,
+        &adapter,
+        "mock",
+        &conv,
+        "记住这句话",
+        &mut sink,
+    )
+    .await
+    .unwrap();
 
     // 恢复：按 ID 取回会话并验证历史可重放（person 匹配）
     let restored = conversation::get(&pool, &conv.conversation_id)
@@ -136,8 +164,12 @@ async fn conversation_resume_replays_history() {
         .unwrap()
         .expect("conversation exists");
     assert_eq!(restored.person_id, person.person_id);
-    let history = conversation::recent_messages(&pool, &restored.conversation_id, 8).await.unwrap();
-    assert!(history.iter().any(|m| m.content_text.as_deref() == Some("记住这句话")));
+    let history = conversation::recent_messages(&pool, &restored.conversation_id, 8)
+        .await
+        .unwrap();
+    assert!(history
+        .iter()
+        .any(|m| m.content_text.as_deref() == Some("记住这句话")));
     pool.close().await;
 }
 
@@ -145,7 +177,9 @@ async fn conversation_resume_replays_history() {
 async fn cross_person_conversation_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let pool = setup(dir.path()).await;
-    app::person::create(&pool, &dir.path().join("people"), "Bob", "").await.unwrap();
+    app::person::create(&pool, &dir.path().join("people"), "Bob", "")
+        .await
+        .unwrap();
     let alice = app::person::resolve(&pool, "Alice").await.unwrap();
     let bob = app::person::resolve(&pool, "Bob").await.unwrap();
     assert_ne!(alice.person_id, bob.person_id);
@@ -153,7 +187,10 @@ async fn cross_person_conversation_rejected() {
         .await
         .unwrap();
     // Bob 拿 Alice 的会话：服务层不做校验，编排层校验——模拟 CLI 行为
-    let fetched = conversation::get(&pool, &conv.conversation_id).await.unwrap().unwrap();
+    let fetched = conversation::get(&pool, &conv.conversation_id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_ne!(fetched.person_id, bob.person_id);
     pool.close().await;
 }
@@ -163,8 +200,12 @@ async fn resolve_person_by_name_and_reject_ambiguous() {
     let dir = tempfile::tempdir().unwrap();
     let pool = setup(dir.path()).await;
     let people = dir.path().join("people");
-    app::person::create(&pool, &people, "同名", "").await.unwrap();
-    app::person::create(&pool, &people, "同名", "").await.unwrap();
+    app::person::create(&pool, &people, "同名", "")
+        .await
+        .unwrap();
+    app::person::create(&pool, &people, "同名", "")
+        .await
+        .unwrap();
     let err = app::person::resolve(&pool, "同名").await.unwrap_err();
     assert_eq!(err.code(), "E_USAGE");
     let missing = app::person::resolve(&pool, "不存在").await.unwrap_err();

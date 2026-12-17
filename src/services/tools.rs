@@ -68,7 +68,11 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
                 .get("query")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| VpeopleError::Usage("knowledge.search 缺 query".into()))?;
-            let top_k = params.get("top_k").and_then(|v| v.as_u64()).unwrap_or(8).min(8) as usize;
+            let top_k = params
+                .get("top_k")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(8)
+                .min(8) as usize;
             let hits = document::search(ctx.pool, ctx.person_id, query, top_k).await?;
             json!({"ok": true, "hits": hits})
         }
@@ -76,10 +80,19 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
             let doc_id = params
                 .get("document_id")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VpeopleError::Usage("document.read_revision 缺 document_id".into()))?;
+                .ok_or_else(|| {
+                    VpeopleError::Usage("document.read_revision 缺 document_id".into())
+                })?;
             match params.get("revision").and_then(|v| v.as_i64()) {
                 Some(rev) => {
-                    let blocks = document::doc_blocks(ctx.pool, ctx.ws_root, ctx.person_id, doc_id, Some(rev)).await?;
+                    let blocks = document::doc_blocks(
+                        ctx.pool,
+                        ctx.ws_root,
+                        ctx.person_id,
+                        doc_id,
+                        Some(rev),
+                    )
+                    .await?;
                     json!({"ok": true, "document_id": doc_id, "revision": rev, "blocks": blocks})
                 }
                 None => {
@@ -114,7 +127,8 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
                 json!({"ok": true, "document_id": doc_id, "deduped": true,
                        "note": "同内容草稿已存在，未重复创建"})
             } else {
-                let o = document::draft_create(ctx.pool, ctx.ws_root, ctx.person_id, name, content).await?;
+                let o = document::draft_create(ctx.pool, ctx.ws_root, ctx.person_id, name, content)
+                    .await?;
                 json!({"ok": true, "document_id": o.document_id, "revision": o.revision})
             }
         }
@@ -128,9 +142,14 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
                 .and_then(|v| v.as_i64())
                 .ok_or_else(|| VpeopleError::Usage("patch.propose 缺 base_revision".into()))?;
             let ops: Vec<crate::services::patch::PatchOp> = serde_json::from_value(
-                params.get("ops").cloned().ok_or_else(|| VpeopleError::Usage("patch.propose 缺 ops".into()))?,
+                params
+                    .get("ops")
+                    .cloned()
+                    .ok_or_else(|| VpeopleError::Usage("patch.propose 缺 ops".into()))?,
             )?;
-            let patch = document::patch_propose(ctx.pool, ctx.ws_root, ctx.person_id, doc_id, base, ops).await?;
+            let patch =
+                document::patch_propose(ctx.pool, ctx.ws_root, ctx.person_id, doc_id, base, ops)
+                    .await?;
             json!({
                 "ok": true,
                 "patch_id": patch.patch_id,
@@ -149,7 +168,14 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
                 .and_then(|v| v.as_str())
                 .unwrap_or("fact");
             let sources = params.get("sources").cloned().unwrap_or_else(|| json!([]));
-            let c = crate::services::memory::propose(ctx.pool, ctx.person_id, content, category, sources).await?;
+            let c = crate::services::memory::propose(
+                ctx.pool,
+                ctx.person_id,
+                content,
+                category,
+                sources,
+            )
+            .await?;
             json!({"ok": true, "candidate_id": c.candidate_id, "status": "pending",
                    "note": "候选已进入待审队列，用户审核后生效"})
         }
@@ -183,7 +209,8 @@ fn truncate_line(s: &str, max: usize) -> String {
 pub fn envelope(mut result: Value) -> String {
     let mut body = serde_json::to_string(&result).unwrap_or_default();
     if body.len() > MAX_RESULT_BYTES {
-        result = json!({"ok": true, "truncated": true, "note": "结果超上限，已截断；请缩小查询范围"});
+        result =
+            json!({"ok": true, "truncated": true, "note": "结果超上限，已截断；请缩小查询范围"});
         body = serde_json::to_string(&result).unwrap_or_default();
     }
     body

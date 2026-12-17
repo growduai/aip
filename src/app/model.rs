@@ -10,7 +10,15 @@ use crate::ids;
 pub const DEFAULT_MOCK: &str = "mock";
 
 pub async fn list(pool: &SqlitePool) -> Result<Vec<ModelProfile>> {
-    let rows: Vec<(String, String, Option<String>, String, String, String, String)> = sqlx::query_as(
+    let rows: Vec<(
+        String,
+        String,
+        Option<String>,
+        String,
+        String,
+        String,
+        String,
+    )> = sqlx::query_as(
         "SELECT profile_id, provider, endpoint, model, capabilities, api_key, extra_json \
          FROM model_profiles ORDER BY profile_id",
     )
@@ -18,19 +26,29 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<ModelProfile>> {
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, provider, endpoint, model, capabilities, api_key, extra_json)| {
-            let capabilities =
-                serde_json::from_str::<Vec<String>>(&capabilities).unwrap_or_default();
-            ModelProfile {
-                id,
-                provider,
-                endpoint,
-                model,
-                capabilities,
-                api_key: if api_key.is_empty() { None } else { Some(api_key) },
-                extra_json: if extra_json.is_empty() { None } else { Some(extra_json) },
-            }
-        })
+        .map(
+            |(id, provider, endpoint, model, capabilities, api_key, extra_json)| {
+                let capabilities =
+                    serde_json::from_str::<Vec<String>>(&capabilities).unwrap_or_default();
+                ModelProfile {
+                    id,
+                    provider,
+                    endpoint,
+                    model,
+                    capabilities,
+                    api_key: if api_key.is_empty() {
+                        None
+                    } else {
+                        Some(api_key)
+                    },
+                    extra_json: if extra_json.is_empty() {
+                        None
+                    } else {
+                        Some(extra_json)
+                    },
+                }
+            },
+        )
         .collect())
 }
 
@@ -160,11 +178,7 @@ pub async fn test(pool: &SqlitePool, id: &str) -> Result<TestReport> {
                         _ => {
                             let msg = serde_json::from_str::<serde_json::Value>(&detail)
                                 .ok()
-                                .and_then(|v| {
-                                    v["error"]["message"]
-                                        .as_str()
-                                        .map(|s| s.to_string())
-                                })
+                                .and_then(|v| v["error"]["message"].as_str().map(|s| s.to_string()))
                                 .unwrap_or_else(|| detail.chars().take(120).collect());
                             format!("HTTP {code}：{msg}")
                         }

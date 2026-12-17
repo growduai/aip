@@ -25,7 +25,11 @@ async fn create_writes_row_and_projection() {
     assert_eq!(p.display_name, "Alice");
     assert_eq!(p.current_branch, "main");
 
-    let proj = dir.path().join("people").join(&p.person_id).join("person.json");
+    let proj = dir
+        .path()
+        .join("people")
+        .join(&p.person_id)
+        .join("person.json");
     let body = std::fs::read_to_string(proj).unwrap();
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v["person_id"], p.person_id.as_str());
@@ -40,8 +44,12 @@ async fn create_writes_row_and_projection() {
 async fn duplicate_display_names_allowed_ids_unique() {
     let dir = tempfile::tempdir().unwrap();
     let pool = setup(dir.path()).await;
-    let a = person::create(&pool, &people_root(dir.path()), "同名人", "").await.unwrap();
-    let b = person::create(&pool, &people_root(dir.path()), "同名人", "").await.unwrap();
+    let a = person::create(&pool, &people_root(dir.path()), "同名人", "")
+        .await
+        .unwrap();
+    let b = person::create(&pool, &people_root(dir.path()), "同名人", "")
+        .await
+        .unwrap();
     assert_ne!(a.person_id, b.person_id);
     let all = person::list(&pool).await.unwrap();
     assert_eq!(all.len(), 2);
@@ -74,8 +82,14 @@ async fn empty_name_rejected() {
 async fn projection_rebuildable_from_db() {
     let dir = tempfile::tempdir().unwrap();
     let pool = setup(dir.path()).await;
-    let p = person::create(&pool, &people_root(dir.path()), "B", "").await.unwrap();
-    let proj = dir.path().join("people").join(&p.person_id).join("person.json");
+    let p = person::create(&pool, &people_root(dir.path()), "B", "")
+        .await
+        .unwrap();
+    let proj = dir
+        .path()
+        .join("people")
+        .join(&p.person_id)
+        .join("person.json");
     std::fs::remove_file(&proj).unwrap();
     person::write_projection(&people_root(dir.path()), &p).unwrap();
     assert!(proj.exists());
