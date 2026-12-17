@@ -58,6 +58,11 @@ pub struct SearchHit {
     pub text: String,
 }
 
+/// 名称 → 文档 slug（drafts 文件名与 document_id 前缀共用）。
+pub fn slug(name: &str) -> String {
+    slugify(name)
+}
+
 fn slugify(name: &str) -> String {
     let cleaned: String = name
         .chars()
@@ -72,7 +77,9 @@ fn slugify(name: &str) -> String {
 }
 
 fn suffix() -> String {
-    ids::new_id().chars().filter(|c| c.is_ascii_hexdigit()).take(4).collect()
+    // 取 UUIDv7 尾部随机段（开头是毫秒时间戳，同毫秒内会撞 ID）
+    let s = ids::new_id().replace('-', "");
+    s[s.len() - 4..].to_string()
 }
 
 pub async fn grant_add(

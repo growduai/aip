@@ -6,6 +6,7 @@ pub mod conversation;
 pub mod document;
 pub mod model;
 pub mod person;
+pub mod task;
 pub mod workspace;
 
 use std::path::Path;

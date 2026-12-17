@@ -5,6 +5,7 @@ pub mod chat;
 pub mod document;
 pub mod model;
 pub mod person;
+pub mod task;
 pub mod workspace;
 
 use std::path::Path;
@@ -52,6 +53,11 @@ pub enum Cmd {
     Document {
         #[command(subcommand)]
         command: DocumentCmd,
+    },
+    /// 多步任务（状态机、审批、断点恢复）
+    Task {
+        #[command(subcommand)]
+        command: TaskCmd,
     },
     /// 与数字人自然语言对话
     Chat {
@@ -180,6 +186,34 @@ pub enum DocumentWorkspaceCmd {
     List,
     /// 撤销授权
     Revoke { grant_id: String },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum TaskCmd {
+    /// 创建任务（步骤来自 JSON：[{"kind":"draft","name":"...","content":"..."},
+    /// {"kind":"review"},{"kind":"deliver"}]）
+    Create {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "TITLE")]
+        title: String,
+        #[arg(long, value_name = "GOAL")]
+        goal: String,
+        #[arg(long, value_name = "FILE", help = "步骤 JSON 文件")]
+        steps: String,
+    },
+    List {
+        #[arg(long, value_name = "PERSON")]
+        person: Option<String>,
+    },
+    Show { id: String },
+    /// 运行到 review 门/完成/失败
+    Run { id: String },
+    /// 暂停 / 恢复 / 取消 / 审阅接受
+    Pause { id: String },
+    Resume { id: String },
+    Cancel { id: String },
+    Accept { id: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -499,6 +533,83 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     Ok(())
                 }
             };
+            pool.close().await;
+            res
+        }
+        Cmd::Task { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let needs_lock = !matches!(command, TaskCmd::List { .. } | TaskCmd::Show { .. });
+            let res = (|| async {
+                if needs_lock {
+                    ws::acquire_writer_lock(&root)?;
+                }
+                match command {
+                    TaskCmd::Create { person, title, goal, steps } => {
+                        let p = crate::app::person::resolve(&pool, &person).await?;
+                        let body = std::fs::read_to_string(&steps)?;
+                        let specs: Vec<crate::app::task::StepSpec> = serde_json::from_str(&body)?;
+                        let id = crate::app::task::create(&pool, &p.person_id, &title, &goal, &specs).await?;
+                        if cli.json {
+                            print_ok(json!({"task_id": id}), true);
+                        } else {
+                            println!("任务已创建：{id}（Planned）");
+                            println!("下一步：vp task run {id}");
+                        }
+                        Ok(())
+                    }
+                    TaskCmd::List { person } => {
+                        let pid = match person.as_deref() {
+                            Some(spec) => Some(crate::app::person::resolve(&pool, spec).await?.person_id),
+                            None => None,
+                        };
+                        let ts = crate::app::task::list(&pool, pid.as_deref()).await?;
+                        task::print_list(&ts, cli.json);
+                        Ok(())
+                    }
+                    TaskCmd::Show { id } => {
+                        let t = crate::app::task::show(&pool, &id).await?;
+                        task::print_show(&t, cli.json);
+                        Ok(())
+                    }
+                    TaskCmd::Run { id } => {
+                        let state = crate::app::task::run(&pool, &root, &id).await?;
+                        task::print_state(&id, &state, cli.json);
+                        Ok(())
+                    }
+                    TaskCmd::Pause { id } => {
+                        crate::app::task::pause(&pool, &id).await?;
+                        task::print_state(&id, "Paused", cli.json);
+                        Ok(())
+                    }
+                    TaskCmd::Resume { id } => {
+                        // Paused → 继续运行；NeedsHuman → 需显式人工确认（不盲目重跑）
+                        let (state, _): (String, String) = sqlx::query_as("SELECT state, person_id FROM tasks WHERE task_id=?")
+                            .bind(&id).fetch_one(&pool).await?;
+                        let state = match state.as_str() {
+                            "NeedsHuman" => {
+                                return Err(VpeopleError::PolicyDenied(
+                                    "任务处于 NeedsHuman（步骤结果未知）；核实产物后用 vp task accept 或 cancel".into(),
+                                ));
+                            }
+                            _ => crate::app::task::run(&pool, &root, &id).await?,
+                        };
+                        task::print_state(&id, &state, cli.json);
+                        Ok(())
+                    }
+                    TaskCmd::Cancel { id } => {
+                        crate::app::task::cancel(&pool, &id).await?;
+                        task::print_state(&id, "Cancelled", cli.json);
+                        Ok(())
+                    }
+                    TaskCmd::Accept { id } => {
+                        crate::app::task::accept(&pool, &id).await?;
+                        task::print_state(&id, "Completed", cli.json);
+                        Ok(())
+                    }
+                }
+            })();
+            let res = res.await;
             pool.close().await;
             res
         }
