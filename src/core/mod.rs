@@ -4,4 +4,5 @@
 pub mod pathsafe;
 pub mod person;
 pub mod policy;
+pub mod timeline;
 pub mod workspace;

@@ -68,3 +68,129 @@ pub fn print_show(p: &Person, json: bool) {
     println!("分支：{}", p.current_branch);
     println!("创建于：{}", p.created_at);
 }
+
+pub fn print_commit(commit_id: &str, json: bool) {
+    if json {
+        print_ok(serde_json::json!({"commit_id": commit_id}), true);
+        return;
+    }
+    println!("已提交：{commit_id}");
+}
+
+pub fn print_branch_created(name: &str, head: &str, json: bool) {
+    if json {
+        print_ok(serde_json::json!({"branch": name, "head": head}), true);
+        return;
+    }
+    println!("分支已创建：{name}（指向 {head}）");
+}
+
+pub fn print_checkout(name: &str, json: bool) {
+    if json {
+        print_ok(serde_json::json!({"branch": name}), true);
+        return;
+    }
+    println!("已切换分支：{name}");
+}
+
+pub fn print_branches(rows: &[(String, String)], current: &str, json: bool) {
+    if json {
+        print_ok(
+            serde_json::Value::Array(
+                rows.iter()
+                    .map(|(name, head)| serde_json::json!({"name": name, "head": head, "current": name == current}))
+                    .collect(),
+            ),
+            true,
+        );
+        return;
+    }
+    for (name, head) in rows {
+        let cur = if name == current { " ←" } else { "" };
+        println!("{name}{cur}  {head}");
+    }
+}
+
+pub fn print_history(log: &[crate::core::timeline::CommitSummary], json: bool) {
+    if json {
+        print_ok(
+            serde_json::Value::Array(
+                log.iter().map(|c| serde_json::to_value(c).expect("serialize")).collect(),
+            ),
+            true,
+        );
+        return;
+    }
+    for c in log {
+        println!(
+            "{}  {}  [{}]  {}",
+            &c.commit_id[..19.min(c.commit_id.len())],
+            c.committed_at,
+            c.author,
+            c.message
+        );
+    }
+}
+
+pub fn print_tree_diff(
+    a: &str,
+    b: &str,
+    d: &[(String, &'static str, Option<String>, Option<String>)],
+    json: bool,
+) {
+    if json {
+        print_ok(
+            serde_json::json!({"a": a, "b": b, "changes": d
+                .iter()
+                .map(|(p, k, o, n)| serde_json::json!({"path": p, "kind": k, "old": o, "new": n}))
+                .collect::<Vec<_>>()}),
+            true,
+        );
+        return;
+    }
+    println!("差异 {a} → {b}（{} 项）", d.len());
+    for (p, k, o, n) in d {
+        println!("{k:<9} {p}  {} → {}", o.as_deref().unwrap_or("-"), n.as_deref().unwrap_or("-"));
+    }
+}
+
+pub fn print_tagged(name: &str, commit: &str, json: bool) {
+    if json {
+        print_ok(serde_json::json!({"tag": name, "commit": commit}), true);
+        return;
+    }
+    println!("标签 {name} → {commit}");
+}
+
+pub fn print_fsck(problems: &[String], json: bool) {
+    if json {
+        print_ok(serde_json::json!({"problems": problems, "ok": problems.is_empty()}), true);
+        return;
+    }
+    if problems.is_empty() {
+        println!("fsck：通过（无问题）");
+    } else {
+        for p in problems {
+            println!("✗ {p}");
+        }
+    }
+}
+
+pub fn print_merge(commit_id: &str, conflicts: &[(String, String)], json: bool) {
+    if json {
+        print_ok(
+            serde_json::json!({"commit_id": commit_id, "conflicts": conflicts}),
+            true,
+        );
+        return;
+    }
+    if commit_id.is_empty() {
+        println!("合并未完成，冲突如下（路径 → 类型）：");
+        for (p, k) in conflicts {
+            println!("  {p}  [{k}]");
+        }
+        println!("裁决：--decision {p}=ours|theirs", p = conflicts[0].0);
+    } else {
+        println!("合并完成：双父提交 {commit_id}");
+    }
+}

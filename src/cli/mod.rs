@@ -9,6 +9,19 @@ pub mod person;
 pub mod task;
 pub mod workspace;
 
+async fn tree_of_commit(
+    pool: &sqlx::SqlitePool,
+    root: &Path,
+    commit_id: &str,
+) -> Result<Vec<crate::core::timeline::TreeEntry>> {
+    let (th,): (String,) = sqlx::query_as("SELECT tree_hash FROM commits WHERE commit_id=?")
+        .bind(commit_id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| VpeopleError::Usage(format!("提交不存在：{commit_id}")))?;
+    crate::core::timeline::tree_entries(pool, root, &th).await
+}
+
 use std::path::Path;
 
 use clap::{Parser, Subcommand};
@@ -305,6 +318,56 @@ pub enum PersonCmd {
     List,
     /// 显示某个数字人
     Show { id: String },
+    /// 提交当前状态为不可变快照
+    Commit {
+        person: String,
+        #[arg(short = 'm', value_name = "MSG")]
+        message: String,
+    },
+    /// 分支管理
+    Branch {
+        #[command(subcommand)]
+        command: BranchCmd,
+    },
+    /// 版本历史
+    History {
+        person: String,
+        #[arg(long, value_name = "N", default_value = "20")]
+        limit: i64,
+    },
+    /// 两个提交的树差异
+    Diff { person: String, a: String, b: String },
+    /// 打标签
+    Tag {
+        person: String,
+        name: String,
+        commit: String,
+    },
+    /// 完整性自检
+    Fsck { person: String },
+    /// 合并分支（路径选边；冲突须 --decision 逐条裁决）
+    Merge {
+        person: String,
+        source_branch: String,
+        #[arg(long, value_name = "BRANCH")]
+        into: Option<String>,
+        #[arg(long = "decision", value_name = "PATH=ours|theirs")]
+        decisions: Vec<String>,
+    },
+    /// 回滚到历史提交（生成新提交，不删历史）
+    Revert { person: String, commit: String },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum BranchCmd {
+    Create {
+        person: String,
+        name: String,
+        #[arg(long, value_name = "REV")]
+        from: Option<String>,
+    },
+    Checkout { person: String, name: String },
+    List { person: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -814,6 +877,110 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 PersonCmd::Show { id } => {
                     let p = crate::app::person::get(&pool, &id).await?;
                     person::print_show(&p, cli.json);
+                    Ok(())
+                }
+                PersonCmd::Commit { person, message } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let cid = crate::core::timeline::commit(&pool, &root, &p.person_id, &p.current_branch, &message, "user").await?;
+                    pool.close().await;
+                    person::print_commit(&cid, cli.json);
+                    Ok(())
+                }
+                PersonCmd::Branch { command } => match command {
+                    BranchCmd::Create { person, name, from } => {
+                        let _guard = ws::acquire_writer_lock(&root)?;
+                        let p = crate::app::person::resolve(&pool, &person).await?;
+                        let head = crate::core::timeline::branch_create(&pool, &p.person_id, &name, from.as_deref()).await?;
+                        pool.close().await;
+                        person::print_branch_created(&name, &head, cli.json);
+                        Ok(())
+                    }
+                    BranchCmd::Checkout { person, name } => {
+                        let _guard = ws::acquire_writer_lock(&root)?;
+                        let p = crate::app::person::resolve(&pool, &person).await?;
+                        crate::core::timeline::checkout(&pool, &p.person_id, &name).await?;
+                        pool.close().await;
+                        person::print_checkout(&name, cli.json);
+                        Ok(())
+                    }
+                    BranchCmd::List { person } => {
+                        let p = crate::app::person::resolve(&pool, &person).await?;
+                        let rows: Vec<(String, String)> = sqlx::query_as(
+                            "SELECT name, head_commit_id FROM branches WHERE person_id=? ORDER BY name",
+                        )
+                        .bind(&p.person_id)
+                        .fetch_all(&pool)
+                        .await?;
+                        pool.close().await;
+                        person::print_branches(&rows, &p.current_branch, cli.json);
+                        Ok(())
+                    }
+                },
+                PersonCmd::History { person, limit } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let head = crate::core::timeline::head(&pool, &p.person_id, &p.current_branch).await?;
+                    pool.close().await;
+                    let Some(h) = head else {
+                        println!("（当前分支还没有提交；vp person commit）");
+                        return Ok(());
+                    };
+                    let log = crate::core::timeline::log(&pool, &h, limit).await?;
+                    person::print_history(&log, cli.json);
+                    Ok(())
+                }
+                PersonCmd::Diff { person, a, b } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let ta = tree_of_commit(&pool, &root, &a).await?;
+                    let tb = tree_of_commit(&pool, &root, &b).await?;
+                    pool.close().await;
+                    let d = crate::core::timeline::diff_trees(&ta, &tb);
+                    person::print_tree_diff(&a, &b, &d, cli.json);
+                    Ok(())
+                }
+                PersonCmd::Tag { person, name, commit } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    crate::core::timeline::tag(&pool, &p.person_id, &name, &commit).await?;
+                    pool.close().await;
+                    person::print_tagged(&name, &commit, cli.json);
+                    Ok(())
+                }
+                PersonCmd::Fsck { person } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let problems = crate::core::timeline::fsck(&pool, &root, &p.person_id).await?;
+                    pool.close().await;
+                    person::print_fsck(&problems, cli.json);
+                    Ok(())
+                }
+                PersonCmd::Merge { person, source_branch, into, decisions } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let into = into.unwrap_or_else(|| p.current_branch.clone());
+                    let mut dmap = std::collections::HashMap::new();
+                    for d in &decisions {
+                        let (path, choice) = d
+                            .split_once('=')
+                            .ok_or_else(|| VpeopleError::Usage("--decision 需要 PATH=ours|theirs".into()))?;
+                        dmap.insert(path.to_string(), choice.to_string());
+                    }
+                    let (cid, conflicts) = crate::app::timeline_ops::merge(&pool, &root, &p.person_id, &into, &source_branch, &dmap).await?;
+                    pool.close().await;
+                    person::print_merge(&cid, &conflicts, cli.json);
+                    if !conflicts.is_empty() {
+                        return Err(VpeopleError::Conflict(format!(
+                            "存在 {} 个未裁决冲突；用 --decision PATH=ours|theirs 重试",
+                            conflicts.len()
+                        )));
+                    }
+                    Ok(())
+                }
+                PersonCmd::Revert { person, commit } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let cid = crate::app::timeline_ops::revert(&pool, &root, &p.person_id, &p.current_branch, &commit).await?;
+                    pool.close().await;
+                    person::print_commit(&cid, cli.json);
                     Ok(())
                 }
             };

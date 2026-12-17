@@ -8,6 +8,7 @@ pub mod learning;
 pub mod model;
 pub mod person;
 pub mod task;
+pub mod timeline_ops;
 pub mod workspace;
 
 use std::path::Path;
