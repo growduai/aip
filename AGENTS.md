@@ -4,13 +4,15 @@
 
 ## 项目目标
 
-v-people 是本地优先的 CLI 产品。用户主要通过自然语言与选定的数字人（Person）对话，逐步培养能够在授权范围内独立处理文档协作任务、并从交互反馈持续成长的数字人。
+v-people 是本地优先的 CLI 产品。每个数字人必须以对话、声音、图片和视频对外呈现；用户主要通过自然语言交互，逐步培养能在授权范围独立处理文档协作任务并持续成长的数字人。Person 的变化构成可追溯时间线，支持版本、分支、差异比较、合并和回滚。
 
 目标不是只生成一次性文本。完整工作流应能理解任务、检索授权资料、澄清缺项、制定计划、修改文档、展示差异、接受审阅、基于反馈学习，并保留来源、版本和评估证据。
 
 ## 不可违反的领域约束
 
 - Person 是身份、人格、知识、记忆、技能、学习和评测数据的归属根。
+- 对话、声音、图片和视频是数字人的核心对外表现，不是可有可无的附件；版本快照记录表现配置与媒体资产版本。
+- Person 历史是有向无环图：可提交、分支、比较、合并和回滚。分支有共同祖先，但后续学习和技能记录保留分支来源；冲突不得静默合并。
 - 每个 Person 的技能和学习成果都是私有的。不得设计技能搜索/安装/复制/跨 Person 共享；相同学习方法可以复用，学习结果不能复用。
 - 模型是应用内对话运行时的依赖，不等于 Person、人格、知识、记忆或技能。模型回答不能单独证明技能掌握，也不能直接写数据库、任意文件或权限设置。
 - 学习默认指 Person 的知识、记忆、规则和技能状态在有证据、可评测、可审核的流程中成长；不得声称基础模型权重已被训练。参数微调如未来加入，必须单独设计和表述。
@@ -29,8 +31,9 @@ v-people 是本地优先的 CLI 产品。用户主要通过自然语言与选定
 4. [docs/modules.md](docs/modules.md)：模块责任、接口和依赖。
 5. [docs/runtime.md](docs/runtime.md)：对话、模型编排、会话和上下文。
 6. [docs/select.md](docs/select.md)：技术选择和工程约束。
-7. [docs/configuration.md](docs/configuration.md)、[docs/user-guide.md](docs/user-guide.md)、[docs/cli.md](docs/cli.md)：预期配置与用户流程。
-8. [docs/testing.md](docs/testing.md)：测试策略、不变量和验收标准。
+7. [docs/research-and-technology-selection.md](docs/research-and-technology-selection.md)：可复用开源产品/库、候选对比和复核要求。
+8. [docs/configuration.md](docs/configuration.md)、[docs/user-guide.md](docs/user-guide.md)、[docs/cli.md](docs/cli.md)：预期配置与用户流程。
+9. [docs/testing.md](docs/testing.md)：测试策略、不变量和验收标准。
 
 若本文与更具体的领域文档冲突，先以用户当前明确指示为准，并在同一变更中协调更新相关文档，消除冲突；不得只挑选方便实现的一处规范。
 
@@ -59,6 +62,7 @@ v-people 是本地优先的 CLI 产品。用户主要通过自然语言与选定
 | 变更内容 | 必须检查/更新 |
 |---|---|
 | 领域概念、数据归属、版本或导入导出格式 | `docs/kernel.md`、`docs/modules.md`、必要时 `docs/select.md` |
+| 多模态表现、媒体处理、版本/分支/合并/时间线 | `docs/kernel.md`、`docs/modules.md`、`docs/runtime.md`、`docs/cli.md`、`docs/user-guide.md`、`docs/configuration.md`、`docs/testing.md` |
 | 模块边界、接口、持久化和调用流程 | `docs/modules.md`、`docs/runtime.md` |
 | CLI 命令、确认流程和错误行为 | `docs/cli.md`、`docs/user-guide.md` |
 | 配置字段、默认值、优先级、凭据和隐私策略 | `docs/configuration.md`、相关运行时/选型文档 |
@@ -66,6 +70,7 @@ v-people 是本地优先的 CLI 产品。用户主要通过自然语言与选定
 | 新功能、行为变化、缺陷修复 | `docs/testing.md` 添加/修订覆盖用例；同步产品验收场景时更新 `docs/product-gap.md` |
 | 产品阶段、验收门槛、目标或范围变化 | `docs/product-gap.md`、`README.md`、相关模块/测试文档 |
 | 技术栈或依赖决策 | `docs/select.md`、受影响的模块/配置文档 |
+| 采用/替换开源产品、库、模型或媒体适配器 | `docs/research-and-technology-selection.md`、`docs/select.md`、受影响的配置/模块/测试文档 |
 
 文档内容必须标清是“已实现”还是“预期设计”。实现与文档存在差异时，应在交付前修正文档或说明尚未实现的部分，不能留下相互矛盾的命令、字段和安全规则。若检查后无需改某份文档，在交付摘要中说明理由。
 
@@ -78,4 +83,4 @@ v-people 是本地优先的 CLI 产品。用户主要通过自然语言与选定
 
 ## 当前优先产品验收线
 
-围绕“会议记录 -> 带来源的纪要草稿 -> 人工修订与接受 -> Person 学习规则 -> 新样例质量提升 -> 可追溯导出迁移”推动产品。有限自主只适用于明确授权范围；信息缺失、冲突、低置信或高风险动作时暂停并交由人处理。
+围绕“同一 Person 的对话/声音/图片/视频表现 -> 会议记录到带来源的纪要草稿 -> 人工修订与接受 -> Person 学习规则 -> 新样例质量提升 -> 分支评估/合并 -> 可追溯导出迁移”推动产品。有限自主只适用于明确授权范围；信息缺失、版本冲突、低置信或高风险动作时暂停并交由人处理。

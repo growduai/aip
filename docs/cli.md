@@ -11,9 +11,14 @@ CLI 是管理本地数字人工作区和自然语言对话的入口。目标命�
 
 ```text
 vp workspace init|status|backup|restore
-vp person create|list|show|edit|export|import|history
+vp person create|list|show|edit|export|import|history|commit|branch|checkout|diff|merge|revert|tag
 vp persona show|edit|publish
 vp asset add|list|remove
+vp presentation show|configure|preview
+vp media add|list|show|derive
+vp speak <person> [文本]
+vp image <person> [描述]
+vp video <person> [描述]
 vp chat <person> [--conversation <id>] [--model <profile>] [--offline] [--message <text>]
 vp conversation list|show|resume|delete <id>
 vp document workspace add <directory> --access <level>
@@ -30,12 +35,22 @@ vp model list|configure|test
 - `person` 管理完整数字人及其导出、导入；`vp person history` 查看版本与变更记录。
 - `persona` 管理身份、性格、立场、表达风格和偏好。
 - `asset` 管理声音、形象、视频及其他身份素材。
+- `presentation` 管理对话、声音、图片、视频四种通道的表现绑定与预览；`media` 管理版本化源素材和派生资产。
+- `speak`、`image`、`video` 通过当前 Person 的表现配置生成媒体回应；不可用时必须报告缺失依赖，不能伪称成功。
 - `chat` 与 `conversation` 承担自然语言对话与会话管理；REPL 本地控制指令见[对话与运行时设计](runtime.md)。
 - `document` 管理授权文档目录、文档导入、版本与差异；授权等级见[配置手册](configuration.md)。
 - `task` 与 `artifact` 执行工作并查看所用数字人、来源、工具调用和依赖版本。
 - `skill` 查看该 Person 通过学习形成的私有技能记录、实现依赖、掌握情况并执行评估；技能不支持搜索、安装或跨 Person 共享。
 - `learn` 与 `evaluate` 记录学习目标、资料、练习和结果，并运行 Person 私有评测集；学习候选经用户审核后才能生效。
 - `model` 配置对话可用的模型供应方；模型是实现依赖，不是数字人本身。
+
+数字人必须提供对话、声音、图片和视频四种对外表现。四个通道共享同一 Person 提交中的人格、表现配置和媒体资产版本。每次生成都创建带来源的新产物，不覆盖身份源素材。
+
+## Person 版本时间线
+
+Person 历史是一条不可变提交 DAG。提交记录父提交、说明、变更清单、媒体对象哈希及评测结果；分支允许独立演进，标签标记发布快照。`revert` 通过从历史提交创建新提交完成，不删除历史。
+
+合并先计算共同祖先并展示冲突。结构化配置可生成三方合并候选；声音/图片/视频等二进制资产按引用选择，不做自动混合。技能、记忆、学习状态及人格发布冲突必须显式裁决，合并评估通过并确认后才形成提交。分支不得把技能状态转移到另一 Person。
 
 ## 数字人导出
 

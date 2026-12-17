@@ -24,6 +24,9 @@ CLI / REPL
       ├── Task Orchestrator / Workflow Engine
       ├── Approval & Policy
       ├── Person Domain
+      ├── Person Timeline (commit / branch / merge / revert)
+      ├── Multimodal Presentation (dialogue / voice / image / video)
+      ├── Media Asset & Derivation
       ├── Document Workspace
       ├── Knowledge & Memory
       ├── Personal Learning & Skill
@@ -43,6 +46,9 @@ CLI / REPL
 | 应用门面 | 将命令/对话意图转换为用例调用，统一错误与运行 ID | 运行状态引用 |
 | 对话与模型编排 | 上下文选择、模型请求、工具循环、引用输出 | Conversation、Run |
 | Person 与人格 | 身份、人格资产、发布版本、默认表现配置 | Person |
+| 时间线与分支 | 不可变提交 DAG、分支/标签、差异、合并候选、回滚提交 | Person repository |
+| 多模态表现 | 对话、语音、图片、视频通道编排及一致人格配置 | Person presentation revision + Run artifacts |
+| 媒体资产 | 原始媒体、派生媒体、哈希、许可、生成参数和父资产关系 | Person asset objects |
 | 文档工作区 | 授权根目录、文档版本、解析内容、修订差异和冲突 | Person 的 workspace binding 与文档资产 |
 | 知识与记忆 | 来源导入、检索、记忆候选审核、有效期 | Person |
 | 任务工作流 | 计划、步骤、状态机、断点恢复、交付 | Task |
@@ -102,6 +108,18 @@ trait ToolCatalog {
 **接口**：`create_person`、`get_person_snapshot`、`propose_persona_change`、`publish_persona_revision`。对话上下文只能读取已发布快照；变更通过提案、评估和发布流程。
 
 **数据**：`people/<id>/person.json`、`persona/revisions/<revision>/`。数据库只索引稳定 ID、当前版本、状态和时间。
+
+### 3.4a Person 时间线模块
+
+**模型**：`Commit(id, person_id, parents[], tree_hash, message, author, timestamp, change_set, evaluation_refs[])`；`Branch(name, head_commit)`；`Tag(name, commit_id)`。提交不可变，分支头可前移，标签固定。Person 的时间线是应用级 DAG，不依赖 Git CLI。
+
+**操作**：commit 创建快照；branch 从指定提交分叉；diff 比较两个树；merge 用共同祖先生成候选合并树；revert 从历史树创建一个新提交。提交可包含人格、技能状态、记忆、Presentation 和媒体资产引用。二进制媒体用哈希对象引用，合并时选定引用而非文本合并。学习和技能记录保存分支来源，跨 Person 合并一律拒绝。
+
+**提交门**：未审核的记忆/学习候选不进入正式提交；人格发布、媒体身份替换和技能状态升级需相应评估/批准。合并遇到语义冲突必须人工裁决并记录决策。
+
+### 3.4b 多模态表现与媒体资产模块
+
+Presentation revision 将同一 Person 的对话模型、TTS/语音资产、图像生成器/默认视觉资产、视频生成或剪辑器绑定起来。运行结果封装为关联媒体集：文本转录、音频、图片/视频、字幕/来源和每项依赖版本。媒体资产模块保存原始/派生关系、哈希、许可和生成参数；重生成创建新对象，不覆盖源资产。适配器缺失时明确报告通道未配置。
 
 ### 3.5 文档工作区模块
 
