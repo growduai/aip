@@ -57,7 +57,9 @@ mod tests {
         let db = dir.path().join("t.sqlite");
         let pool = connect(&db, true).await.unwrap();
         migrate(&pool).await.unwrap();
-        assert_eq!(schema_version(&pool).await.unwrap(), 1);
+        // 迁移数量随里程碑递增；断言只要求 ≥ 0001
+        let v = schema_version(&pool).await.unwrap();
+        assert!(v >= 1, "migrations not applied: v={v}");
         assert_eq!(count(&pool, "people").await.unwrap(), 0);
     }
 }

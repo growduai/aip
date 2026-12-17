@@ -8,3 +8,10 @@ dist/
 # 隔离的 git worktree（git worktree add .worktrees/<分支>）。
 # 不入库，免得 worktree 的检出内容被当成仓库内容。
 .worktrees/
+
+
+# Added by cargo
+#
+# already existing elements were commented out
+
+#/target

@@ -31,9 +31,7 @@ async fn create_writes_row_and_projection() {
     assert_eq!(v["person_id"], p.person_id.as_str());
     assert_eq!(v["current_branch"], "main");
 
-    let got = person::get(&pool, &people_root(dir.path()), &p.person_id)
-        .await
-        .unwrap();
+    let got = person::get(&pool, &p.person_id).await.unwrap();
     assert_eq!(got.display_name, "Alice");
     pool.close().await;
 }
@@ -54,7 +52,7 @@ async fn duplicate_display_names_allowed_ids_unique() {
 async fn show_missing_person_errors() {
     let dir = tempfile::tempdir().unwrap();
     let pool = setup(dir.path()).await;
-    let err = person::get(&pool, &people_root(dir.path()), "nope").await.unwrap_err();
+    let err = person::get(&pool, "nope").await.unwrap_err();
     assert_eq!(err.code(), "E_PERSON_MISSING");
     assert_eq!(err.exit_code(), 3);
     pool.close().await;

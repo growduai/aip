@@ -61,7 +61,7 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<Person>> {
         .collect())
 }
 
-pub async fn get(pool: &SqlitePool, people_root: &Path, id: &str) -> Result<Person> {
+pub async fn get(pool: &SqlitePool, id: &str) -> Result<Person> {
     let p = sqlx::query_as(
         "SELECT person_id, display_name, bio, lifecycle_state, current_branch, created_at, updated_at \
          FROM people WHERE person_id = ?",
@@ -91,4 +91,24 @@ pub fn write_projection(people_root: &Path, p: &Person) -> Result<()> {
     let body = serde_json::to_string_pretty(&person::projection(p))?;
     std::fs::write(person::projection_path(people_root, &p.person_id), body + "\n")?;
     Ok(())
+}
+
+/// 按 ID 或精确显示名解析 Person；同名多于一个时报错要求用 ID。
+pub async fn resolve(pool: &SqlitePool, spec: &str) -> Result<Person> {
+    if let Ok(p) = get(pool, spec).await {
+        return Ok(p);
+    }
+    let matches: Vec<Person> = list(pool)
+        .await?
+        .into_iter()
+        .filter(|p| p.display_name == spec && p.lifecycle_state == "active")
+        .collect();
+    match matches.len() {
+        1 => Ok(matches.into_iter().next().unwrap()),
+        0 => Err(VpeopleError::PersonMissing(spec.to_string())),
+        _ => Err(VpeopleError::Usage(format!(
+            "存在 {0} 个同名 Person，请用完整 ID 指定",
+            matches.len()
+        ))),
+    }
 }

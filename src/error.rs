@@ -11,6 +11,9 @@ pub enum VpeopleError {
     #[error("Person 未找到：{0}")]
     PersonMissing(String),
 
+    #[error("会话未找到：{0}")]
+    ConversationMissing(String),
+
     #[error("用法错误：{0}")]
     Usage(String),
 
@@ -25,6 +28,15 @@ pub enum VpeopleError {
 
     #[error("数据错误：{0}")]
     Json(#[from] serde_json::Error),
+
+    #[error("对象缺失：{0}")]
+    ObjectMissing(String),
+
+    #[error("对象校验失败（{hash}）：实际哈希 {actual}")]
+    ObjectCorrupt { hash: String, actual: String },
+
+    #[error("{0}")]
+    Model(#[from] crate::ports::chat_model::ModelError),
 }
 
 impl VpeopleError {
@@ -34,6 +46,10 @@ impl VpeopleError {
             VpeopleError::WorkspaceExists(_) => "E_WORKSPACE_EXISTS",
             VpeopleError::WorkspaceMissing(_) => "E_WORKSPACE_MISSING",
             VpeopleError::PersonMissing(_) => "E_PERSON_MISSING",
+            VpeopleError::ConversationMissing(_) => "E_CONVERSATION_MISSING",
+            VpeopleError::ObjectMissing(_) => "E_OBJECT_MISSING",
+            VpeopleError::ObjectCorrupt { .. } => "E_OBJECT_CORRUPT",
+            VpeopleError::Model(ref m) => crate::ports::chat_model::error_code(m),
             VpeopleError::Usage(_) => "E_USAGE",
             VpeopleError::Db(_) => "E_DB",
             VpeopleError::Migrate(_) => "E_DB",
@@ -48,7 +64,13 @@ impl VpeopleError {
             VpeopleError::Usage(_) => 2,
             VpeopleError::WorkspaceExists(_)
             | VpeopleError::WorkspaceMissing(_)
-            | VpeopleError::PersonMissing(_) => 3,
+            | VpeopleError::PersonMissing(_)
+            | VpeopleError::ConversationMissing(_) => 3,
+            // 依赖不可用（模型后端）→ 5；超时/结果未知 → 6
+            VpeopleError::Model(ref m) => match m {
+                crate::ports::chat_model::ModelError::Timeout => 6,
+                _ => 5,
+            },
             _ => 1,
         }
     }

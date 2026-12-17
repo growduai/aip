@@ -1,6 +1,7 @@
 //! CLI 外壳（detailed-design §14）：每命令 = 一个用例的薄壳；
 //! `--json` 信封 + 退出码是唯一机器界面。
 
+pub mod chat;
 pub mod person;
 pub mod workspace;
 
@@ -32,6 +33,19 @@ pub enum Cmd {
     Person {
         #[command(subcommand)]
         command: PersonCmd,
+    },
+    /// 与数字人自然语言对话
+    Chat {
+        /// Person ID 或精确显示名
+        person: String,
+        #[arg(long, value_name = "ID", help = "恢复指定会话")]
+        conversation: Option<String>,
+        #[arg(long, value_name = "TEXT", help = "单轮模式（脚本化）")]
+        message: Option<String>,
+        #[arg(long, value_name = "PROFILE", default_value = "mock", help = "模型 profile（M0 仅 mock）")]
+        model: String,
+        #[arg(long, help = "强制本地后端（M0 未实现，会报错）")]
+        offline: bool,
     },
 }
 
@@ -109,13 +123,27 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     Ok(())
                 }
                 PersonCmd::Show { id } => {
-                    let p = crate::app::person::get(&pool, &people_root, &id).await?;
+                    let p = crate::app::person::get(&pool, &id).await?;
                     person::print_show(&p, cli.json);
                     Ok(())
                 }
             };
             pool.close().await;
             res
+        }
+        Cmd::Chat { person, conversation, message, model, offline } => {
+            if offline {
+                return Err(VpeopleError::Usage(
+                    "本地后端适配器（Ollama）尚未实现；M0 仅支持 mock 适配器".into(),
+                ));
+            }
+            if model != "mock" {
+                return Err(VpeopleError::Usage(
+                    "模型 profile 体系尚未实现；M0 仅支持 --model mock".into(),
+                ));
+            }
+            let root = ws::resolve(cli.workspace.as_deref());
+            chat::run_chat(&root, person, conversation, message, cli.json).await
         }
     }
 }
