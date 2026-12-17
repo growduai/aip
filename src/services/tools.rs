@@ -39,7 +39,7 @@ pub const TOOL_INSTRUCTIONS: &str = r#"你可以使用宿主工具。调用方�
 
 fn risk_of(tool: &str) -> Result<&'static str> {
     Ok(match tool {
-        "knowledge.search" | "document.read_revision" => "L0",
+        "knowledge.search" | "document.read_revision" | "memory.propose" => "L0",
         "draft.create" | "patch.propose" => "L1",
         other => {
             return Err(VpeopleError::Usage(format!(
@@ -113,6 +113,20 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
                 "note": "提案已生成，等待用户接受后应用"
             })
         }
+        "memory.propose" => {
+            let content = params
+                .get("content")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| VpeopleError::Usage("memory.propose 缺 content".into()))?;
+            let category = params
+                .get("category")
+                .and_then(|v| v.as_str())
+                .unwrap_or("fact");
+            let sources = params.get("sources").cloned().unwrap_or_else(|| json!([]));
+            let c = crate::services::memory::propose(ctx.pool, ctx.person_id, content, category, sources).await?;
+            json!({"ok": true, "candidate_id": c.candidate_id, "status": "pending",
+                   "note": "候选已进入待审队列，用户审核后生效"})
+        }
         _ => unreachable!("risk_of 已拦截未知工具"),
     };
     Ok(Executed {
@@ -120,6 +134,7 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
             "knowledge.search" => "knowledge.search",
             "document.read_revision" => "document.read_revision",
             "draft.create" => "draft.create",
+            "memory.propose" => "memory.propose",
             _ => "patch.propose",
         },
         risk_level: risk,

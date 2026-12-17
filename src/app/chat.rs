@@ -166,6 +166,19 @@ pub async fn chat_turn(
                 tools::TOOL_INSTRUCTIONS
             ),
         }];
+        // §6.2 段 5：已审核记忆（rule 类优先）；未审核候选绝不进入上下文（INV-04）
+        let memories = crate::services::memory::active_for_context(pool, &conv.person_id, 10).await?;
+        if !memories.is_empty() {
+            let body: String = memories
+                .iter()
+                .map(|m| format!("- [{}] {}", m.category, m.content))
+                .collect::<Vec<_>>()
+                .join("\n");
+            messages.push(ChatMessage {
+                role: Role::System,
+                content: format!("(该 Person 的已审核记忆)\n{body}"),
+            });
+        }
         for m in conversation::recent_messages(pool, &conv.conversation_id, 40).await? {
             let text = match &m.content_text {
                 Some(t) => t.clone(),

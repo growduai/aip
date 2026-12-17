@@ -3,6 +3,7 @@
 
 pub mod chat;
 pub mod document;
+pub mod learn;
 pub mod model;
 pub mod person;
 pub mod task;
@@ -58,6 +59,21 @@ pub enum Cmd {
     Task {
         #[command(subcommand)]
         command: TaskCmd,
+    },
+    /// 学习活动与候选规则审核
+    Learn {
+        #[command(subcommand)]
+        command: LearnCmd,
+    },
+    /// 技能记录（Person 私有，经学习形成）
+    Skill {
+        #[command(subcommand)]
+        command: SkillCmd,
+    },
+    /// 运行 Person 私有评测集
+    Evaluate {
+        #[command(subcommand)]
+        command: EvaluateCmd,
     },
     /// 与数字人自然语言对话
     Chat {
@@ -214,6 +230,53 @@ pub enum TaskCmd {
     Resume { id: String },
     Cancel { id: String },
     Accept { id: String },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum LearnCmd {
+    /// 开始学习活动（可选绑定技能名，技能以 learning 态创建）
+    Start {
+        person: String,
+        #[arg(value_name = "GOAL")]
+        goal: Option<String>,
+        #[arg(long, value_name = "NAME")]
+        skill: Option<String>,
+    },
+    /// 列出待审候选（规则即记忆，D14）
+    List { person: String },
+    /// 审核候选：accept / edit / reject / expire
+    Review {
+        candidate_id: String,
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "ACTION", default_value = "accept", help = "accept|edit|reject")]
+        action: String,
+        #[arg(long, value_name = "TEXT", help = "edit 时的新内容 / reject 时的理由")]
+        text: Option<String>,
+        #[arg(long, value_name = "DURATION", help = "有效期（如 30d）")]
+        expire: Option<String>,
+        #[arg(long, value_name = "SUITE", help = "rule 类回归门：suite id")]
+        suite: Option<String>,
+        #[arg(long, value_name = "DOC", help = "rule 类回归门：产物文档 id")]
+        artifact: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum SkillCmd {
+    List { person: String },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum EvaluateCmd {
+    /// 运行确定性断言（suite 相对产物文档）
+    Run {
+        person: String,
+        #[arg(long, value_name = "SUITE")]
+        suite: String,
+        #[arg(long, value_name = "DOC")]
+        artifact: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -612,6 +675,124 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let res = res.await;
             pool.close().await;
             res
+        }
+        Cmd::Learn { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let res = match command {
+                LearnCmd::Start { person, goal, skill } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let goal_text = goal.unwrap_or_else(|| "未填写目标".into());
+                    let (activity, sid) = crate::app::learning::start(&pool, &p.person_id, &goal_text, skill.as_deref()).await?;
+                    pool.close().await;
+                    learn::print_started(&activity, &sid, cli.json);
+                    Ok(())
+                }
+                LearnCmd::List { person } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let cs = crate::services::memory::list_pending(&pool, &p.person_id).await?;
+                    pool.close().await;
+                    learn::print_candidates(&cs, cli.json);
+                    Ok(())
+                }
+                LearnCmd::Review { candidate_id, person, action, text, expire, suite, artifact } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let until = expire.as_ref().map(|e| {
+                        // 简单时长：Nd → now + N 天（D11：只支持天）
+                        let days: i64 = e
+                            .strip_suffix('d')
+                            .and_then(|n| n.parse().ok())
+                            .unwrap_or(30);
+                        let t = time::OffsetDateTime::now_utc() + time::Duration::days(days);
+                        t.format(&time::format_description::well_known::Rfc3339).expect("rfc3339")
+                    });
+                    match action.as_str() {
+                        "accept" => {
+                            let (memory_id, report) = crate::app::learning::accept_rule_candidate(
+                                &pool, &root, &p.person_id, &candidate_id,
+                                until.as_deref(), suite.as_deref(), artifact.as_deref(), "scripted",
+                            )
+                            .await?;
+                            pool.close().await;
+                            learn::print_review_done(&candidate_id, "accept", memory_id.as_deref(), report.as_ref(), cli.json);
+                            Ok(())
+                        }
+                        "edit" => {
+                            let text = text.clone().ok_or_else(|| {
+                                VpeopleError::Usage("edit 需要 --text 新内容".into())
+                            })?;
+                            crate::services::memory::edit(&pool, &p.person_id, &candidate_id, &text).await?;
+                            pool.close().await;
+                            learn::print_review_done(&candidate_id, "edit", None, None, cli.json);
+                            Ok(())
+                        }
+                        "reject" => {
+                            let reason = text.clone().unwrap_or_default();
+                            crate::services::memory::reject(&pool, &p.person_id, &candidate_id, &reason).await?;
+                            pool.close().await;
+                            learn::print_review_done(&candidate_id, "reject", None, None, cli.json);
+                            Ok(())
+                        }
+                        other => Err(VpeopleError::Usage(format!(
+                            "未知审核动作 {other}（accept|edit|reject）"
+                        ))),
+                    }
+                }
+            };
+            // 各分支已自行 close（重复 close 为 no-op）
+            pool.close().await;
+            res
+        }
+        Cmd::Skill { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            match command {
+                SkillCmd::List { person } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+                        "SELECT skill_id, name, goal, state FROM skills WHERE person_id=? ORDER BY created_at",
+                    )
+                    .bind(&p.person_id)
+                    .fetch_all(&pool)
+                    .await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(
+                            serde_json::Value::Array(
+                                rows.iter()
+                                    .map(|(skill_id, name, goal, state)| {
+                                        json!({"skill_id": skill_id, "name": name, "goal": goal, "state": state})
+                                    })
+                                    .collect(),
+                            ),
+                            true,
+                        );
+                    } else if rows.is_empty() {
+                        println!("（该 Person 没有技能记录）");
+                    } else {
+                        for (skill_id, name, goal, state) in rows {
+                            println!("{}  {:<12} {:<10} {}", skill_id, name, state, goal);
+                        }
+                    }
+                    Ok(())
+                }
+            }
+        }
+        Cmd::Evaluate { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            match command {
+                EvaluateCmd::Run { person, suite, artifact } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let r = crate::app::learning::run_suite(&pool, &root, &p.person_id, &suite, &artifact, "cli")
+                        .await?;
+                    pool.close().await;
+                    learn::print_eval(&r, cli.json);
+                    Ok(())
+                }
+            }
         }
         Cmd::Person { command } => {
             let root = ws::resolve(cli.workspace.as_deref());

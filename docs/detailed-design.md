@@ -3,7 +3,7 @@
 | 项目 | 说明 |
 |---|---|
 | 文档地位 | 实现级详细设计：领域模型字段、存储 schema、状态机、协议、算法、CLI、测试与验收的完整约定 |
-| 设计状态 | **M0/M1/M2 核心已实现**：对话运行时（工具循环 §6.3）、文档工作区闭环、审批协议（§12.2 全流程：目标哈希绑定/漂移失效/一次性消费）、L3 覆盖路径（§8.4 span 级源文本编辑+前版备份）、任务状态机（§3.7/§3.9：Planned→Running→ReviewRequired→Completed；running 中断转 NeedsHuman 不盲目重跑，E2E-05 依据）、vp task 命令组。**待实现**：Clarifying/AwaitingApproval 状态的实际使用（随模型规划接入）、学习闭环（M3）、导入导出（M4）、多模态（M5）、OS 凭据库、真实模型质量评测。迁移进度：0001–0007 |
+| 设计状态 | **M0–M3 核心已实现**：对话运行时（工具循环 5 工具含 memory.propose）、文档工作区闭环、审批协议（§12.2）、任务状态机与断点恢复（E2E-05）、**学习闭环核心（M3）**：规则即记忆（D14：propose→审核 accept/edit/reject/expire→active 进上下文）、回归门（rule 接受须过确定性 suite，失败保持 pending）、评测骨架（suite.json 确定性断言 + evaluation_runs）、学习活动与技能记录（learning 态起步）。**待实现**：掌握状态 mastered 门与回归降级、导入导出（M4）、时间线 DAG（M4 前）、多模态（M5）、OS 凭据库、真实模型质量评测。迁移进度：0001–0008 |
 | 上位文档 | [核心架构](kernel.md)（领域约束）、[模块设计](modules.md)（模块边界）、[对话与运行时设计](runtime.md)、[技术选型](select.md)、[技术调研与选型](research-and-technology-selection.md)（组件候选、采纳条件与许可复核） |
 | 冲突规则 | 本文不得违反 kernel.md 的领域约束；本文对存储布局、schema、协议给出更具体定义，若与上位文档的示意冲突，以本文为准并回改上位文档 |
 | 变更规则 | 接口 schema、状态机、存储结构、协议细节变化时必须同步更新本文（见 AGENTS.md 文档同步表） |

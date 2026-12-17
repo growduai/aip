@@ -21,6 +21,12 @@ pub fn sha256_hex(data: &[u8]) -> String {
     hex::encode(h.finalize())
 }
 
+/// 4 位随机后缀（slug + 后缀的 ID 形态，§0.3；取 UUIDv7 尾部随机段防同毫秒碰撞）。
+pub fn short_suffix() -> String {
+    let s = new_id().replace('-', "");
+    s[s.len() - 4..].to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

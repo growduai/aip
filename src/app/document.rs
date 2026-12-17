@@ -77,9 +77,7 @@ fn slugify(name: &str) -> String {
 }
 
 fn suffix() -> String {
-    // 取 UUIDv7 尾部随机段（开头是毫秒时间戳，同毫秒内会撞 ID）
-    let s = ids::new_id().replace('-', "");
-    s[s.len() - 4..].to_string()
+    ids::short_suffix()
 }
 
 pub async fn grant_add(
