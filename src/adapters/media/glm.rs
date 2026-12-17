@@ -204,7 +204,8 @@ impl VideoAdapter for GlmVideo {
 pub fn parse_video_task(v: &serde_json::Value) -> Result<MediaObjectRef, MediaError> {
     let id = v["id"]
         .as_str()
-        .ok_or_else(|| MediaError::GenerationValidationFailed("响应缺少 id".into()))?;
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| MediaError::GenerationValidationFailed("提交失败：id 缺失或为空".into()))?;
     Ok(MediaObjectRef { hash: String::new(), media_type: "video/*".into(), provider_ref: id.to_string(), bytes: None })
 }
 

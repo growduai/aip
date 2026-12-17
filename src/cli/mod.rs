@@ -121,6 +121,15 @@ pub enum Cmd {
         #[arg(long, value_name = "SECS", default_value = "600")]
         timeout: u64,
     },
+    /// 恢复等待已提交的视频任务（超时/中断后用 task_id 恢复）
+    VideoPoll {
+        person: String,
+        task_id: String,
+        #[arg(long, value_name = "ID")]
+        provider: Option<String>,
+        #[arg(long, value_name = "SECS", default_value = "600")]
+        timeout: u64,
+    },
     /// 技能记录（Person 私有，经学习形成）
     Skill {
         #[command(subcommand)]
@@ -1112,11 +1121,47 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let pool = crate::app::open_workspace(&root).await?;
             let p = crate::app::person::resolve(&pool, &person).await?;
             let _guard = ws::acquire_writer_lock(&root)?;
-            println!("视频生成中（异步任务，最长等待 {timeout}s）…");
-            let o = crate::app::media::generate_video(&pool, &root, &p.person_id, provider.as_deref(), &prompt, video_model, timeout).await?;
+            let (provider_id, task_id) = crate::app::media::submit_video(&pool, &root, &p.person_id, provider.as_deref(), &prompt, video_model).await?;
             pool.close().await;
-            media::print_generation(&o, cli.json);
-            Ok(())
+            println!("任务已提交：{task_id}（provider {provider_id}）；等待完成（最长 {timeout}s）…");
+            let pool = crate::app::open_workspace(&root).await?;
+            let o = crate::app::media::wait_video(&pool, &root, &p.person_id, &provider_id, &task_id, timeout).await;
+            pool.close().await;
+            match o {
+                Ok(o) => {
+                    media::print_generation(&o, cli.json);
+                    Ok(())
+                }
+                Err(VpeopleError::Media { code: "E_TIMEOUT", message: _ }) => {
+                    eprintln!("等待超时。任务仍在供应商侧进行，恢复：vp video poll {person} {task_id} --provider {provider_id}");
+                    Err(VpeopleError::Media { code: "E_TIMEOUT", message: format!("任务 {task_id} 等待超时，可用 poll 恢复") })
+                }
+                Err(e) => Err(e),
+            }
+        }
+        Cmd::VideoPoll { person, task_id, provider, timeout } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let p = crate::app::person::resolve(&pool, &person).await?;
+            let provider_id = match provider.as_deref() {
+                Some(id) => id.to_string(),
+                None => crate::app::presentation::media_provider(&pool, &p.person_id, "video")
+                    .await?
+                    .ok_or_else(|| VpeopleError::ConfigMissing("未绑定 video 供应商；--provider 指定".into()))?,
+            };
+            let _guard = ws::acquire_writer_lock(&root)?;
+            let o = crate::app::media::wait_video(&pool, &root, &p.person_id, &provider_id, &task_id, timeout).await;
+            pool.close().await;
+            match o {
+                Ok(o) => {
+                    media::print_generation(&o, cli.json);
+                    Ok(())
+                }
+                Err(VpeopleError::Media { code: "E_TIMEOUT", message: _ }) => {
+                    Err(VpeopleError::Media { code: "E_TIMEOUT", message: format!("任务 {task_id} 仍在进行，稍后再 poll") })
+                }
+                Err(e) => Err(e),
+            }
         }
         Cmd::Presentation { command } => {
             let root = ws::resolve(cli.workspace.as_deref());

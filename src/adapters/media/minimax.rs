@@ -67,7 +67,28 @@ impl MiniMaxAdapter {
 
 fn map_status(status: u16, v: &serde_json::Value) -> Result<serde_json::Value, MediaError> {
     match status {
-        200 => Ok(v.clone()),
+        200 => {
+            // MiniMax 惯例：HTTP 200 + 业务错误在 base_resp（status 非零）
+            let bs = v["base_resp"]["status_code"]
+                .as_i64()
+                .or_else(|| {
+                    v["base_resp"]["status_code"]
+                        .as_str()
+                        .and_then(|c| c.parse::<i64>().ok())
+                })
+                .or_else(|| v["base_resp"]["status"].as_i64())
+                .unwrap_or(0);
+            if bs != 0 {
+                let msg = v["base_resp"]["status_msg"].as_str().unwrap_or("unknown").to_string();
+                return Err(match bs {
+                    1004 | 2013 => MediaError::UpstreamAuthFailed,
+                    1027 | 2068 => MediaError::QuotaExceeded,
+                    1029 => MediaError::Transient(msg),
+                    _ => MediaError::Upstream(format!("base_resp {bs}: {msg}")),
+                });
+            }
+            Ok(v.clone())
+        }
         401 | 403 => Err(MediaError::UpstreamAuthFailed),
         429 => Err(MediaError::QuotaExceeded),
         _ => {
@@ -85,12 +106,23 @@ fn map_status(status: u16, v: &serde_json::Value) -> Result<serde_json::Value, M
 impl VoiceAdapter for MiniMaxAdapter {
     async fn synthesize(&self, req: &VoiceRequest) -> Result<MediaObjectRef, MediaError> {
         Self::check_remote(req.remote_allowed)?;
+        let voice_setting = req
+            .params
+            .get("voice_setting")
+            .cloned()
+            .filter(|v| v.get("voice_id").is_some())
+            .unwrap_or_else(|| json!({"voice_id": "male-qn-qingse", "speed": 1.0, "vol": 1.0, "pitch": 0}));
+        let audio_setting = req
+            .params
+            .get("audio_setting")
+            .cloned()
+            .unwrap_or_else(|| json!({"sample_rate": 32000, "bitrate": 128000, "format": "mp3", "channel": 1}));
         let body = json!({
             "model": req.voice_model,
             "text": req.text,
             "stream": false,
-            "voice_setting": req.params.get("voice_setting").cloned().unwrap_or(json!({})),
-            "audio_setting": req.params.get("audio_setting").cloned().unwrap_or(json!({})),
+            "voice_setting": voice_setting,
+            "audio_setting": audio_setting,
         });
         let v = self.post("/v1/t2a_v2", body).await?;
         parse_tts(&v)
@@ -162,8 +194,10 @@ impl ImageAdapter for MiniMaxImage {
 
 /// 契约面：图片响应 → 取首个 URL（内容由编排层下载入对象库）。
 pub fn parse_image_url(v: &serde_json::Value) -> Result<MediaObjectRef, MediaError> {
-    let url = v["data"]["image_urls"][0]["url"]
+    let first = &v["data"]["image_urls"][0];
+    let url = first
         .as_str()
+        .or_else(|| first["url"].as_str())
         .ok_or_else(|| MediaError::GenerationValidationFailed("响应缺少 image_urls".into()))?;
     Ok(MediaObjectRef {
         hash: url_hash(url),
@@ -230,7 +264,8 @@ impl VideoAdapter for MiniMaxVideo {
 pub fn parse_video_task(v: &serde_json::Value) -> Result<MediaObjectRef, MediaError> {
     let task_id = v["task_id"]
         .as_str()
-        .ok_or_else(|| MediaError::GenerationValidationFailed("响应缺少 task_id".into()))?;
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| MediaError::GenerationValidationFailed("提交失败：task_id 缺失或为空".into()))?;
     Ok(MediaObjectRef { hash: String::new(), media_type: "video/*".into(), provider_ref: task_id.to_string(), bytes: None })
 }
 

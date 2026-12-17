@@ -153,15 +153,15 @@ pub async fn generate_image(
     store_generation(pool, ws_root, person_id, "image", &provider_id, bytes, &out.media_type, &out.provider_ref).await
 }
 
-pub async fn generate_video(
+/// 提交视频生成任务：task 引用立即持久化（超时后 poll 恢复，不丢任务）。
+pub async fn submit_video(
     pool: &SqlitePool,
     ws_root: &Path,
     person_id: &str,
     provider_id: Option<&str>,
     prompt: &str,
     video_model: Option<String>,
-    timeout_secs: u64,
-) -> Result<GenerationOutcome> {
+) -> Result<(String, String)> {
     let provider_id = resolve_provider(pool, person_id, "video", provider_id).await?;
     let cfg = load_provider(ws_root, &provider_id)?;
     let adapter = crate::adapters::media::video(&cfg)?;
@@ -177,15 +177,38 @@ pub async fn generate_video(
         })
         .await
         .map_err(media_err)?;
+    crate::services::audit::record(
+        pool,
+        None,
+        Some(person_id),
+        "user",
+        "media.task_submitted",
+        serde_json::json!({"provider": provider_id, "task_id": submitted.provider_ref, "prompt": prompt}),
+    )
+    .await?;
+    Ok((provider_id, submitted.provider_ref))
+}
+
+/// 等待任务完成并存库（`vp video poll` 恢复入口共用）。
+pub async fn wait_video(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    provider_id: &str,
+    task_ref: &str,
+    timeout_secs: u64,
+) -> Result<GenerationOutcome> {
+    let cfg = load_provider(ws_root, provider_id)?;
+    let adapter = crate::adapters::media::video(&cfg)?;
     let done = adapter
-        .wait(&submitted.provider_ref, timeout_secs)
+        .wait(task_ref, timeout_secs)
         .await
         .map_err(media_err)?;
     let bytes = match done.bytes {
         Some(b) => b,
         None => download(&done.provider_ref).await?,
     };
-    store_generation(pool, ws_root, person_id, "video", &provider_id, bytes, &done.media_type, &done.provider_ref).await
+    store_generation(pool, ws_root, person_id, "video", provider_id, bytes, &done.media_type, &done.provider_ref).await
 }
 
 /// 供应商解析（§15.2）：CLI 显式 > Person presentation 绑定 > 未配置报错。
