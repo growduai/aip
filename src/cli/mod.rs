@@ -84,13 +84,18 @@ pub enum Cmd {
         #[command(subcommand)]
         command: MediaCmd,
     },
+    /// 表现配置绑定（通道 → 供应商，随 Person 提交版本化）
+    Presentation {
+        #[command(subcommand)]
+        command: PresentationCmd,
+    },
     /// 生成语音（声音通道）
     Speak {
         person: String,
         #[arg(value_name = "TEXT")]
         text: String,
-        #[arg(long, value_name = "ID")]
-        provider: String,
+        #[arg(long, value_name = "ID", help = "缺省用 presentation 绑定")]
+        provider: Option<String>,
         #[arg(long, value_name = "MODEL")]
         voice_model: Option<String>,
     },
@@ -99,8 +104,8 @@ pub enum Cmd {
         person: String,
         #[arg(value_name = "PROMPT")]
         prompt: String,
-        #[arg(long, value_name = "ID")]
-        provider: String,
+        #[arg(long, value_name = "ID", help = "缺省用 presentation 绑定")]
+        provider: Option<String>,
         #[arg(long, value_name = "MODEL")]
         image_model: Option<String>,
     },
@@ -109,8 +114,8 @@ pub enum Cmd {
         person: String,
         #[arg(value_name = "PROMPT")]
         prompt: String,
-        #[arg(long, value_name = "ID")]
-        provider: String,
+        #[arg(long, value_name = "ID", help = "缺省用 presentation 绑定")]
+        provider: Option<String>,
         #[arg(long, value_name = "MODEL")]
         video_model: Option<String>,
         #[arg(long, value_name = "SECS", default_value = "600")]
@@ -375,6 +380,22 @@ pub enum MediaCmd {
     },
     /// 列出媒体供应商（api_key 脱敏）
     ProviderList,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum PresentationCmd {
+    /// 显示当前绑定（dialogue/voice/image/video）
+    Show { person: String },
+    /// 绑定通道（voice/image/video → 媒体供应商；dialogue → 模型 profile）
+    Configure {
+        person: String,
+        #[arg(long, value_name = "CHANNEL")]
+        channel: String,
+        #[arg(long, value_name = "ID", help = "媒体供应商 id 或模型 profile id")]
+        provider: String,
+        #[arg(long, value_name = "MODEL")]
+        model: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1062,7 +1083,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let pool = crate::app::open_workspace(&root).await?;
             let p = crate::app::person::resolve(&pool, &person).await?;
             let _guard = ws::acquire_writer_lock(&root)?;
-            let o = crate::app::media::speak(&pool, &root, &p.person_id, &provider, &text, voice_model).await?;
+            let o = crate::app::media::speak(&pool, &root, &p.person_id, provider.as_deref(), &text, voice_model).await?;
             pool.close().await;
             media::print_generation(&o, cli.json);
             Ok(())
@@ -1072,7 +1093,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let pool = crate::app::open_workspace(&root).await?;
             let p = crate::app::person::resolve(&pool, &person).await?;
             let _guard = ws::acquire_writer_lock(&root)?;
-            let o = crate::app::media::generate_image(&pool, &root, &p.person_id, &provider, &prompt, image_model).await?;
+            let o = crate::app::media::generate_image(&pool, &root, &p.person_id, provider.as_deref(), &prompt, image_model).await?;
             pool.close().await;
             media::print_generation(&o, cli.json);
             Ok(())
@@ -1083,10 +1104,62 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let p = crate::app::person::resolve(&pool, &person).await?;
             let _guard = ws::acquire_writer_lock(&root)?;
             println!("视频生成中（异步任务，最长等待 {timeout}s）…");
-            let o = crate::app::media::generate_video(&pool, &root, &p.person_id, &provider, &prompt, video_model, timeout).await?;
+            let o = crate::app::media::generate_video(&pool, &root, &p.person_id, provider.as_deref(), &prompt, video_model, timeout).await?;
             pool.close().await;
             media::print_generation(&o, cli.json);
             Ok(())
+        }
+        Cmd::Presentation { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            match command {
+                PresentationCmd::Show { person } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let bindings = crate::app::presentation::list(&pool, &p.person_id).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(
+                            serde_json::Value::Array(
+                                bindings
+                                    .iter()
+                                    .map(|(c, b)| json!({"channel": c, "binding": b}))
+                                    .collect(),
+                            ),
+                            true,
+                        );
+                    } else if bindings.is_empty() {
+                        println!("（无绑定；vp presentation configure）");
+                    } else {
+                        for (c, b) in bindings {
+                            println!(
+                                "{:<10} → {} {}",
+                                c,
+                                b.provider,
+                                b.model.as_deref().unwrap_or("")
+                            );
+                        }
+                    }
+                    Ok(())
+                }
+                PresentationCmd::Configure { person, channel, provider, model } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    crate::app::presentation::bind(
+                        &pool,
+                        &p.person_id,
+                        &channel,
+                        &crate::app::presentation::Binding { provider: provider.clone(), model: model.clone() },
+                    )
+                    .await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(json!({"channel": channel, "provider": provider, "model": model}), true);
+                    } else {
+                        println!("已绑定：{channel} → {provider}");
+                    }
+                    Ok(())
+                }
+            }
         }
         Cmd::Person { command } => {
             let root = ws::resolve(cli.workspace.as_deref());

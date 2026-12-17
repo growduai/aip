@@ -97,11 +97,12 @@ pub async fn speak(
     pool: &SqlitePool,
     ws_root: &Path,
     person_id: &str,
-    provider_id: &str,
+    provider_id: Option<&str>,
     text: &str,
     voice_model: Option<String>,
 ) -> Result<GenerationOutcome> {
-    let cfg = load_provider(ws_root, provider_id)?;
+    let provider_id = resolve_provider(pool, person_id, "voice", provider_id).await?;
+    let cfg = load_provider(ws_root, &provider_id)?;
     let adapter = crate::adapters::media::voice(&cfg)?;
     let model = voice_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "tts"))
@@ -119,18 +120,19 @@ pub async fn speak(
         Some(b) => b,
         None => download(&out.provider_ref).await?,
     };
-    store_generation(pool, ws_root, person_id, "voice", provider_id, bytes, &out.media_type, &out.provider_ref).await
+    store_generation(pool, ws_root, person_id, "voice", &provider_id, bytes, &out.media_type, &out.provider_ref).await
 }
 
 pub async fn generate_image(
     pool: &SqlitePool,
     ws_root: &Path,
     person_id: &str,
-    provider_id: &str,
+    provider_id: Option<&str>,
     prompt: &str,
     image_model: Option<String>,
 ) -> Result<GenerationOutcome> {
-    let cfg = load_provider(ws_root, provider_id)?;
+    let provider_id = resolve_provider(pool, person_id, "image", provider_id).await?;
+    let cfg = load_provider(ws_root, &provider_id)?;
     let adapter = crate::adapters::media::image(&cfg)?;
     let model = image_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "image"))
@@ -148,19 +150,20 @@ pub async fn generate_image(
         Some(b) => b,
         None => download(&out.provider_ref).await?,
     };
-    store_generation(pool, ws_root, person_id, "image", provider_id, bytes, &out.media_type, &out.provider_ref).await
+    store_generation(pool, ws_root, person_id, "image", &provider_id, bytes, &out.media_type, &out.provider_ref).await
 }
 
 pub async fn generate_video(
     pool: &SqlitePool,
     ws_root: &Path,
     person_id: &str,
-    provider_id: &str,
+    provider_id: Option<&str>,
     prompt: &str,
     video_model: Option<String>,
     timeout_secs: u64,
 ) -> Result<GenerationOutcome> {
-    let cfg = load_provider(ws_root, provider_id)?;
+    let provider_id = resolve_provider(pool, person_id, "video", provider_id).await?;
+    let cfg = load_provider(ws_root, &provider_id)?;
     let adapter = crate::adapters::media::video(&cfg)?;
     let model = video_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "video"))
@@ -182,7 +185,26 @@ pub async fn generate_video(
         Some(b) => b,
         None => download(&done.provider_ref).await?,
     };
-    store_generation(pool, ws_root, person_id, "video", provider_id, bytes, &done.media_type, &done.provider_ref).await
+    store_generation(pool, ws_root, person_id, "video", &provider_id, bytes, &done.media_type, &done.provider_ref).await
+}
+
+/// 供应商解析（§15.2）：CLI 显式 > Person presentation 绑定 > 未配置报错。
+async fn resolve_provider(
+    pool: &SqlitePool,
+    person_id: &str,
+    channel: &str,
+    explicit: Option<&str>,
+) -> Result<String> {
+    if let Some(id) = explicit {
+        return Ok(id.to_string());
+    }
+    crate::app::presentation::media_provider(pool, person_id, channel)
+        .await?
+        .ok_or_else(|| {
+            VpeopleError::ConfigMissing(format!(
+                "通道 {channel} 未绑定供应商（vp presentation configure --channel {channel} 或 --provider 显式指定）"
+            ))
+        })
 }
 
 fn media_err(e: crate::ports::media::MediaError) -> VpeopleError {

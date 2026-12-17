@@ -150,6 +150,20 @@ pub async fn restore_tree(
                     .execute(pool).await?;
                 }
             }
+            Some(("presentation", channel)) => {
+                let binding = e.meta.to_string();
+                let now = ids::now_iso();
+                sqlx::query(
+                    "INSERT INTO presentations (person_id, revision_id, channel, binding, config_hash, status, updated_at) \
+                     VALUES (?, 'live', ?, ?, ?, 'ready', ?) \
+                     ON CONFLICT(person_id, revision_id, channel) DO UPDATE SET \
+                     binding=excluded.binding, config_hash=excluded.config_hash, updated_at=excluded.updated_at",
+                )
+                .bind(person_id).bind(channel).bind(&binding)
+                .bind(ids::sha256_hex(binding.as_bytes()))
+                .bind(&now)
+                .execute(pool).await?;
+            }
             Some(("skills", s)) => {
                 let exists: Option<(String,)> = sqlx::query_as(
                     "SELECT skill_id FROM skills WHERE person_id=? AND skill_id=?",

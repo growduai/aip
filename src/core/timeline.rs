@@ -109,6 +109,23 @@ pub async fn build_tree(pool: &SqlitePool, ws_root: &Path, person_id: &str) -> R
             meta,
         });
     }
+    // 表现配置绑定（§3.4：绑定随 Person 提交版本化）
+    let pres: Vec<(String, String)> = sqlx::query_as(
+        "SELECT channel, binding FROM presentations WHERE person_id=? AND revision_id='live'",
+    )
+    .bind(person_id)
+    .fetch_all(pool)
+    .await?;
+    for (channel, binding) in pres {
+        let hash = objects::put_object(ws_root, pool, binding.as_bytes(), "application/json", "presentation").await?;
+        entries.push(TreeEntry {
+            path: format!("presentation/{channel}"),
+            kind: "meta".into(),
+            hash,
+            size: binding.len() as i64,
+            meta: serde_json::from_str(&binding).unwrap_or(serde_json::json!({})),
+        });
+    }
     entries.sort_by(|a, b| a.path.cmp(&b.path));
     let tree = serde_json::json!({"schema_version": 1, "entries": entries});
     let tree_hash = objects::put_object(
