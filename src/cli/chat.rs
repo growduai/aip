@@ -135,18 +135,15 @@ pub async fn run_chat(
     let single_message = match (single_message, audio) {
         (Some(m), None) => Some(m),
         (None, Some(a)) => {
-            let provider_id = crate::app::presentation::media_provider(
-                &pool,
-                &p.person_id,
-                "voice",
-            )
-            .await?
-            .ok_or_else(|| {
-                VpeopleError::ConfigMissing(
+            let provider_id =
+                crate::app::presentation::media_provider(&pool, &p.person_id, "voice")
+                    .await?
+                    .ok_or_else(|| {
+                        VpeopleError::ConfigMissing(
                     "voice 通道未绑定 ASR 供应商（vp presentation configure --channel voice）"
                         .into(),
                 )
-            })?;
+                    })?;
             let text = crate::app::media::transcribe_audio(
                 &pool,
                 root,
