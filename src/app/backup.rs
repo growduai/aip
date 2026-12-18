@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};
 
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -30,7 +30,7 @@ pub struct ManifestFile {
 pub const MANIFEST_NAME: &str = "backup.json";
 const BACKUP_DIRS: &[&str] = &["config", "people", "objects"];
 
-/// 生成备份到 output_dir：vpeople.backup.sqlite + 文件树 + backup.json。
+/// 生成备份到 output_dir：aip.backup.sqlite + 文件树 + backup.json。
 pub async fn backup(
     ws_root: &Path,
     output_dir: &Path,
@@ -41,7 +41,7 @@ pub async fn backup(
     std::fs::create_dir_all(&staging)?;
 
     // 1. SQLite 一致副本（VACUUM INTO，含 WAL 已合并内容）
-    let db_copy = staging.join("vpeople.backup.sqlite");
+    let db_copy = staging.join("aip.backup.sqlite");
     sqlx::query("VACUUM INTO ?")
         .bind(db_copy.display().to_string())
         .execute(pool)
@@ -63,12 +63,12 @@ pub async fn backup(
     // 迁移文件不入备份（程序自带）；staging/exports/backups 不递归（避免备份套备份）
 
     // 3. manifest（含 sqlite 本体）
-    files.push(manifest_file(&staging, &staging, "vpeople.backup.sqlite")?);
+    files.push(manifest_file(&staging, &staging, "aip.backup.sqlite")?);
     files.sort_by(|a, b| a.path.cmp(&b.path));
     // schema_version 记工作区配置 schema（1）；SQLite 迁移版本由
     // restore_prepare 的探针独立守卫（backup sqlite vs 当前程序迁移版本）
     let manifest = BackupManifest {
-        format: "vpeople-backup".into(),
+        format: "aip-backup".into(),
         format_version: 1,
         created_at: ids::now_iso(),
         schema_version: crate::config::SCHEMA_VERSION,
@@ -96,15 +96,15 @@ pub async fn restore_prepare(
 ) -> Result<PathBuf> {
     let manifest_path = backup_dir.join(MANIFEST_NAME);
     let manifest: BackupManifest = serde_json::from_slice(&std::fs::read(&manifest_path)?)
-        .map_err(|_| VpeopleError::Usage(format!("备份清单无效：{}", manifest_path.display())))?;
-    if manifest.format != "vpeople-backup" {
-        return Err(VpeopleError::Usage(format!(
-            "不是 v-people 备份（format={}）",
+        .map_err(|_| AipError::Usage(format!("备份清单无效：{}", manifest_path.display())))?;
+    if manifest.format != "aip-backup" {
+        return Err(AipError::Usage(format!(
+            "不是 aip 备份（format={}）",
             manifest.format
         )));
     }
     if manifest.schema_version > 1 {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "备份 schema 版本 {} 高于当前程序支持（1）；请升级程序后重试",
             manifest.schema_version
         )));
@@ -113,10 +113,10 @@ pub async fn restore_prepare(
     for f in &manifest.files {
         let p = backup_dir.join(&f.path);
         let bytes = std::fs::read(&p)
-            .map_err(|e| VpeopleError::PolicyDenied(format!("备份缺少文件 {}：{e}", f.path)))?;
+            .map_err(|e| AipError::PolicyDenied(format!("备份缺少文件 {}：{e}", f.path)))?;
         let actual = ids::sha256_hex(&bytes);
         if actual != f.sha256 {
-            return Err(VpeopleError::PolicyDenied(format!(
+            return Err(AipError::PolicyDenied(format!(
                 "备份文件哈希不符：{}（manifest {} / 实际 {actual}）",
                 f.path,
                 &f.sha256[..12.min(f.sha256.len())]
@@ -124,7 +124,7 @@ pub async fn restore_prepare(
         }
     }
     // schema 兼容性：备份的 sqlite 版本不得高于当前程序迁移版本
-    let backup_db = backup_dir.join("vpeople.backup.sqlite");
+    let backup_db = backup_dir.join("aip.backup.sqlite");
     let probe = crate::adapters::sqlite::connect(&backup_db, false).await?;
     let backup_schema = crate::adapters::sqlite::schema_version(&probe).await?;
     probe.close().await;
@@ -133,7 +133,7 @@ pub async fn restore_prepare(
     let current_schema = crate::adapters::sqlite::schema_version(&current).await?;
     current.close().await;
     if backup_schema > current_schema {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "备份 schema 版本 {backup_schema} 高于当前程序支持（{current_schema}）；请升级程序后重试"
         )));
     }
@@ -151,7 +151,7 @@ pub async fn restore_prepare(
             std::fs::create_dir_all(parent)?;
         }
         if let Err(e) = std::fs::rename(&src, &dst) {
-            return Err(VpeopleError::Usage(format!(
+            return Err(AipError::Usage(format!(
                 "restore 移动失败 {} → {}：{e}",
                 src.display(),
                 dst.display()
@@ -216,13 +216,13 @@ pub async fn restore_swap_in(pool: &SqlitePool, ws_root: &Path, preview: &Path) 
     std::fs::create_dir_all(&safety)?;
     let db = crate::core::workspace::db_path(ws_root);
     if db.exists() {
-        std::fs::rename(&db, safety.join("vpeople.sqlite"))?;
-        for f in ["vpeople.sqlite-wal", "vpeople.sqlite-shm"] {
+        std::fs::rename(&db, safety.join("aip.sqlite"))?;
+        for f in ["aip.sqlite-wal", "aip.sqlite-shm"] {
             let _ = std::fs::rename(ws_root.join(f), safety.join(f));
         }
     }
     // 2. 预览内容就位（逐项 rename；目录已存在则先清空当前项）
-    let backup_db = preview.join("vpeople.backup.sqlite");
+    let backup_db = preview.join("aip.backup.sqlite");
     std::fs::rename(&backup_db, &db)?;
     for d in BACKUP_DIRS {
         let src = preview.join(d);

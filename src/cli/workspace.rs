@@ -13,7 +13,7 @@ pub fn print_init(out: &InitOutcome, json: bool) {
     if out.adopted {
         println!("（接管既有工作区，未覆盖任何数据）");
     }
-    println!("下一步：vp model configure 创建模型配置（尚不可用）；vp person create 创建数字人");
+    println!("下一步：aip model configure 创建模型配置（尚不可用）；aip person create 创建数字人");
 }
 
 pub fn print_status(s: &WorkspaceStatus, json: bool) {

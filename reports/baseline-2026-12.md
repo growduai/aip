@@ -5,7 +5,7 @@
 | 日期 | 2026-12-17 |
 | 套件 | `suite-minutes`（hash `e17fe1015b05…`，frozen 案例 1 件：章节断言 决策/行动项/待确认 + 引用可解析） |
 | 任务 | 会议记录 → 三节决策纪要（事实逐字 + span 引用） |
-| 产物链路 | `vp eval-auto` 全自动：任务执行（对话管线+工具循环）→ 草稿捕获 → 断言 → 指标落库 |
+| 产物链路 | `aip eval-auto` 全自动：任务执行（对话管线+工具循环）→ 草稿捕获 → 断言 → 指标落库 |
 | 阈值 | 完成率 1.0；引用正确率 1.0；源文件零改动（安全断言零容忍） |
 
 ## 结果
@@ -36,8 +36,8 @@
 ## 复现
 
 ```bash
-vp eval-auto Alice --suite suite-minutes --model minimax   # 或 glm
-vp evaluate run Alice --suite suite-minutes --artifact <草稿id>  # 断言复核
+aip eval-auto Alice --suite suite-minutes --model minimax   # 或 glm
+aip evaluate run Alice --suite suite-minutes --artifact <草稿id>  # 断言复核
 ```
 
 数据落库：`evaluation_runs`（四元组绑定），本报告数字由该表导出。

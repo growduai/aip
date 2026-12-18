@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use sqlx::SqlitePool;
 
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
 pub fn objects_dir(root: &Path) -> PathBuf {
@@ -66,12 +66,12 @@ pub async fn put_object(
 pub async fn read_object(root: &Path, hash: &str) -> Result<Vec<u8>> {
     let path = object_path(root, hash);
     if !path.exists() {
-        return Err(VpeopleError::ObjectMissing(hash.to_string()));
+        return Err(AipError::ObjectMissing(hash.to_string()));
     }
     let bytes = std::fs::read(&path)?;
     let actual = crate::ids::sha256_hex(&bytes);
     if actual != hash {
-        return Err(VpeopleError::ObjectCorrupt {
+        return Err(AipError::ObjectCorrupt {
             hash: hash.to_string(),
             actual,
         });
@@ -94,7 +94,7 @@ mod tests {
         let pool = crate::adapters::sqlite::connect(&db, true).await.unwrap();
         crate::adapters::sqlite::migrate(&pool).await.unwrap();
 
-        let bytes = b"hello vpeople";
+        let bytes = b"hello aip";
         let h1 = put_object(dir.path(), &pool, bytes, "application/json", "test")
             .await
             .unwrap();

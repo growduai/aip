@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use vpeople::app::task::StepSpec;
-use vpeople::app::{self, task};
+use aip::app::task::StepSpec;
+use aip::app::{self, task};
 
 async fn setup(ws_dir: &Path) -> sqlx::SqlitePool {
     app::workspace::init(ws_dir, false).await.unwrap();

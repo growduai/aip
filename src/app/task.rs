@@ -9,7 +9,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,11 +49,11 @@ pub async fn create(
     steps: &[StepSpec],
 ) -> Result<String> {
     if steps.is_empty() {
-        return Err(VpeopleError::Usage("任务至少需要一个步骤".into()));
+        return Err(AipError::Usage("任务至少需要一个步骤".into()));
     }
     for s in steps {
         if !["tool", "draft", "review", "deliver"].contains(&s.kind.as_str()) {
-            return Err(VpeopleError::Usage(format!(
+            return Err(AipError::Usage(format!(
                 "未知步骤类型 {}（支持 tool/draft/review/deliver）",
                 s.kind
             )));
@@ -106,7 +106,7 @@ async fn load_state(pool: &SqlitePool, task_id: &str) -> Result<(String, String)
             .bind(task_id)
             .fetch_optional(pool)
             .await?;
-    r.ok_or_else(|| VpeopleError::Usage(format!("任务不存在：{task_id}")))
+    r.ok_or_else(|| AipError::Usage(format!("任务不存在：{task_id}")))
 }
 
 async fn set_state(
@@ -160,7 +160,7 @@ async fn run_step(
             serde_json::json!({"note": "tool 步骤需在对话中执行；此处跳过"})
         }
         other => {
-            return Err(VpeopleError::Usage(format!(
+            return Err(AipError::Usage(format!(
                 "步骤类型 {other} 不可作为执行步骤"
             )));
         }
@@ -179,7 +179,7 @@ async fn run_step(
 pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<String> {
     let (state, person_id) = load_state(pool, task_id).await?;
     if !matches!(state.as_str(), "Planned" | "Paused" | "Running") {
-        return Err(VpeopleError::Usage(format!("任务状态 {state} 不可运行")));
+        return Err(AipError::Usage(format!("任务状态 {state} 不可运行")));
     }
     set_state(pool, task_id, "Running", None).await?;
     let steps: Vec<(String, i64, String, String, String)> = sqlx::query_as(
@@ -284,7 +284,7 @@ fn steps_iter_item(
 pub async fn pause(pool: &SqlitePool, task_id: &str) -> Result<()> {
     let (state, _) = load_state(pool, task_id).await?;
     if state != "Running" {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "仅 Running 可暂停（当前 {state}）"
         )));
     }
@@ -295,7 +295,7 @@ pub async fn pause(pool: &SqlitePool, task_id: &str) -> Result<()> {
 pub async fn cancel(pool: &SqlitePool, task_id: &str) -> Result<()> {
     let (state, person) = load_state(pool, task_id).await?;
     if matches!(state.as_str(), "Completed" | "Cancelled" | "Failed") {
-        return Err(VpeopleError::Usage(format!("终态 {state} 不可取消")));
+        return Err(AipError::Usage(format!("终态 {state} 不可取消")));
     }
     set_state(pool, task_id, "Cancelled", Some("用户取消")).await?;
     crate::services::audit::record(
@@ -314,7 +314,7 @@ pub async fn cancel(pool: &SqlitePool, task_id: &str) -> Result<()> {
 pub async fn accept(pool: &SqlitePool, task_id: &str) -> Result<()> {
     let (state, _) = load_state(pool, task_id).await?;
     if state != "ReviewRequired" {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "仅 ReviewRequired 可接受（当前 {state}）"
         )));
     }
@@ -326,7 +326,7 @@ pub async fn accept(pool: &SqlitePool, task_id: &str) -> Result<()> {
 pub async fn force_resume(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<String> {
     let (state, _) = load_state(pool, task_id).await?;
     if state != "NeedsHuman" {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "仅 NeedsHuman 可人工恢复（当前 {state}）"
         )));
     }
@@ -372,7 +372,7 @@ pub async fn show(pool: &SqlitePool, task_id: &str) -> Result<TaskInfo> {
     .bind(task_id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| VpeopleError::Usage(format!("任务不存在：{task_id}")))?;
+    .ok_or_else(|| AipError::Usage(format!("任务不存在：{task_id}")))?;
     let steps: Vec<(String, i64, String, String, String)> = sqlx::query_as(
         "SELECT step_id, ordinal, kind, status, output_refs FROM task_steps WHERE task_id=? ORDER BY ordinal",
     )

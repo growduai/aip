@@ -5,7 +5,7 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::core::policy;
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,14 +79,14 @@ pub async fn create(
 pub async fn approve(pool: &SqlitePool, approval_id: &str) -> Result<()> {
     let row = load(pool, approval_id).await?;
     if row.status != "pending" {
-        return Err(VpeopleError::PolicyDenied(format!(
+        return Err(AipError::PolicyDenied(format!(
             "审批状态为 {}，不可批准",
             row.status
         )));
     }
     if expired(&row.expires_at) {
         set_status(pool, approval_id, "expired").await?;
-        return Err(VpeopleError::PolicyDenied("审批请求已过期".into()));
+        return Err(AipError::PolicyDenied("审批请求已过期".into()));
     }
     set_status(pool, approval_id, "approved").await?;
     audit(
@@ -139,7 +139,7 @@ pub async fn ensure_consumable(
                 Some(&why),
             )
             .await?;
-            Err::<(), VpeopleError>(VpeopleError::PolicyDenied(format!("审批失效：{why}")))
+            Err::<(), AipError>(AipError::PolicyDenied(format!("审批失效：{why}")))
         }
     };
     if row.status != "approved" {
@@ -217,7 +217,7 @@ async fn load(pool: &SqlitePool, approval_id: &str) -> Result<ApprovalRequest> {
             expires_at,
         },
     )
-    .ok_or_else(|| VpeopleError::PolicyDenied(format!("审批请求不存在：{approval_id}")))
+    .ok_or_else(|| AipError::PolicyDenied(format!("审批请求不存在：{approval_id}")))
 }
 
 fn expired(expires_at: &str) -> bool {

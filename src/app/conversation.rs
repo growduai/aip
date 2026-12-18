@@ -3,7 +3,7 @@
 
 use sqlx::SqlitePool;
 
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::services::conversation::{self, Conversation, Message};
 
 pub async fn list(pool: &SqlitePool, person_id: Option<&str>) -> Result<Vec<Conversation>> {
@@ -78,7 +78,7 @@ pub async fn messages(pool: &SqlitePool, conversation_id: &str) -> Result<Vec<Me
 pub async fn soft_delete(pool: &SqlitePool, conversation_id: &str) -> Result<()> {
     let exists = conversation::get(pool, conversation_id).await?;
     if exists.is_none() {
-        return Err(VpeopleError::ConversationMissing(
+        return Err(AipError::ConversationMissing(
             conversation_id.to_string(),
         ));
     }

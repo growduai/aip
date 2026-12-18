@@ -2,22 +2,22 @@
 
 | 项目 | 说明 |
 |---|---|
-| 文档地位 | 面向 v-people 当前目标的生态调研、复用评估和技术建议 |
+| 文档地位 | 面向 aip 当前目标的生态调研、复用评估和技术建议 |
 | 调研日期 | 2026-12-17 |
 | 产品约束 | Rust 本地优先 CLI；数字人对话/声音/图片/视频四通道；Person 私有学习；可提交、分支、合并、回滚 |
-| 结论 | 没有单一开源项目覆盖完整目标；采用模块化组合，优先复用边界清晰的库/运行时，通过适配器接入，不把外部产品数据模型变成 v-people 核心模型 |
+| 结论 | 没有单一开源项目覆盖完整目标；采用模块化组合，优先复用边界清晰的库/运行时，通过适配器接入，不把外部产品数据模型变成 aip 核心模型 |
 
 ## 1. 调研结论摘要
 
 1. **可借鉴的产品**：Open WebUI 在聊天、语音、知识、图像/视频生成方面覆盖较广，适合作为交互和通道体验参考；OpenAvatarChat 可参考实时数字人语音/视频对话链路。两者都不是 Person 私有成长、Git 式时间线和文档协作的完整替代品。
-2. **版本历史**：DVC、Git LFS 和 lakeFS 分别展示 Git 元数据+大文件指针、数据对象内容寻址及大规模零拷贝分支等模式。v-people 是单机 Person 数据仓库，不需要直接引入 DVC/lakeFS 服务；可评估 Rust `gix`（gitoxide）复用 Git 对象/引用/提交算法，或采用更小的自有 manifest DAG。建议先定义 v-people 语义，避免直接暴露 Git 工作区兼容承诺。
+2. **版本历史**：DVC、Git LFS 和 lakeFS 分别展示 Git 元数据+大文件指针、数据对象内容寻址及大规模零拷贝分支等模式。aip 是单机 Person 数据仓库，不需要直接引入 DVC/lakeFS 服务；可评估 Rust `gix`（gitoxide）复用 Git 对象/引用/提交算法，或采用更小的自有 manifest DAG。建议先定义 aip 语义，避免直接暴露 Git 工作区兼容承诺。
 3. **多模态基础**：语音识别可评估 `whisper-rs` / `transcribe-rs`；视频/音频编解码、缩放和封装可复用 FFmpeg 或 GStreamer；图片生成可通过服务端适配器，或研究 Hugging Face Candle Stable Diffusion。视频生成和一致性数字人模型变化较快，首期应将生成后端做成适配器，不能绑定单一权重/供应商。
 4. **文档处理**：Rust 生态已有多格式解析/转换项目，但“读出文本”不等于保留 DOCX 修订、批注、布局并可安全编辑。先做 Markdown/TXT；DOCX 需针对 OOXML round-trip、修订和批注建立专项评测，再决定库或独立 Office 引擎。
-5. **Agent 编排**：v-people 的任务、审批、分支和学习状态有强领域规则，核心工作流宜由 Rust 应用层状态机控制；模型/Agent 框架仅作为端口适配或原型，不让框架自身成为事实源。
+5. **Agent 编排**：aip 的任务、审批、分支和学习状态有强领域规则，核心工作流宜由 Rust 应用层状态机控制；模型/Agent 框架仅作为端口适配或原型，不让框架自身成为事实源。
 
 ## 2. 开源产品复用评估
 
-| 项目 | 可复用/借鉴内容 | 与 v-people 的缺口 | 建议 |
+| 项目 | 可复用/借鉴内容 | 与 aip 的缺口 | 建议 |
 |---|---|---|---|
 | [Open WebUI](https://docs.openwebui.com/features/) | 自托管模型连接、聊天/会话、语音与音频、知识、图像/视频生成接入；可参考“说话并听回复”和通道设置交互。[语音模式](https://docs.openwebui.com/features/voice/voice-mode/) 会将输入转录后交给模型并朗读回复；其[聊天功能概览](https://docs.openwebui.com/features/chat-conversations/)列出语音、RAG、图像/视频等能力 | Web 应用而非 Rust CLI 核心；聊天记忆/模型配置不是 Person 有向版本历史；不定义私有技能学习和文档修订审批语义 | **借鉴交互和 adapter 设计，不作为核心依赖或数据真源**。若未来提供 UI，可评估作为独立客户端，不直接耦合其内部 schema |
 | [OpenAvatarChat](https://github.com/HumanAIGC-Engineering/OpenAvatarChat) | 模块化数字人对话参考；公开说明涵盖文本/语音/视频互动及 VAD、ASR、LLM、TTS 组合链路 | 面向实时 avatar 对话，需评估其语言栈、模型授权、媒体管线、部署和代码许可证；不提供 Person 时间线、文档协作和学习闭环 | **参考实时语音/视频架构或作为可选外部服务实验**；先做许可证/模型权重/可移植性评估，不把它纳入首期必需依赖 |
@@ -33,13 +33,13 @@
 | 组件/模式 | 优势 | 限制/风险 | 建议 |
 |---|---|---|---|
 | 原生 Git CLI + Git LFS | 成熟 DAG、branch/merge/tag；LFS 用小指针代替 Git 中的大媒体 blob，[LFS 规范](https://github.com/git-lfs/git-lfs/blob/main/docs/spec.md)说明指针格式 | 要求系统 Git/LFS 与仓库操作知识；SQLite 业务记录和 Git 工作树需保持事务一致；本地媒体修改、敏感对象和导出过滤较复杂 | 不把外部 Git 仓库作为唯一数据库；可提供可选导出到 Git 的互操作能力 |
-| [gitoxide / `gix`](https://github.com/GitoxideLabs/gitoxide) | Rust 原生 Git 实现，可作为库使用；可复用 Git 对象、提交和引用机制 | 完整 porcelain/merge 需求和 API 成熟度须按锁定版本验证；Git merge 对二进制媒体和领域规则仍需 v-people 自己定义 | **候选方案 A**：做 spike 验证对象库/引用/提交在单机上可行；业务元数据仍由 v-people 管理 |
+| [gitoxide / `gix`](https://github.com/GitoxideLabs/gitoxide) | Rust 原生 Git 实现，可作为库使用；可复用 Git 对象、提交和引用机制 | 完整 porcelain/merge 需求和 API 成熟度须按锁定版本验证；Git merge 对二进制媒体和领域规则仍需 aip 自己定义 | **候选方案 A**：做 spike 验证对象库/引用/提交在单机上可行；业务元数据仍由 aip 管理 |
 | [DVC](https://doc.dvc.org/user-guide) | 文件哈希和远端 cache；数据文件通过元数据与 Git 分支关联，适合实验/大文件 | 依赖 Git 与 DVC CLI；目标偏 ML 数据流水线，不是 Person 产品时间线；Rust 集成成本 | 借鉴内容寻址、缓存和分支实验机制，不作为 Rust 核心依赖 |
 | [Git LFS](https://github.com/git-lfs/git-lfs) | 以指针管理大二进制资产，和 Git commit 对齐 | 主要解决远端 Git 大文件存储，不提供人物资产元数据、派生关系、授权/合并语义 | 借鉴指针格式/远端对象思想；如做 Git 导出再集成 |
 | [lakeFS](https://docs.lakefs.io/concepts/internals/) | 面向对象存储的大规模数据版本化；文档说明分支为零拷贝元数据操作，[版本指南](https://docs.lakefs.io/guides/version-data/)有分支和 merge | 以服务端/对象存储仓库为中心，远超单机 MVP 需求 | 借鉴 commit/branch/ref 和零拷贝设计，不部署为本地产品依赖 |
-| 自有 manifest DAG + SHA-256 对象库 | 语义可按 Person、媒体、学习状态定制；与 SQLite、本地目录和 `.vpeople` 易集成 | 需自行实现提交完整性、图操作、GC、diff、三方合并、崩溃一致性 | **候选方案 B / 保底**：原型仅实现不可变快照、refs、diff 与回滚；合并算法严格限定范围 |
+| 自有 manifest DAG + SHA-256 对象库 | 语义可按 Person、媒体、学习状态定制；与 SQLite、本地目录和 `.aip` 易集成 | 需自行实现提交完整性、图操作、GC、diff、三方合并、崩溃一致性 | **候选方案 B / 保底**：原型仅实现不可变快照、refs、diff 与回滚；合并算法严格限定范围 |
 
-**建议决策**：先做一个小型技术验证比较 `gix` 和自有 manifest DAG：创建 10k 提交、100k 媒体引用对象，测创建分支、读取 timeline、树差异、快照导出、GC 和崩溃恢复。随后选择实现。无论后端是哪种，公开领域 API 固定为 `commit/branch/log/diff/merge/revert/tag`，并由 v-people 控制事务、Person 边界、冲突策略和 `.vpeople` 格式。不要承诺任意 Git repo 双向兼容。
+**建议决策**：先做一个小型技术验证比较 `gix` 和自有 manifest DAG：创建 10k 提交、100k 媒体引用对象，测创建分支、读取 timeline、树差异、快照导出、GC 和崩溃恢复。随后选择实现。无论后端是哪种，公开领域 API 固定为 `commit/branch/log/diff/merge/revert/tag`，并由 aip 控制事务、Person 边界、冲突策略和 `.aip` 格式。不要承诺任意 Git repo 双向兼容。
 
 媒体用 SHA-256 或其他标准内容摘要存不可变对象；提交树保存引用和元数据。提交和对象写入采用 staging -> fsync/校验 -> 原子 refs 更新，避免数据库指向不存在的媒体对象。对象 GC 仅清除不可达且超过保留期的对象；默认不自动清理有历史引用的资产。
 
@@ -47,8 +47,8 @@
 
 - 继续采用项目内 `ChatModel`、`ToolCatalog`、`ContextProvider` 端口；供应方 SDK 封装在适配器。
 - 可参考 LangGraph 式持久化状态机、检查点和人工审批，也可以评估 Rust 的 `rusty-agent-runtime` / `langchainrust` 等项目；这些生态相对年轻，必须验证版本活跃度、工具调用安全、SQLite 支持和许可证。
-- **不推荐**把开放式 Agent 循环作为任务事实状态。由 v-people 的 Task 状态机决定步骤、权限、暂停和恢复；模型只提出下一步和结构化参数。
-- 外部工具协议（如 MCP）可以作为连接器，但每个工具仍经 v-people allowlist、schema、权限和审计层。
+- **不推荐**把开放式 Agent 循环作为任务事实状态。由 aip 的 Task 状态机决定步骤、权限、暂停和恢复；模型只提出下一步和结构化参数。
+- 外部工具协议（如 MCP）可以作为连接器，但每个工具仍经 aip allowlist、schema、权限和审计层。
 
 ### 3.3 语音：输入、输出和身份声音
 
@@ -85,7 +85,7 @@ SQLite/sqlx、Serde JSON、FTS5 保持当前选型。SQLite 保存 Person 提交
 ## 4. 候选组合与推荐架构
 
 ```text
-v-people Rust CLI / Task state machine / Person DAG
+aip Rust CLI / Task state machine / Person DAG
   ├── ChatModel adapter (本地/远端)
   ├── Voice: ASR/TTS adapter (whisper-rs/transcribe-rs + TTS backend)
   ├── ImageAdapter (Candle local / external endpoint)

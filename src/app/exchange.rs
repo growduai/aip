@@ -1,5 +1,5 @@
-//! `.vpeople` 导入导出（detailed-design §13）。
-//! 导出：ZIP + 根部 vpeople.json manifest；person/ + blobs/<sha256>。
+//! `.aip` 导入导出（detailed-design §13）。
+//! 导出：ZIP + 根部 aip.json manifest；person/ + blobs/<sha256>。
 //! 导入：识别 → staging 校验（路径/限额/哈希，§12.5）→ 同 ID 冲突转新副本
 //! → 原子写入。密钥永不入包。
 
@@ -11,10 +11,10 @@ use sqlx::SqlitePool;
 
 use crate::adapters::objects;
 use crate::core::timeline::{self, TreeEntry};
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
-pub const FORMAT: &str = "vpeople";
+pub const FORMAT: &str = "aip";
 pub const FORMAT_VERSION: u32 = 1;
 // 归档限额（§12.5）
 const MAX_ENTRIES: usize = 10_000;
@@ -54,7 +54,7 @@ pub async fn export(
             .bind(person_id)
             .fetch_optional(pool)
             .await?
-            .ok_or_else(|| VpeopleError::Usage(format!("Person 不存在：{person_id}")))?;
+            .ok_or_else(|| AipError::Usage(format!("Person 不存在：{person_id}")))?;
     // 无提交则先提交一次（导出必须指向确定 revision）
     let head = timeline::head(pool, person_id, &branch).await?;
     let head = match head {
@@ -96,12 +96,12 @@ pub async fn export(
         .compression_method(zip::CompressionMethod::Deflated);
     let mut add_bytes = |path: &str, bytes: &[u8]| -> Result<()> {
         zip.start_file(path, opts)
-            .map_err(|e| VpeopleError::Io(std::io::Error::other(e)))?;
+            .map_err(|e| AipError::Io(std::io::Error::other(e)))?;
         zip.write_all(bytes)?;
         Ok(())
     };
     add_bytes(
-        "vpeople.json",
+        "aip.json",
         serde_json::to_string_pretty(&manifest)?.as_bytes(),
     )?;
     // person.json 投影
@@ -140,7 +140,7 @@ pub async fn export(
         }
     }
     zip.finish()
-        .map_err(|e| VpeopleError::Io(std::io::Error::other(e)))?;
+        .map_err(|e| AipError::Io(std::io::Error::other(e)))?;
     crate::services::audit::record(pool, None, Some(person_id), "user", "export.created",
         serde_json::json!({"output": output.display().to_string(), "revision": head, "entries": entries.len()}))
         .await?;
@@ -150,28 +150,28 @@ pub async fn export(
 /// 导入管线（§13.3）：识别→解包校验→预览→写入；同 person_id → 新副本 ID。
 pub async fn import(pool: &SqlitePool, ws_root: &Path, file: &Path) -> Result<(String, Manifest)> {
     let f = std::fs::File::open(file)
-        .map_err(|_| VpeopleError::Usage(format!("文件不存在：{}", file.display())))?;
+        .map_err(|_| AipError::Usage(format!("文件不存在：{}", file.display())))?;
     // 1 识别：ZIP 头（不看扩展名）
     let mut archive =
-        zip::ZipArchive::new(f).map_err(|_| VpeopleError::Usage("不是有效的 ZIP 归档".into()))?;
+        zip::ZipArchive::new(f).map_err(|_| AipError::Usage("不是有效的 ZIP 归档".into()))?;
     // 2 解包校验（§12.5 限额 + 路径）
     if archive.len() > MAX_ENTRIES {
-        return Err(VpeopleError::PolicyDenied(format!(
+        return Err(AipError::PolicyDenied(format!(
             "条目数超限：{}",
             archive.len()
         )));
     }
-    let manifest_bytes = extract(&mut archive, "vpeople.json")?;
+    let manifest_bytes = extract(&mut archive, "aip.json")?;
     let manifest: Manifest = serde_json::from_slice(&manifest_bytes)
-        .map_err(|_| VpeopleError::Usage("manifest 无效".into()))?;
+        .map_err(|_| AipError::Usage("manifest 无效".into()))?;
     if manifest.format != FORMAT {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "格式标识不符：{}",
             manifest.format
         )));
     }
     if manifest.format_version != FORMAT_VERSION {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "不支持的 format_version：{}",
             manifest.format_version
         )));
@@ -182,20 +182,20 @@ pub async fn import(pool: &SqlitePool, ws_root: &Path, file: &Path) -> Result<(S
         let body = extract(&mut archive, &e.path)?;
         total += body.len() as u64;
         if e.size != body.len() as u64 {
-            return Err(VpeopleError::PolicyDenied(format!(
+            return Err(AipError::PolicyDenied(format!(
                 "条目大小不符：{}",
                 e.path
             )));
         }
         let actual = ids::sha256_hex(&body);
         if actual != e.sha256 {
-            return Err(VpeopleError::PolicyDenied(format!(
+            return Err(AipError::PolicyDenied(format!(
                 "条目哈希不符：{}",
                 e.path
             )));
         }
         if total > MAX_TOTAL_UNCOMPRESSED {
-            return Err(VpeopleError::PolicyDenied("解压总量超限".into()));
+            return Err(AipError::PolicyDenied("解压总量超限".into()));
         }
     }
     // 3 冲突预览：同 person_id → 新副本 ID（永不静默覆盖）
@@ -277,10 +277,10 @@ fn extract<R: Read + std::io::Seek>(
 ) -> Result<Vec<u8>> {
     let mut f = archive
         .by_name(name)
-        .map_err(|_| VpeopleError::Usage(format!("归档缺少条目：{name}")))?;
+        .map_err(|_| AipError::Usage(format!("归档缺少条目：{name}")))?;
     // 路径安全（§12.5）：拒绝绝对路径与 `..`
     if name.starts_with('/') || name.split('/').any(|c| c == "..") {
-        return Err(VpeopleError::PolicyDenied(format!("非法归档路径：{name}")));
+        return Err(AipError::PolicyDenied(format!("非法归档路径：{name}")));
     }
     let mut buf = Vec::new();
     f.read_to_end(&mut buf)?;

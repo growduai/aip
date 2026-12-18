@@ -1,7 +1,7 @@
 //! M5 切片 15：媒体适配器契约测试（F-10 fixture 形态；不访问真实供应商）。
 
-use vpeople::adapters::media;
-use vpeople::config::MediaProviderConfig;
+use aip::adapters::media;
+use aip::config::MediaProviderConfig;
 
 fn cfg(provider: &str) -> MediaProviderConfig {
     MediaProviderConfig {
@@ -31,7 +31,7 @@ fn registry_binds_channel_adapters_per_provider() {
 
 #[test]
 fn minimax_contract_parse() {
-    use vpeople::adapters::media::minimax;
+    use aip::adapters::media::minimax;
     // TTS：hex 音频 → 内联字节 + 哈希
     let tts = minimax::parse_tts(&serde_json::json!({
         "data": {"audio": "aabb", "extra_info": {"audio_sha256": "vendor-hash"}}
@@ -74,14 +74,14 @@ fn minimax_contract_parse() {
     )
     .unwrap_err();
     assert_eq!(
-        vpeople::ports::media::error_code(&err),
+        aip::ports::media::error_code(&err),
         "E_CONTENT_REJECTED"
     );
 }
 
 #[test]
 fn glm_contract_parse() {
-    use vpeople::adapters::media::glm;
+    use aip::adapters::media::glm;
     // TTS：音频字节流
     let a = glm::parse_audio_bytes(b"RIFF....");
     assert_eq!(a.bytes, Some(b"RIFF....".to_vec()));
@@ -108,14 +108,14 @@ fn glm_contract_parse() {
         glm::parse_video_status(&serde_json::json!({"task_status": "FAIL", "fail_reason": "x"}))
             .unwrap_err();
     assert_eq!(
-        vpeople::ports::media::error_code(&err),
+        aip::ports::media::error_code(&err),
         "E_CONTENT_REJECTED"
     );
 }
 
 #[tokio::test]
 async fn remote_send_not_allowed_is_enforced_in_adapters() {
-    use vpeople::ports::media::VoiceRequest;
+    use aip::ports::media::VoiceRequest;
     let adapter = media::voice(&cfg("minimax")).unwrap();
     let err = match adapter
         .synthesize(&VoiceRequest {
@@ -130,7 +130,7 @@ async fn remote_send_not_allowed_is_enforced_in_adapters() {
         Ok(_) => panic!("remote_not_allowed must fail"),
     };
     assert_eq!(
-        vpeople::ports::media::error_code(&err),
+        aip::ports::media::error_code(&err),
         "E_REMOTE_SEND_NOT_ALLOWED",
         "§11.4：远程许可拒绝时不得发请求"
     );
@@ -139,19 +139,19 @@ async fn remote_send_not_allowed_is_enforced_in_adapters() {
 #[tokio::test]
 async fn store_generation_creates_artifact_and_object() {
     let ws = tempfile::tempdir().unwrap();
-    vpeople::app::workspace::init(ws.path(), false)
+    aip::app::workspace::init(ws.path(), false)
         .await
         .unwrap();
-    let pool = vpeople::app::open_workspace(ws.path()).await.unwrap();
+    let pool = aip::app::open_workspace(ws.path()).await.unwrap();
     app_person(&pool, ws.path()).await;
-    let pid = vpeople::app::person::list(&pool)
+    let pid = aip::app::person::list(&pool)
         .await
         .unwrap()
         .remove(0)
         .person_id;
 
     // 直接走存储层（供应商 HTTP 由契约测试覆盖）
-    let o = vpeople::app::media::store_generation(
+    let o = aip::app::media::store_generation(
         &pool,
         ws.path(),
         &pid,
@@ -173,7 +173,7 @@ async fn store_generation_creates_artifact_and_object() {
             .unwrap();
     assert_eq!(rows.len(), 1);
     // 对象可读回且哈希一致
-    let bytes = vpeople::adapters::objects::read_object(ws.path(), &o.content_hash)
+    let bytes = aip::adapters::objects::read_object(ws.path(), &o.content_hash)
         .await
         .unwrap();
     assert_eq!(bytes, b"fake wav bytes");
@@ -181,7 +181,7 @@ async fn store_generation_creates_artifact_and_object() {
 }
 
 async fn app_person(pool: &sqlx::SqlitePool, ws: &std::path::Path) {
-    vpeople::app::person::create(pool, &ws.join("people"), "A", "")
+    aip::app::person::create(pool, &ws.join("people"), "A", "")
         .await
         .unwrap();
 }

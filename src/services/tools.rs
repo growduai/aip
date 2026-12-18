@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use sqlx::SqlitePool;
 
 use crate::app::document;
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
 pub const MAX_RESULT_BYTES: usize = 32 * 1024;
@@ -50,7 +50,7 @@ fn risk_of(tool: &str) -> Result<&'static str> {
         "knowledge.search" | "document.read_revision" | "memory.propose" => "L0",
         "draft.create" | "patch.propose" => "L1",
         other => {
-            return Err(VpeopleError::Usage(format!(
+            return Err(AipError::Usage(format!(
                 "未知工具：{other}（白名单外一律拒绝，§7.1）"
             )))
         }
@@ -67,7 +67,7 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
             let query = params
                 .get("query")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VpeopleError::Usage("knowledge.search 缺 query".into()))?;
+                .ok_or_else(|| AipError::Usage("knowledge.search 缺 query".into()))?;
             let top_k = params
                 .get("top_k")
                 .and_then(|v| v.as_u64())
@@ -81,7 +81,7 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
                 .get("document_id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| {
-                    VpeopleError::Usage("document.read_revision 缺 document_id".into())
+                    AipError::Usage("document.read_revision 缺 document_id".into())
                 })?;
             match params.get("revision").and_then(|v| v.as_i64()) {
                 Some(rev) => {
@@ -105,11 +105,11 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
             let name = params
                 .get("name")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VpeopleError::Usage("draft.create 缺 name".into()))?;
+                .ok_or_else(|| AipError::Usage("draft.create 缺 name".into()))?;
             let content = params
                 .get("content")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VpeopleError::Usage("draft.create 缺 content".into()))?;
+                .ok_or_else(|| AipError::Usage("draft.create 缺 content".into()))?;
             // 内容幂等（真实模型联调：glm 会重复调用 draft.create）：
             // 同 Person 同内容的活动草稿已存在 → 返回既有 ID，不重复创建
             let content_hash = ids::sha256_hex(content.as_bytes());
@@ -136,16 +136,16 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
             let doc_id = params
                 .get("document_id")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VpeopleError::Usage("patch.propose 缺 document_id".into()))?;
+                .ok_or_else(|| AipError::Usage("patch.propose 缺 document_id".into()))?;
             let base = params
                 .get("base_revision")
                 .and_then(|v| v.as_i64())
-                .ok_or_else(|| VpeopleError::Usage("patch.propose 缺 base_revision".into()))?;
+                .ok_or_else(|| AipError::Usage("patch.propose 缺 base_revision".into()))?;
             let ops: Vec<crate::services::patch::PatchOp> = serde_json::from_value(
                 params
                     .get("ops")
                     .cloned()
-                    .ok_or_else(|| VpeopleError::Usage("patch.propose 缺 ops".into()))?,
+                    .ok_or_else(|| AipError::Usage("patch.propose 缺 ops".into()))?,
             )?;
             let patch =
                 document::patch_propose(ctx.pool, ctx.ws_root, ctx.person_id, doc_id, base, ops)
@@ -162,7 +162,7 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
             let content = params
                 .get("content")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| VpeopleError::Usage("memory.propose 缺 content".into()))?;
+                .ok_or_else(|| AipError::Usage("memory.propose 缺 content".into()))?;
             let category = params
                 .get("category")
                 .and_then(|v| v.as_str())

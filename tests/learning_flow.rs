@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use vpeople::app::{self, chat, document, learning};
-use vpeople::services::memory;
-use vpeople::services::tools;
+use aip::app::{self, chat, document, learning};
+use aip::services::memory;
+use aip::services::tools;
 
 async fn setup(ws: &Path) -> sqlx::SqlitePool {
     app::workspace::init(ws, false).await.unwrap();
@@ -187,10 +187,10 @@ async fn regression_failure_blocks_activation() {
 #[tokio::test]
 async fn memory_propose_tool_in_chat_loop() {
     use std::sync::Arc;
-    use vpeople::ports::chat_model::{
+    use aip::ports::chat_model::{
         ChatModel, FinishReason, ModelCapabilities, ModelError, ModelRequest,
     };
-    use vpeople::services::conversation;
+    use aip::services::conversation;
 
     struct Scripted(Vec<String>, std::sync::atomic::AtomicUsize);
     #[async_trait::async_trait]

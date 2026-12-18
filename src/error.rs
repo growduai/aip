@@ -1,11 +1,11 @@
 //! 统一错误模型（detailed-design §16）：类别码 + 用户文案 + hint + 退出码。
 
 #[derive(Debug, thiserror::Error)]
-pub enum VpeopleError {
+pub enum AipError {
     #[error("工作区已初始化：{0}（如需接管旧数据请使用 --adopt）")]
     WorkspaceExists(String),
 
-    #[error("工作区未找到：{0}（先运行 `vp workspace init` 或用 --workspace 指定路径）")]
+    #[error("工作区未找到：{0}（先运行 `aip workspace init` 或用 --workspace 指定路径）")]
     WorkspaceMissing(String),
 
     #[error("Person 未找到：{0}")]
@@ -77,61 +77,61 @@ pub enum VpeopleError {
     Model(#[from] crate::ports::chat_model::ModelError),
 }
 
-impl VpeopleError {
+impl AipError {
     /// E_* 类别码（detailed-design §6.5/§16）。
     pub fn code(&self) -> &'static str {
         match self {
-            VpeopleError::WorkspaceExists(_) => "E_WORKSPACE_EXISTS",
-            VpeopleError::WorkspaceMissing(_) => "E_WORKSPACE_MISSING",
-            VpeopleError::PersonMissing(_) => "E_PERSON_MISSING",
-            VpeopleError::ConversationMissing(_) => "E_CONVERSATION_MISSING",
-            VpeopleError::DocumentMissing(_) => "E_DOCUMENT_MISSING",
-            VpeopleError::Conflict(_) => "E_CONFLICT",
-            VpeopleError::PolicyDenied(_) => "E_POLICY_DENIED",
-            VpeopleError::BranchExists(_) => "E_BRANCH_EXISTS",
-            VpeopleError::TagExists(_) => "E_TAG_EXISTS",
-            VpeopleError::DirtyWorktree(_) => "E_DIRTY_WORKTREE",
-            VpeopleError::NoPersona(_) => "E_NO_PERSONA",
-            VpeopleError::ImportInvalid(_) => "E_IMPORT_INVALID",
-            VpeopleError::InteractiveRequired(_) => "E_INTERACTIVE_REQUIRED",
+            AipError::WorkspaceExists(_) => "E_WORKSPACE_EXISTS",
+            AipError::WorkspaceMissing(_) => "E_WORKSPACE_MISSING",
+            AipError::PersonMissing(_) => "E_PERSON_MISSING",
+            AipError::ConversationMissing(_) => "E_CONVERSATION_MISSING",
+            AipError::DocumentMissing(_) => "E_DOCUMENT_MISSING",
+            AipError::Conflict(_) => "E_CONFLICT",
+            AipError::PolicyDenied(_) => "E_POLICY_DENIED",
+            AipError::BranchExists(_) => "E_BRANCH_EXISTS",
+            AipError::TagExists(_) => "E_TAG_EXISTS",
+            AipError::DirtyWorktree(_) => "E_DIRTY_WORKTREE",
+            AipError::NoPersona(_) => "E_NO_PERSONA",
+            AipError::ImportInvalid(_) => "E_IMPORT_INVALID",
+            AipError::InteractiveRequired(_) => "E_INTERACTIVE_REQUIRED",
             // 退出码（§14.2）：状态冲突 7 / 交互与校验 3（其余见上方分支）
-            VpeopleError::Media { code, .. } => code,
-            VpeopleError::ConfigMissing(_) => "E_CONFIG_MISSING",
-            VpeopleError::Busy(_) => "E_BUSY",
-            VpeopleError::PathEscaped(_) => "E_PATH_ESCAPED",
-            VpeopleError::FormatNotAllowed(_) => "E_FORMAT_NOT_ALLOWED",
-            VpeopleError::ObjectMissing(_) => "E_OBJECT_MISSING",
-            VpeopleError::ObjectCorrupt { .. } => "E_OBJECT_CORRUPT",
-            VpeopleError::Model(ref m) => crate::ports::chat_model::error_code(m),
-            VpeopleError::Usage(_) => "E_USAGE",
-            VpeopleError::Db(_) => "E_DB",
-            VpeopleError::Migrate(_) => "E_DB",
-            VpeopleError::Io(_) => "E_IO",
-            VpeopleError::Json(_) => "E_INVALID_INPUT",
+            AipError::Media { code, .. } => code,
+            AipError::ConfigMissing(_) => "E_CONFIG_MISSING",
+            AipError::Busy(_) => "E_BUSY",
+            AipError::PathEscaped(_) => "E_PATH_ESCAPED",
+            AipError::FormatNotAllowed(_) => "E_FORMAT_NOT_ALLOWED",
+            AipError::ObjectMissing(_) => "E_OBJECT_MISSING",
+            AipError::ObjectCorrupt { .. } => "E_OBJECT_CORRUPT",
+            AipError::Model(ref m) => crate::ports::chat_model::error_code(m),
+            AipError::Usage(_) => "E_USAGE",
+            AipError::Db(_) => "E_DB",
+            AipError::Migrate(_) => "E_DB",
+            AipError::Io(_) => "E_IO",
+            AipError::Json(_) => "E_INVALID_INPUT",
         }
     }
 
     /// 退出码（detailed-design §14.2）：2 用法；3 输入校验；1 其他内部错误。
     pub fn exit_code(&self) -> i32 {
         match self {
-            VpeopleError::Usage(_) => 2,
-            VpeopleError::WorkspaceExists(_)
-            | VpeopleError::WorkspaceMissing(_)
-            | VpeopleError::PersonMissing(_)
-            | VpeopleError::ConversationMissing(_)
-            | VpeopleError::DocumentMissing(_)
-            | VpeopleError::PathEscaped(_)
-            | VpeopleError::FormatNotAllowed(_) => 3,
+            AipError::Usage(_) => 2,
+            AipError::WorkspaceExists(_)
+            | AipError::WorkspaceMissing(_)
+            | AipError::PersonMissing(_)
+            | AipError::ConversationMissing(_)
+            | AipError::DocumentMissing(_)
+            | AipError::PathEscaped(_)
+            | AipError::FormatNotAllowed(_) => 3,
             // 冲突（文档/合并/导入/分支标签）→ 7（§14.2）；策略拒绝 → 4；媒体依赖 → 5
-            VpeopleError::Conflict(_) => 7,
-            VpeopleError::PolicyDenied(_) => 4,
-            VpeopleError::Media { .. } => 5,
-            VpeopleError::BranchExists(_) | VpeopleError::TagExists(_) => 7,
-            VpeopleError::ImportInvalid(_) => 7,
+            AipError::Conflict(_) => 7,
+            AipError::PolicyDenied(_) => 4,
+            AipError::Media { .. } => 5,
+            AipError::BranchExists(_) | AipError::TagExists(_) => 7,
+            AipError::ImportInvalid(_) => 7,
             // 依赖不可用（模型后端）→ 5；超时/结果未知/写者忙 → 6
-            VpeopleError::ConfigMissing(_) => 5,
-            VpeopleError::Busy(_) => 6,
-            VpeopleError::Model(ref m) => match m {
+            AipError::ConfigMissing(_) => 5,
+            AipError::Busy(_) => 6,
+            AipError::Model(ref m) => match m {
                 crate::ports::chat_model::ModelError::Timeout => 6,
                 _ => 5,
             },
@@ -141,11 +141,11 @@ impl VpeopleError {
 
     pub fn hint(&self) -> Option<&'static str> {
         match self {
-            VpeopleError::WorkspaceExists(_) => Some("查看现有工作区：vp workspace status"),
-            VpeopleError::WorkspaceMissing(_) => Some("初始化：vp workspace init"),
+            AipError::WorkspaceExists(_) => Some("查看现有工作区：aip workspace status"),
+            AipError::WorkspaceMissing(_) => Some("初始化：aip workspace init"),
             _ => None,
         }
     }
 }
 
-pub type Result<T> = std::result::Result<T, VpeopleError>;
+pub type Result<T> = std::result::Result<T, AipError>;

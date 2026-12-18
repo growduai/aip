@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
-use vpeople::app::{self, chat, conversation};
-use vpeople::core::workspace;
-use vpeople::error::VpeopleError;
-use vpeople::services::audit;
+use aip::app::{self, chat, conversation};
+use aip::core::workspace;
+use aip::error::AipError;
+use aip::services::audit;
 
 async fn setup(dir: &Path) -> sqlx::SqlitePool {
     app::workspace::init(dir, false).await.unwrap();
@@ -42,9 +42,9 @@ async fn audit_records_person_and_turn_events() {
     assert!(audit::count(&pool).await.unwrap() >= 2);
 
     let person = app::person::list(&pool).await.unwrap().remove(0);
-    let adapter: std::sync::Arc<dyn vpeople::ports::chat_model::ChatModel> =
-        std::sync::Arc::new(vpeople::adapters::model::mock::MockAdapter::new());
-    let conv = vpeople::services::conversation::create(
+    let adapter: std::sync::Arc<dyn aip::ports::chat_model::ChatModel> =
+        std::sync::Arc::new(aip::adapters::model::mock::MockAdapter::new());
+    let conv = aip::services::conversation::create(
         &pool,
         &person.person_id,
         "mock",
@@ -91,7 +91,7 @@ async fn conversation_list_show_delete_flow() {
     let dir = tempfile::tempdir().unwrap();
     let pool = setup(dir.path()).await;
     let person = app::person::list(&pool).await.unwrap().remove(0);
-    let conv = vpeople::services::conversation::create(
+    let conv = aip::services::conversation::create(
         &pool,
         &person.person_id,
         "mock",
@@ -99,7 +99,7 @@ async fn conversation_list_show_delete_flow() {
     )
     .await
     .unwrap();
-    vpeople::services::conversation::append_message(
+    aip::services::conversation::append_message(
         &pool,
         &conv.conversation_id,
         "user",
@@ -109,7 +109,7 @@ async fn conversation_list_show_delete_flow() {
     )
     .await
     .unwrap();
-    vpeople::services::conversation::append_message(
+    aip::services::conversation::append_message(
         &pool,
         &conv.conversation_id,
         "assistant",
@@ -164,4 +164,4 @@ async fn init_records_audit_even_for_adopt() {
 }
 
 #[allow(unused)]
-fn _e(_: &VpeopleError) {}
+fn _e(_: &AipError) {}

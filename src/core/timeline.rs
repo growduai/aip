@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
 use crate::adapters::objects;
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -396,7 +396,7 @@ pub async fn branch_create(
                     .await?;
             head(pool, person_id, &cur.0)
                 .await?
-                .ok_or_else(|| VpeopleError::Usage("当前分支无提交；先 vp person commit".into()))?
+                .ok_or_else(|| AipError::Usage("当前分支无提交；先 aip person commit".into()))?
         }
     };
     let exists: Option<(String,)> =
@@ -406,7 +406,7 @@ pub async fn branch_create(
             .fetch_optional(pool)
             .await?;
     if exists.is_some() {
-        return Err(VpeopleError::BranchExists(name.to_string()));
+        return Err(AipError::BranchExists(name.to_string()));
     }
     sqlx::query(
         "INSERT INTO branches (person_id, name, head_commit_id, updated_at) VALUES (?, ?, ?, ?)",
@@ -438,7 +438,7 @@ pub async fn checkout(pool: &SqlitePool, person_id: &str, branch: &str) -> Resul
             .fetch_optional(pool)
             .await?;
     if exists.is_none() {
-        return Err(VpeopleError::Usage(format!("分支不存在：{branch}")));
+        return Err(AipError::Usage(format!("分支不存在：{branch}")));
     }
     sqlx::query("UPDATE people SET current_branch=?, updated_at=? WHERE person_id=?")
         .bind(branch)
@@ -457,7 +457,7 @@ pub async fn tag(pool: &SqlitePool, person_id: &str, name: &str, commit_id: &str
             .fetch_optional(pool)
             .await?;
     if exists.is_some() {
-        return Err(VpeopleError::TagExists(name.to_string()));
+        return Err(AipError::TagExists(name.to_string()));
     }
     sqlx::query("INSERT INTO tags (person_id, name, commit_id, message, created_at) VALUES (?, ?, ?, '', ?)")
         .bind(person_id)
@@ -616,7 +616,7 @@ pub async fn commit_merge(
     let (_, tree_hash) = build_tree(pool, ws_root, person_id).await?;
     let ours_head = head(pool, person_id, branch)
         .await?
-        .ok_or_else(|| VpeopleError::Usage("当前分支无提交".into()))?;
+        .ok_or_else(|| AipError::Usage("当前分支无提交".into()))?;
     let now = ids::now_iso();
     let parents = vec![ours_head, theirs_head.to_string()];
     let commit_id = commit_id_of(&tree_hash, &parents, "user", &now, message, "merge");

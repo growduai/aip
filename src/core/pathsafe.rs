@@ -3,7 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 
 /// 规范化并校验目标路径位于授权根内；返回 realpath。
 pub fn check_path(grant_root: &Path, target: &Path) -> Result<PathBuf> {
@@ -12,7 +12,7 @@ pub fn check_path(grant_root: &Path, target: &Path) -> Result<PathBuf> {
         .find(|c| matches!(c, Component::ParentDir))
     {
         let _ = c;
-        return Err(VpeopleError::PathEscaped(target.display().to_string()));
+        return Err(AipError::PathEscaped(target.display().to_string()));
     }
     if target
         .as_os_str()
@@ -20,14 +20,14 @@ pub fn check_path(grant_root: &Path, target: &Path) -> Result<PathBuf> {
         .chars()
         .any(|c| c.is_control())
     {
-        return Err(VpeopleError::PathEscaped(target.display().to_string()));
+        return Err(AipError::PathEscaped(target.display().to_string()));
     }
     let real_target = std::fs::canonicalize(target)
-        .map_err(|_| VpeopleError::PathEscaped(target.display().to_string()))?;
+        .map_err(|_| AipError::PathEscaped(target.display().to_string()))?;
     let real_root = std::fs::canonicalize(grant_root)
-        .map_err(|_| VpeopleError::PathEscaped(grant_root.display().to_string()))?;
+        .map_err(|_| AipError::PathEscaped(grant_root.display().to_string()))?;
     if real_target != real_root && !real_target.starts_with(&real_root) {
-        return Err(VpeopleError::PathEscaped(target.display().to_string()));
+        return Err(AipError::PathEscaped(target.display().to_string()));
     }
     Ok(real_target)
 }
@@ -42,7 +42,7 @@ pub fn check_format(real_path: &Path, formats: &[String]) -> Result<()> {
     if formats.iter().any(|f| f == &ext) {
         Ok(())
     } else {
-        Err(VpeopleError::FormatNotAllowed(ext))
+        Err(AipError::FormatNotAllowed(ext))
     }
 }
 

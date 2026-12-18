@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-pub const DB_FILE: &str = "vpeople.sqlite";
+pub const DB_FILE: &str = "aip.sqlite";
 pub const LOCK_FILE: &str = "workspace.lock";
 /// 规范目录树（M0 先建全部目录骨架，内容按里程碑填充）。
 pub const DIRS: &[&str] = &[
@@ -17,13 +17,13 @@ pub struct WorkspaceGuard {
     pub root: PathBuf,
 }
 
-fn busy_error(path: &Path) -> crate::error::VpeopleError {
+fn busy_error(path: &Path) -> crate::error::AipError {
     let mut content = String::new();
     let _ = std::fs::File::open(path).and_then(|mut f| {
         use std::io::Read;
         f.read_to_string(&mut content)
     });
-    crate::error::VpeopleError::Busy(content.trim().to_string())
+    crate::error::AipError::Busy(content.trim().to_string())
 }
 
 /// 非阻塞获取写锁。已有活跃写者 → E_BUSY。
@@ -46,7 +46,7 @@ pub fn acquire_writer_lock(root: &Path) -> crate::error::Result<WorkspaceGuard> 
     }
     #[cfg(not(unix))]
     {
-        return Err(crate::error::VpeopleError::Busy(
+        return Err(crate::error::AipError::Busy(
             "windows 写锁随跨平台里程碑接入".into(),
         ));
     }
@@ -68,12 +68,12 @@ pub fn db_path(root: &Path) -> PathBuf {
     root.join(DB_FILE)
 }
 
-/// 解析顺序（configuration.md §9）：CLI 参数 > `VPEOPLE_WORKSPACE` > 当前目录。
+/// 解析顺序（configuration.md §9）：CLI 参数 > `AIP_WORKSPACE` > 当前目录。
 pub fn resolve(explicit: Option<&Path>) -> PathBuf {
     if let Some(p) = explicit {
         return p.to_path_buf();
     }
-    if let Ok(p) = std::env::var("VPEOPLE_WORKSPACE") {
+    if let Ok(p) = std::env::var("AIP_WORKSPACE") {
         if !p.is_empty() {
             return PathBuf::from(p);
         }

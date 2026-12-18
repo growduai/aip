@@ -1,4 +1,4 @@
-# v-people 配置手册
+# aip 配置手册
 
 > 本文描述配置约定。workspace/model/media provider 配置已实现（决策 D17：api_key 明文入工作区配置）；少量高级字段（备份保留策略、脱敏规则）仍属预期设计，已标注。
 
@@ -11,7 +11,7 @@
 | 层级 | 适用范围 | 示例 | 迁移/导出 |
 |---|---|---|---|
 | 工作区配置 | 当前工作区所有 Person | 数据目录、默认模型 profile、日志级别 | 可选择迁移；不含密钥 |
-| Person 配置 | 单个数字人 | 默认语言、人格版本、远程上下文策略 | 属于 Person，可随 `.vpeople` 选择导出 |
+| Person 配置 | 单个数字人 | 默认语言、人格版本、远程上下文策略 | 属于 Person，可随 `.aip` 选择导出 |
 | 会话配置 | 当前对话 | 会话模型覆盖、临时隐私限制 | 会话历史可选择导出 |
 | 任务配置 | 单项任务 | 读写根目录、自动化等级、超时和预算 | 记录在任务快照中 |
 | 凭据 | 单机用户 | 模型 API 密钥、外部服务令牌 | 明文存于工作区配置（决策 D17），不导出；备份需自行保护 |
@@ -20,11 +20,11 @@
 
 ## 2. 预期目录
 
-默认位置遵循操作系统应用数据目录；用户也可通过 `--workspace` 或环境变量 `VPEOPLE_WORKSPACE` 显式指定。示意：
+默认位置遵循操作系统应用数据目录；用户也可通过 `--workspace` 或环境变量 `AIP_WORKSPACE` 显式指定。示意：
 
 ```text
 <workspace>/
-├── vpeople.sqlite
+├── aip.sqlite
 ├── config/
 │   ├── workspace.json
 │   └── models.json
@@ -45,15 +45,15 @@
 └── exports/
 ```
 
-目录划分遵循[核心架构](kernel.md)的数据边界；documents/、evaluations/、conversations/、staging/、exports/ 是首期文档协作产品的细化。目录内容由 v-people 管理。外部文档根目录需要通过授权操作加入工作区，不因路径可见就自动获得读写权。数据库和文件备份应作为一个一致快照处理。
+目录划分遵循[核心架构](kernel.md)的数据边界；documents/、evaluations/、conversations/、staging/、exports/ 是首期文档协作产品的细化。目录内容由 aip 管理。外部文档根目录需要通过授权操作加入工作区，不因路径可见就自动获得读写权。数据库和文件备份应作为一个一致快照处理。
 
 ## 3. 工作区初始化
 
 预期流程：
 
 ```text
-vp workspace init [--path <directory>]
-vp workspace status
+aip workspace init [--path <directory>]
+aip workspace status
 ```
 
 初始化创建 SQLite 数据库、目录骨架和 schema 版本，写入默认配置但不创建 Person、不连接模型、不索取密钥。若目录已有文件，先显示检测到的数据库/Person/导出包，禁止静默覆盖。`workspace status` 显示路径、schema 版本、可用空间、Person 数量、模型后端状态、备份时间和索引健康状态，不显示密钥。
@@ -71,13 +71,13 @@ vp workspace status
     "endpoint": "<optional-endpoint>" ,
     "model": "<model-id>",
     "capabilities": ["chat", "streaming", "tool_calls"],
-    "credential_ref": "os-keychain:vpeople/primary-chat"
+    "credential_ref": "os-keychain:aip/primary-chat"
   }],
   "default_chat_profile": "primary-chat"
 }
 ```
 
-配置方法应由交互式命令引导。模型 API Key **明文写入工作区配置**（`config/models.json` 的 `api_key` 字段，决策 detailed-design D17）——交互时明示这一点；备份/同步工作区时请自行保护配置目录。仍禁止：用命令行参数传密钥（进入 shell 历史）、密钥入日志或 `.vpeople` 包；`vp model list` 展示面脱敏。`vp model test <profile>` 检查网络/本地服务连接、模型标识和声明能力；不得把连通性测试等同于质量评测。
+配置方法应由交互式命令引导。模型 API Key **明文写入工作区配置**（`config/models.json` 的 `api_key` 字段，决策 detailed-design D17）——交互时明示这一点；备份/同步工作区时请自行保护配置目录。仍禁止：用命令行参数传密钥（进入 shell 历史）、密钥入日志或 `.aip` 包；`aip model list` 展示面脱敏。`aip model test <profile>` 检查网络/本地服务连接、模型标识和声明能力；不得把连通性测试等同于质量评测。
 
 本地模型 profile 另需模型目录、运行时适配器及资源限制；远程 profile 需提供方、区域/端点和隐私策略。若当前后端不支持可靠工具调用，可由宿主解析受约束的结构化动作；能力声明必须反映实际支持情况。
 
@@ -114,7 +114,7 @@ vp workspace status
 | 等级 | 行为 | 风险层级 | 建议默认 |
 |---|---|---|---|
 | `read` | 只读、检索、引用 | L0 | 允许 |
-| `draft` | 在 v-people 草稿区生成新文件 | L1 | 允许或首次确认 |
+| `draft` | 在 aip 草稿区生成新文件 | L1 | 允许或首次确认 |
 | `edit-copy` | 修改授权目录中的副本 | L2 | 每任务确认 |
 | `overwrite` | 覆盖源文件 | L3 | 每次明确确认 |
 | `external-send` | 上传/发送给外部服务或协作者 | L3 | 每次明确确认 |
@@ -128,12 +128,12 @@ vp workspace status
 - 会话正文、提示词、检索片段、文档内容和凭据不进入普通日志。
 - 会话正文、记忆候选、已审核记忆、学习证据和产物分别配置保留/删除策略；删除来源前显示依赖它的记忆、评测和产物。
 - 备份需一致保存 SQLite 与 Person 文件；恢复先校验哈希与 schema，再写入隔离目录并提供预览。
-- `vp workspace backup` 输出包含清单和校验和的备份，不自动包含模型权重或未授权的文档根目录；**注意（D17）**：备份含配置目录即含明文 api_key，请妥善保护备份。
+- `aip workspace backup` 输出包含清单和校验和的备份，不自动包含模型权重或未授权的文档根目录；**注意（D17）**：备份含配置目录即含明文 api_key，请妥善保护备份。
 - 备份同时覆盖提交 DAG、分支/标签、媒体对象及 SQLite 指针，保证引用一致。
 
 ## 9. 环境变量与 CLI 参数约定
 
-预期支持少量非敏感环境变量：`VPEOPLE_WORKSPACE`、`VPEOPLE_LOG`。密钥环境变量不作为首选配置方式，避免泄漏到子进程和诊断信息。所有命令支持 `--workspace <path>`；对话支持 `--model <profile>`、`--offline`、`--json`。命令行参数优先级最高，但禁止把密钥值放入参数。
+预期支持少量非敏感环境变量：`AIP_WORKSPACE`、`AIP_LOG`。密钥环境变量不作为首选配置方式，避免泄漏到子进程和诊断信息。所有命令支持 `--workspace <path>`；对话支持 `--model <profile>`、`--offline`、`--json`。命令行参数优先级最高，但禁止把密钥值放入参数。
 
 ## 10. 故障排查
 

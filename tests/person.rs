@@ -2,8 +2,8 @@
 
 use sqlx::SqlitePool;
 use std::path::Path;
-use vpeople::adapters::sqlite;
-use vpeople::app::{open_workspace, person, workspace};
+use aip::adapters::sqlite;
+use aip::app::{open_workspace, person, workspace};
 
 async fn setup(dir: &Path) -> SqlitePool {
     workspace::init(dir, false).await.unwrap();

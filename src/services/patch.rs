@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::services::parser::DocumentBlock;
 use crate::{
-    error::{Result, VpeopleError},
+    error::{Result, AipError},
     ids,
 };
 
@@ -89,12 +89,12 @@ pub fn validate(base: &[DocumentBlock], patch: &PatchSet) -> Result<()> {
         };
         for t in targets {
             if !ids_in_base.contains(t.as_str()) {
-                return Err(VpeopleError::Usage(format!(
+                return Err(AipError::Usage(format!(
                     "op #{i}：块 {t} 不存在于 base revision"
                 )));
             }
             if !touched.insert(t.as_str()) {
-                return Err(VpeopleError::Usage(format!(
+                return Err(AipError::Usage(format!(
                     "op #{i}：块 {t} 被多个操作作为目标（重叠冲突，整包拒绝）"
                 )));
             }
@@ -105,7 +105,7 @@ pub fn validate(base: &[DocumentBlock], patch: &PatchSet) -> Result<()> {
         };
         for a in anchors {
             if !a.is_empty() && !ids_in_base.contains(a.as_str()) {
-                return Err(VpeopleError::Usage(format!(
+                return Err(AipError::Usage(format!(
                     "op #{i}：插入锚点 {a} 不存在于 base revision"
                 )));
             }
@@ -115,7 +115,7 @@ pub fn validate(base: &[DocumentBlock], patch: &PatchSet) -> Result<()> {
             _ => continue,
         };
         if !allowed_kinds.contains(&kind.as_str()) {
-            return Err(VpeopleError::Usage(format!("op #{i}：非法块类型 {kind}")));
+            return Err(AipError::Usage(format!("op #{i}：非法块类型 {kind}")));
         }
     }
     Ok(())
@@ -180,7 +180,7 @@ pub fn apply(base: &[DocumentBlock], patch: &PatchSet) -> Result<Vec<DocumentBlo
     for op in &patch.ops {
         if matches!(op, PatchOp::AppendBlock { .. }) {
             if appended {
-                return Err(VpeopleError::Usage("AppendBlock 只能出现一次".into()));
+                return Err(AipError::Usage("AppendBlock 只能出现一次".into()));
             }
             out.push(op_to_block(op)?);
             appended = true;
@@ -209,7 +209,7 @@ fn op_to_block(op: &PatchOp) -> Result<DocumentBlock> {
             span_end: 0,
             attrs: serde_json::json!({}),
         }),
-        _ => Err(VpeopleError::Usage(
+        _ => Err(AipError::Usage(
             "内部错误：op_to_block 用于插入类操作".into(),
         )),
     }

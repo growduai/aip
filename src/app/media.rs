@@ -9,19 +9,19 @@ use sqlx::SqlitePool;
 
 use crate::adapters::objects;
 use crate::config::{MediaProviderConfig, ModelsConfig};
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
 /// 从 config/models.json 取媒体供应商配置。
 pub fn load_provider(ws_root: &Path, id: &str) -> Result<MediaProviderConfig> {
     let path = ws_root.join("config/models.json");
     let body = std::fs::read_to_string(&path)
-        .map_err(|_| VpeopleError::Usage("config/models.json 不存在".into()))?;
+        .map_err(|_| AipError::Usage("config/models.json 不存在".into()))?;
     let cfg: ModelsConfig = serde_json::from_str(&body)?;
     cfg.media_providers
         .into_iter()
         .find(|p| p.id == id)
-        .ok_or_else(|| VpeopleError::ConfigMissing(format!("媒体供应商未配置：{id}")))
+        .ok_or_else(|| AipError::ConfigMissing(format!("媒体供应商未配置：{id}")))
 }
 
 /// 保存供应商配置到 config/models.json（D17：api_key 明文）。
@@ -104,12 +104,12 @@ async fn download(provider_ref: &str) -> Result<Vec<u8>> {
     // provider_ref 是下载 URL（url: 前缀为内部标记）
     let url = provider_ref.strip_prefix("url:").unwrap_or(provider_ref);
     let resp = reqwest::get(url).await.map_err(|e| {
-        VpeopleError::Model(crate::ports::chat_model::ModelError::Transient(
+        AipError::Model(crate::ports::chat_model::ModelError::Transient(
             e.to_string(),
         ))
     })?;
     let bytes = resp.bytes().await.map_err(|e| {
-        VpeopleError::Model(crate::ports::chat_model::ModelError::Transient(
+        AipError::Model(crate::ports::chat_model::ModelError::Transient(
             e.to_string(),
         ))
     })?;
@@ -130,7 +130,7 @@ pub async fn speak(
     let model = voice_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "tts"))
         .ok_or_else(|| {
-            VpeopleError::ConfigMissing(format!("供应商 {provider_id} 未配置 tts 模型"))
+            AipError::ConfigMissing(format!("供应商 {provider_id} 未配置 tts 模型"))
         })?;
     let out = adapter
         .synthesize(&crate::ports::media::VoiceRequest {
@@ -173,7 +173,7 @@ pub async fn generate_image(
     let model = image_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "image"))
         .ok_or_else(|| {
-            VpeopleError::ConfigMissing(format!("供应商 {provider_id} 未配置 image 模型"))
+            AipError::ConfigMissing(format!("供应商 {provider_id} 未配置 image 模型"))
         })?;
     let out = adapter
         .generate(&crate::ports::media::ImageRequest {
@@ -217,7 +217,7 @@ pub async fn submit_video(
     let model = video_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "video"))
         .ok_or_else(|| {
-            VpeopleError::ConfigMissing(format!("供应商 {provider_id} 未配置 video 模型"))
+            AipError::ConfigMissing(format!("供应商 {provider_id} 未配置 video 模型"))
         })?;
     let submitted = adapter
         .generate(&crate::ports::media::VideoRequest {
@@ -240,7 +240,7 @@ pub async fn submit_video(
     Ok((provider_id, submitted.provider_ref))
 }
 
-/// 等待任务完成并存库（`vp video poll` 恢复入口共用）。
+/// 等待任务完成并存库（`aip video poll` 恢复入口共用）。
 pub async fn wait_video(
     pool: &SqlitePool,
     ws_root: &Path,
@@ -293,15 +293,15 @@ async fn resolve_provider(
     crate::app::presentation::media_provider(pool, person_id, channel)
         .await?
         .ok_or_else(|| {
-            VpeopleError::ConfigMissing(format!(
-                "通道 {channel} 未绑定供应商（vp presentation configure --channel {channel} 或 --provider 显式指定）"
+            AipError::ConfigMissing(format!(
+                "通道 {channel} 未绑定供应商（aip presentation configure --channel {channel} 或 --provider 显式指定）"
             ))
         })
 }
 
-fn media_err(e: crate::ports::media::MediaError) -> VpeopleError {
+fn media_err(e: crate::ports::media::MediaError) -> AipError {
     let code = crate::ports::media::error_code(&e);
-    VpeopleError::Media {
+    AipError::Media {
         code,
         message: e.to_string(),
     }
@@ -322,7 +322,7 @@ pub async fn transcribe_audio(
     let model = asr_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "asr"))
         .ok_or_else(|| {
-            VpeopleError::ConfigMissing(format!(
+            AipError::ConfigMissing(format!(
                 "供应商 {provider_id} 未配置 asr 模型（models JSON 加 \"asr\": \"<model>\"）"
             ))
         })?;
@@ -335,7 +335,7 @@ pub async fn transcribe_audio(
         .await
         .map_err(|e| {
             let code = crate::ports::media::error_code(&e);
-            VpeopleError::Media {
+            AipError::Media {
                 code,
                 message: e.to_string(),
             }

@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use vpeople::app::{self, presentation, timeline_ops};
-use vpeople::core::timeline;
+use aip::app::{self, presentation, timeline_ops};
+use aip::core::timeline;
 
 async fn setup(ws: &Path) -> sqlx::SqlitePool {
     app::workspace::init(ws, false).await.unwrap();

@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,16 +39,16 @@ pub async fn propose(
     source_refs: serde_json::Value,
 ) -> Result<MemoryCandidate> {
     if content.trim().is_empty() {
-        return Err(VpeopleError::Usage("候选内容不能为空".into()));
+        return Err(AipError::Usage("候选内容不能为空".into()));
     }
     if !CATEGORIES.contains(&category) {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "未知类别 {category}（支持：{}）",
             CATEGORIES.join(",")
         )));
     }
     if source_refs.as_array().is_none_or(|a| a.is_empty()) {
-        return Err(VpeopleError::Usage(
+        return Err(AipError::Usage(
             "候选必须带来源引用 source_refs（无可追溯来源的候选不能创建）".into(),
         ));
     }
@@ -62,7 +62,7 @@ pub async fn propose(
     .fetch_optional(pool)
     .await?;
     if dup.is_some() {
-        return Err(VpeopleError::Usage(
+        return Err(AipError::Usage(
             "相同候选已存在（pending），不重复创建".into(),
         ));
     }
@@ -137,7 +137,7 @@ pub async fn accept(
     .bind(candidate_id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| VpeopleError::Usage(format!("候选不存在或已裁决：{candidate_id}")))?;
+    .ok_or_else(|| AipError::Usage(format!("候选不存在或已裁决：{candidate_id}")))?;
     let now = ids::now_iso();
     let memory_id = ids::new_id();
     sqlx::query(
@@ -182,7 +182,7 @@ pub async fn edit(
         .execute(pool)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "候选不存在或已裁决：{candidate_id}"
         )));
     }
@@ -202,7 +202,7 @@ pub async fn reject(
         .execute(pool)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "候选不存在或已裁决：{candidate_id}"
         )));
     }
@@ -226,7 +226,7 @@ pub async fn expire(pool: &SqlitePool, person_id: &str, memory_id: &str) -> Resu
         .execute(pool)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "记忆不存在或非 active：{memory_id}"
         )));
     }

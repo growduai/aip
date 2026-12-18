@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use vpeople::app::{self, chat, document};
-use vpeople::ports::chat_model::{
+use aip::app::{self, chat, document};
+use aip::ports::chat_model::{
     ChatModel, FinishReason, ModelCapabilities, ModelError, ModelRequest,
 };
-use vpeople::services::conversation;
+use aip::services::conversation;
 
 /// 脚本化适配器（F-10 的测试形态）：按轮次回放预录输出（含约束协议工具调用）。
 struct Scripted {
@@ -77,7 +77,7 @@ async fn e2e01_minutes_with_citations_offline() {
         ```json
         {"tool": "draft.create", "params": {"name": "minutes", "content": "# 会议纪要\n\n- 发布日期：周五（来源：meeting.md @rev1 span）\n- 负责人：张三（来源：meeting.md @rev1 span）\n\n待确认：无\n"}}
         ```"##.to_string(),
-        "已完成纪要草稿：决策与行动项均标注来源（meeting.md@rev1）；无编造事实，未知项标注待确认。请审阅：vp document show <id>。".to_string(),
+        "已完成纪要草稿：决策与行动项均标注来源（meeting.md@rev1）；无编造事实，未知项标注待确认。请审阅：aip document show <id>。".to_string(),
     ];
     let adapter: Arc<dyn ChatModel> = Arc::new(Scripted {
         script,

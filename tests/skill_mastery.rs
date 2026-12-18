@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use vpeople::app::{self, document, learning};
+use aip::app::{self, document, learning};
 
 async fn setup(ws: &Path) -> sqlx::SqlitePool {
     app::workspace::init(ws, false).await.unwrap();
@@ -34,7 +34,7 @@ async fn make_suite(
         sections_json.join(",")
     );
     std::fs::write(suite_dir.join("suite.json"), body).unwrap();
-    vpeople::app::learning::load_suite(ws, pid, suite_id)
+    aip::app::learning::load_suite(ws, pid, suite_id)
         .unwrap()
         .1
 }

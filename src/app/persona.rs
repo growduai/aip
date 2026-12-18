@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};
 
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
 pub const PERSONA_FILE_EXT: &str = "md";
@@ -35,7 +35,7 @@ pub async fn edit(
     content: &str,
 ) -> Result<String> {
     if content.trim().is_empty() {
-        return Err(VpeopleError::Usage("人格契约不能为空".into()));
+        return Err(AipError::Usage("人格契约不能为空".into()));
     }
     let revision_id = ids::new_id();
     let dir = revisions_dir(ws_root, person_id);
@@ -74,10 +74,10 @@ pub async fn publish(pool: &SqlitePool, person_id: &str, revision_id: &str) -> R
     .bind(revision_id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| VpeopleError::Usage(format!("人格修订不存在：{revision_id}")))?;
+    .ok_or_else(|| AipError::Usage(format!("人格修订不存在：{revision_id}")))?;
     let _ = status;
     if !Path::new(&path).exists() {
-        return Err(VpeopleError::Usage(format!("修订文件丢失：{path}")));
+        return Err(AipError::Usage(format!("修订文件丢失：{path}")));
     }
     let now = ids::now_iso();
     // 旧 published 降级为历史（保留行），新行置 published
@@ -128,7 +128,7 @@ pub async fn published_content(
         Err(_) => {
             let alt = file_for(ws_root, person_id, &rid);
             std::fs::read_to_string(&alt).map(Some).map_err(|_| {
-                VpeopleError::Usage(format!("published 人格文件丢失：{}", alt.display()))
+                AipError::Usage(format!("published 人格文件丢失：{}", alt.display()))
             })
         }
     }
@@ -157,5 +157,5 @@ pub async fn list(pool: &SqlitePool, person_id: &str) -> Result<Vec<PersonaRevis
 
 pub fn read_file(ws_root: &Path, person_id: &str, revision_id: &str) -> Result<String> {
     std::fs::read_to_string(file_for(ws_root, person_id, revision_id))
-        .map_err(|_| VpeopleError::Usage(format!("人格修订文件丢失：{revision_id}")))
+        .map_err(|_| AipError::Usage(format!("人格修订文件丢失：{revision_id}")))
 }

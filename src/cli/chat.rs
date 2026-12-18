@@ -1,4 +1,4 @@
-//! `vp chat`：REPL 与单轮模式（detailed-design §6.1/§7/runtime.md §7）。
+//! `aip chat`：REPL 与单轮模式（detailed-design §6.1/§7/runtime.md §7）。
 //! 本地控制指令 `:help/:new/:resume/:quit` 由 CLI 处理，不发送给模型。
 
 use std::io::Write;
@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::adapters::model::mock::MockAdapter;
 use crate::app::{self, chat};
 use crate::cli::print_ok;
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ports::chat_model::ChatModel;
 use crate::services::conversation;
 
@@ -87,15 +87,15 @@ pub async fn run_chat(
 
     // 适配器解析（§15.1 优先级：CLI > profile > 默认 mock）
     if offline && model_arg == "mock" {
-        return Err(VpeopleError::Usage(
-            "--offline 需要本地后端：先 vp model configure --provider ollama，再 --model <profile>"
+        return Err(AipError::Usage(
+            "--offline 需要本地后端：先 aip model configure --provider ollama，再 --model <profile>"
                 .into(),
         ));
     }
     let (adapter, model_ref): (Arc<dyn ChatModel>, String) = if offline || model_arg != "mock" {
         let prof = app::model::get(&pool, model_arg).await?;
         if offline && prof.provider != "ollama" {
-            return Err(VpeopleError::Usage(
+            return Err(AipError::Usage(
                 "--offline 需要 provider=ollama 的本地 profile（无本地模型时明确报错，§15.1）"
                     .into(),
             ));
@@ -112,9 +112,9 @@ pub async fn run_chat(
         Some(id) => {
             let c = conversation::get(&pool, &id)
                 .await?
-                .ok_or_else(|| VpeopleError::ConversationMissing(id.clone()))?;
+                .ok_or_else(|| AipError::ConversationMissing(id.clone()))?;
             if c.person_id != p.person_id {
-                return Err(VpeopleError::Usage(
+                return Err(AipError::Usage(
                     "会话不属于该 Person（跨 Person 数据隔离）".into(),
                 ));
             }
@@ -139,8 +139,8 @@ pub async fn run_chat(
                 crate::app::presentation::media_provider(&pool, &p.person_id, "voice")
                     .await?
                     .ok_or_else(|| {
-                        VpeopleError::ConfigMissing(
-                    "voice 通道未绑定 ASR 供应商（vp presentation configure --channel voice）"
+                        AipError::ConfigMissing(
+                    "voice 通道未绑定 ASR 供应商（aip presentation configure --channel voice）"
                         .into(),
                 )
                     })?;
@@ -159,7 +159,7 @@ pub async fn run_chat(
             Some(text)
         }
         (Some(_), Some(_)) => {
-            return Err(VpeopleError::Usage(
+            return Err(AipError::Usage(
                 "--message 与 --audio 不可同时使用".into(),
             ));
         }
@@ -264,7 +264,7 @@ async fn repl_loop(
             Err(e) => {
                 println!();
                 eprintln!("回合失败 [{}]: {e}", e.code());
-                // 对话继续；失败详情经 runs 表可查（后续 vp conversation show）
+                // 对话继续；失败详情经 runs 表可查（后续 aip conversation show）
             }
         }
     }

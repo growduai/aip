@@ -33,7 +33,7 @@ pub fn print_create(p: &Person, json: bool) {
     println!("已创建数字人");
     println!("  ID：{}", p.person_id);
     println!("  名称：{}", p.display_name);
-    println!("下一步：vp person show {}", p.person_id);
+    println!("下一步：aip person show {}", p.person_id);
 }
 
 pub fn print_list(ps: &[Person], json: bool) {
@@ -49,7 +49,7 @@ pub fn print_list(ps: &[Person], json: bool) {
         return;
     }
     if ps.is_empty() {
-        println!("（还没有数字人；用 vp person create 创建）");
+        println!("（还没有数字人；用 aip person create 创建）");
         return;
     }
     println!("{:<38}  {:<12}  {:<8}  分支", "ID", "名称", "状态");

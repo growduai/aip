@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use vpeople::app::{self, approval, document};
-use vpeople::services::patch::{PatchOp, PatchSet};
+use aip::app::{self, approval, document};
+use aip::services::patch::{PatchOp, PatchSet};
 
 async fn setup(ws: &Path) -> sqlx::SqlitePool {
     app::workspace::init(ws, false).await.unwrap();
@@ -38,11 +38,11 @@ async fn imported(ws: &Path, pool: &sqlx::SqlitePool) -> (String, std::path::Pat
 
 fn replace_first_para(
     doc_id: &str,
-    blocks: &[vpeople::services::parser::DocumentBlock],
+    blocks: &[aip::services::parser::DocumentBlock],
     text: &str,
 ) -> PatchSet {
     let target = blocks.iter().find(|b| b.text == "要覆盖的段落。").unwrap();
-    vpeople::services::patch::new_patch(
+    aip::services::patch::new_patch(
         doc_id,
         1,
         vec![PatchOp::ReplaceBlock {
@@ -86,7 +86,7 @@ async fn approved_overwrite_updates_source_with_backup_and_audit() {
         .await
         .unwrap();
     let patch = replace_first_para(&doc, &blocks, "已批准的覆盖段落。");
-    let target_hash = vpeople::ids::sha256_hex(&before);
+    let target_hash = aip::ids::sha256_hex(&before);
     let req = approval::create(
         &pool,
         &pid,
@@ -120,7 +120,7 @@ async fn approved_overwrite_updates_source_with_backup_and_audit() {
     assert_eq!(audit_backup.len(), 1);
     let refs: serde_json::Value = serde_json::from_str(&audit_backup[0].0).unwrap();
     let backup_hash = refs["backup_hash"].as_str().unwrap();
-    let backup = vpeople::adapters::objects::read_object(ws.path(), backup_hash)
+    let backup = aip::adapters::objects::read_object(ws.path(), backup_hash)
         .await
         .unwrap();
     assert_eq!(backup, before, "备份必须等于覆盖前内容");
@@ -146,7 +146,7 @@ async fn target_drift_invalidates_approval() {
         .await
         .unwrap();
     let patch = replace_first_para(&doc, &blocks, "x");
-    let target_hash = vpeople::ids::sha256_hex(std::fs::read(&src).unwrap().as_slice());
+    let target_hash = aip::ids::sha256_hex(std::fs::read(&src).unwrap().as_slice());
     let req = approval::create(
         &pool,
         &pid,
@@ -209,7 +209,7 @@ async fn draft_overwrite_rejected() {
     let draft = document::draft_create(&pool, ws.path(), &pid, "d", "x\n")
         .await
         .unwrap();
-    let patch = vpeople::services::patch::new_patch(&draft.document_id, 1, vec![]);
+    let patch = aip::services::patch::new_patch(&draft.document_id, 1, vec![]);
     let err = document::overwrite_source(&pool, ws.path(), &pid, &patch, "x")
         .await
         .unwrap_err();

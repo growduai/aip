@@ -5,21 +5,21 @@
 # 前置：工作区目录不存在（脚本创建临时工作区）；MiniMax/GLM Key 已按 README 配好
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VP="target/debug/vp"
-[ -x "$VP" ] || { echo "先 cargo build"; exit 1; }
+AIP="target/debug/aip"
+[ -x "$AIP" ] || { echo "先 cargo build"; exit 1; }
 
-WS="${TMPDIR:-/tmp}/vp-demo-$(date +%s)"
+WS="${TMPDIR:-/tmp}/aip-demo-$(date +%s)"
 PROFILE="${1:-mock}"
 
-echo "════ v-people 演示：会议记录 → 带来源纪要 ════"
+echo "════ aip 演示：会议记录 → 带来源纪要 ════"
 echo "工作区：$WS    模型：$PROFILE"
 echo
 
 echo "── 1. 初始化工作区 ──"
-$VP --workspace "$WS" workspace init
+$AIP --workspace "$WS" workspace init
 
 echo "── 2. 创建数字人 Alice ──"
-$VP --workspace "$WS" person create --name Alice --bio "文档协作数字人"
+$AIP --workspace "$WS" person create --name Alice --bio "文档协作数字人"
 
 echo "── 3. 授权会议记录目录并导入 ──"
 CORPUS="$WS-corpus"
@@ -45,21 +45,21 @@ cat > "$CORPUS/meeting.md" <<'EOF'
 
 预算审批结果尚未下来，等待财务部周五回复。
 EOF
-$VP --workspace "$WS" document workspace add "$CORPUS" --access read
-$VP --workspace "$WS" document add "$CORPUS/meeting.md" --person Alice
+$AIP --workspace "$WS" document workspace add "$CORPUS" --access read
+$AIP --workspace "$WS" document add "$CORPUS/meeting.md" --person Alice
 
 echo "── 4. 提交基线版本（时间线） ──"
-$VP --workspace "$WS" person commit Alice -m "导入会议记录"
+$AIP --workspace "$WS" person commit Alice -m "导入会议记录"
 
 echo "── 5. 对话：带来源起草纪要 ──"
-$VP --workspace "$WS" chat Alice --model "$PROFILE" \
+$AIP --workspace "$WS" chat Alice --model "$PROFILE" \
     --message '根据已授权的会议记录起草决策纪要。分「决策」「行动项」「待确认」三节；每条事实标注（来源：<document_id>@rev<revision> span <起>-<止>）；不编造，缺失放待确认。完成后报告草稿 ID。'
 
 echo
 echo "── 演示完成 ──"
 echo "后续可试："
-echo "  $VP --workspace $WS document list --person Alice"
-echo "  $VP --workspace $WS document show <草稿id> --person Alice"
-echo "  $VP --workspace $WS chat Alice --conversation <会话id>   # 会话恢复"
-echo "  $VP --workspace $WS workspace backup                    # 备份"
+echo "  $AIP --workspace $WS document list --person Alice"
+echo "  $AIP --workspace $WS document show <草稿id> --person Alice"
+echo "  $AIP --workspace $WS chat Alice --conversation <会话id>   # 会话恢复"
+echo "  $AIP --workspace $WS workspace backup                    # 备份"
 echo "清理：rm -rf $WS $CORPUS"

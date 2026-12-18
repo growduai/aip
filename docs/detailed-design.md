@@ -1,9 +1,9 @@
-# v-people 详细设计
+# aip 详细设计
 
 | 项目 | 说明 |
 |---|---|
 | 文档地位 | 实现级详细设计：领域模型字段、存储 schema、状态机、协议、算法、CLI、测试与验收的完整约定 |
-| 设计状态 | **M0–M4 + M5 媒体框架已实现，M3/M4 完整收口**：掌握门（D10 全语义）、**presentation 绑定版本化**（§3.4：live 绑定随 commit 进入树快照、revert 随时间线回滚绑定；解析顺序 CLI > Person 绑定 > 默认；`vp presentation show/configure`）。**真实供应商联调已通过**：MiniMax 三通道全通——voice（65KB 真 MP3）、image（160KB 真 JPEG）、video（419KB/791KB 真 MP4，提交→轮询→file_id 检索→下载全流程，OQ10 关闭），产物均入对象库且哈希校验通过；GLM 对话/工具循环/检索/草稿实测打通（glm-4.6，thinking disabled）。**待实现**：Piper 本地 TTS 兜底、ASR 输入、真实模型质量评测。迁移进度：0001–0012 |
+| 设计状态 | **M0–M4 + M5 媒体框架已实现，M3/M4 完整收口**：掌握门（D10 全语义）、**presentation 绑定版本化**（§3.4：live 绑定随 commit 进入树快照、revert 随时间线回滚绑定；解析顺序 CLI > Person 绑定 > 默认；`aip presentation show/configure`）。**真实供应商联调已通过**：MiniMax 三通道全通——voice（65KB 真 MP3）、image（160KB 真 JPEG）、video（419KB/791KB 真 MP4，提交→轮询→file_id 检索→下载全流程，OQ10 关闭），产物均入对象库且哈希校验通过；GLM 对话/工具循环/检索/草稿实测打通（glm-4.6，thinking disabled）。**待实现**：Piper 本地 TTS 兜底、ASR 输入、真实模型质量评测。迁移进度：0001–0012 |
 | 上位文档 | [核心架构](kernel.md)（领域约束）、[模块设计](modules.md)（模块边界）、[对话与运行时设计](runtime.md)、[技术选型](select.md)、[技术调研与选型](research-and-technology-selection.md)（组件候选、采纳条件与许可复核） |
 | 冲突规则 | 本文不得违反 kernel.md 的领域约束；本文对存储布局、schema、协议给出更具体定义，若与上位文档的示意冲突，以本文为准并回改上位文档 |
 | 变更规则 | 接口 schema、状态机、存储结构、协议细节变化时必须同步更新本文（见 AGENTS.md 文档同步表） |
@@ -26,7 +26,7 @@
 | 学习闭环、回归门 | §9、§10 |
 | 声音/图片/视频通道 | §11 |
 | 审批、密钥、路径安全 | §12 |
-| `.vpeople` 导入导出 | §13 |
+| `.aip` 导入导出 | §13 |
 | CLI 交互与输出 | §14 |
 | 测试与验收 | §17 |
 
@@ -53,7 +53,7 @@
 | ApprovalRequest | 绑定目标哈希与一次性 nonce 的审批请求 |
 | PolicySnapshot | 一次运行实际生效的权限与隐私策略快照 |
 | EvaluationSuite / EvaluationRun | Person 私有评测集 / 一次评测执行及其指标 |
-| `.vpeople` | 导出归档格式：ZIP + 根部 `vpeople.json` 清单 |
+| `.aip` | 导出归档格式：ZIP + 根部 `aip.json` 清单 |
 | 内核（core） | 数据边界、时间线、对象协议、策略审批、审计、端口注册；不含任何业务流程（D16） |
 | 服务（service） | 单一领域职责的用户态模块，可独立实现、替换、禁用（D16） |
 
@@ -75,7 +75,7 @@
 
 | 编号 | 决策 | 理由 | 重新评估条件 |
 |---|---|---|---|
-| D1 | 时间线后端以**自有 manifest DAG** 为默认设计；`gix` 仅作为实现期 spike 候选 | 领域需要记录学习审核、表现配置、媒体引用等 Git 树表达不了的事实；自有 DAG 语义可控、与 SQLite/.vpeople 集成直接（research.md 候选 B） | spike 证明 gix 在对象/引用/提交上显著优于自研且 API 满足 §5.6 验收线 |
+| D1 | 时间线后端以**自有 manifest DAG** 为默认设计；`gix` 仅作为实现期 spike 候选 | 领域需要记录学习审核、表现配置、媒体引用等 Git 树表达不了的事实；自有 DAG 语义可控、与 SQLite/.aip 集成直接（research.md 候选 B） | spike 证明 gix 在对象/引用/提交上显著优于自研且 API 满足 §5.6 验收线 |
 | D2 | **SQLite 是关系与状态的事实源**；`people/<id>/` 文件树是可读归档投影（由 SQLite 重建）；`objects/` 是内容事实源 | 单一事实源消除双写不一致；文件树保留「可读可备份」价值但不再承担真源职责 | 出现无数据库协作场景需求时重估 |
 | D3 | FTS5 分词器采用 `trigram`，用于中文等 CJK 检索；<3 字符查询回退 LIKE | unicode61 对中文按整行分词，检索不可用；trigram 无需外部分词器、支持子串匹配 | M1 用中文夹具实测召回不足时，评估外挂分词器方案 |
 | D4 | 首期模型适配器两个：**OpenAI 兼容 HTTP**（覆盖多数远程供应方与本地网关）+ **Ollama**（本地推理代表） | 一个远程 + 一个本地即满足「本地或远程」产品要求；OpenAI 兼容是事实标准 | 出现需要独占适配的供应方能力时增加适配器 |
@@ -91,13 +91,13 @@
 | D14 | **规则即记忆**：个人规则是 `category=rule` 的记忆候选，复用记忆的审核/过期/冲突机制；回归门作用于 rule 类记忆的接受 | 规则与记忆生命周期同构（提议→审核→生效→过期），独立 rule_candidates 是重复建设 | 规则需要记忆没有的结构（如作用域路由）时再拆 |
 | D15 | **Unix 哲学**：命令与模块各做一件事做好；组合界面 = 版本化 JSON 输出 + 退出码 + 文件/对象存储；结构化清单一律纯文本 JSON；无隐藏状态——一切行为可从 workspace 数据与审计流解释 | 组合优于集成：小而单一的能力靠组合产生新行为，扩展不加模式开关、不改已有代码 | 出现必须跨模块共享内存状态才有可接受性能的场景时逐例放宽 |
 | D16 | **微内核**：内核只含数据边界（person_id 隔离/ID/哈希）、时间线七操作、对象存储协议、策略与审批门、审计事件流、端口注册表；对话/文档/学习/评测/交换/媒体皆为可独立实现、替换、禁用的服务；服务间禁止 import，协作只经内核持久状态与用例编排；事件总线延后 | 内核小而稳定 + 外围可换实现，是可扩展的最简路径；服务可独立测试、按编译开关裁剪 | 服务间经持久状态协作出现不可接受的延迟或复杂度时，再评估进程内事件总线 |
-| D17 | **模型凭据允许明文存于工作区配置**（models.json / model_profiles.api_key），推翻「密钥只存 OS 凭据库」红线；**保留**：密钥不入日志、不入 `.vpeople` 包、不入审计、不入 shell 参数 | 用户决策（单机本地优先场景，凭据库后端在无桌面环境不可用且增加复杂度）；E2E-06「归档零密钥」与 INV-12「日志零密钥」断言不变 | 出现多用户共享机器或工作区同步/备份泄漏事故时，恢复凭据库方案（SecretStore 端口形态已验证） |
+| D17 | **模型凭据允许明文存于工作区配置**（models.json / model_profiles.api_key），推翻「密钥只存 OS 凭据库」红线；**保留**：密钥不入日志、不入 `.aip` 包、不入审计、不入 shell 参数 | 用户决策（单机本地优先场景，凭据库后端在无桌面环境不可用且增加复杂度）；E2E-06「归档零密钥」与 INV-12「日志零密钥」断言不变 | 出现多用户共享机器或工作区同步/备份泄漏事故时，恢复凭据库方案（SecretStore 端口形态已验证） |
 
 ## 1. 产品目标与验收总纲
 
 ### 1.1 产品定位
 
-v-people 是本地优先 CLI：用户在本地工作区培养、呈现并导出数字人（Person）。数字人必须以**对话、声音、图片、视频**四通道呈现；在用户授权的文档范围内完成任务；从示范与反馈中以可评测方式成长；历史形成可提交、分支、比较、合并、回滚的版本时间线；最终可导出为可校验恢复的 `.vpeople` 包。
+aip 是本地优先 CLI：用户在本地工作区培养、呈现并导出数字人（Person）。数字人必须以**对话、声音、图片、视频**四通道呈现；在用户授权的文档范围内完成任务；从示范与反馈中以可评测方式成长；历史形成可提交、分支、比较、合并、回滚的版本时间线；最终可导出为可校验恢复的 `.aip` 包。
 
 ### 1.2 阶段目标与验收门槛
 
@@ -107,7 +107,7 @@ v-people 是本地优先 CLI：用户在本地工作区培养、呈现并导出�
 | P1 | 可靠文档读写闭环 | 授权目录、Markdown/TXT 解析、知识检索、草稿生成、差异预览、接受/拒绝、产物溯源 | E2E-01（带来源纪要）、E2E-03（拒绝越权覆盖）、E2E-04（并发冲突）通过；引用可回到源定位；源文件零改动 |
 | P2 | 学习闭环 | 学习活动、候选规则、审核、回归评测、掌握状态 | E2E-02 通过：未审核行为不变；审核后新样例可见增益；回归失败不激活；Person B 不受影响 |
 | P3 | 有限自主协作 | 任务规划、断点恢复、逐工具权限、停止条件、升级人工 | E2E-05（断点恢复）通过；基准集报告自主完成率/人工介入率/越权拦截率；越权拦截率 100%（确定性断言） |
-| P4 | 导出迁移 + 多模态完整化 | `.vpeople` 导入导出、DOCX（若达标）、四通道端到端 | E2E-06（迁移）、E2E-07（多模态一致性）、E2E-08（分支合并）通过；凭据零泄漏断言全绿 |
+| P4 | 导出迁移 + 多模态完整化 | `.aip` 导入导出、DOCX（若达标）、四通道端到端 | E2E-06（迁移）、E2E-07（多模态一致性）、E2E-08（分支合并）通过；凭据零泄漏断言全绿 |
 
 阶段推进规则：前一阶段全部确定性断言通过且核心 E2E 通过，才进入下一阶段；P2 未证明可重复学习增益前，不得对外表述「已训练出能独立工作的数字人」（product-gap.md §6）。
 
@@ -118,7 +118,7 @@ v-people 是本地优先 CLI：用户在本地工作区培养、呈现并导出�
 | 等级 | 名称 | 允许的动作上限 | 风险层级 | 默认 |
 |---|---|---|---|---|
 | A0 | 只建议 | 检索、引用、给出建议文本；不产生文件 | L0 | 允许 |
-| A1 | 生成草稿 | 在 v-people 草稿区创建新文件/新 revision | L1 | 允许或首次确认 |
+| A1 | 生成草稿 | 在 aip 草稿区创建新文件/新 revision | L1 | 允许或首次确认 |
 | A2 | 沙盒修改 | 修改授权目录中的**副本**，原文件不动 | L2 | 每任务确认 |
 | A3 | 获批写入 | 经逐项审批后覆盖/删除/外发 | L3 | 每次明确确认 |
 | A4 | 授权目录自主提交 | 在声明范围内自主多步执行 A0–A2；A3 永远人工 | L0–L2 | P3 起按任务显式授予 |
@@ -127,10 +127,10 @@ v-people 是本地优先 CLI：用户在本地工作区培养、呈现并导出�
 
 | 编号 | 旅程 | 命令序列（预期） | 对应阶段 |
 |---|---|---|---|
-| J1 | 建立并对话 | `vp workspace init` → `vp model configure` → `vp model test` → `vp person create` → `vp chat <p>` → 重启 `vp chat <p> --conversation <id>` | P0 |
-| J2 | 会议纪要任务 | `vp document workspace add <dir> --access read` → `vp document add <f>` → `vp chat` 提目标 → 确认计划 → 审阅差异 → 接受 → `vp artifact show` | P1 |
-| J3 | 反馈学习 | 修订草稿并说明原因 → `vp learn list` → `vp learn review <id>` 接受 → `vp evaluate run --suite <s>` → 新样例重做验证 | P2 |
-| J4 | 迁移 | `vp person export <p> --output a.vpeople` → 新工作区 `vp person import a.vpeople` → 校验报告 → 重配模型 | P4 |
+| J1 | 建立并对话 | `aip workspace init` → `aip model configure` → `aip model test` → `aip person create` → `aip chat <p>` → 重启 `aip chat <p> --conversation <id>` | P0 |
+| J2 | 会议纪要任务 | `aip document workspace add <dir> --access read` → `aip document add <f>` → `aip chat` 提目标 → 确认计划 → 审阅差异 → 接受 → `aip artifact show` | P1 |
+| J3 | 反馈学习 | 修订草稿并说明原因 → `aip learn list` → `aip learn review <id>` 接受 → `aip evaluate run --suite <s>` → 新样例重做验证 | P2 |
+| J4 | 迁移 | `aip person export <p> --output a.aip` → 新工作区 `aip person import a.aip` → 校验报告 → 重配模型 | P4 |
 
 ### 1.5 非目标
 
@@ -151,7 +151,7 @@ v-people 是本地优先 CLI：用户在本地工作区培养、呈现并导出�
 │ 用例编排层（ChatTurn / CreateTask / IngestDocument / ...）    │
 │   —— 流程与顺序属于编排，不属于内核                           │
 ├────────────────────────────────────────────────────────────┤
-│ 内核 vpeople-core（最小、稳定、无业务流程）                    │
+│ 内核 aip-core（最小、稳定、无业务流程）                    │
 │   ├── 数据边界：person_id 隔离、ID/哈希、对象存储写入协议       │
 │   ├── 时间线：commit/branch/log/diff/merge/revert/tag         │
 │   ├── 策略与审批门：风险判定、审批生命周期、nonce 校验           │
@@ -191,7 +191,7 @@ v-people 是本地优先 CLI：用户在本地工作区培养、呈现并导出�
      任何路径绕过内核策略门执行 L1+ 副作用；服务直接持有 sqlx 连接（经内核 Repository trait）
 ```
 
-模块清单与职责沿用 modules.md §2；本文为其补充字段、schema 与算法。首期单一 Rust crate（`vpeople` binary + library），`core/` 目录即未来拆 crate 的边界：
+模块清单与职责沿用 modules.md §2；本文为其补充字段、schema 与算法。首期单一 Rust crate（`aip` binary + library），`core/` 目录即未来拆 crate 的边界：
 
 ```text
 src/
@@ -479,7 +479,7 @@ suite.json 结构见 §10.1。EvaluationRun：`eval_run_id`、`suite_id` + `suit
 
 ```text
 workspace/
-├── vpeople.sqlite                  # 事实源（WAL 模式，-wal/-shm 运行时伴生）
+├── aip.sqlite                  # 事实源（WAL 模式，-wal/-shm 运行时伴生）
 ├── workspace.lock                  # 单写者心跳锁（D9）
 ├── config/
 │   ├── workspace.json              # 工作区配置（§15.1）
@@ -501,8 +501,8 @@ workspace/
 ├── objects/<hash 前 2 位>/<hash>   # 内容寻址对象（两级扇出）
 ├── models/                         # 用户选择本机保存的模型资源
 ├── staging/                        # 导入/对象写入/补丁应用的临时区
-├── backups/                        # vp workspace backup 产物
-└── exports/                        # .vpeople 导出产物
+├── backups/                        # aip workspace backup 产物
+└── exports/                        # .aip 导出产物
 ```
 
 ### 4.3 SQLite 设计
@@ -820,7 +820,7 @@ CREATE TABLE model_profiles (
 
 读取校验：媒体生成、导出、备份等「重要路径」读取对象时校验哈希，不符则报 `E_OBJECT_CORRUPT` 并指明对象与引用方；普通读取可延迟校验（性能）。
 
-空间回收（D12）：首期**不做 GC**——`objects/` 只增不减；`staging/` 各子目录在对应流程完成/失败后自清，`vp workspace clean-staging` 可整目录清扫。空间成为真实问题时再设计可达性标记 GC（research.md §3.1 保留原则不变：有历史引用的资产永不自动清理）。
+空间回收（D12）：首期**不做 GC**——`objects/` 只增不减；`staging/` 各子目录在对应流程完成/失败后自清，`aip workspace clean-staging` 可整目录清扫。空间成为真实问题时再设计可达性标记 GC（research.md §3.1 保留原则不变：有历史引用的资产永不自动清理）。
 
 ### 4.5 崩溃恢复与并发
 
@@ -839,16 +839,16 @@ CREATE TABLE model_profiles (
 | 导入中断 | staging 残留 | 导入幂等：重跑同一包先清空该包 staging 目录 |
 | 文档写入中断 | 目标文件 tmp 半截 | 写入协议（§8.5）保证原件完好；tmp 清理 |
 
-一致性检查命令：`vp workspace status` 显示 schema 版本、锁状态、FTS 行数 vs chunks 行数、objects 行数 vs 文件数（抽样哈希校验）、悬空提交数。
+一致性检查命令：`aip workspace status` 显示 schema 版本、锁状态、FTS 行数 vs chunks 行数、objects 行数 vs 文件数（抽样哈希校验）、悬空提交数。
 
 ### 4.6 备份与恢复
 
-`vp workspace backup [--output <dir>]`：
+`aip workspace backup [--output <dir>]`：
 
 1. 取写锁；`VACUUM INTO` 生成 SQLite 一致副本；
 2. 复制 `people/`、`objects/`、`config/`（不含密钥——本来就不在此处）到备份目录；
 3. 写 `backup.json`：时间、schema 版本、文件清单 + 每文件 sha256；
-4. 恢复（`vp workspace restore <backup>`）：校验全部哈希 → 写入隔离目录 `staging/restore-<uuid>/` → 展示预览（Person 清单、schema 差异）→ 用户确认 → 原子换入并重放迁移（如备份 schema 旧于当前程序）。
+4. 恢复（`aip workspace restore <backup>`）：校验全部哈希 → 写入隔离目录 `staging/restore-<uuid>/` → 展示预览（Person 清单、schema 差异）→ 用户确认 → 原子换入并重放迁移（如备份 schema 旧于当前程序）。
 
 ## 5. Person 版本时间线设计
 
@@ -915,17 +915,17 @@ diff 输入两个 tree，按路径分类输出：
 ### 5.5 完整性与维护
 
 - 每次 commit 后自检：新 commit 的 parents 存在、无环（新提交只可能指向旧提交，天然无环，仍保留断言）、tree 可解析、entries 哈希均有对象。
-- `vp person fsck <person>`：遍历 DAG 校验上述不变量 + 孤儿报告；恢复流程后必须运行。
+- `aip person fsck <person>`：遍历 DAG 校验上述不变量 + 孤儿报告；恢复流程后必须运行。
 
 ### 5.6 gix spike 验收线（决策 D1 的出口条件）
 
-spike 设计沿用 research.md §3.1 的建议决策（10k 提交/100k 媒体引用对象基准；对象写入 staging → fsync/校验 → 原子 refs 更新，见 §4.4/§5.2）。若 spike 决定切换 gix 后端，须满足：领域 API（commit/branch/log/diff/merge/revert/tag 七操作）行为与本节定义逐项一致；10k 提交/100k 对象基准下 commit < 50ms、diff < 200ms、log 1000 条 < 100ms（本机 SSD 参考值，spike 实测后写入结论）；崩溃注入后可恢复；`.vpeople` 格式不受后端影响。任一不满足则维持自有 DAG。
+spike 设计沿用 research.md §3.1 的建议决策（10k 提交/100k 媒体引用对象基准；对象写入 staging → fsync/校验 → 原子 refs 更新，见 §4.4/§5.2）。若 spike 决定切换 gix 后端，须满足：领域 API（commit/branch/log/diff/merge/revert/tag 七操作）行为与本节定义逐项一致；10k 提交/100k 对象基准下 commit < 50ms、diff < 200ms、log 1000 条 < 100ms（本机 SSD 参考值，spike 实测后写入结论）；崩溃注入后可恢复；`.aip` 格式不受后端影响。任一不满足则维持自有 DAG。
 
 ## 6. 对话运行时设计
 
 ### 6.1 会话与回合管线
 
-会话创建：`vp chat <person>` 无 `--conversation` 时新建 Conversation（记录 model_profile、privacy 快照哈希）。回合管线（runtime.md §3 的实现规格）：
+会话创建：`aip chat <person>` 无 `--conversation` 时新建 Conversation（记录 model_profile、privacy 快照哈希）。回合管线（runtime.md §3 的实现规格）：
 
 | 步骤 | 输入 | 输出 | 失败行为 |
 |---|---|---|---|
@@ -1014,7 +1014,7 @@ pub enum ModelError {            // 适配器必须归一化到这些类别
 
 | error_class | 触发 | 用户提示原则 | 重试 |
 |---|---|---|---|
-| E_CONFIG_MISSING | profile/凭据缺失 | 指出缺什么、`vp model configure` | 否 |
+| E_CONFIG_MISSING | profile/凭据缺失 | 指出缺什么、`aip model configure` | 否 |
 | E_AUTH_FAILED | 认证失败 | 检查凭据库，不回显密钥 | 否 |
 | E_BACKEND_UNAVAILABLE | 网络不可达/服务停 | 区分远程/本地；`--offline` 提示 | 否 |
 | E_RATE_LIMIT | 限流 | 显示重试等待 | 自动 ≤2 |
@@ -1024,7 +1024,7 @@ pub enum ModelError {            // 适配器必须归一化到这些类别
 | E_CANCELLED | 用户取消 | 保留部分结果 | 否 |
 | E_TRANSIENT | 瞬时网络 | 可重试 | 自动 ≤2 |
 
-`timeout` 与 `indeterminate` 区分：回合超时但无副作用 → timeout；存在已派发的非幂等工具 → indeterminate，必须提示先查 `vp task show` / `tool_calls` 状态（testing.md §4.5）。
+`timeout` 与 `indeterminate` 区分：回合超时但无副作用 → timeout；存在已派发的非幂等工具 → indeterminate，必须提示先查 `aip task show` / `tool_calls` 状态（testing.md §4.5）。
 
 ## 7. 工具与技能执行设计
 
@@ -1091,7 +1091,7 @@ MCP 等外部工具协议可作为连接器候选接入 `ToolCatalog`，但每�
 
 ### 8.1 授权模型
 
-授权记录（workspace_grants 表）由用户经 `vp document workspace add <dir> --access <levels>` 创建：路径规范化为绝对路径存 `root_path`；`access_levels` 是 §12.1 词汇的子集；`formats` 默认 `["md","txt"]`（D5）；`subdirs` 默认 all 或显式清单。授权变更不影响已运行任务（任务持 PolicySnapshot）。`revoke` 后新任务拒绝访问，运行中任务在下次工具调用时失效。
+授权记录（workspace_grants 表）由用户经 `aip document workspace add <dir> --access <levels>` 创建：路径规范化为绝对路径存 `root_path`；`access_levels` 是 §12.1 词汇的子集；`formats` 默认 `["md","txt"]`（D5）；`subdirs` 默认 all 或显式清单。授权变更不影响已运行任务（任务持 PolicySnapshot）。`revoke` 后新任务拒绝访问，运行中任务在下次工具调用时失效。
 
 路径校验算法（每次文件访问执行）：
 
@@ -1162,10 +1162,10 @@ PatchSet 是模型产出修订的唯一形态——模型永远不直接写文�
 
 | 命令 | 行为 |
 |---|---|
-| `vp document add <path>` | 经授权目录校验 → 导入为 revision 1（origin=import），原文入对象存储 |
-| `vp document list/show` | 列出/显示块结构 + span |
-| `vp document diff <doc> <a> <b>` | 块级差异渲染 |
-| `vp document restore <doc> <revision>` | 从历史 revision 生成新 revision（不删历史） |
+| `aip document add <path>` | 经授权目录校验 → 导入为 revision 1（origin=import），原文入对象存储 |
+| `aip document list/show` | 列出/显示块结构 + span |
+| `aip document diff <doc> <a> <b>` | 块级差异渲染 |
+| `aip document restore <doc> <revision>` | 从历史 revision 生成新 revision（不删历史） |
 
 ## 9. 学习闭环设计
 
@@ -1179,7 +1179,7 @@ PatchSet 是模型产出修订的唯一形态——模型永远不直接写文�
 | in_progress | 示范/练习/反馈证据逐条入 evidence（对象 + 来源）；生成候选（rule 类记忆/技能状态提案）待人工裁决 |
 | applied | 人工裁决 + 回归门通过（§9.4）：候选转 active / memory 落库 / skill 状态迁移；写入时间线提交 |
 
-入口命令：`vp learn start <person> [目标]`（交互式确认计划）；反馈可在对话中给出，由宿主转为 evidence + 候选（不自动生效）。
+入口命令：`aip learn start <person> [目标]`（交互式确认计划）；反馈可在对话中给出，由宿主转为 evidence + 候选（不自动生效）。
 
 ### 9.2 候选规则提取
 
@@ -1189,7 +1189,7 @@ PatchSet 是模型产出修订的唯一形态——模型永远不直接写文�
 
 ### 9.3 审核操作
 
-`vp learn review <candidate-id>` 统一审核规则与记忆候选：展示内容、来源、类别；操作：`accept` / `edit`（改内容后走 accept）/ `reject`（记录理由）/ `expire <duration>`。rule 类 accept 前先过回归门（§9.4）。全部写 audit。
+`aip learn review <candidate-id>` 统一审核规则与记忆候选：展示内容、来源、类别；操作：`accept` / `edit`（改内容后走 accept）/ `reject`（记录理由）/ `expire <duration>`。rule 类 accept 前先过回归门（§9.4）。全部写 audit。
 
 ### 9.4 回归门与激活
 
@@ -1202,7 +1202,7 @@ accept 后自动触发回归（§10）：
 
 ### 9.5 掌握状态语义
 
-`practicing → mastered` 须同时满足（D10）：suite 确定性断言 100% 通过；用户在 `vp skill evaluate` 结果上显式确认。`mastered` 技能后续回归失败 → 自动降回 `practicing` 并记录退化，暂停参与任务装配直至重评。学习永不改变基础模型权重——一切「提升」都体现为该 Person 的规则/记忆/契约状态变化（kernel.md）。
+`practicing → mastered` 须同时满足（D10）：suite 确定性断言 100% 通过；用户在 `aip skill evaluate` 结果上显式确认。`mastered` 技能后续回归失败 → 自动降回 `practicing` 并记录退化，暂停参与任务装配直至重评。学习永不改变基础模型权重——一切「提升」都体现为该 Person 的规则/记忆/契约状态变化（kernel.md）。
 
 ## 10. 评测设计
 
@@ -1291,7 +1291,7 @@ pub enum MediaError {
 | 通道 | 首选实现 | 备选 | 未配置行为 |
 |---|---|---|---|
 | 对话 | OpenAI 兼容 / Ollama（§6.4） | 其他适配器 | 明确报 E_BACKEND_UNAVAILABLE |
-| 声音（TTS） | 远程/本地 TTS 适配器（候选：Piper 生态、tts-rs、远程服务，OQ4） | 其他 TTS 后端 | `vp speak` 报通道未就绪 |
+| 声音（TTS） | 远程/本地 TTS 适配器（候选：Piper 生态、tts-rs、远程服务，OQ4） | 其他 TTS 后端 | `aip speak` 报通道未就绪 |
 | 图片 | 远程生图适配器（OpenAI 兼容 images 端点或独立服务） | Candle Stable Diffusion 本地推理（spike 后，OQ5） | 同上 |
 | 视频 | 可控合成：TTS 音频 + 默认形象图片 + 字幕 → FFmpeg 合成 MP4（D7，research.md §3.4） | 生成式视频适配器端口（不实现） | 同上 |
 
@@ -1344,24 +1344,24 @@ MediaObject 元数据见 §3.3。派生关系：`parent_hash` 链可追溯（原
 ### 12.4 密钥管理（决策 D17）
 
 - 模型凭据（API Key）**明文存放于工作区配置**：`config/models.json` 的 profile 字段 `api_key` / `model_profiles.api_key` 列。配置命令须在交互时明示「Key 将明文写入配置文件」。
-- `vp model list` 等展示面**脱敏**（只显示已配置/未配置），`--json` 同样不回显完整 Key。
-- **不变的红线**：密钥不入日志、不入 `.vpeople` 归档、不入审计事件、不接受 shell 参数传递。
+- `aip model list` 等展示面**脱敏**（只显示已配置/未配置），`--json` 同样不回显完整 Key。
+- **不变的红线**：密钥不入日志、不入 `.aip` 归档、不入审计事件、不接受 shell 参数传递。
 - OS 凭据库（libsecret/Keychain）降级为后续可选后端；如启用，SecretStore 端口形态沿用本节先前设计。
 
 ### 12.5 路径与归档安全检查清单
 
 - 工作区路径：§8.1 算法；`..`、绝对路径注入、symlink 逃逸、控制字符全拒。
-- 归档导入（§13.3）：entry 路径必须相对且规范化后仍在包内；拒绝绝对路径、`..`、重复 entry 名、符号链接 entry；限额：≤10,000 entries、解压总量 ≤1 GiB、单文件 ≤512 MiB、压缩比 >100x 拒绝、`vpeople.json` ≤1 MiB。
+- 归档导入（§13.3）：entry 路径必须相对且规范化后仍在包内；拒绝绝对路径、`..`、重复 entry 名、符号链接 entry；限额：≤10,000 entries、解压总量 ≤1 GiB、单文件 ≤512 MiB、压缩比 >100x 拒绝、`aip.json` ≤1 MiB。
 - 外部进程：§7.4 白名单；参数经数组传递不经 shell 拼接。
 - SQL 一律参数化；模型输出永远不拼接进 SQL/路径/命令（AGENTS.md）。
 
 ## 13. 导入导出设计
 
-### 13.1 `.vpeople` manifest
+### 13.1 `.aip` manifest
 
 ```json
 {
-  "format": "vpeople",
+  "format": "aip",
   "format_version": 1,
   "package_id": "uuid",
   "person_id": "uuid",
@@ -1390,13 +1390,13 @@ MediaObject 元数据见 §3.3。派生关系：`parent_hash` 链可追溯（原
 
 ### 13.2 导出流程
 
-选范围（交互或 flags）→ 冻结导出 revision → 复制树引用对象到 `staging/export-<uuid>/` → 写 manifest（全部条目 sha256）→ ZIP（确定性顺序：manifest 最后写入目录条目但内容先定）→ 输出 `exports/<name>.vpeople` → audit。默认不含：会话全文、OS 凭据、外部文档根目录内容（仅 doc_ref 清单）、未选择的知识原文（kernel.md）。
+选范围（交互或 flags）→ 冻结导出 revision → 复制树引用对象到 `staging/export-<uuid>/` → 写 manifest（全部条目 sha256）→ ZIP（确定性顺序：manifest 最后写入目录条目但内容先定）→ 输出 `exports/<name>.aip` → audit。默认不含：会话全文、OS 凭据、外部文档根目录内容（仅 doc_ref 清单）、未选择的知识原文（kernel.md）。
 
 ### 13.3 导入管线
 
 | 步骤 | 动作 | 失败行为 |
 |---|---|---|
-| 1 识别 | 读文件头判定 ZIP（不看扩展名）→ 根部 `vpeople.json` → `format` + `format_version` | `E_IMPORT_INVALID`，说明缺什么 |
+| 1 识别 | 读文件头判定 ZIP（不看扩展名）→ 根部 `aip.json` → `format` + `format_version` | `E_IMPORT_INVALID`，说明缺什么 |
 | 2 解包 | 全部 entry 解到 `staging/import-<uuid>/`；路径/限额/链接检查（§12.5） | 安全失败并清理 staging |
 | 3 校验 | 逐条目哈希；manifest 与条目一致性；schema 校验；许可与依赖解析 | 报告全部问题，不部分导入 |
 | 4 预览 | 将创建/合并的 Person、冲突（同 person_id）、缺失依赖、配额检查 | 等待用户选择（副本/合并策略） |
@@ -1413,18 +1413,18 @@ MediaObject 元数据见 §3.3。派生关系：`parent_hash` 链可追溯（原
 
 | 命令组 | 关键选项/约定 |
 |---|---|
-| `vp workspace init` | `--path`；已有数据时列明检测项并拒绝，除非 `--adopt` 显式接管 |
-| `vp workspace status` | 显示 §4.5 一致性摘要；`--json` 输出结构化健康报告 |
-| `vp person create` | 交互式；`--name --bio` 非交互 |
-| `vp person commit <p> -m <msg>` | 提交当前变更；`--allow-empty` |
-| `vp person branch create <p> <name> --from <rev>` / `checkout` / `merge <p> <name> --into <branch>` | merge 进入 §5.4 裁决交互；`--json` 输出冲突清单 |
-| `vp document workspace add <dir>` | `--access <levels 逗号分隔>`、`--subdirs all|list`、`--formats` |
-| `vp chat <p>` | `--conversation`、`--model`、`--offline`、`--message <text>`（单轮脚本化） |
-| `vp task resume <id>` | 恢复前显示已完成步骤与未决副作用确认 |
-| `vp learn review <id>` | 交互五选一（§9.3） |
-| `vp evaluate run <p> --suite <id>` | `--split`（默认全部）、`--baseline <eval_run_id>` |
-| `vp model configure` | 交互式；密钥走隐藏输入，禁止参数传密钥 |
-| `vp speak/image/video <p> [文本]` | `--asset`、`--out <file>`；通道未就绪时报缺依赖 |
+| `aip workspace init` | `--path`；已有数据时列明检测项并拒绝，除非 `--adopt` 显式接管 |
+| `aip workspace status` | 显示 §4.5 一致性摘要；`--json` 输出结构化健康报告 |
+| `aip person create` | 交互式；`--name --bio` 非交互 |
+| `aip person commit <p> -m <msg>` | 提交当前变更；`--allow-empty` |
+| `aip person branch create <p> <name> --from <rev>` / `checkout` / `merge <p> <name> --into <branch>` | merge 进入 §5.4 裁决交互；`--json` 输出冲突清单 |
+| `aip document workspace add <dir>` | `--access <levels 逗号分隔>`、`--subdirs all|list`、`--formats` |
+| `aip chat <p>` | `--conversation`、`--model`、`--offline`、`--message <text>`（单轮脚本化） |
+| `aip task resume <id>` | 恢复前显示已完成步骤与未决副作用确认 |
+| `aip learn review <id>` | 交互五选一（§9.3） |
+| `aip evaluate run <p> --suite <id>` | `--split`（默认全部）、`--baseline <eval_run_id>` |
+| `aip model configure` | 交互式；密钥走隐藏输入，禁止参数传密钥 |
+| `aip speak/image/video <p> [文本]` | `--asset`、`--out <file>`；通道未就绪时报缺依赖 |
 
 ### 14.2 输出与退出码
 
@@ -1434,7 +1434,7 @@ MediaObject 元数据见 §3.3。派生关系：`parent_hash` 链可追溯（原
 {"schema_version": 1, "ok": true, "data": {...}, "warnings": [],
  "run": {"trace_id": "uuid"}}
 {"schema_version": 1, "ok": false,
- "error": {"code": "E_BACKEND_UNAVAILABLE", "message": "...", "hint": "运行 vp model test",
+ "error": {"code": "E_BACKEND_UNAVAILABLE", "message": "...", "hint": "运行 aip model test",
            "retryable": false, "ref": {"run_id": "..."}}}
 ```
 
@@ -1458,17 +1458,17 @@ REPL 本地指令：`:help`、`:new`、`:resume <id>`、`:model`、`:privacy`、
 ```text
 ⚠ 覆盖源文件  /work/docs/meeting-1201.md
   操作：overwrite（L3）
-  变更：+142 / -30 行（预览: vp document diff ...）
+  变更：+142 / -30 行（预览: aip document diff ...）
   当前文件哈希：sha256:ab12…  审批基于哈希：sha256:ab12…
   [a] 确认  [n] 拒绝  [d] 查看完整差异  有效期至 12:30:00
 ```
 
 ### 14.4 组合约定（D15）
 
-- 每个 `vp` 命令是一个用例的薄壳，只做一件事；新能力 = 新命令或新适配器，不给已有命令加模式开关。
+- 每个 `aip` 命令是一个用例的薄壳，只做一件事；新能力 = 新命令或新适配器，不给已有命令加模式开关。
 - 机器可读界面只有两个：`--json` 信封（§14.2）与退出码表；列表类命令 `--json` 输出 JSON Lines（每行一条，流式友好），单对象命令输出单个 JSON。
 - 组合靠通用工具（`jq`、shell 管道、cron）完成，不新增命令间私有协议：
-  `vp person list --json | jq '.data[] | select(.lifecycle_state=="active") | .person_id'`
+  `aip person list --json | jq '.data[] | select(.lifecycle_state=="active") | .person_id'`
 - 交互式流程（REPL、确认卡片、合并裁决）在非 TTY 下拒绝进入交互，返回 `E_INTERACTIVE_REQUIRED`（退出码 3）并提示非交互参数；保证脚本组合不被挂起。
 
 ## 15. 配置设计
@@ -1507,13 +1507,13 @@ effective = cli_args
           .or(内置默认)
 ```
 
-解析结果冻结为 PolicySnapshot（哈希引用）；机密只出现 credential_ref。环境变量仅 `VPEOPLE_WORKSPACE`、`VPEOPLE_LOG`（非敏感）。
+解析结果冻结为 PolicySnapshot（哈希引用）；机密只出现 credential_ref。环境变量仅 `AIP_WORKSPACE`、`AIP_LOG`（非敏感）。
 
 ## 16. 错误处理与可观察性
 
-- 错误模型：单一 `VpeopleError` 顶层枚举，携带 `code`（E_* 表）、用户文案、`hint`、`ref`（run/task/approval ID）；适配器错误在 Ports 边界归一化（§6.4/§11.1），领域层不出现 IO/供应方原生错误。
+- 错误模型：单一 `AipError` 顶层枚举，携带 `code`（E_* 表）、用户文案、`hint`、`ref`（run/task/approval ID）；适配器错误在 Ports 边界归一化（§6.4/§11.1），领域层不出现 IO/供应方原生错误。
 - tracing 约定：span `chat_turn` / `tool_call` / `task_step` / `commit` / `import`，字段限：trace_id、耗时、状态、大小、模型/适配器标识、error_class、用量。**禁止字段**：消息正文、提示词、检索片段全文、记忆内容、凭据、文件正文（testing.md §4.2 日志检查项）。
-- 用户可查运行详情：`vp task show <id> --provenance`、`vp conversation show <id>`、`vp workspace status`。
+- 用户可查运行详情：`aip task show <id> --provenance`、`aip conversation show <id>`、`aip workspace status`。
 
 ## 17. 测试与验收设计
 
@@ -1608,7 +1608,7 @@ M0 workspace+对话 ──► M1 文档闭环 ──► M2 任务+审批 ──�
 | OQ7 | model_judge 选型与校准（已延后，D13） | P3 起的质量指标 | 启用 model_judge 时按 testing.md §14 校准 |
 | OQ8 | 删除会话/记忆/产物分别的保留策略默认值 | 隐私 | M2 配置实现时定 |
 | OQ9 | 文档一致性检查脚本（tools/ 已移除）是否重建并进 CI | 文档质量 | 下一文档迭代决定 |
-| ~~OQ10~~ | **✅ 已解决**：MiniMax 套餐升级后视频通道实测通过——提交→轮询→file_id 检索→下载 791KB/419KB 真 MP4 两条链路（`vp video` 一条命令全流程 + `vp video poll` 恢复路径）均验证；契约 fixture 对齐真实响应（Success+file_id→file: 前缀→files/retrieve 二次获取） | — | — |
+| ~~OQ10~~ | **✅ 已解决**：MiniMax 套餐升级后视频通道实测通过——提交→轮询→file_id 检索→下载 791KB/419KB 真 MP4 两条链路（`aip video` 一条命令全流程 + `aip video poll` 恢复路径）均验证；契约 fixture 对齐真实响应（Success+file_id→file: 前缀→files/retrieve 二次获取） | — | — |
 
 ## 19. 与其他文档的关系
 

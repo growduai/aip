@@ -1,4 +1,4 @@
-# v-people CLI 设计
+# aip CLI 设计
 
 | 项目 | 说明 |
 |---|---|
@@ -10,30 +10,30 @@ CLI 是管理本地数字人工作区和自然语言对话的入口。目标命�
 ## 核心资源与命令
 
 ```text
-vp workspace init|status|backup|restore
-vp person create|list|show|edit|export|import|history|commit|branch|checkout|diff|merge|revert|tag
-vp persona edit|publish|show                # 已实现（edit 产生 draft，publish 单一 published）
-vp asset add|list|remove                    # 预期设计（身份素材，随 M5 完整化）
-vp presentation show|configure|preview      # show/configure 已实现；preview 预期设计
-vp media add|list|show|derive               # provider add/list 已实现；derive 预期设计
-vp speak <person> [文本]                    # 已实现（TTS 适配器，离线兜底 Piper 待真机）
-vp image <person> [描述]                    # 已实现（MiniMax/GLM 实测）
-vp video <person> [描述]                    # 已实现（Hailuo 实测；vp video-poll 恢复）
-vp chat <person> [--conversation <id>] [--model <profile>] [--offline] [--message <text>] [--audio <file>]
-vp conversation list|show|resume|delete <id>
-vp document workspace add <directory> --access <level>
-vp document add|list|show|diff
-vp task create|show|list|resume|cancel
-vp artifact list|show <artifact-id>         # 已实现（含溯源链）
-vp skill list|show|evaluate|practice|master|regression   # evaluate/master/regression 已实现
-vp learn start|list|review
-vp evaluate run <person> --suite <suite-id> [--artifact <doc>] [--auto]
-vp eval-auto <person> --suite <suite-id> --model <profile>   # 已实现（全自动评测闭环）
-vp model list|configure|test
+aip workspace init|status|backup|restore
+aip person create|list|show|edit|export|import|history|commit|branch|checkout|diff|merge|revert|tag
+aip persona edit|publish|show                # 已实现（edit 产生 draft，publish 单一 published）
+aip asset add|list|remove                    # 预期设计（身份素材，随 M5 完整化）
+aip presentation show|configure|preview      # show/configure 已实现；preview 预期设计
+aip media add|list|show|derive               # provider add/list 已实现；derive 预期设计
+aip speak <person> [文本]                    # 已实现（TTS 适配器，离线兜底 Piper 待真机）
+aip image <person> [描述]                    # 已实现（MiniMax/GLM 实测）
+aip video <person> [描述]                    # 已实现（Hailuo 实测；aip video-poll 恢复）
+aip chat <person> [--conversation <id>] [--model <profile>] [--offline] [--message <text>] [--audio <file>]
+aip conversation list|show|resume|delete <id>
+aip document workspace add <directory> --access <level>
+aip document add|list|show|diff
+aip task create|show|list|resume|cancel
+aip artifact list|show <artifact-id>         # 已实现（含溯源链）
+aip skill list|show|evaluate|practice|master|regression   # evaluate/master/regression 已实现
+aip learn start|list|review
+aip evaluate run <person> --suite <suite-id> [--artifact <doc>] [--auto]
+aip eval-auto <person> --suite <suite-id> --model <profile>   # 已实现（全自动评测闭环）
+aip model list|configure|test
 ```
 
 - `workspace` 管理本地工作区、备份与恢复。
-- `person` 管理完整数字人及其导出、导入；`vp person history` 查看版本与变更记录。
+- `person` 管理完整数字人及其导出、导入；`aip person history` 查看版本与变更记录。
 - `persona` 管理身份、性格、立场、表达风格和偏好。
 - `asset` 管理声音、形象、视频及其他身份素材。
 - `presentation` 管理对话、声音、图片、视频四种通道的表现绑定与预览；`media` 管理版本化源素材和派生资产。
@@ -56,8 +56,8 @@ Person 历史是一条不可变提交 DAG。提交记录父提交、说明、变
 ## 数字人导出
 
 ```text
-vp person export <person> --output <file>
-vp person import <file>
+aip person export <person> --output <file>
+aip person import <file>
 ```
 
 导出前显示包含内容与外部依赖：人格版本、声音和形象素材、知识/记忆、技能记录、学习记录及任务产物可分别选择。导出清单标明随包包含、可重新获取或需在目标环境配置的项目；不导出密钥。导入先检查格式、完整性和依赖，再说明恢复范围。
@@ -65,7 +65,7 @@ vp person import <file>
 ## 交互约定
 
 - 默认面向阅读输出结果和下一步；`--json` 返回版本化结构，不进行交互提问。
-- `vp chat` 进入 REPL，普通输入作为对话回合；`:help`、`:new`、`:resume`、`:model`、`:privacy`、`:quit` 为本地控制指令，由 CLI 处理，不发送给模型。
+- `aip chat` 进入 REPL，普通输入作为对话回合；`:help`、`:new`、`:resume`、`:model`、`:privacy`、`:quit` 为本地控制指令，由 CLI 处理，不发送给模型。
 - 只读操作不需确认；发布人格、写入学习结果、激活技能掌握状态、删除数据和覆盖恢复须说明对象与影响并确认。
 - 密钥通过操作系统安全存储管理，不接受或回显明文密钥。
 - 错误应区分无效输入、执行失败、需用户操作和超时/结果不确定。超时返回操作标识和查询方式，不自动重复执行。

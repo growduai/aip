@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
 pub const CHANNELS: &[&str] = &["dialogue", "voice", "image", "video"];
@@ -25,7 +25,7 @@ pub async fn bind(
     binding: &Binding,
 ) -> Result<()> {
     if !CHANNELS.contains(&channel) {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "未知通道 {channel}（支持：{}）",
             CHANNELS.join(",")
         )));

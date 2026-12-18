@@ -1,4 +1,4 @@
-//! `vp media` / `vp speak` / `vp image` / `vp video` 渲染。
+//! `aip media` / `aip speak` / `aip image` / `aip video` 渲染。
 
 use crate::app::media::GenerationOutcome;
 use crate::cli::print_ok;
@@ -23,7 +23,7 @@ pub fn print_providers(ps: &[MediaProviderConfig], json: bool) {
         return;
     }
     if ps.is_empty() {
-        println!("（未配置媒体供应商；vp media provider add）");
+        println!("（未配置媒体供应商；aip media provider add）");
         return;
     }
     for p in ps {

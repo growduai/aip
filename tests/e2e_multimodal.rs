@@ -8,13 +8,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::json;
-use vpeople::adapters::objects;
-use vpeople::app::{self, chat, media, presentation};
-use vpeople::core::timeline;
-use vpeople::ports::chat_model::{
+use aip::adapters::objects;
+use aip::app::{self, chat, media, presentation};
+use aip::core::timeline;
+use aip::ports::chat_model::{
     ChatModel, FinishReason, ModelCapabilities, ModelError, ModelRequest,
 };
-use vpeople::services::conversation;
+use aip::services::conversation;
 
 /// 固定回复的脚本适配器（stub 通道）：对话成员由真实回合管线产生。
 struct Scripted(String);

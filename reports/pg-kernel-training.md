@@ -11,14 +11,14 @@
 ## 培养流程实录
 
 1. **导入语料**：5 篇笔记导入（71 分块）→ 时间线提交 `4f85c0ae`
-2. **学习活动**：`vp learn start --skill pg-kernel-explainer`（learning）
-3. **练习**：`vp skill practice` → practicing
-4. **基线评测（训练前）**：`vp eval-auto --suite suite-pg-wal --model minimax`
+2. **学习活动**：`aip learn start --skill pg-kernel-explainer`（learning）
+3. **练习**：`aip skill practice` → practicing
+4. **基线评测（训练前）**：`aip eval-auto --suite suite-pg-wal --model minimax`
    - pass，引用 6/6，但 **6 项参数默认值诚实标注「待确认」**（语料未含，模型拒绝编造）
 5. **反馈教学**：对话中教 7 条 PG 17 参数默认值 → 模型经 `memory.propose` 工具提交 7 条 rule 候选
-6. **审核激活**：`vp learn review --action accept` ×7 → 全部激活
+6. **审核激活**：`aip learn review --action accept` ×7 → 全部激活
 7. **训练后评测**：pass，引用 **28/28**，默认值待确认项 **0**，默认值正确引用 9 处
-8. **掌握门**：`vp skill evaluate`（pass）→ `vp skill master --eval <run>` → **mastered**（已审计）
+8. **掌握门**：`aip skill evaluate`（pass）→ `aip skill master --eval <run>` → **mastered**（已审计）
 
 ## 训练增益（前后对比）
 
@@ -49,7 +49,7 @@
 - **E2E-08（分支合并回滚）真机**：exp-voice 分支实验（规则候选分侧提交）→ 双父合并
   （`c491262c`，两父 `f856f9bf` + `1347a588`）→ revert 到首提交（回到学习前）→ revert 回
   学习后状态（技能恢复 mastered）——全程 fsck 通过
-- **E2E-06（跨工作区迁移）真机**：`vp person export`（21 条目）→ 全新工作区导入 →
+- **E2E-06（跨工作区迁移）真机**：`aip person export`（21 条目）→ 全新工作区导入 →
   Person 同 ID 恢复、5 篇知识文档恢复、**FTS 检索实测命中**（GLM 工具循环返回
   `01-wal.19bf@rev1 span 2-55`）、mastered 技能随导出状态迁移；模型 profile 按
   设计不迁移（外部依赖），导入侧需重新配置（D17 明文机制内一键完成）

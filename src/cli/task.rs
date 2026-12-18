@@ -1,4 +1,4 @@
-//! `vp task` 命令渲染（cli.md：create/show/list/resume/cancel）。
+//! `aip task` 命令渲染（cli.md：create/show/list/resume/cancel）。
 
 use crate::app::task::TaskInfo;
 use crate::cli::print_ok;

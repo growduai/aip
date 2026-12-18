@@ -4,7 +4,7 @@
 use sqlx::SqlitePool;
 
 use crate::config::ModelProfile;
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
 pub const DEFAULT_MOCK: &str = "mock";
@@ -54,14 +54,14 @@ pub async fn list(pool: &SqlitePool) -> Result<Vec<ModelProfile>> {
 
 pub async fn upsert(pool: &SqlitePool, profile: &ModelProfile) -> Result<()> {
     if !crate::adapters::model::PROVIDERS.contains(&profile.provider.as_str()) {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "未知 provider：{}（支持：{}）",
             profile.provider,
             crate::adapters::model::PROVIDERS.join(", ")
         )));
     }
     if profile.id.trim().is_empty() || profile.model.trim().is_empty() {
-        return Err(VpeopleError::Usage("profile id 与 model 不能为空".into()));
+        return Err(AipError::Usage("profile id 与 model 不能为空".into()));
     }
     let now = ids::now_iso();
     let caps = serde_json::to_string(&profile.capabilities)?;
@@ -99,7 +99,7 @@ pub async fn get(pool: &SqlitePool, id: &str) -> Result<ModelProfile> {
         .await?
         .into_iter()
         .find(|p| p.id == id)
-        .ok_or_else(|| VpeopleError::ConfigMissing(format!("模型 profile 未配置：{id}")))
+        .ok_or_else(|| AipError::ConfigMissing(format!("模型 profile 未配置：{id}")))
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -149,7 +149,7 @@ pub async fn test(pool: &SqlitePool, id: &str) -> Result<TestReport> {
         }
         "openai-compatible" => {
             let base = profile.endpoint.clone().ok_or_else(|| {
-                VpeopleError::Usage("openai-compatible 需要 --endpoint（到 /v1 的 base）".into())
+                AipError::Usage("openai-compatible 需要 --endpoint（到 /v1 的 base）".into())
             })?;
             // 探测用真实 chat 请求（部分供应方无 /models 端点，如 open.bigmodel.cn）
             let ping = serde_json::json!({
@@ -198,6 +198,6 @@ pub async fn test(pool: &SqlitePool, id: &str) -> Result<TestReport> {
                 }),
             }
         }
-        other => Err(VpeopleError::Usage(format!("未知 provider：{other}"))),
+        other => Err(AipError::Usage(format!("未知 provider：{other}"))),
     }
 }

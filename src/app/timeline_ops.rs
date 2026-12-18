@@ -4,7 +4,7 @@ use sqlx::SqlitePool;
 use std::path::Path;
 
 use crate::core::timeline::{self, TreeEntry};
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
 /// 树 → 活表重建（§5.2 revert/merge 的落地步骤）：删除树外路径，恢复树内内容。
@@ -230,7 +230,7 @@ pub async fn revert(
             .bind(person_id)
             .fetch_optional(pool)
             .await?
-            .ok_or_else(|| VpeopleError::Usage(format!("目标提交不存在：{target_commit}")))?;
+            .ok_or_else(|| AipError::Usage(format!("目标提交不存在：{target_commit}")))?;
     let entries = timeline::tree_entries(pool, ws_root, &tree_hash).await?;
     restore_tree(pool, ws_root, person_id, &entries).await?;
     timeline::commit(
@@ -256,10 +256,10 @@ pub async fn merge(
 ) -> Result<(String, Vec<(String, String)>)> {
     let ours_head = timeline::head(pool, person_id, branch)
         .await?
-        .ok_or_else(|| VpeopleError::Usage("当前分支无提交".into()))?;
+        .ok_or_else(|| AipError::Usage("当前分支无提交".into()))?;
     let theirs_head = timeline::head(pool, person_id, source_branch)
         .await?
-        .ok_or_else(|| VpeopleError::Usage(format!("分支无提交：{source_branch}")))?;
+        .ok_or_else(|| AipError::Usage(format!("分支无提交：{source_branch}")))?;
     let base = timeline::common_ancestor(pool, &ours_head, &theirs_head).await?;
     let mut base_tree: Option<Vec<TreeEntry>> = None;
     if let Some(c) = base.as_ref() {
@@ -267,7 +267,7 @@ pub async fn merge(
             .bind(c)
             .fetch_optional(pool)
             .await?
-            .ok_or_else(|| VpeopleError::Usage(format!("提交不存在：{c}")))?;
+            .ok_or_else(|| AipError::Usage(format!("提交不存在：{c}")))?;
         base_tree = Some(timeline::tree_entries(pool, ws_root, &th).await?);
     }
     let empty = Vec::new();

@@ -9,7 +9,7 @@ use sqlx::SqlitePool;
 use crate::adapters::sqlite;
 use crate::config::{ModelsConfig, WorkspaceConfig};
 use crate::core::workspace;
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 
 #[derive(Debug, Serialize)]
 pub struct InitOutcome {
@@ -21,7 +21,7 @@ pub struct InitOutcome {
 pub async fn init(root: &Path, adopt: bool) -> Result<InitOutcome> {
     let db = workspace::db_path(root);
     if db.exists() && !adopt {
-        return Err(VpeopleError::WorkspaceExists(root.display().to_string()));
+        return Err(AipError::WorkspaceExists(root.display().to_string()));
     }
     std::fs::create_dir_all(root)?;
     workspace::ensure_dirs(root)?;
@@ -97,7 +97,7 @@ pub async fn status(root: &Path) -> Result<WorkspaceStatus> {
     let db = workspace::db_path(root);
     let missing = workspace::missing_dirs(root);
     if !db.exists() {
-        return Err(VpeopleError::WorkspaceMissing(root.display().to_string()));
+        return Err(AipError::WorkspaceMissing(root.display().to_string()));
     }
     let pool: SqlitePool = sqlite::connect(&db, false).await?;
     let version = sqlite::schema_version(&pool).await?;

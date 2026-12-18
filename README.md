@@ -1,10 +1,10 @@
-# v-people
+# aip
 
 一个用于定义、培养、集成能力并导出数字人的本地 CLI 框架。每个数字人都以**对话、声音、图片和视频**对外呈现，并通过自然语言交互处理任务、学习成长。数字人的身份、人格、媒体资产、知识、记忆和私有技能沿版本时间线演进；用户可提交版本、创建分支、比较差异、合并或回滚，并导出迁移。
 
 ## 这是什么
 
-| 维度 | 通用 AI 编程助手 | v-people |
+| 维度 | 通用 AI 编程助手 | aip |
 |---|---|---|
 | 交互 | 自然语言 + 直接改文件、跑命令 | **自然语言为主**，表单只用来改结构化数据 |
 | 主体 | 一次任务、一段上下文 | **可持续成长的数字人**：身份、人格、素材、知识、记忆与技能 |
@@ -24,7 +24,7 @@
 
 ## 实现状态
 
-**M0–M5 全部实现并经真实联调**（103 项自动化测试全绿，CI 门四步全过）：对话运行时（OpenAI 兼容/Ollama/mock 三后端 + 5 个模型可调用工具 + 批量工具调用协议）、文档工作区闭环（授权→解析→trigram 中文检索→草稿→PatchSet→冲突检测）、审批协议（nonce + 目标哈希绑定）、任务状态机与断点恢复、学习闭环（规则即记忆 + 回归门 + 掌握门 D10）、时间线 DAG（commit/branch/merge/revert/fsck）、`.vpeople` 导入导出、**可插拔四通道媒体（MiniMax/GLM/Piper 适配器）**、人格契约闭环、评测自动化（`vp eval-auto`）、备份恢复（哈希清单 + 预览换入）。
+**M0–M5 全部实现并经真实联调**（103 项自动化测试全绿，CI 门四步全过）：对话运行时（OpenAI 兼容/Ollama/mock 三后端 + 5 个模型可调用工具 + 批量工具调用协议）、文档工作区闭环（授权→解析→trigram 中文检索→草稿→PatchSet→冲突检测）、审批协议（nonce + 目标哈希绑定）、任务状态机与断点恢复、学习闭环（规则即记忆 + 回归门 + 掌握门 D10）、时间线 DAG（commit/branch/merge/revert/fsck）、`.aip` 导入导出、**可插拔四通道媒体（MiniMax/GLM/Piper 适配器）**、人格契约闭环、评测自动化（`aip eval-auto`）、备份恢复（哈希清单 + 预览换入）。
 
 **真实联调**：GLM（glm-4.6）对话全链路 ✅（工具循环、带 span 引用的来源纪要）；MiniMax 四通道 ✅——对话（批量工具循环 + E2E-01）、语音（65KB MP3）、图片（160KB JPEG）、视频（两条 MP4 全流程）；**PostgreSQL 内核专家培养实测** ✅（学习增益可测量，见 reports/pg-kernel-training.md）。
 
@@ -34,34 +34,34 @@
 
 ```bash
 cargo build
-export VP=target/debug/vp
+export AIP=target/debug/aip
 
 # 工作区与数字人
-$VP --workspace ~/vp workspace init
-$VP --workspace ~/vp person create --name Alice
+$AIP --workspace ~/aip workspace init
+$AIP --workspace ~/aip person create --name Alice
 
 # 配置对话模型（OpenAI 兼容端点；api_key 明文存于工作区配置，决策 D17）
-$VP --workspace ~/vp model configure --id glm --provider openai-compatible \
+$AIP --workspace ~/aip model configure --id glm --provider openai-compatible \
     --endpoint https://open.bigmodel.cn/api/paas/v4 --model glm-4.6 --api-key sk-xxx \
     --extra-json '{"thinking":{"type":"disabled"}}'
-$VP --workspace ~/vp model test glm
+$AIP --workspace ~/aip model test glm
 
 # 授权文档并导入
-$VP --workspace ~/vp document workspace add ~/docs --access read
-$VP --workspace ~/vp document add ~/docs/meeting.md --person Alice
+$AIP --workspace ~/aip document workspace add ~/docs --access read
+$AIP --workspace ~/aip document add ~/docs/meeting.md --person Alice
 
 # 对话：带来源起草纪要
-$VP --workspace ~/vp chat Alice --model glm --message "根据会议记录起草决策纪要，每条事实标注来源"
+$AIP --workspace ~/aip chat Alice --model glm --message "根据会议记录起草决策纪要，每条事实标注来源"
 
 # 媒体通道（可插拔：minimax/glm）
-$VP --workspace ~/vp media provider add --provider minimax \
+$AIP --workspace ~/aip media provider add --provider minimax \
     --endpoint https://api.minimaxi.com --api-key eyJ... \
     --models '{"tts":"speech-2.5-hd-preview","image":"image-01","video":"MiniMax-Hailuo-02"}'
-$VP --workspace ~/vp speak Alice --provider minimax-media "你好，我是 Alice"
-$VP --workspace ~/vp image Alice --provider minimax-media "数字人形象插画"
-$VP --workspace ~/vp presentation configure Alice --channel voice --provider minimax-media
-$VP --workspace ~/vp speak Alice "绑定后无需 --provider"
-$VP --workspace ~/vp video Alice --provider minimax-media "数字人对镜头挥手"  # 异步任务，超时可用 video-poll 恢复
+$AIP --workspace ~/aip speak Alice --provider minimax-media "你好，我是 Alice"
+$AIP --workspace ~/aip image Alice --provider minimax-media "数字人形象插画"
+$AIP --workspace ~/aip presentation configure Alice --channel voice --provider minimax-media
+$AIP --workspace ~/aip speak Alice "绑定后无需 --provider"
+$AIP --workspace ~/aip video Alice --provider minimax-media "数字人对镜头挥手"  # 异步任务，超时可用 video-poll 恢复
 ```
 
-更多命令：`vp --help`；测试：`cargo test`。
+更多命令：`aip --help`；测试：`cargo test`。

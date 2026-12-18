@@ -303,7 +303,7 @@ pub async fn chat_turn(
                     serde_json::json!({"run_id": run_id, "error_class": code}),
                 )
                 .await?;
-                return Err(crate::error::VpeopleError::Model(e));
+                return Err(crate::error::AipError::Model(e));
             }
         };
         let reply = buffer.lock().unwrap().clone();

@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use vpeople::adapters::model::mock::MockAdapter;
-use vpeople::adapters::objects;
-use vpeople::app::{self, chat};
-use vpeople::ports::chat_model::{
+use aip::adapters::model::mock::MockAdapter;
+use aip::adapters::objects;
+use aip::app::{self, chat};
+use aip::ports::chat_model::{
     ChatModel, FinishReason, ModelCapabilities, ModelError, ModelRequest,
 };
-use vpeople::services::conversation;
+use aip::services::conversation;
 
 async fn setup(dir: &std::path::Path) -> sqlx::SqlitePool {
     app::workspace::init(dir, false).await.unwrap();

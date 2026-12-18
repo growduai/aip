@@ -1,6 +1,6 @@
 fn main() -> std::process::ExitCode {
     let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
-    let code = runtime.block_on(vpeople::cli::run());
+    let code = runtime.block_on(aip::cli::run());
     if code == 0 {
         std::process::ExitCode::SUCCESS
     } else {

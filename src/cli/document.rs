@@ -1,4 +1,4 @@
-//! `vp document` 命令渲染（cli.md：workspace add / add / list / show）。
+//! `aip document` 命令渲染（cli.md：workspace add / add / list / show）。
 
 use crate::app::document::{DocumentInfo, Grant, ImportOutcome, SearchHit};
 use crate::cli::print_ok;
@@ -16,7 +16,7 @@ pub fn print_grant(g: &Grant, json: bool) {
         g.access_levels.join(","),
         g.formats.join(",")
     );
-    println!("下一步：vp document add <文件> --person <person>");
+    println!("下一步：aip document add <文件> --person <person>");
 }
 
 pub fn print_grants(gs: &[Grant], json: bool) {
@@ -54,7 +54,7 @@ pub fn print_import(o: &ImportOutcome, json: bool) {
     }
     println!("已导入：{}（revision {}）", o.document_id, o.revision);
     println!("块：{}  分块：{}", o.blocks, o.chunks);
-    println!("下一步：vp document show {}", o.document_id);
+    println!("下一步：aip document show {}", o.document_id);
 }
 
 pub fn print_docs(docs: &[DocumentInfo], json: bool) {
@@ -142,7 +142,7 @@ pub fn print_patch(patch: &PatchSet, json: bool) {
     println!("目标：{} @ rev {}", patch.document_id, patch.base_revision);
     println!("操作数：{}", patch.ops.len());
     println!(
-        "确认后应用：vp document apply {} --patch-file <本文件>",
+        "确认后应用：aip document apply {} --patch-file <本文件>",
         patch.document_id
     );
 }

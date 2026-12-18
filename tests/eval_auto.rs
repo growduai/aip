@@ -3,8 +3,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use vpeople::app::{self, document, learning};
-use vpeople::ports::chat_model::{
+use aip::app::{self, document, learning};
+use aip::ports::chat_model::{
     ChatModel, FinishReason, ModelCapabilities, ModelError, ModelRequest,
 };
 

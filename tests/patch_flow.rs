@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use vpeople::app::{self, document};
-use vpeople::services::parser;
-use vpeople::services::patch::{PatchOp, PatchSet};
+use aip::app::{self, document};
+use aip::services::parser;
+use aip::services::patch::{PatchOp, PatchSet};
 
 async fn setup(dir: &Path) -> sqlx::SqlitePool {
     app::workspace::init(dir, false).await.unwrap();

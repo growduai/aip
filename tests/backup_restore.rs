@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use vpeople::app::{self, backup, document, workspace};
-use vpeople::error::VpeopleError;
+use aip::app::{self, backup, document, workspace};
+use aip::error::AipError;
 
 async fn setup(ws: &Path) -> sqlx::SqlitePool {
     app::workspace::init(ws, false).await.unwrap();
@@ -46,14 +46,14 @@ async fn backup_manifest_covers_sqlite_and_files_with_hashes() {
         .map(|e| e.path())
         .find(|p| p.join("backup.json").exists())
         .expect("backup dir with manifest");
-    assert!(m.files.iter().any(|f| f.path == "vpeople.backup.sqlite"));
+    assert!(m.files.iter().any(|f| f.path == "aip.backup.sqlite"));
     assert!(m.files.iter().any(|f| f.path.starts_with("objects/")));
     assert!(m.files.iter().any(|f| f.path.starts_with("config/")));
     // 每个清单条目的哈希都与实际文件一致（路径相对备份目录）
     for f in &m.files {
         let bytes = std::fs::read(bdir.join(&f.path)).unwrap();
         assert_eq!(
-            vpeople::ids::sha256_hex(&bytes),
+            aip::ids::sha256_hex(&bytes),
             f.sha256,
             "hash {}",
             f.path
@@ -111,7 +111,7 @@ async fn restore_roundtrip_recovers_person_knowledge_fts() {
 
     // 恢复后（swap_in 会关闭传入的池——sqlite 文件已被换入）：重开连接验证
     let pool2 = app::open_workspace(ws2.path()).await.unwrap();
-    let people = vpeople::app::person::list(&pool2).await.unwrap();
+    let people = aip::app::person::list(&pool2).await.unwrap();
     assert_eq!(people.len(), 1);
     assert_eq!(people[0].display_name, "Alice");
     let hits = document::search(&pool2, &people[0].person_id, "纪要必须分节", 8)
@@ -138,7 +138,7 @@ async fn tampered_backup_refused_before_any_write() {
         .map(|e| e.path())
         .find(|p| p.join("backup.json").exists())
         .unwrap();
-    let dbf = bdir.join("vpeople.backup.sqlite");
+    let dbf = bdir.join("aip.backup.sqlite");
     let mut bytes = std::fs::read(&dbf).unwrap();
     let mid = bytes.len() / 2;
     bytes[mid] ^= 0xff;
@@ -148,13 +148,13 @@ async fn tampered_backup_refused_before_any_write() {
     let ws2 = tempfile::tempdir().unwrap();
     app::workspace::init(ws2.path(), false).await.unwrap();
     let pool2 = app::open_workspace(ws2.path()).await.unwrap();
-    let before = std::fs::read(ws2.path().join("vpeople.sqlite")).unwrap();
+    let before = std::fs::read(ws2.path().join("aip.sqlite")).unwrap();
     let err = backup::restore_prepare(&pool2, ws2.path(), &bdir)
         .await
         .unwrap_err();
     assert_eq!(err.code(), "E_POLICY_DENIED");
     assert_eq!(
-        std::fs::read(ws2.path().join("vpeople.sqlite")).unwrap(),
+        std::fs::read(ws2.path().join("aip.sqlite")).unwrap(),
         before,
         "拒绝时不得改动现有工作区"
     );
@@ -192,7 +192,7 @@ async fn schema_guard_refuses_newer_backup() {
     );
     eprintln!(
         "[dbg] sqlite exists: {}",
-        bdir.join("vpeople.backup.sqlite").exists()
+        bdir.join("aip.backup.sqlite").exists()
     );
     let err = backup::restore_prepare(&pool2, ws2.path(), &bdir)
         .await
@@ -206,4 +206,4 @@ async fn schema_guard_refuses_newer_backup() {
 }
 
 #[allow(unused)]
-fn _e(_: &VpeopleError) {}
+fn _e(_: &AipError) {}

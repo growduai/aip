@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use vpeople::app::{self, document, learning, timeline_ops};
-use vpeople::core::timeline;
+use aip::app::{self, document, learning, timeline_ops};
+use aip::core::timeline;
 
 async fn setup(ws: &Path) -> sqlx::SqlitePool {
     app::workspace::init(ws, false).await.unwrap();
@@ -73,7 +73,7 @@ async fn e2e08_branch_experiment_merge_with_media_style_conflict() {
     let pid = alice(&pool).await;
 
     // main：一条记忆 + 提交
-    vpeople::services::memory::propose(
+    aip::services::memory::propose(
         &pool,
         &pid,
         "基线规则",
@@ -112,7 +112,7 @@ async fn e2e08_branch_experiment_merge_with_media_style_conflict() {
         .await
         .unwrap();
     timeline::checkout(&pool, &pid, "exp").await.unwrap();
-    vpeople::services::memory::propose(
+    aip::services::memory::propose(
         &pool,
         &pid,
         "实验分支的规则",
@@ -134,7 +134,7 @@ async fn e2e08_branch_experiment_merge_with_media_style_conflict() {
 
     // main 独立演化：新增另一条记忆
     timeline::checkout(&pool, &pid, "main").await.unwrap();
-    vpeople::services::memory::propose(
+    aip::services::memory::propose(
         &pool,
         &pid,
         "主分支的规则",
@@ -179,7 +179,7 @@ async fn e2e08_branch_experiment_merge_with_media_style_conflict() {
     assert!(parents.iter().any(|p| p.0 == cm) && parents.iter().any(|p| p.0 == ce));
 
     // 合并后 main 活表同时含两条记忆（restore 生效）
-    let ctx = vpeople::services::memory::active_for_context(&pool, &pid, 10)
+    let ctx = aip::services::memory::active_for_context(&pool, &pid, 10)
         .await
         .unwrap();
     let contents: Vec<&str> = ctx.iter().map(|m| m.content.as_str()).collect();
@@ -214,8 +214,8 @@ async fn merge_conflict_requires_decision_and_blocks_branch_move() {
          VALUES (?, 'm_base', '基线内容', 'fact', '[]', 'active', ?, ?) RETURNING memory_id",
     )
     .bind(&pid)
-    .bind(vpeople::ids::now_iso())
-    .bind(vpeople::ids::now_iso())
+    .bind(aip::ids::now_iso())
+    .bind(aip::ids::now_iso())
     .fetch_one(&pool)
     .await
     .unwrap();

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
 use crate::adapters::objects;
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 use crate::services::conversation;
 use crate::services::memory;
@@ -109,7 +109,7 @@ pub fn load_suite(ws_root: &Path, person_id: &str, suite_id: &str) -> Result<(Su
         .join(suite_id)
         .join("suite.json");
     let body = std::fs::read_to_string(&path)
-        .map_err(|_| VpeopleError::Usage(format!("suite 文件不存在：{}", path.display())))?;
+        .map_err(|_| AipError::Usage(format!("suite 文件不存在：{}", path.display())))?;
     let suite: Suite = serde_json::from_str(&body)?;
     let hash = ids::sha256_hex(body.as_bytes());
     Ok((suite, hash))
@@ -249,7 +249,7 @@ async fn load_skill(
             .bind(skill_id)
             .fetch_optional(pool)
             .await?;
-    r.ok_or_else(|| VpeopleError::Usage(format!("技能不存在：{skill_id}")))
+    r.ok_or_else(|| AipError::Usage(format!("技能不存在：{skill_id}")))
 }
 
 async fn set_skill_state(
@@ -279,7 +279,7 @@ async fn set_skill_state(
 pub async fn practice(pool: &SqlitePool, person_id: &str, skill_id: &str) -> Result<String> {
     let (state, _) = load_skill(pool, person_id, skill_id).await?;
     if !matches!(state.as_str(), "learning" | "practicing") {
-        return Err(VpeopleError::Usage(format!("状态 {state} 不可记录练习")));
+        return Err(AipError::Usage(format!("状态 {state} 不可记录练习")));
     }
     if state == "learning" {
         set_skill_state(pool, person_id, skill_id, "practicing", None).await?;
@@ -302,7 +302,7 @@ pub async fn evaluate(
         .map(|s| s.to_string())
         .or(bound_suite)
         .ok_or_else(|| {
-            VpeopleError::Usage(
+            AipError::Usage(
                 "技能未绑定 suite 且未指定 --suite（contract.evaluation_suite_id）".into(),
             )
         })?;
@@ -336,7 +336,7 @@ pub async fn master(
 ) -> Result<()> {
     let (state, _) = load_skill(pool, person_id, skill_id).await?;
     if !matches!(state.as_str(), "practicing" | "mastered") {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "状态 {state} 不可直接 mastered（须先练习；D10：确定性断言 100% + 人工确认）"
         )));
     }
@@ -347,9 +347,9 @@ pub async fn master(
     .bind(person_id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| VpeopleError::Usage(format!("评测记录不存在：{eval_run_id}")))?;
+    .ok_or_else(|| AipError::Usage(format!("评测记录不存在：{eval_run_id}")))?;
     if verdict != "pass" {
-        return Err(VpeopleError::PolicyDenied(format!(
+        return Err(AipError::PolicyDenied(format!(
             "评测结论为 {verdict}，不满足 D10 门槛（确定性断言须 100%）"
         )));
     }
@@ -581,7 +581,7 @@ pub async fn run_auto_evaluation(
         // 兜底（联调教训：部分模型内联作答而非调用 draft.create）：
         // 最终回复非空时自动存为评测草稿，仍走完整断言链
         if out.reply.trim().chars().count() < 200 {
-            return Err(VpeopleError::Usage(
+            return Err(AipError::Usage(
                 "任务未产出草稿且最终回复过短（模型未调用 draft.create）；评测中止".into(),
             ));
         }

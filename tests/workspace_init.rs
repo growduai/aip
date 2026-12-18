@@ -1,6 +1,6 @@
 //! workspace init/status 集成测试（testing.md §4.1）。
 
-use vpeople::app::workspace;
+use aip::app::workspace;
 
 #[tokio::test]
 async fn init_creates_tree_schema_and_config() {
@@ -13,7 +13,7 @@ async fn init_creates_tree_schema_and_config() {
     ] {
         assert!(dir.path().join(d).is_dir(), "missing dir {d}");
     }
-    assert!(dir.path().join("vpeople.sqlite").exists());
+    assert!(dir.path().join("aip.sqlite").exists());
     assert!(dir.path().join("config/workspace.json").exists());
     assert!(dir.path().join("config/models.json").exists());
 

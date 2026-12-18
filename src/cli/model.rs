@@ -1,10 +1,10 @@
-//! `vp model` 命令（detailed-design §14.1）：configure/list/test。
+//! `aip model` 命令（detailed-design §14.1）：configure/list/test。
 //! 密钥不走参数：--credential-ref 只接受凭据引用，真实凭据库 M0 未实现。
 
 use crate::app::model;
 use crate::cli::print_ok;
 use crate::config::ModelProfile;
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 
 pub fn prompt(field: &str, default: Option<&str>) -> Result<String> {
     use std::io::Write;
@@ -51,7 +51,7 @@ pub async fn configure(
         None => prompt("模型 ID（如 qwen2.5:7b）", None)?,
     };
     if model.trim().is_empty() {
-        return Err(VpeopleError::Usage("模型 ID 不能为空".into()));
+        return Err(AipError::Usage("模型 ID 不能为空".into()));
     }
     let api_key = match api_key {
         Some(v) => Some(v),
@@ -91,7 +91,7 @@ pub async fn configure(
             println!("⚠ API Key 已明文写入工作区配置（决策 D17）——请保护工作区备份/同步");
         }
         println!(
-            "下一步：vp model test {}（连通性测试 ≠ 质量评测）",
+            "下一步：aip model test {}（连通性测试 ≠ 质量评测）",
             profile.id
         );
     }
@@ -116,7 +116,7 @@ pub fn print_list(profiles: &[ModelProfile], json: bool) {
         return;
     }
     if profiles.is_empty() {
-        println!("（未配置任何模型 profile；vp model configure 创建，或使用默认 mock）");
+        println!("（未配置任何模型 profile；aip model configure 创建，或使用默认 mock）");
         return;
     }
     println!(

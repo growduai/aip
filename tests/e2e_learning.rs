@@ -7,11 +7,11 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use vpeople::app::{self, chat, document, learning};
-use vpeople::ports::chat_model::{
+use aip::app::{self, chat, document, learning};
+use aip::ports::chat_model::{
     ChatModel, FinishReason, ModelCapabilities, ModelError, ModelRequest,
 };
-use vpeople::services::{conversation, memory};
+use aip::services::{conversation, memory};
 
 /// 规则文本（用户修订意见整理出的候选形态）。
 const RULE: &str = "纪要必须分节：决策/行动项/待确认；每条事实标注来源";

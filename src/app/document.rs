@@ -8,7 +8,7 @@ use sqlx::SqlitePool;
 
 use crate::adapters::objects;
 use crate::core::pathsafe;
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 use crate::services::parser;
 
@@ -92,20 +92,20 @@ pub async fn grant_add(
     formats: &[String],
 ) -> Result<Grant> {
     if access_levels.is_empty() {
-        return Err(VpeopleError::Usage(
+        return Err(AipError::Usage(
             "--access 至少需要一级（如 read）".into(),
         ));
     }
     for a in access_levels {
         if !ACCESS_LEVELS.contains(&a.as_str()) {
-            return Err(VpeopleError::Usage(format!(
+            return Err(AipError::Usage(format!(
                 "未知授权级别 {a}（支持：{}）",
                 ACCESS_LEVELS.join(",")
             )));
         }
     }
     let real = std::fs::canonicalize(dir)
-        .map_err(|_| VpeopleError::Usage(format!("目录不存在：{}", dir.display())))?;
+        .map_err(|_| AipError::Usage(format!("目录不存在：{}", dir.display())))?;
     let grant = Grant {
         grant_id: format!("grant-{}", suffix()),
         root_path: real.display().to_string(),
@@ -165,7 +165,7 @@ pub async fn grant_revoke(pool: &SqlitePool, grant_id: &str) -> Result<()> {
         .execute(pool)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(VpeopleError::Usage(format!(
+        return Err(AipError::Usage(format!(
             "授权不存在或已撤销：{grant_id}"
         )));
     }
@@ -200,8 +200,8 @@ async fn find_grant(pool: &SqlitePool, real: &Path) -> Result<Grant> {
         }
     }
     best.ok_or_else(|| {
-        VpeopleError::PathEscaped(format!(
-            "路径不在任何授权目录内（先 vp document workspace add）：{}",
+        AipError::PathEscaped(format!(
+            "路径不在任何授权目录内（先 aip document workspace add）：{}",
             real.display()
         ))
     })
@@ -215,7 +215,7 @@ pub async fn import(
     file_path: &Path,
 ) -> Result<ImportOutcome> {
     let real = std::fs::canonicalize(file_path)
-        .map_err(|_| VpeopleError::PathEscaped(file_path.display().to_string()))?;
+        .map_err(|_| AipError::PathEscaped(file_path.display().to_string()))?;
     let grant = find_grant(pool, &real).await?;
     pathsafe::check_format(&real, &grant.formats)?;
     let bytes = std::fs::read(&real)?;
@@ -236,8 +236,8 @@ pub async fn import(
         Some(e) if e.eq_ignore_ascii_case("txt") => {
             (parser::TXT_PARSE_VERSION, parser::parse_txt(&text)?)
         }
-        Some(other) => return Err(VpeopleError::FormatNotAllowed(other.to_string())),
-        None => return Err(VpeopleError::FormatNotAllowed("(无扩展名)".into())),
+        Some(other) => return Err(AipError::FormatNotAllowed(other.to_string())),
+        None => return Err(AipError::FormatNotAllowed("(无扩展名)".into())),
     };
     let blocks_json = serde_json::to_string(&blocks)?;
     let blocks_hash = objects::put_object(
@@ -251,7 +251,7 @@ pub async fn import(
 
     let rel_path = real
         .strip_prefix(std::path::Path::new(&grant.root_path))
-        .map_err(|_| VpeopleError::PathEscaped(real.display().to_string()))?
+        .map_err(|_| AipError::PathEscaped(real.display().to_string()))?
         .display()
         .to_string();
     let source_id = format!("{}.{}", slugify(&filename_stem(&real)), suffix());
@@ -361,7 +361,7 @@ pub async fn draft_create(
     content: &str,
 ) -> Result<ImportOutcome> {
     if name.trim().is_empty() {
-        return Err(VpeopleError::Usage("草稿名不能为空".into()));
+        return Err(AipError::Usage("草稿名不能为空".into()));
     }
     let slug = slugify(name);
     let drafts_dir = ws_root
@@ -468,9 +468,9 @@ pub async fn patch_apply(
     .bind(&patch.document_id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| VpeopleError::DocumentMissing(patch.document_id.clone()))?;
+    .ok_or_else(|| AipError::DocumentMissing(patch.document_id.clone()))?;
     if current != patch.base_revision {
-        return Err(VpeopleError::Conflict(format!(
+        return Err(AipError::Conflict(format!(
             "补丁基于 rev {}，但当前已是 rev {}（外部修改或并发提交）",
             patch.base_revision, current
         )));
@@ -537,7 +537,7 @@ pub async fn sync_external(
     .bind(document_id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| VpeopleError::DocumentMissing(document_id.to_string()))?;
+    .ok_or_else(|| AipError::DocumentMissing(document_id.to_string()))?;
     if grant_id.starts_with("draft:") {
         return Ok(None); // 草稿无外部源
     }
@@ -548,7 +548,7 @@ pub async fn sync_external(
             .await?;
     let source = Path::new(&root_path).join(&rel_path);
     let bytes = std::fs::read(&source)
-        .map_err(|_| VpeopleError::DocumentMissing(format!("源文件丢失：{}", source.display())))?;
+        .map_err(|_| AipError::DocumentMissing(format!("源文件丢失：{}", source.display())))?;
     let hash = ids::sha256_hex(&bytes);
     let (known,): (String,) = sqlx::query_as(
         "SELECT content_hash FROM document_revisions WHERE person_id=? AND document_id=? \
@@ -635,9 +635,9 @@ pub async fn overwrite_source(
     .bind(&patch.document_id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| VpeopleError::DocumentMissing(patch.document_id.clone()))?;
+    .ok_or_else(|| AipError::DocumentMissing(patch.document_id.clone()))?;
     if grant_id.starts_with("draft:") {
-        return Err(VpeopleError::PolicyDenied(
+        return Err(AipError::PolicyDenied(
             "草稿无源文件，无需覆盖；直接 patch 即可".into(),
         ));
     }
@@ -650,7 +650,7 @@ pub async fn overwrite_source(
 
     // 审批校验：绑定当前源内容哈希（§12.2 失效条件在此全部生效）
     let current_bytes = std::fs::read(&source)
-        .map_err(|_| VpeopleError::DocumentMissing(format!("源文件丢失：{}", source.display())))?;
+        .map_err(|_| AipError::DocumentMissing(format!("源文件丢失：{}", source.display())))?;
     let current_hash = ids::sha256_hex(&current_bytes);
     crate::app::approval::ensure_consumable(
         pool,
@@ -781,10 +781,10 @@ pub async fn doc_diff(
     };
     let (hash_a,) = load_hash(a)
         .await?
-        .ok_or_else(|| VpeopleError::DocumentMissing(format!("{document_id}@{a}")))?;
+        .ok_or_else(|| AipError::DocumentMissing(format!("{document_id}@{a}")))?;
     let (hash_b,) = load_hash(b)
         .await?
-        .ok_or_else(|| VpeopleError::DocumentMissing(format!("{document_id}@{b}")))?;
+        .ok_or_else(|| AipError::DocumentMissing(format!("{document_id}@{b}")))?;
     let a_bytes = objects::read_object(ws_root, &hash_a).await?;
     let b_bytes = objects::read_object(ws_root, &hash_b).await?;
     Ok(crate::services::patch::line_diff(
@@ -929,7 +929,7 @@ pub async fn doc_blocks(
             .bind(document_id)
             .fetch_optional(pool)
             .await?
-            .ok_or_else(|| VpeopleError::DocumentMissing(document_id.to_string()))?;
+            .ok_or_else(|| AipError::DocumentMissing(document_id.to_string()))?;
             cur
         }
     };
@@ -941,7 +941,7 @@ pub async fn doc_blocks(
     .bind(rev)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| VpeopleError::DocumentMissing(format!("{document_id}@{rev}")))?;
+    .ok_or_else(|| AipError::DocumentMissing(format!("{document_id}@{rev}")))?;
     let bytes = objects::read_object(ws_root, &blocks_hash).await?;
     Ok(serde_json::from_slice(&bytes)?)
 }

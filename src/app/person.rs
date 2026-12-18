@@ -5,7 +5,7 @@ use std::path::Path;
 use sqlx::SqlitePool;
 
 use crate::core::person::{self, Person};
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ids;
 
 pub async fn create(
@@ -15,7 +15,7 @@ pub async fn create(
     bio: &str,
 ) -> Result<Person> {
     if name.trim().is_empty() {
-        return Err(VpeopleError::Usage(
+        return Err(AipError::Usage(
             "display_name 不能为空（--name 或交互输入）".into(),
         ));
     }
@@ -106,7 +106,7 @@ pub async fn get(pool: &SqlitePool, id: &str) -> Result<Person> {
     });
     match p {
         Some(p) => Ok(p),
-        None => Err(VpeopleError::PersonMissing(id.to_string())),
+        None => Err(AipError::PersonMissing(id.to_string())),
     }
 }
 
@@ -134,8 +134,8 @@ pub async fn resolve(pool: &SqlitePool, spec: &str) -> Result<Person> {
         .collect();
     match matches.len() {
         1 => Ok(matches.into_iter().next().unwrap()),
-        0 => Err(VpeopleError::PersonMissing(spec.to_string())),
-        _ => Err(VpeopleError::Usage(format!(
+        0 => Err(AipError::PersonMissing(spec.to_string())),
+        _ => Err(AipError::Usage(format!(
             "存在 {0} 个同名 Person，请用完整 ID 指定",
             matches.len()
         ))),

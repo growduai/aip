@@ -1,4 +1,4 @@
-# v-people 模块划分与模块设计
+# aip 模块划分与模块设计
 
 | 项目 | 说明 |
 |---|---|
@@ -56,14 +56,14 @@ CLI / REPL
 | 个人学习与技能 | 学习活动、练习、反馈归因、技能成长状态 | Person |
 | 评测 | 任务质量、学习前后回归、Person 私有基准集 | Person 的 evaluation records |
 | 产物与溯源 | 版本化产物、来源映射、执行配置、撤销关联 | Person artifacts |
-| 导入导出 | `.vpeople` 构建、验证、暂存和恢复 | Package / Person |
+| 导入导出 | `.aip` 构建、验证、暂存和恢复 | Package / Person |
 | 基础设施适配器 | SQLite、文件、模型、解析器、凭据 | 不拥有业务规则 |
 
 ## 3. 模块详细设计
 
 ### 3.1 CLI / REPL
 
-**职责**：提供 `vp chat` 自然语言入口及确定性管理命令；显示流式回答、来源、任务进度、差异预览和待确认动作。REPL 本地控制指令不得送入模型。
+**职责**：提供 `aip chat` 自然语言入口及确定性管理命令；显示流式回答、来源、任务进度、差异预览和待确认动作。REPL 本地控制指令不得送入模型。
 
 **输入/输出**：输入文本或命令；输出文本块、来源引用、Task/Run ID、状态和 Approval Request。CLI 不组装提示词、不访问 SQL。
 
@@ -185,7 +185,7 @@ Draft -> Clarifying -> Planned -> AwaitingApproval -> Running
 
 ### 3.12 导入导出模块
 
-**职责**：按 `.vpeople` manifest 构造/识别和验证包，支持数据选择、迁移、哈希校验和依赖报告。模型凭据永不进入包。技能与学习证据作为 Person 私有数据随包选择性携带。
+**职责**：按 `.aip` manifest 构造/识别和验证包，支持数据选择、迁移、哈希校验和依赖报告。模型凭据永不进入包。技能与学习证据作为 Person 私有数据随包选择性携带。
 
 导入先暂存并验证 schema、路径、哈希和资源配额，再做冲突预览和原子提交。导出的文档工作区连接只含 URI/授权说明，不带系统凭据；外部源重新连接需用户操作。
 
@@ -201,7 +201,7 @@ src/
 │   ├── document/ task/ memory/ artifact/
 ├── policy/              # 权限、审批、审计策略
 ├── evaluation/          # 评测接口和报告模型
-├── exchange/            # vpeople manifest、导入导出
+├── exchange/            # aip manifest、导入导出
 ├── ports/               # ChatModel、DocumentParser、FileStore 等 trait
 └── adapters/
     ├── sqlite/ filesystem/ model/ document/ secret_store/
@@ -215,7 +215,7 @@ src/
 
 ```text
 workspace/
-├── vpeople.sqlite
+├── aip.sqlite
 ├── people/<person_id>/
 │   ├── documents/ revisions/ sources/
 │   ├── skills/ learning/ evaluations/
@@ -227,7 +227,7 @@ workspace/
 
 ## 5. 核心调用序列：完成并学习文档任务
 
-1. 用户在 `vp chat <person>` 提出目标；CLI 调用 `ChatTurn`。
+1. 用户在 `aip chat <person>` 提出目标；CLI 调用 `ChatTurn`。
 2. 对话编排读取 Person 已发布快照，检索授权文档和知识，创建 Task 草案。
 3. 任务模块检查目标是否缺信息；必要时通过对话澄清，生成计划和所需权限。
 4. 策略模块审查计划，要求批准读写范围；批准后固定输入文档 revision 和 RunContext。
@@ -245,7 +245,7 @@ workspace/
 | M1 | Document Workspace、Knowledge、Artifact | 导入 Markdown/TXT，检索可引用，生成新草稿与差异，不覆盖原文件 |
 | M2 | Task、Policy、Approval、恢复 | 多步任务可暂停/恢复；路径越权和覆盖动作被拦截；失败可查 |
 | M3 | Learning、Skill、Evaluation | 记录示范反馈，审核个人规则，学习前后评测并可回滚 |
-| M4 | DOCX fidelity、协作状态、vpeople exchange | 通过格式保真评测；导入导出保留 Person 私有成长数据 |
+| M4 | DOCX fidelity、协作状态、aip exchange | 通过格式保真评测；导入导出保留 Person 私有成长数据 |
 | M5 | 有限自主执行 | 在明确自动化等级内完成任务；不确定/冲突时升级人工 |
 
 每个模块开始实现前补充接口 schema、错误类型、数据库迁移、隐私保留策略和验收场景。是否拆分 Rust crate 以依赖隔离和发布需求为准，不把目录结构误当成模块边界。

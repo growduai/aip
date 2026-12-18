@@ -8,7 +8,7 @@ pub mod openai;
 use std::sync::Arc;
 
 use crate::config::ModelProfile;
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ports::chat_model::ChatModel;
 
 pub const PROVIDERS: &[&str] = &["mock", "openai-compatible", "ollama"];
@@ -18,7 +18,7 @@ pub fn for_profile(profile: &ModelProfile) -> Result<Arc<dyn ChatModel>> {
         "mock" => Ok(Arc::new(mock::MockAdapter::new())),
         "openai-compatible" => {
             let endpoint = profile.endpoint.clone().ok_or_else(|| {
-                VpeopleError::Usage(format!(
+                AipError::Usage(format!(
                     "profile {}（openai-compatible）缺少 endpoint（到 /v1 的 base）",
                     profile.id
                 ))
@@ -35,7 +35,7 @@ pub fn for_profile(profile: &ModelProfile) -> Result<Arc<dyn ChatModel>> {
                 .clone()
                 .unwrap_or_else(|| ollama::DEFAULT_ENDPOINT.to_string()),
         ))),
-        other => Err(VpeopleError::Usage(format!(
+        other => Err(AipError::Usage(format!(
             "未知 provider：{other}（支持：{}）",
             PROVIDERS.join(", ")
         ))),

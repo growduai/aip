@@ -1,10 +1,10 @@
-//! M4 切片 14：`.vpeople` 导入导出（E2E-06 离线骨架 + §12.5 归档安全）。
+//! M4 切片 14：`.aip` 导入导出（E2E-06 离线骨架 + §12.5 归档安全）。
 
 use std::io::{Read as _, Write as _};
 use std::path::Path;
 
-use vpeople::app::{self, document, exchange, learning};
-use vpeople::services::memory;
+use aip::app::{self, document, exchange, learning};
+use aip::services::memory;
 
 async fn setup(ws: &Path) -> sqlx::SqlitePool {
     app::workspace::init(ws, false).await.unwrap();
@@ -75,7 +75,7 @@ async fn export_import_roundtrip_restores_private_growth() {
         .unwrap();
 
     // 导出
-    let out = ws.path().join("alice.vpeople");
+    let out = ws.path().join("alice.aip");
     let m = exchange::export(&pool, ws.path(), &pid, &out)
         .await
         .unwrap();
@@ -85,7 +85,7 @@ async fn export_import_roundtrip_restores_private_growth() {
     let f = std::fs::read(&out).unwrap();
     let s = String::from_utf8_lossy(&f);
     assert!(!s.contains("os-keychain:") || !m.entries.is_empty());
-    assert!(s.contains("\"format\": \"vpeople\"") || s.contains("vpeople"));
+    assert!(s.contains("\"format\": \"aip\"") || s.contains("aip"));
 
     // 导入到全新工作区
     let ws2 = tempfile::tempdir().unwrap();
@@ -143,7 +143,7 @@ async fn corrupted_archive_fails_safely() {
     document::import(&pool, ws.path(), &pid, &corpus.join("doc.md"))
         .await
         .unwrap();
-    let out = ws.path().join("a.vpeople");
+    let out = ws.path().join("a.aip");
     exchange::export(&pool, ws.path(), &pid, &out)
         .await
         .unwrap();
@@ -151,7 +151,7 @@ async fn corrupted_archive_fails_safely() {
     // 篡改归档内一条目内容 → 导入校验拒绝且不留半个 Person
     let f = std::fs::File::open(&out).unwrap();
     let mut archive = zip::ZipArchive::new(f).unwrap();
-    let mut patched = std::fs::File::create(ws.path().join("bad.vpeople")).unwrap();
+    let mut patched = std::fs::File::create(ws.path().join("bad.aip")).unwrap();
     {
         let mut w = zip::ZipWriter::new(&mut patched);
         for i in 0..archive.len() {
@@ -174,7 +174,7 @@ async fn corrupted_archive_fails_safely() {
     let ws2 = tempfile::tempdir().unwrap();
     app::workspace::init(ws2.path(), false).await.unwrap();
     let pool2 = app::open_workspace(ws2.path()).await.unwrap();
-    let err = exchange::import(&pool2, ws2.path(), &ws.path().join("bad.vpeople"))
+    let err = exchange::import(&pool2, ws2.path(), &ws.path().join("bad.aip"))
         .await
         .unwrap_err();
     assert!(
@@ -195,7 +195,7 @@ async fn corrupted_archive_fails_safely() {
 async fn non_zip_input_rejected() {
     let ws = tempfile::tempdir().unwrap();
     let pool = setup(ws.path()).await;
-    let fake = ws.path().join("fake.vpeople");
+    let fake = ws.path().join("fake.aip");
     std::fs::write(&fake, b"not a zip at all").unwrap();
     let err = exchange::import(&pool, ws.path(), &fake).await.unwrap_err();
     assert_eq!(err.code(), "E_USAGE");

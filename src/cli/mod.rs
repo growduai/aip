@@ -19,7 +19,7 @@ async fn tree_of_commit(
         .bind(commit_id)
         .fetch_optional(pool)
         .await?
-        .ok_or_else(|| VpeopleError::Usage(format!("提交不存在：{commit_id}")))?;
+        .ok_or_else(|| AipError::Usage(format!("提交不存在：{commit_id}")))?;
     crate::core::timeline::tree_entries(pool, root, &th).await
 }
 
@@ -29,10 +29,10 @@ use clap::{Parser, Subcommand};
 use serde_json::json;
 
 use crate::core::workspace as ws;
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 
 #[derive(Parser, Debug)]
-#[command(name = "vp", version, about = "v-people：本地数字人工作区 CLI")]
+#[command(name = "aip", version, about = "aip：本地数字人工作区 CLI")]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Cmd,
@@ -584,13 +584,13 @@ pub enum PersonCmd {
     },
     /// 回滚到历史提交（生成新提交，不删历史）
     Revert { person: String, commit: String },
-    /// 导出 .vpeople 包
+    /// 导出 .aip 包
     Export {
         person: String,
         #[arg(long, value_name = "FILE")]
         output: String,
     },
-    /// 导入 .vpeople 包（校验通过才写入；同 ID 冲突转新副本）
+    /// 导入 .aip 包（校验通过才写入；同 ID 冲突转新副本）
     Import { file: String },
 }
 
@@ -702,7 +702,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     let mut line = String::new();
                     std::io::stdin().read_line(&mut line)?;
                     if line.trim() != "a" {
-                        return Err(VpeopleError::PolicyDenied("用户取消恢复".into()));
+                        return Err(AipError::PolicyDenied("用户取消恢复".into()));
                     }
                 }
                 let pool = crate::app::open_workspace(&root).await?;
@@ -712,7 +712,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 if cli.json {
                     print_ok(json!({"restored": true}), true);
                 } else {
-                    println!("恢复完成；建议 vp workspace status 核对。");
+                    println!("恢复完成；建议 aip workspace status 核对。");
                 }
                 Ok(())
             }
@@ -900,7 +900,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     let body = std::fs::read_to_string(&patch_file)?;
                     let patch: crate::services::patch::PatchSet = serde_json::from_str(&body)?;
                     if patch.document_id != id {
-                        return Err(VpeopleError::Usage("PatchSet 与目标文档不一致".into()));
+                        return Err(AipError::Usage("PatchSet 与目标文档不一致".into()));
                     }
                     let new_rev =
                         crate::app::document::patch_apply(&pool, &root, &p.person_id, &patch)
@@ -923,7 +923,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     let body = std::fs::read_to_string(&patch_file)?;
                     let patch: crate::services::patch::PatchSet = serde_json::from_str(&body)?;
                     if patch.document_id != id {
-                        return Err(VpeopleError::Usage("PatchSet 与目标文档不一致".into()));
+                        return Err(AipError::Usage("PatchSet 与目标文档不一致".into()));
                     }
                     // 审批卡片（§14.3）：目标 + 影响 + 哈希绑定 + 有效期
                     let (grant_id, rel_path): (String, String) = sqlx::query_as(
@@ -934,8 +934,8 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     .fetch_one(&pool)
                     .await?;
                     if grant_id.starts_with("draft:") {
-                        return Err(VpeopleError::PolicyDenied(
-                            "草稿无源文件；用 vp document patch/apply".into(),
+                        return Err(AipError::PolicyDenied(
+                            "草稿无源文件；用 aip document patch/apply".into(),
                         ));
                     }
                     let (root_path,): (String,) =
@@ -962,7 +962,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     if !cli.json {
                         println!("⚠ 覆盖源文件  {}", req.target_path);
                         println!("  操作：overwrite（{}）", req.risk_level);
-                        println!("  变更：{} 操作（预览: vp document diff）", patch.ops.len());
+                        println!("  变更：{} 操作（预览: aip document diff）", patch.ops.len());
                         println!(
                             "  当前文件哈希：sha256:{}  审批基于哈希：sha256:{}",
                             &current_hash[..12],
@@ -985,18 +985,18 @@ async fn dispatch(cli: Cli) -> Result<()> {
                                 )
                                 .await?;
                                 pool.close().await;
-                                return Err(VpeopleError::PolicyDenied(
+                                return Err(AipError::PolicyDenied(
                                     "用户拒绝覆盖源文件".into(),
                                 ));
                             }
                             other => {
-                                return Err(VpeopleError::Usage(format!("无效选择：{other}")));
+                                return Err(AipError::Usage(format!("无效选择：{other}")));
                             }
                         }
                     } else {
                         // 非交互模式必须显式带上已批准的 approval_id（脚本化）
                         pool.close().await;
-                        return Err(VpeopleError::PolicyDenied(format!(
+                        return Err(AipError::PolicyDenied(format!(
                             "--json 模式不接受交互确认；先经交互批准后用 --approval {} 执行",
                             req.approval_id
                         )));
@@ -1073,7 +1073,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                             print_ok(json!({"task_id": id}), true);
                         } else {
                             println!("任务已创建：{id}（Planned）");
-                            println!("下一步：vp task run {id}");
+                            println!("下一步：aip task run {id}");
                         }
                         Ok(())
                     }
@@ -1112,8 +1112,8 @@ async fn dispatch(cli: Cli) -> Result<()> {
                                 .await?;
                         let state = match state.as_str() {
                             "NeedsHuman" => {
-                                return Err(VpeopleError::PolicyDenied(
-                                    "任务处于 NeedsHuman（步骤结果未知）；核实产物后用 vp task accept 或 cancel".into(),
+                                return Err(AipError::PolicyDenied(
+                                    "任务处于 NeedsHuman（步骤结果未知）；核实产物后用 aip task accept 或 cancel".into(),
                                 ));
                             }
                             _ => crate::app::task::run(&pool, &root, &id).await?,
@@ -1213,7 +1213,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         }
                         "edit" => {
                             let text = text.clone().ok_or_else(|| {
-                                VpeopleError::Usage("edit 需要 --text 新内容".into())
+                                AipError::Usage("edit 需要 --text 新内容".into())
                             })?;
                             crate::services::memory::edit(
                                 &pool,
@@ -1239,7 +1239,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                             learn::print_review_done(&candidate_id, "reject", None, None, cli.json);
                             Ok(())
                         }
-                        other => Err(VpeopleError::Usage(format!(
+                        other => Err(AipError::Usage(format!(
                             "未知审核动作 {other}（accept|edit|reject）"
                         ))),
                     }
@@ -1293,7 +1293,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     .await?;
                     pool.close().await;
                     let Some((sid, name, goal, state, mastery)) = row else {
-                        return Err(VpeopleError::Usage(format!("技能不存在：{skill_id}")));
+                        return Err(AipError::Usage(format!("技能不存在：{skill_id}")));
                     };
                     if cli.json {
                         print_ok(
@@ -1343,7 +1343,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     learn::print_eval(&r, cli.json);
                     if !cli.json && r.verdict == "pass" {
                         println!(
-                            "确认 mastered：vp skill master {} {} --eval {}",
+                            "确认 mastered：aip skill master {} {} --eval {}",
                             person, skill_id, r.eval_run_id
                         );
                     }
@@ -1442,7 +1442,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     if !crate::adapters::media::MEDIA_PROVIDERS.contains(&provider.as_str()) {
-                        return Err(VpeopleError::Usage(format!(
+                        return Err(AipError::Usage(format!(
                             "未知媒体供应商：{provider}（支持：{}）",
                             crate::adapters::media::MEDIA_PROVIDERS.join(", ")
                         )));
@@ -1560,12 +1560,12 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     media::print_generation(&o, cli.json);
                     Ok(())
                 }
-                Err(VpeopleError::Media {
+                Err(AipError::Media {
                     code: "E_TIMEOUT",
                     message: _,
                 }) => {
-                    eprintln!("等待超时。任务仍在供应商侧进行，恢复：vp video poll {person} {task_id} --provider {provider_id}");
-                    Err(VpeopleError::Media {
+                    eprintln!("等待超时。任务仍在供应商侧进行，恢复：aip video poll {person} {task_id} --provider {provider_id}");
+                    Err(AipError::Media {
                         code: "E_TIMEOUT",
                         message: format!("任务 {task_id} 等待超时，可用 poll 恢复"),
                     })
@@ -1587,7 +1587,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 None => crate::app::presentation::media_provider(&pool, &p.person_id, "video")
                     .await?
                     .ok_or_else(|| {
-                        VpeopleError::ConfigMissing("未绑定 video 供应商；--provider 指定".into())
+                        AipError::ConfigMissing("未绑定 video 供应商；--provider 指定".into())
                     })?,
             };
             let _guard = ws::acquire_writer_lock(&root)?;
@@ -1606,10 +1606,10 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     media::print_generation(&o, cli.json);
                     Ok(())
                 }
-                Err(VpeopleError::Media {
+                Err(AipError::Media {
                     code: "E_TIMEOUT",
                     message: _,
-                }) => Err(VpeopleError::Media {
+                }) => Err(AipError::Media {
                     code: "E_TIMEOUT",
                     message: format!("任务 {task_id} 仍在进行，稍后再 poll"),
                 }),
@@ -1635,7 +1635,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                             true,
                         );
                     } else if bindings.is_empty() {
-                        println!("（无绑定；vp presentation configure）");
+                        println!("（无绑定；aip presentation configure）");
                     } else {
                         for (c, b) in bindings {
                             println!(
@@ -1761,7 +1761,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     } else {
                         match published {
                             Some(text) => println!("当前发布契约：\n{text}"),
-                            None => println!("（尚无发布契约；vp persona edit）"),
+                            None => println!("（尚无发布契约；aip persona edit）"),
                         }
                         if !revisions.is_empty() {
                             println!("修订历史：");
@@ -1787,7 +1787,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         print_ok(json!({"revision_id": rid, "status": "draft"}), true);
                     } else {
                         println!("草稿修订：{rid}");
-                        println!("发布：vp persona publish {person} {rid}");
+                        println!("发布：aip persona publish {person} {rid}");
                     }
                     Ok(())
                 }
@@ -1871,7 +1871,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     };
                     pool.close().await;
                     let Some((id, kind, content_hash, format, base_refs, created_at)) = row else {
-                        return Err(VpeopleError::Usage(format!("产物不存在：{artifact_id}")));
+                        return Err(AipError::Usage(format!("产物不存在：{artifact_id}")));
                     };
                     if cli.json {
                         print_ok(
@@ -1987,7 +1987,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         crate::core::timeline::head(&pool, &p.person_id, &p.current_branch).await?;
                     pool.close().await;
                     let Some(h) = head else {
-                        println!("（当前分支还没有提交；vp person commit）");
+                        println!("（当前分支还没有提交；aip person commit）");
                         return Ok(());
                     };
                     let log = crate::core::timeline::log(&pool, &h, limit).await?;
@@ -2034,7 +2034,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     let mut dmap = std::collections::HashMap::new();
                     for d in &decisions {
                         let (path, choice) = d.split_once('=').ok_or_else(|| {
-                            VpeopleError::Usage("--decision 需要 PATH=ours|theirs".into())
+                            AipError::Usage("--decision 需要 PATH=ours|theirs".into())
                         })?;
                         dmap.insert(path.to_string(), choice.to_string());
                     }
@@ -2050,7 +2050,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     pool.close().await;
                     person::print_merge(&cid, &conflicts, cli.json);
                     if !conflicts.is_empty() {
-                        return Err(VpeopleError::Conflict(format!(
+                        return Err(AipError::Conflict(format!(
                             "存在 {} 个未裁决冲突；用 --decision PATH=ours|theirs 重试",
                             conflicts.len()
                         )));
@@ -2178,7 +2178,7 @@ pub fn print_ok(data: serde_json::Value, json: bool) {
     }
 }
 
-fn print_error(e: &VpeopleError, json: bool) {
+fn print_error(e: &AipError, json: bool) {
     if json {
         eprintln!(
             "{}",

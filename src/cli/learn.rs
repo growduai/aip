@@ -1,4 +1,4 @@
-//! `vp learn` / `vp skill` / `vp evaluate` 渲染（cli.md）。
+//! `aip learn` / `aip skill` / `aip evaluate` 渲染（cli.md）。
 
 use crate::app::learning::EvalReport;
 use crate::cli::print_ok;
@@ -24,7 +24,7 @@ pub fn print_candidates(cs: &[MemoryCandidate], json: bool) {
         println!("{}  [{}]  {}", c.candidate_id, c.category, c.content);
         println!("  来源：{}", c.source_refs);
     }
-    println!("审核：vp learn review <candidate-id>");
+    println!("审核：aip learn review <candidate-id>");
 }
 
 pub fn print_review_done(

@@ -105,7 +105,7 @@ mod tests {
             "endpoint": null,
             "model": "<model-id>",
             "capabilities": ["chat", "streaming", "tool_calls"],
-            "credential_ref": "os-keychain:vpeople/primary-chat"
+            "credential_ref": "os-keychain:aip/primary-chat"
           }],
           "default_chat_profile": "primary-chat"
         }"#;

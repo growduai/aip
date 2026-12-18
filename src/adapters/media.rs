@@ -6,7 +6,7 @@ pub mod minimax;
 pub mod piper;
 
 use crate::config::MediaProviderConfig;
-use crate::error::{Result, VpeopleError};
+use crate::error::{Result, AipError};
 use crate::ports::media::{ImageAdapter, VideoAdapter, VoiceAdapter};
 
 pub const MEDIA_PROVIDERS: &[&str] = &["minimax", "glm", "piper"];
@@ -16,7 +16,7 @@ pub fn voice(cfg: &MediaProviderConfig) -> Result<Box<dyn VoiceAdapter>> {
         "minimax" => Ok(Box::new(minimax::MiniMaxAdapter::new(cfg.clone()))),
         "glm" => Ok(Box::new(glm::GlmAdapter::new(cfg.clone()))),
         "piper" => Ok(Box::new(piper::PiperAdapter::new(cfg.clone()))),
-        other => Err(VpeopleError::Usage(format!(
+        other => Err(AipError::Usage(format!(
             "未知媒体供应商：{other}（支持：{}）",
             MEDIA_PROVIDERS.join(", ")
         ))),
@@ -29,7 +29,7 @@ pub fn image(cfg: &MediaProviderConfig) -> Result<Box<dyn ImageAdapter>> {
         "glm" => Ok(Box::new(glm::GlmImage::new(cfg.clone()))),
         // Piper 只提供 TTS；image 通道返回显式不可用适配器（§11.4 不伪造）
         "piper" => Ok(Box::new(piper::PiperUnsupported)),
-        other => Err(VpeopleError::Usage(format!("未知媒体供应商：{other}"))),
+        other => Err(AipError::Usage(format!("未知媒体供应商：{other}"))),
     }
 }
 
@@ -38,7 +38,7 @@ pub fn video(cfg: &MediaProviderConfig) -> Result<Box<dyn VideoAdapter>> {
         "minimax" => Ok(Box::new(minimax::MiniMaxVideo::new(cfg.clone()))),
         "glm" => Ok(Box::new(glm::GlmVideo::new(cfg.clone()))),
         "piper" => Ok(Box::new(piper::PiperUnsupported)),
-        other => Err(VpeopleError::Usage(format!("未知媒体供应商：{other}"))),
+        other => Err(AipError::Usage(format!("未知媒体供应商：{other}"))),
     }
 }
 
