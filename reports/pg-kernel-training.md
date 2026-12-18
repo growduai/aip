@@ -1,0 +1,45 @@
+# 培养实测：PostgreSQL 内核开发专家（领域迁移验证）
+
+| 项目 | 说明 |
+|---|---|
+| 日期 | 2026-12-17 |
+| Person | 墨白（PostgreSQL 内核开发专家，PG 17） |
+| 供应商 | MiniMax（M3.1-Flash，对话+评测全链路） |
+| 语料 | 5 篇内核学习笔记（WAL/MVCC/检查点/VACUUM/缓冲区，共 66 分块） |
+| 结论 | 学习闭环在全新领域完整走通，训练前后增益可测量 |
+
+## 培养流程实录
+
+1. **导入语料**：5 篇笔记导入（71 分块）→ 时间线提交 `4f85c0ae`
+2. **学习活动**：`vp learn start --skill pg-kernel-explainer`（learning）
+3. **练习**：`vp skill practice` → practicing
+4. **基线评测（训练前）**：`vp eval-auto --suite suite-pg-wal --model minimax`
+   - pass，引用 6/6，但 **6 项参数默认值诚实标注「待确认」**（语料未含，模型拒绝编造）
+5. **反馈教学**：对话中教 7 条 PG 17 参数默认值 → 模型经 `memory.propose` 工具提交 7 条 rule 候选
+6. **审核激活**：`vp learn review --action accept` ×7 → 全部激活
+7. **训练后评测**：pass，引用 **28/28**，默认值待确认项 **0**，默认值正确引用 9 处
+8. **掌握门**：`vp skill evaluate`（pass）→ `vp skill master --eval <run>` → **mastered**（已审计）
+
+## 训练增益（前后对比）
+
+| 指标 | 训练前 | 训练后 |
+|---|---|---|
+| 评测判定 | pass | pass |
+| 引用 | 6/6 | **28/28** |
+| 参数默认值待确认项 | **6** | **0** |
+| 参数默认值正确引用 | 0 处 | 9 处 |
+| 技能状态 | practicing | **mastered**（审计依据 eval run） |
+
+增益来源明确：7 条 rule 记忆激活后进入上下文（§6.2 段 5，rule 类优先），模型据此补全了语料中不存在的参数默认值知识——**知识经由学习闭环注入，而非编造**。
+
+## 过程中修复的产品缺陷
+
+1. MiniMax M3.1 要求 adaptive thinking：GLM 的 `thinking:disabled` 参数透传导致 400 → 按 profile 配置化（复用 D17 extra_json 机制）
+2. MiniMax adaptive reasoning 消耗输出预算导致空回复 → `max_tokens` 可经 extra_json 提升（8192/16384）
+3. 检索词不当死循环 → 评测提示词注入授权文档清单（消除发现失败面）
+
+## 诚实边界
+
+- 「专家」= 基座模型 + 语料 + 7 条已审核规则记忆 + mastered 技能记录；基础模型权重未被训练（kernel.md 约束）
+- 语料为 5 篇合成笔记，覆盖面有限；真实专家培养需要更大语料与更多评测维度
+- MiniMax-M3.1-Flash 在多步任务上存在行为波动（早轮次曾原地重复检索），文档清单注入后收敛
