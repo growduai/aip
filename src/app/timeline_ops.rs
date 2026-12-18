@@ -132,28 +132,26 @@ pub async fn restore_tree(
                 }
             }
             Some(("documents", d)) => {
-                let exists: Option<(String,)> = sqlx::query_as(
-                    "SELECT document_id FROM documents WHERE person_id=? AND document_id=? AND status='active'",
+                let rel = e.meta["rel_path"].as_str().unwrap_or("restored");
+                let rev = e.meta["revision"].as_i64().unwrap_or(1);
+                let now = ids::now_iso();
+                // 活表/软删行统一复活：current_revision 对齐树快照（回滚↔前进双向安全）
+                sqlx::query(
+                    "INSERT INTO documents (person_id, document_id, grant_id, rel_path, current_revision, status) \
+                     VALUES (?, ?, '-restored-', ?, ?, 'active') \
+                     ON CONFLICT(person_id, document_id) DO UPDATE SET \
+                     status='active', current_revision=excluded.current_revision, rel_path=excluded.rel_path",
                 )
-                .bind(person_id).bind(d).fetch_optional(pool).await?;
-                if exists.is_none() {
-                    let rel = e.meta["rel_path"].as_str().unwrap_or("restored");
-                    let rev = e.meta["revision"].as_i64().unwrap_or(1);
-                    sqlx::query(
-                        "INSERT INTO documents (person_id, document_id, grant_id, rel_path, current_revision, status) \
-                         VALUES (?, ?, '-restored-', ?, ?, 'active')",
-                    )
-                    .bind(person_id).bind(d).bind(rel).bind(rev)
-                    .execute(pool).await?;
-                    sqlx::query(
-                        "INSERT OR IGNORE INTO document_revisions (person_id, document_id, revision, content_hash, blocks_hash, parse_version, origin, base_revision, created_at) \
-                         VALUES (?, ?, ?, ?, '', ?, 'import', NULL, ?)",
-                    )
-                    .bind(person_id).bind(d).bind(rev).bind(&e.hash)
-                    .bind(crate::services::parser::MD_PARSE_VERSION)
-                    .bind(ids::now_iso())
-                    .execute(pool).await?;
-                }
+                .bind(person_id).bind(d).bind(rel).bind(rev)
+                .execute(pool).await?;
+                sqlx::query(
+                    "INSERT OR IGNORE INTO document_revisions (person_id, document_id, revision, content_hash, blocks_hash, parse_version, origin, base_revision, created_at) \
+                     VALUES (?, ?, ?, ?, '', ?, 'import', NULL, ?)",
+                )
+                .bind(person_id).bind(d).bind(rev).bind(&e.hash)
+                .bind(crate::services::parser::MD_PARSE_VERSION)
+                .bind(&now)
+                .execute(pool).await?;
             }
             Some(("memories", m)) => {
                 let exists: Option<(String,)> = sqlx::query_as(
