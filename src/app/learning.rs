@@ -586,18 +586,41 @@ pub async fn run_auto_evaluation(
             ));
         }
         let o = crate::app::document::draft_create(
-            pool, ws_root, person_id, "eval-auto-final", &out.reply,
+            pool,
+            ws_root,
+            person_id,
+            "eval-auto-final",
+            &out.reply,
         )
         .await?;
-        eprintln!("[eval-auto] 模型未调用 draft.create，已将最终回复存为草稿 {}", o.document_id);
+        eprintln!(
+            "[eval-auto] 模型未调用 draft.create，已将最终回复存为草稿 {}",
+            o.document_id
+        );
         let draft_document_id = o.document_id;
         // 下面的断言直接使用该草稿
-        let eval = run_suite(pool, ws_root, person_id, suite_id, &draft_document_id, model_profile).await?;
+        let eval = run_suite(
+            pool,
+            ws_root,
+            person_id,
+            suite_id,
+            &draft_document_id,
+            model_profile,
+        )
+        .await?;
         let blocks = doc_blocks(pool, ws_root, person_id, &draft_document_id, None).await?;
-        let text: String = blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\n");
+        let text: String = blocks
+            .iter()
+            .map(|b| b.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
         let (citations_resolved, citations_total, citation_fails) =
             citation_metrics(pool, ws_root, person_id, &text).await?;
-        let completion = if eval.verdict == "pass" && citation_fails.is_empty() { 1.0 } else { 0.0 };
+        let completion = if eval.verdict == "pass" && citation_fails.is_empty() {
+            1.0
+        } else {
+            0.0
+        };
         let metrics = serde_json::json!({
             "task_run_id": out.run_id,
             "completion_rate": completion,
@@ -611,12 +634,14 @@ pub async fn run_auto_evaluation(
             "citation_failures": citation_fails,
             "draft_source": "final_reply_fallback",
         });
-        sqlx::query("UPDATE evaluation_runs SET artifact_doc_id=?, metrics_json=? WHERE eval_run_id=?")
-            .bind(&draft_document_id)
-            .bind(metrics.to_string())
-            .bind(&eval.eval_run_id)
-            .execute(pool)
-            .await?;
+        sqlx::query(
+            "UPDATE evaluation_runs SET artifact_doc_id=?, metrics_json=? WHERE eval_run_id=?",
+        )
+        .bind(&draft_document_id)
+        .bind(metrics.to_string())
+        .bind(&eval.eval_run_id)
+        .execute(pool)
+        .await?;
         return Ok(AutoEvalReport {
             eval,
             draft_document_id,

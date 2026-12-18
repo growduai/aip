@@ -1731,9 +1731,10 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let (person, command) = match command {
                 PersonaCmd::Show { person } => (person, PersonaAction::Show),
                 PersonaCmd::Edit { person, from } => (person, PersonaAction::Edit { from }),
-                PersonaCmd::Publish { person, revision_id } => {
-                    (person, PersonaAction::Publish { revision_id })
-                }
+                PersonaCmd::Publish {
+                    person,
+                    revision_id,
+                } => (person, PersonaAction::Publish { revision_id }),
             };
             #[derive(clap::Subcommand)]
             enum PersonaAction {
@@ -1765,7 +1766,12 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         if !revisions.is_empty() {
                             println!("修订历史：");
                             for r in revisions {
-                                println!("  {}  {}  {}", r.revision_id, r.status, r.published_at.as_deref().unwrap_or("-"));
+                                println!(
+                                    "  {}  {}  {}",
+                                    r.revision_id,
+                                    r.status,
+                                    r.published_at.as_deref().unwrap_or("-")
+                                );
                             }
                         }
                     }
@@ -1774,7 +1780,8 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 PersonaAction::Edit { from } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let content = std::fs::read_to_string(&from)?;
-                    let rid = crate::app::persona::edit(&pool, &root, &p.person_id, &content).await?;
+                    let rid =
+                        crate::app::persona::edit(&pool, &root, &p.person_id, &content).await?;
                     pool.close().await;
                     if cli.json {
                         print_ok(json!({"revision_id": rid, "status": "draft"}), true);
@@ -1789,7 +1796,10 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     crate::app::persona::publish(&pool, &p.person_id, &revision_id).await?;
                     pool.close().await;
                     if cli.json {
-                        print_ok(json!({"revision_id": revision_id, "status": "published"}), true);
+                        print_ok(
+                            json!({"revision_id": revision_id, "status": "published"}),
+                            true,
+                        );
                     } else {
                         println!("已发布：{revision_id}");
                     }
@@ -1831,7 +1841,10 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     }
                     Ok(())
                 }
-                ArtifactCmd::Show { artifact_id, person } => {
+                ArtifactCmd::Show {
+                    artifact_id,
+                    person,
+                } => {
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let row: Option<(String, String, String, String, String, String)> = sqlx::query_as(
                         "SELECT artifact_id, kind, content_hash, format, base_refs, created_at FROM artifacts WHERE person_id=? AND artifact_id=?",

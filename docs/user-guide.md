@@ -136,6 +136,40 @@ vp evaluate run <person> --suite <suite-id>
 
 “学习成功”指这位 Person 在可重复任务中更稳定地遵循已审核的规则，不代表基础模型权重已被训练。若产品将来提供模型微调，会作为单独且明确的能力说明。
 
+## 7.5 人格契约（编辑/发布）
+
+```text
+vp persona edit 墨白 --from persona.md      # 契约为 Markdown；编辑产生新 draft 修订
+vp persona publish --person 墨白 <revision-id>  # 发布（同一时刻仅一份 published）
+vp persona show --person 墨白               # 发布契约 + 修订历史
+```
+
+发布后对话自动读取契约（身份/红线/风格直接约束回答）；旧发布降级为历史，可追。
+
+## 7.6 产物溯源
+
+```text
+vp artifact list 墨白
+vp artifact show <artifact-id> --person 墨白    # 含溯源链：Run → 工具调用 → base_refs
+```
+
+## 7.7 评测自动化
+
+```text
+vp eval-auto 墨白 --suite suite-minutes --model minimax
+```
+
+一条命令完成任务真实执行（模型+工具循环）→ 草稿捕获 → 确定性断言 → 指标报告，绑定四元组落库。
+
+## 7.8 备份与恢复
+
+```text
+vp workspace backup                          # 备份到 <ws>/backups/backup-<时间戳>
+vp workspace restore <backup-dir>            # 全量哈希校验 → 预览 → 确认换入
+```
+
+恢复前数据自动移入 `backups/pre-restore-*` 安全区；备份含配置目录（决策 D17：api_key 明文），请妥善保护。
+
 ## 8. 查看来源、版本和成长
 
 当你需要复核结果时，查看产物来源：任务输入版本、引用片段、Person/人格版本、模型配置标识、工具调用、用户确认和评估结果。无法提供来源的内容应视为未核实。

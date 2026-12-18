@@ -12,22 +12,23 @@ CLI 是管理本地数字人工作区和自然语言对话的入口。目标命�
 ```text
 vp workspace init|status|backup|restore
 vp person create|list|show|edit|export|import|history|commit|branch|checkout|diff|merge|revert|tag
-vp persona show|edit|publish
-vp asset add|list|remove
-vp presentation show|configure|preview
-vp media add|list|show|derive
-vp speak <person> [文本]
-vp image <person> [描述]
-vp video <person> [描述]
-vp chat <person> [--conversation <id>] [--model <profile>] [--offline] [--message <text>]
+vp persona edit|publish|show                # 已实现（edit 产生 draft，publish 单一 published）
+vp asset add|list|remove                    # 预期设计（身份素材，随 M5 完整化）
+vp presentation show|configure|preview      # show/configure 已实现；preview 预期设计
+vp media add|list|show|derive               # provider add/list 已实现；derive 预期设计
+vp speak <person> [文本]                    # 已实现（TTS 适配器，离线兜底 Piper 待真机）
+vp image <person> [描述]                    # 已实现（MiniMax/GLM 实测）
+vp video <person> [描述]                    # 已实现（Hailuo 实测；vp video-poll 恢复）
+vp chat <person> [--conversation <id>] [--model <profile>] [--offline] [--message <text>] [--audio <file>]
 vp conversation list|show|resume|delete <id>
 vp document workspace add <directory> --access <level>
 vp document add|list|show|diff
 vp task create|show|list|resume|cancel
-vp artifact show <artifact-id>
-vp skill list|show|evaluate
+vp artifact list|show <artifact-id>         # 已实现（含溯源链）
+vp skill list|show|evaluate|practice|master|regression   # evaluate/master/regression 已实现
 vp learn start|list|review
-vp evaluate run <person> --suite <suite-id>
+vp evaluate run <person> --suite <suite-id> [--artifact <doc>] [--auto]
+vp eval-auto <person> --suite <suite-id> --model <profile>   # 已实现（全自动评测闭环）
 vp model list|configure|test
 ```
 

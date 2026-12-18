@@ -25,7 +25,8 @@ v-people 是本地优先的 CLI 产品。每个数字人必须以对话、声音
 
 按任务范围阅读，涉及产品行为时至少阅读：
 
-1. [README.md](README.md)：产品定位与文档入口。
+1. [README.md](README.md)：产品定位、实现状态与文档入口。
+1.1 [docs/product-manual.md](docs/product-manual.md)：产品手册（能力矩阵/培养流程/质量证据/已知边界）。
 2. [docs/kernel.md](docs/kernel.md)：领域模型、数据边界和数字人交换格式。
 3. [docs/product.md](docs/product.md)：产品需求、用户故事、阶段范围与验收章程。
 4. [docs/product-gap.md](docs/product-gap.md)：目标产品、阶段和端到端验收场景。

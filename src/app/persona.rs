@@ -28,7 +28,12 @@ fn file_for(ws_root: &Path, person_id: &str, revision_id: &str) -> PathBuf {
 }
 
 /// 编辑：创建 draft revision（每次编辑产生新 revision_id，历史可追）。
-pub async fn edit(pool: &SqlitePool, ws_root: &Path, person_id: &str, content: &str) -> Result<String> {
+pub async fn edit(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    content: &str,
+) -> Result<String> {
     if content.trim().is_empty() {
         return Err(VpeopleError::Usage("人格契约不能为空".into()));
     }
@@ -122,9 +127,9 @@ pub async fn published_content(
         Ok(text) => Ok(Some(text)),
         Err(_) => {
             let alt = file_for(ws_root, person_id, &rid);
-            std::fs::read_to_string(&alt)
-                .map(Some)
-                .map_err(|_| VpeopleError::Usage(format!("published 人格文件丢失：{}", alt.display())))
+            std::fs::read_to_string(&alt).map(Some).map_err(|_| {
+                VpeopleError::Usage(format!("published 人格文件丢失：{}", alt.display()))
+            })
         }
     }
 }
@@ -139,12 +144,14 @@ pub async fn list(pool: &SqlitePool, person_id: &str) -> Result<Vec<PersonaRevis
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(revision_id, status, created_at, published_at)| PersonaRevision {
-            revision_id,
-            status,
-            created_at,
-            published_at,
-        })
+        .map(
+            |(revision_id, status, created_at, published_at)| PersonaRevision {
+                revision_id,
+                status,
+                created_at,
+                published_at,
+            },
+        )
         .collect())
 }
 
