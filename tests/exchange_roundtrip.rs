@@ -84,7 +84,7 @@ async fn export_import_roundtrip_restores_private_growth() {
     // 归档扫描：无密钥痕迹（E2E-06 断言；本工作区本就无密钥，扫描 manifest+文本条目）
     let f = std::fs::read(&out).unwrap();
     let s = String::from_utf8_lossy(&f);
-    assert!(!s.contains("os-keychain:") || m.entries.is_empty() == false);
+    assert!(!s.contains("os-keychain:") || !m.entries.is_empty());
     assert!(s.contains("\"format\": \"vpeople\"") || s.contains("vpeople"));
 
     // 导入到全新工作区

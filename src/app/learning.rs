@@ -535,7 +535,7 @@ pub async fn run_auto_evaluation(
     model_ref: &str,
     timeout_hint: &str,
 ) -> Result<AutoEvalReport> {
-    let (suite, suite_hash) = load_suite(ws_root, person_id, suite_id)?;
+    let (suite, _suite_hash) = load_suite(ws_root, person_id, suite_id)?;
     let started = ids::now_iso();
 
     // 1. 任务执行：对话管线 + 工具循环（真实模型或脚本化模型）

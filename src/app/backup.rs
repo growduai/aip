@@ -90,7 +90,7 @@ pub async fn backup(
 /// 恢复：校验 manifest 全部哈希 → 校验 schema 可迁移 → 返回 staging 预览路径。
 /// 确认换入（swap-into）由调用方在用户确认后执行。
 pub async fn restore_prepare(
-    pool: &SqlitePool,
+    _pool: &SqlitePool,
     ws_root: &Path,
     backup_dir: &Path,
 ) -> Result<PathBuf> {

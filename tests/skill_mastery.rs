@@ -15,7 +15,7 @@ async fn setup(ws: &Path) -> sqlx::SqlitePool {
 
 async fn make_suite(
     ws: &Path,
-    pool: &sqlx::SqlitePool,
+    _pool: &sqlx::SqlitePool,
     pid: &str,
     suite_id: &str,
     sections: &[&str],

@@ -11,7 +11,6 @@ use crate::adapters::objects;
 use crate::config::{MediaProviderConfig, ModelsConfig};
 use crate::error::{Result, VpeopleError};
 use crate::ids;
-use crate::ports::media::{ImageAdapter, VideoAdapter, VoiceAdapter};
 
 /// 从 config/models.json 取媒体供应商配置。
 pub fn load_provider(ws_root: &Path, id: &str) -> Result<MediaProviderConfig> {
@@ -84,7 +83,7 @@ pub async fn store_generation(
     .bind(&content_hash)
     .bind(media_type)
     .bind(base.to_string())
-    .bind(&ids::now_iso())
+    .bind(ids::now_iso())
     .execute(pool)
     .await?;
     crate::services::audit::record(

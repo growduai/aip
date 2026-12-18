@@ -127,12 +127,6 @@ fn try_tool_json(cand: &str) -> Option<(String, serde_json::Value)> {
     Some((tool, params))
 }
 
-fn fenced_json(reply: &str) -> Option<String> {
-    let start = reply.find("```json")? + 7;
-    let end = reply[start..].find("```")? + start;
-    Some(reply[start..end].trim().to_string())
-}
-
 async fn record_tool_call(
     pool: &SqlitePool,
     run_id: &str,
@@ -286,7 +280,7 @@ pub async fn chat_turn(
         last_finish = match &call {
             Ok(f) => *f,
             Err(e) => {
-                let code = crate::ports::chat_model::error_code(&e);
+                let code = crate::ports::chat_model::error_code(e);
                 let e = e.clone();
                 sqlx::query(
                     "UPDATE runs SET status='failed', error_class=?, ended_at=? WHERE run_id=?",

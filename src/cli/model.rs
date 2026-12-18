@@ -120,8 +120,8 @@ pub fn print_list(profiles: &[ModelProfile], json: bool) {
         return;
     }
     println!(
-        "{:<20}  {:<20}  {:<24}  {}",
-        "profile", "provider", "模型", "endpoint"
+        "{:<20}  {:<20}  {:<24}  endpoint",
+        "profile", "provider", "模型"
     );
     for p in profiles {
         println!(

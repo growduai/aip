@@ -178,11 +178,10 @@ async fn patch_validation_rejects_unknown_block_whole() {
     .unwrap_err();
     assert_eq!(err.code(), "E_USAGE");
     // 无 revision 产生
-    assert_eq!(
+    assert!(
         document::doc_blocks(&pool, ws.path(), &pid, &draft.document_id, Some(2))
             .await
-            .is_err(),
-        true
+            .is_err()
     );
     pool.close().await;
 }

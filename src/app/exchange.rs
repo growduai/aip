@@ -19,6 +19,7 @@ pub const FORMAT_VERSION: u32 = 1;
 // 归档限额（§12.5）
 const MAX_ENTRIES: usize = 10_000;
 const MAX_TOTAL_UNCOMPRESSED: u64 = 1024 * 1024 * 1024;
+#[allow(dead_code)] // §12.5 压缩比门：zip 解压器接入时启用
 const MAX_RATIO: u64 = 100;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -94,8 +95,8 @@ pub async fn export(
     let opts: zip::write::SimpleFileOptions = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
     let mut add_bytes = |path: &str, bytes: &[u8]| -> Result<()> {
-        zip.start_file(path, opts.clone())
-            .map_err(|e| VpeopleError::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
+        zip.start_file(path, opts)
+            .map_err(|e| VpeopleError::Io(std::io::Error::other(e)))?;
         zip.write_all(bytes)?;
         Ok(())
     };
@@ -139,7 +140,7 @@ pub async fn export(
         }
     }
     zip.finish()
-        .map_err(|e| VpeopleError::Io(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
+        .map_err(|e| VpeopleError::Io(std::io::Error::other(e)))?;
     crate::services::audit::record(pool, None, Some(person_id), "user", "export.created",
         serde_json::json!({"output": output.display().to_string(), "revision": head, "entries": entries.len()}))
         .await?;

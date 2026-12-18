@@ -42,7 +42,7 @@ async fn setup(ws: &Path) -> sqlx::SqlitePool {
     pool
 }
 
-async fn make_suite(ws: &Path, pool: &sqlx::SqlitePool, pid: &str, suite_id: &str) {
+async fn make_suite(ws: &Path, _pool: &sqlx::SqlitePool, pid: &str, suite_id: &str) {
     let suite_dir = ws
         .join("people")
         .join(pid)

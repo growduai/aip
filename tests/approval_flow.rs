@@ -3,7 +3,6 @@
 use std::path::Path;
 
 use vpeople::app::{self, approval, document};
-use vpeople::error::VpeopleError;
 use vpeople::services::patch::{PatchOp, PatchSet};
 
 async fn setup(ws: &Path) -> sqlx::SqlitePool {

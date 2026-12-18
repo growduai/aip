@@ -52,7 +52,7 @@ pub fn print_list(ps: &[Person], json: bool) {
         println!("（还没有数字人；用 vp person create 创建）");
         return;
     }
-    println!("{:<38}  {:<12}  {:<8}  {}", "ID", "名称", "状态", "分支");
+    println!("{:<38}  {:<12}  {:<8}  分支", "ID", "名称", "状态");
     for p in ps {
         println!(
             "{:<38}  {:<12}  {:<8}  {}",

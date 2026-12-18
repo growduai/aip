@@ -71,15 +71,7 @@ pub fn slug(name: &str) -> String {
 fn slugify(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c
-            } else if c == '-' || c == '_' {
-                '-'
-            } else {
-                '-'
-            }
-        })
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
     let trimmed = cleaned.trim_matches('-').to_string();
     if trimmed.is_empty() {
@@ -202,7 +194,7 @@ async fn find_grant(pool: &SqlitePool, real: &Path) -> Result<Grant> {
         if (s == g.root_path || s.starts_with(&format!("{root}/")))
             && best
                 .as_ref()
-                .map_or(true, |b| g.root_path.len() > b.root_path.len())
+                .is_none_or(|b| g.root_path.len() > b.root_path.len())
         {
             best = Some(g);
         }

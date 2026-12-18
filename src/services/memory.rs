@@ -47,7 +47,7 @@ pub async fn propose(
             CATEGORIES.join(",")
         )));
     }
-    if source_refs.as_array().map_or(true, |a| a.is_empty()) {
+    if source_refs.as_array().is_none_or(|a| a.is_empty()) {
         return Err(VpeopleError::Usage(
             "候选必须带来源引用 source_refs（无可追溯来源的候选不能创建）".into(),
         ));

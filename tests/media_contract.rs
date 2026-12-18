@@ -115,7 +115,7 @@ fn glm_contract_parse() {
 
 #[tokio::test]
 async fn remote_send_not_allowed_is_enforced_in_adapters() {
-    use vpeople::ports::media::{VoiceAdapter, VoiceRequest};
+    use vpeople::ports::media::VoiceRequest;
     let adapter = media::voice(&cfg("minimax")).unwrap();
     let err = match adapter
         .synthesize(&VoiceRequest {

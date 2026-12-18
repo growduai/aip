@@ -168,7 +168,7 @@ pub async fn build_tree(
 }
 
 pub async fn tree_entries(
-    pool: &SqlitePool,
+    _pool: &SqlitePool,
     ws_root: &Path,
     tree_hash: &str,
 ) -> Result<Vec<TreeEntry>> {
@@ -517,7 +517,7 @@ pub async fn common_ancestor(pool: &SqlitePool, a: &str, b: &str) -> Result<Opti
     for (c, da) in &set_a {
         if let Some(db) = set_b.get(c) {
             let total = da + db;
-            if best.as_ref().map_or(true, |(_, t)| total < *t) {
+            if best.as_ref().is_none_or(|(_, t)| total < *t) {
                 best = Some((c.clone(), total));
             }
         }

@@ -37,7 +37,7 @@ pub fn print_providers(ps: &[MediaProviderConfig], json: bool) {
             } else {
                 "无"
             },
-            p.models.to_string()
+            p.models
         );
     }
 }

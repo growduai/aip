@@ -97,13 +97,6 @@ impl VpeopleError {
             // 退出码（§14.2）：状态冲突 7 / 交互与校验 3（其余见上方分支）
             VpeopleError::Media { code, .. } => code,
             VpeopleError::ConfigMissing(_) => "E_CONFIG_MISSING",
-            VpeopleError::BranchExists(_) => "E_BRANCH_EXISTS",
-            VpeopleError::TagExists(_) => "E_TAG_EXISTS",
-            VpeopleError::DirtyWorktree(_) => "E_DIRTY_WORKTREE",
-            VpeopleError::NoPersona(_) => "E_NO_PERSONA",
-            VpeopleError::ImportInvalid(_) => "E_IMPORT_INVALID",
-            VpeopleError::InteractiveRequired(_) => "E_INTERACTIVE_REQUIRED",
-            // 退出码（§14.2）：状态冲突 7 / 交互与校验 3（其余见上方分支）
             VpeopleError::Busy(_) => "E_BUSY",
             VpeopleError::PathEscaped(_) => "E_PATH_ESCAPED",
             VpeopleError::FormatNotAllowed(_) => "E_FORMAT_NOT_ALLOWED",

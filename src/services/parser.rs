@@ -170,7 +170,7 @@ pub fn parse_txt(source: &str) -> Result<Vec<DocumentBlock>> {
     let mut para_start = 0usize;
     let mut offset = 0usize;
     {
-        let mut flush = |para: &mut Vec<&str>, s: usize, blocks: &mut Vec<DocumentBlock>| {
+        let flush = |para: &mut Vec<&str>, s: usize, blocks: &mut Vec<DocumentBlock>| {
             if !para.is_empty() {
                 let text = para.join("\n");
                 blocks.push(DocumentBlock {

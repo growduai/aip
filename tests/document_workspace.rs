@@ -3,7 +3,6 @@
 use std::path::Path;
 
 use vpeople::app::{self, document};
-use vpeople::error::VpeopleError;
 
 async fn setup(dir: &Path) -> sqlx::SqlitePool {
     app::workspace::init(dir, false).await.unwrap();

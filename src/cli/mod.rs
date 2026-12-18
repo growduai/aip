@@ -1769,7 +1769,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     Ok(())
                 }
                 PersonCmd::Diff { person, a, b } => {
-                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let _p = crate::app::person::resolve(&pool, &person).await?;
                     let ta = tree_of_commit(&pool, &root, &a).await?;
                     let tb = tree_of_commit(&pool, &root, &b).await?;
                     pool.close().await;

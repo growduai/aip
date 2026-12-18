@@ -3,11 +3,10 @@
 use std::sync::Arc;
 
 use vpeople::adapters::model::mock::MockAdapter;
-use vpeople::adapters::{objects, sqlite};
+use vpeople::adapters::objects;
 use vpeople::app::{self, chat};
-use vpeople::error::{Result, VpeopleError};
 use vpeople::ports::chat_model::{
-    ChatMessage, ChatModel, FinishReason, ModelCapabilities, ModelError, ModelRequest, Role,
+    ChatModel, FinishReason, ModelCapabilities, ModelError, ModelRequest,
 };
 use vpeople::services::conversation;
 

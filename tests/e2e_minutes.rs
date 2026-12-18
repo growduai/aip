@@ -1,7 +1,6 @@
 //! E2E-01（离线骨架）：基于资料起草会议纪要——检索引用、草稿生成、来源绑定、
 //! 源文件零改动（testing.md §5；真实模型质量评测单独跑）。
 
-use std::path::Path;
 use std::sync::Arc;
 
 use vpeople::app::{self, chat, document};
@@ -67,7 +66,7 @@ async fn e2e01_minutes_with_citations_offline() {
     )
     .await
     .unwrap();
-    let imp = document::import(&pool, ws.path(), &pid, &src)
+    let _imp = document::import(&pool, ws.path(), &pid, &src)
         .await
         .unwrap();
 

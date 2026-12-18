@@ -73,7 +73,7 @@ pub fn print_docs(docs: &[DocumentInfo], json: bool) {
         println!("（该 Person 无导入文档）");
         return;
     }
-    println!("{:<28}  {:<10}  {}", "文档 ID", "revision", "相对路径");
+    println!("{:<28}  {:<10}  相对路径", "文档 ID", "revision");
     for d in docs {
         println!(
             "{:<28}  {:<10}  {}",
@@ -99,7 +99,7 @@ pub fn print_blocks(document_id: &str, revision: i64, blocks: &[DocumentBlock], 
             b.level,
             b.span_start,
             b.span_end,
-            b.text.lines().next().unwrap_or("").to_string()
+            b.text.lines().next().unwrap_or("")
         );
     }
 }

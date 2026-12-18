@@ -20,8 +20,8 @@ pub fn print_list(ts: &[TaskInfo], json: bool) {
         return;
     }
     println!(
-        "{:<38}  {:<16}  {:<24}  {}",
-        "任务 ID", "状态", "标题", "停止原因"
+        "{:<38}  {:<16}  {:<24}  停止原因",
+        "任务 ID", "状态", "标题"
     );
     for t in ts {
         println!(
@@ -48,10 +48,7 @@ pub fn print_show(t: &TaskInfo, json: bool) {
     for s in &t.steps {
         println!(
             "  #{:<3} {:<10} {:<8}  {}",
-            s.ordinal,
-            s.kind,
-            s.status,
-            s.output_refs.to_string()
+            s.ordinal, s.kind, s.status, s.output_refs
         );
     }
 }

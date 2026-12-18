@@ -22,7 +22,7 @@ pub fn print_candidates(cs: &[MemoryCandidate], json: bool) {
     }
     for c in cs {
         println!("{}  [{}]  {}", c.candidate_id, c.category, c.content);
-        println!("  来源：{}", c.source_refs.to_string());
+        println!("  来源：{}", c.source_refs);
     }
     println!("审核：vp learn review <candidate-id>");
 }

@@ -36,8 +36,8 @@ pub fn print_conversations(cs: &[conversation::Conversation], json: bool) {
         return;
     }
     println!(
-        "{:<38}  {:<38}  {:<16}  {}",
-        "会话 ID", "Person", "模型", "更新于"
+        "{:<38}  {:<38}  {:<16}  更新于",
+        "会话 ID", "Person", "模型"
     );
     for c in cs {
         println!(
