@@ -307,3 +307,34 @@ fn media_err(e: crate::ports::media::MediaError) -> VpeopleError {
         message: e.to_string(),
     }
 }
+
+/// ASR 转写：provider（显式或 voice 绑定）→ 适配器 transcribe → 文本。
+pub async fn transcribe_audio(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    provider_id: Option<&str>,
+    audio_path: &str,
+    asr_model: Option<String>,
+) -> Result<String> {
+    let provider_id = resolve_provider(pool, person_id, "voice", provider_id).await?;
+    let cfg = load_provider(ws_root, &provider_id)?;
+    let adapter = crate::adapters::media::voice(&cfg)?;
+    let model = asr_model
+        .or_else(|| crate::adapters::media::model_for(&cfg, "asr"))
+        .ok_or_else(|| VpeopleError::ConfigMissing(format!(
+            "供应商 {provider_id} 未配置 asr 模型（models JSON 加 \"asr\": \"<model>\"）"
+        )))?;
+    let t = adapter
+        .transcribe(&crate::ports::media::TranscriptRequest {
+            audio_path: audio_path.to_string(),
+            asr_model: model,
+            remote_allowed: true,
+        })
+        .await
+        .map_err(|e| {
+            let code = crate::ports::media::error_code(&e);
+            VpeopleError::Media { code, message: e.to_string() }
+        })?;
+    Ok(t.text)
+}

@@ -10,8 +10,8 @@ use serde_json::json;
 
 use crate::config::MediaProviderConfig;
 use crate::ports::media::{
-    ImageAdapter, ImageRequest, MediaError, MediaObjectRef, VideoAdapter, VideoRequest,
-    VoiceAdapter, VoiceRequest,
+    ImageAdapter, ImageRequest, MediaError, MediaObjectRef, Transcript, TranscriptRequest,
+    VideoAdapter, VideoRequest, VoiceAdapter, VoiceRequest,
 };
 
 fn auth(cfg: &MediaProviderConfig, rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -96,6 +96,38 @@ impl GlmAdapter {
 
 #[async_trait]
 impl VoiceAdapter for GlmAdapter {
+    /// GLM-4-ASR：POST /paas/v4/audio/transcriptions（multipart：file + model）。
+    /// 契约 fixture 固化于测试；真实字段以 open.bigmodel.cn 文档为准校准。
+    async fn transcribe(
+        &self,
+        req: &TranscriptRequest,
+    ) -> Result<Transcript, MediaError> {
+        check_remote(req.remote_allowed)?;
+        let bytes = tokio::fs::read(&req.audio_path).await.map_err(|e| {
+            MediaError::UnsupportedFormat(format!("读取音频失败：{e}"))
+        })?;
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name("audio.wav")
+            .mime_str("audio/wav")
+            .map_err(|e| MediaError::Transient(e.to_string()))?;
+        let form = reqwest::multipart::Form::new()
+            .text("model", req.asr_model.clone())
+            .part("file", part);
+        let client = reqwest::Client::new();
+        let resp = auth(
+            &self.cfg,
+            client.post(format!("{}/paas/v4/audio/transcriptions", base(&self.cfg))),
+        )
+        .multipart(form)
+        .send()
+        .await
+        .map_err(|e| MediaError::Transient(e.to_string()))?;
+        let status = resp.status().as_u16();
+        let v: serde_json::Value = resp.json().await.map_err(|e| MediaError::Upstream(e.to_string()))?;
+        map_status(status, &v)?;
+        parse_transcription(&v)
+    }
+
     async fn synthesize(&self, req: &VoiceRequest) -> Result<MediaObjectRef, MediaError> {
         check_remote(req.remote_allowed)?;
         let client = reqwest::Client::new();
@@ -121,6 +153,19 @@ impl VoiceAdapter for GlmAdapter {
 }
 
 /// 契约面：音频字节 → 引用。
+/// 契约面：ASR 响应 → 文本。
+pub fn parse_transcription(v: &serde_json::Value) -> Result<Transcript, MediaError> {
+    let text = v["text"]
+        .as_str()
+        .ok_or_else(|| MediaError::GenerationValidationFailed("ASR 响应缺少 text".into()))?
+        .to_string();
+    Ok(Transcript {
+        text,
+        asr_model: String::new(),
+        provider_ref: v["id"].as_str().unwrap_or("").to_string(),
+    })
+}
+
 pub fn parse_audio_bytes(bytes: &[u8]) -> MediaObjectRef {
     MediaObjectRef {
         hash: format!("sha256:{}", crate::ids::sha256_hex(bytes)),

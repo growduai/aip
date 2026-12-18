@@ -165,6 +165,8 @@ pub enum Cmd {
         model: String,
         #[arg(long, help = "强制本地后端（M0 未实现，会报错）")]
         offline: bool,
+        #[arg(long, value_name = "FILE", help = "语音提问：先转写为文本再进入对话（需 voice 通道 ASR 供应商）")]
+        audio: Option<String>,
     },
 }
 
@@ -1907,6 +1909,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
             message,
             model,
             offline,
+            audio,
         } => {
             let root = ws::resolve(cli.workspace.as_deref());
             chat::run_chat(
@@ -1916,6 +1919,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 message,
                 &model,
                 offline,
+                audio,
                 cli.json,
             )
             .await

@@ -19,10 +19,11 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["simd
 similar = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "multipart"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "time", "signal"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
 serde = { version = "1", features = ["derive"] }
+tempfile = "3"
 serde_json = "1"
 uuid = { version = "1", features = ["v7"] }
 thiserror = "2"

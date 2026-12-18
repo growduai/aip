@@ -79,13 +79,36 @@ pub fn error_code(e: &MediaError) -> &'static str {
     }
 }
 
-/// 声音通道（TTS；ASR 为可选能力随后续里程碑）。
+#[derive(Debug, Clone)]
+pub struct TranscriptRequest {
+    /// 音频文件路径（wav/mp3；格式不符由适配器报 UnsupportedFormat）
+    pub audio_path: String,
+    pub asr_model: String,
+    pub remote_allowed: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Transcript {
+    pub text: String,
+    pub asr_model: String,
+    /// 供应商侧标识（任务/请求 ID，供溯源）
+    pub provider_ref: String,
+}
+
+/// 声音通道（TTS；ASR 为可选能力——默认未实现，供应商适配器按需覆盖）。
 #[async_trait]
 pub trait VoiceAdapter: Send + Sync {
     async fn synthesize(
         &self,
         req: &VoiceRequest,
     ) -> std::result::Result<MediaObjectRef, MediaError>;
+
+    async fn transcribe(
+        &self,
+        _req: &TranscriptRequest,
+    ) -> std::result::Result<Transcript, MediaError> {
+        Err(MediaError::NotConfigured("该声音适配器不支持 ASR".into()))
+    }
 }
 
 /// 图片通道。
