@@ -8,7 +8,9 @@ use vpeople::error::VpeopleError;
 async fn setup(ws: &Path) -> sqlx::SqlitePool {
     app::workspace::init(ws, false).await.unwrap();
     let pool = app::open_workspace(ws).await.unwrap();
-    app::person::create(&pool, &ws.join("people"), "Alice", "").await.unwrap();
+    app::person::create(&pool, &ws.join("people"), "Alice", "")
+        .await
+        .unwrap();
     pool
 }
 
@@ -19,12 +21,22 @@ async fn backup_manifest_covers_sqlite_and_files_with_hashes() {
     let corpus = ws.path().join("c");
     std::fs::create_dir_all(&corpus).unwrap();
     std::fs::write(corpus.join("doc.md"), "# 文档\n\n内容\n").unwrap();
-    document::grant_add(&pool, &corpus, &["read".into()], &["md".into(), "txt".into()])
-        .await
-        .unwrap();
-    document::import(&pool, ws.path(), &app::person::list(&pool).await.unwrap().remove(0).person_id, &corpus.join("doc.md"))
-        .await
-        .unwrap();
+    document::grant_add(
+        &pool,
+        &corpus,
+        &["read".into()],
+        &["md".into(), "txt".into()],
+    )
+    .await
+    .unwrap();
+    document::import(
+        &pool,
+        ws.path(),
+        &app::person::list(&pool).await.unwrap().remove(0).person_id,
+        &corpus.join("doc.md"),
+    )
+    .await
+    .unwrap();
 
     let out = ws.path().join("backups");
     let m = backup::backup(ws.path(), &out, &pool).await.unwrap();
@@ -40,7 +52,12 @@ async fn backup_manifest_covers_sqlite_and_files_with_hashes() {
     // 每个清单条目的哈希都与实际文件一致（路径相对备份目录）
     for f in &m.files {
         let bytes = std::fs::read(bdir.join(&f.path)).unwrap();
-        assert_eq!(vpeople::ids::sha256_hex(&bytes), f.sha256, "hash {}", f.path);
+        assert_eq!(
+            vpeople::ids::sha256_hex(&bytes),
+            f.sha256,
+            "hash {}",
+            f.path
+        );
     }
     pool.close().await;
 }
@@ -52,10 +69,19 @@ async fn restore_roundtrip_recovers_person_knowledge_fts() {
     let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
     let corpus = ws.path().join("c");
     std::fs::create_dir_all(&corpus).unwrap();
-    std::fs::write(corpus.join("guide.md"), "# 规范\n\n纪要必须分节且带来源。\n").unwrap();
-    document::grant_add(&pool, &corpus, &["read".into()], &["md".into(), "txt".into()])
-        .await
-        .unwrap();
+    std::fs::write(
+        corpus.join("guide.md"),
+        "# 规范\n\n纪要必须分节且带来源。\n",
+    )
+    .unwrap();
+    document::grant_add(
+        &pool,
+        &corpus,
+        &["read".into()],
+        &["md".into(), "txt".into()],
+    )
+    .await
+    .unwrap();
     document::import(&pool, ws.path(), &pid, &corpus.join("guide.md"))
         .await
         .unwrap();
@@ -75,7 +101,9 @@ async fn restore_roundtrip_recovers_person_knowledge_fts() {
     let ws2 = tempfile::tempdir().unwrap();
     app::workspace::init(ws2.path(), false).await.unwrap();
     let pool2 = app::open_workspace(ws2.path()).await.unwrap();
-    let preview = backup::restore_prepare(&pool2, ws2.path(), &bdir).await.unwrap();
+    let preview = backup::restore_prepare(&pool2, ws2.path(), &bdir)
+        .await
+        .unwrap();
     pool2.close().await;
     backup::restore_swap_in(&pool2, ws2.path(), &preview)
         .await
@@ -148,7 +176,8 @@ async fn schema_guard_refuses_newer_backup() {
         .find(|p| p.join("backup.json").exists())
         .unwrap();
     let mp = bdir.join("backup.json");
-    let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&mp).unwrap()).unwrap();
+    let mut v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&mp).unwrap()).unwrap();
     v["schema_version"] = serde_json::json!(9999);
     // 重算 manifest 自身哈希需同步改 files？manifest 不在 files 里校验自身，直接改版本即可触发 schema 门
     std::fs::write(&mp, serde_json::to_string_pretty(&v).unwrap()).unwrap();
@@ -157,9 +186,17 @@ async fn schema_guard_refuses_newer_backup() {
     app::workspace::init(ws2.path(), false).await.unwrap();
     let pool2 = app::open_workspace(ws2.path()).await.unwrap();
     eprintln!("[dbg] bdir={}", bdir.display());
-    eprintln!("[dbg] manifest exists: {}", bdir.join("backup.json").exists());
-    eprintln!("[dbg] sqlite exists: {}", bdir.join("vpeople.backup.sqlite").exists());
-    let err = backup::restore_prepare(&pool2, ws2.path(), &bdir).await.unwrap_err();
+    eprintln!(
+        "[dbg] manifest exists: {}",
+        bdir.join("backup.json").exists()
+    );
+    eprintln!(
+        "[dbg] sqlite exists: {}",
+        bdir.join("vpeople.backup.sqlite").exists()
+    );
+    let err = backup::restore_prepare(&pool2, ws2.path(), &bdir)
+        .await
+        .unwrap_err();
     assert!(
         err.to_string().contains("高于当前程序"),
         "schema 门拒绝，实际：{err}"

@@ -23,19 +23,31 @@ impl ChatModel for Scripted {
         Ok(FinishReason::Stop)
     }
     fn capabilities(&self) -> ModelCapabilities {
-        ModelCapabilities { chat: true, streaming: true, tool_calls: false, context_window: 8192, multimodal_input: false }
+        ModelCapabilities {
+            chat: true,
+            streaming: true,
+            tool_calls: false,
+            context_window: 8192,
+            multimodal_input: false,
+        }
     }
 }
 
 async fn setup(ws: &Path) -> sqlx::SqlitePool {
     app::workspace::init(ws, false).await.unwrap();
     let pool = app::open_workspace(ws).await.unwrap();
-    app::person::create(&pool, &ws.join("people"), "Alice", "").await.unwrap();
+    app::person::create(&pool, &ws.join("people"), "Alice", "")
+        .await
+        .unwrap();
     pool
 }
 
 async fn make_suite(ws: &Path, pool: &sqlx::SqlitePool, pid: &str, suite_id: &str) {
-    let suite_dir = ws.join("people").join(pid).join("evaluations").join(suite_id);
+    let suite_dir = ws
+        .join("people")
+        .join(pid)
+        .join("evaluations")
+        .join(suite_id);
     std::fs::create_dir_all(&suite_dir).unwrap();
     std::fs::write(
         suite_dir.join("suite.json"),
@@ -46,7 +58,15 @@ async fn make_suite(ws: &Path, pool: &sqlx::SqlitePool, pid: &str, suite_id: &st
     )
     .unwrap();
     let _ = learning::load_suite(ws, pid, suite_id).unwrap();
-    eprintln!("[dbg] make_suite done: {}", ws.join("people").join(pid).join("evaluations").join(suite_id).join("suite.json").exists());
+    eprintln!(
+        "[dbg] make_suite done: {}",
+        ws.join("people")
+            .join(pid)
+            .join("evaluations")
+            .join(suite_id)
+            .join("suite.json")
+            .exists()
+    );
 }
 
 fn good_script() -> Scripted {
@@ -73,15 +93,40 @@ async fn auto_eval_produces_report_bound_to_tuple() {
     std::fs::create_dir_all(&corpus).unwrap();
     std::fs::write(corpus.join("meeting.md"),
         "# 产品发布决策会议\n\n经过讨论，团队确认新版本发布日期定在 12 月 24 日。\n\n市场部提出需要提前一周开始预热宣传。\n\n## 决策事项\n\n1. 发布日期：12 月 24 日（由技术负责人王强确认）。\n2. 预热宣传从 12 月 17 日开始，由市场部李娜负责。\n3. 客服团队需要在发布前准备好 FAQ 文档。\n\n## 遗留问题\n\n预算审批结果尚未下来，等待财务部周五回复。\n").unwrap();
-    document::grant_add(&pool, &corpus, &["read".into()], &["md".into(), "txt".into()]).await.unwrap();
-    document::import(&pool, ws.path(), &pid, &corpus.join("meeting.md")).await.unwrap();
+    document::grant_add(
+        &pool,
+        &corpus,
+        &["read".into()],
+        &["md".into(), "txt".into()],
+    )
+    .await
+    .unwrap();
+    document::import(&pool, ws.path(), &pid, &corpus.join("meeting.md"))
+        .await
+        .unwrap();
     make_suite(ws.path(), &pool, &pid, "suite-auto").await;
 
     let adapter: Arc<dyn ChatModel> = Arc::new(good_script());
     make_suite(ws.path(), &pool, &pid, "suite-auto").await;
-    eprintln!("[dbg] suite exists: {}", ws.path().join("people").join(&pid).join("evaluations").join("suite-auto").join("suite.json").exists());
+    eprintln!(
+        "[dbg] suite exists: {}",
+        ws.path()
+            .join("people")
+            .join(&pid)
+            .join("evaluations")
+            .join("suite-auto")
+            .join("suite.json")
+            .exists()
+    );
     let r = learning::run_auto_evaluation(
-        &pool, ws.path(), &pid, "suite-auto", &adapter, "minimax", "MiniMax-M3.1-Flash", "580s",
+        &pool,
+        ws.path(),
+        &pid,
+        "suite-auto",
+        &adapter,
+        "minimax",
+        "MiniMax-M3.1-Flash",
+        "580s",
     )
     .await
     .unwrap();
@@ -118,13 +163,21 @@ async fn auto_eval_fails_on_garbage_draft_with_failures_listed() {
             r#"{}
         ```json
         {"tool": "draft.create", "params": {"name": "bad", "content": "随便一段话"}}
-        ```"#.into(),
-        "done".into(),
+        ```"#
+                .into(),
+            "done".into(),
         ],
         0.into(),
     ));
     let r = learning::run_auto_evaluation(
-        &pool, ws.path(), &pid, "suite-strict", &adapter, "minimax", "MiniMax-M3.1-Flash", "580s",
+        &pool,
+        ws.path(),
+        &pid,
+        "suite-strict",
+        &adapter,
+        "minimax",
+        "MiniMax-M3.1-Flash",
+        "580s",
     )
     .await
     .unwrap();
@@ -141,9 +194,17 @@ async fn auto_eval_aborts_when_model_never_drafts() {
     let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
     make_suite(ws.path(), &pool, &pid, "suite-none").await;
 
-    let adapter: Arc<dyn ChatModel> = Arc::new(Scripted(vec!["我觉得无法完成该任务。".into()], 0.into()));
+    let adapter: Arc<dyn ChatModel> =
+        Arc::new(Scripted(vec!["我觉得无法完成该任务。".into()], 0.into()));
     let err = learning::run_auto_evaluation(
-        &pool, ws.path(), &pid, "suite-none", &adapter, "minimax", "MiniMax-M3.1-Flash", "580s",
+        &pool,
+        ws.path(),
+        &pid,
+        "suite-none",
+        &adapter,
+        "minimax",
+        "MiniMax-M3.1-Flash",
+        "580s",
     )
     .await
     .unwrap_err();

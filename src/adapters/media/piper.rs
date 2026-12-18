@@ -47,9 +47,11 @@ fn run_piper(binary: &str, model: &str, text: &str) -> Result<Vec<u8>, MediaErro
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| MediaError::NotConfigured(format!(
-            "piper 二进制不可用（{e}）；安装 piper 或用 --endpoint 指定完整路径"
-        )))?;
+        .map_err(|e| {
+            MediaError::NotConfigured(format!(
+                "piper 二进制不可用（{e}）；安装 piper 或用 --endpoint 指定完整路径"
+            ))
+        })?;
     child
         .stdin
         .take()
@@ -64,9 +66,8 @@ fn run_piper(binary: &str, model: &str, text: &str) -> Result<Vec<u8>, MediaErro
             "piper 退出码非零：{status}"
         )));
     }
-    let bytes = std::fs::read(&out).map_err(|e| MediaError::Transient(format!(
-        "读取产物失败：{e}"
-    )))?;
+    let bytes =
+        std::fs::read(&out).map_err(|e| MediaError::Transient(format!("读取产物失败：{e}")))?;
     drop(tmp_guard);
     Ok(bytes)
 }
@@ -94,11 +95,10 @@ impl VoiceAdapter for PiperAdapter {
         })
     }
 
-    async fn transcribe(
-        &self,
-        _req: &TranscriptRequest,
-    ) -> Result<Transcript, MediaError> {
-        Err(MediaError::NotConfigured("Piper 只提供 TTS，不含 ASR".into()))
+    async fn transcribe(&self, _req: &TranscriptRequest) -> Result<Transcript, MediaError> {
+        Err(MediaError::NotConfigured(
+            "Piper 只提供 TTS，不含 ASR".into(),
+        ))
     }
 }
 
@@ -107,17 +107,27 @@ pub struct PiperUnsupported;
 
 #[async_trait]
 impl ImageAdapter for PiperUnsupported {
-    async fn generate(&self, _req: &crate::ports::media::ImageRequest) -> Result<MediaObjectRef, MediaError> {
+    async fn generate(
+        &self,
+        _req: &crate::ports::media::ImageRequest,
+    ) -> Result<MediaObjectRef, MediaError> {
         Err(MediaError::NotConfigured("Piper 不提供图片生成".into()))
     }
 }
 
 #[async_trait]
 impl VideoAdapter for PiperUnsupported {
-    async fn generate(&self, _req: &crate::ports::media::VideoRequest) -> Result<MediaObjectRef, MediaError> {
+    async fn generate(
+        &self,
+        _req: &crate::ports::media::VideoRequest,
+    ) -> Result<MediaObjectRef, MediaError> {
         Err(MediaError::NotConfigured("Piper 不提供视频生成".into()))
     }
-    async fn wait(&self, _provider_ref: &str, _timeout_secs: u64) -> Result<MediaObjectRef, MediaError> {
+    async fn wait(
+        &self,
+        _provider_ref: &str,
+        _timeout_secs: u64,
+    ) -> Result<MediaObjectRef, MediaError> {
         Err(MediaError::NotConfigured("Piper 不提供视频生成".into()))
     }
 }

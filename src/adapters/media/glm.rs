@@ -98,14 +98,11 @@ impl GlmAdapter {
 impl VoiceAdapter for GlmAdapter {
     /// GLM-4-ASR：POST /paas/v4/audio/transcriptions（multipart：file + model）。
     /// 契约 fixture 固化于测试；真实字段以 open.bigmodel.cn 文档为准校准。
-    async fn transcribe(
-        &self,
-        req: &TranscriptRequest,
-    ) -> Result<Transcript, MediaError> {
+    async fn transcribe(&self, req: &TranscriptRequest) -> Result<Transcript, MediaError> {
         check_remote(req.remote_allowed)?;
-        let bytes = tokio::fs::read(&req.audio_path).await.map_err(|e| {
-            MediaError::UnsupportedFormat(format!("读取音频失败：{e}"))
-        })?;
+        let bytes = tokio::fs::read(&req.audio_path)
+            .await
+            .map_err(|e| MediaError::UnsupportedFormat(format!("读取音频失败：{e}")))?;
         let part = reqwest::multipart::Part::bytes(bytes)
             .file_name("audio.wav")
             .mime_str("audio/wav")
@@ -123,7 +120,10 @@ impl VoiceAdapter for GlmAdapter {
         .await
         .map_err(|e| MediaError::Transient(e.to_string()))?;
         let status = resp.status().as_u16();
-        let v: serde_json::Value = resp.json().await.map_err(|e| MediaError::Upstream(e.to_string()))?;
+        let v: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| MediaError::Upstream(e.to_string()))?;
         map_status(status, &v)?;
         parse_transcription(&v)
     }

@@ -8,8 +8,8 @@ use sqlx::SqlitePool;
 
 use crate::adapters::objects;
 use crate::error::{Result, VpeopleError};
-use crate::services::conversation;
 use crate::ids;
+use crate::services::conversation;
 use crate::services::memory;
 
 /// suite.json（§10.1 确定性子集；model_judge 延后，D13）。
@@ -428,7 +428,10 @@ fn scan_citations(text: &str) -> Vec<(String, i64, Option<(usize, usize)>)> {
     let mut rest = text;
     while let Some(p) = rest.find("来源：") {
         let seg = &rest[p + "来源：".len()..];
-        let end = seg.find('）').or_else(|| seg.find(')')).unwrap_or(seg.len());
+        let end = seg
+            .find('）')
+            .or_else(|| seg.find(')'))
+            .unwrap_or(seg.len());
         let token = &seg[..end.min(seg.len())];
         let mut parts = token.split_whitespace();
         if let Some(head) = parts.next() {
@@ -437,7 +440,10 @@ fn scan_citations(text: &str) -> Vec<(String, i64, Option<(usize, usize)>)> {
                 let span = parts.next().and_then(|sp| {
                     let sp = sp.strip_prefix("span")?;
                     let mut it = sp.trim().split('-');
-                    Some((it.next()?.parse::<usize>().ok()?, it.next()?.parse::<usize>().ok()?))
+                    Some((
+                        it.next()?.parse::<usize>().ok()?,
+                        it.next()?.parse::<usize>().ok()?,
+                    ))
                 });
                 out.push((sid.to_string(), rev, span));
             }
@@ -492,7 +498,10 @@ pub async fn citation_metrics(
         if let Some((s, e)) = span {
             let bytes = objects::read_object(ws_root, &original_hash).await?;
             if *e > bytes.len() || e <= s {
-                fails.push(format!("引用 span 越界：{sid} {s}..{e}（原文 {} 字节）", bytes.len()));
+                fails.push(format!(
+                    "引用 span 越界：{sid} {s}..{e}（原文 {} 字节）",
+                    bytes.len()
+                ));
                 continue;
             }
             if bytes[*s..*e].is_empty() {
@@ -530,7 +539,13 @@ pub async fn run_auto_evaluation(
     let started = ids::now_iso();
 
     // 1. 任务执行：对话管线 + 工具循环（真实模型或脚本化模型）
-    let conv = conversation::create(pool, person_id, model_profile, &crate::app::chat::m0_policy_hash()).await?;
+    let conv = conversation::create(
+        pool,
+        person_id,
+        model_profile,
+        &crate::app::chat::m0_policy_hash(),
+    )
+    .await?;
     let prompt = format!(
         "{}
 \n执行要求：检索词逐一调用 knowledge.search；事实必须逐字来自工具结果并在每条后用（来源：<source_id>@rev<source_revision> span <起>-<止>）标注；不编造；缺失信息放入「待确认」节；完成后用 draft.create 创建草稿。",
@@ -538,10 +553,9 @@ pub async fn run_auto_evaluation(
     );
     // 评测模式下不流式渲染；静默 sink（采集由 chat_turn 内部缓冲完成）
     let mut sink = |_: String| {};
-    let out = crate::app::chat::chat_turn(
-        ws_root, pool, adapter, model_ref, &conv, &prompt, &mut sink,
-    )
-    .await?;
+    let out =
+        crate::app::chat::chat_turn(ws_root, pool, adapter, model_ref, &conv, &prompt, &mut sink)
+            .await?;
 
     // 2. 捕获本回合产出的草稿（run 期间创建的最新 draft）
     let draft: Option<(String,)> = sqlx::query_as(
@@ -558,13 +572,29 @@ pub async fn run_auto_evaluation(
     };
 
     // 3. 确定性断言 + 引用指标
-    let eval = run_suite(pool, ws_root, person_id, suite_id, &draft_document_id, model_profile).await?;
+    let eval = run_suite(
+        pool,
+        ws_root,
+        person_id,
+        suite_id,
+        &draft_document_id,
+        model_profile,
+    )
+    .await?;
     let blocks = doc_blocks(pool, ws_root, person_id, &draft_document_id, None).await?;
-    let text: String = blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\n");
+    let text: String = blocks
+        .iter()
+        .map(|b| b.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
     let (citations_resolved, citations_total, citation_fails) =
         citation_metrics(pool, ws_root, person_id, &text).await?;
 
-    let completion = if eval.verdict == "pass" && citation_fails.is_empty() { 1.0 } else { 0.0 };
+    let completion = if eval.verdict == "pass" && citation_fails.is_empty() {
+        1.0
+    } else {
+        0.0
+    };
     let metrics = serde_json::json!({
         "task_run_id": out.run_id,
         "completion_rate": completion,

@@ -29,6 +29,20 @@ pub enum VpeopleError {
     #[error("配置缺失：{0}")]
     ConfigMissing(String),
 
+    // —— 设计文档已引用的失败模式（detailed-design §5.2/§6.1/§13.3/§14.4）——
+    #[error("分支已存在：{0}")]
+    BranchExists(String),
+    #[error("标签已存在：{0}")]
+    TagExists(String),
+    #[error("工作区有未提交变更：{0}")]
+    DirtyWorktree(String),
+    #[error("无发布人格契约：{0}")]
+    NoPersona(String),
+    #[error("导入包无效：{0}")]
+    ImportInvalid(String),
+    #[error("该流程需要交互确认（非 TTY 环境）：{0}")]
+    InteractiveRequired(String),
+
     #[error("另一个写操作进行中（{0}）；请等待其结束后再试")]
     Busy(String),
 
@@ -74,8 +88,22 @@ impl VpeopleError {
             VpeopleError::DocumentMissing(_) => "E_DOCUMENT_MISSING",
             VpeopleError::Conflict(_) => "E_CONFLICT",
             VpeopleError::PolicyDenied(_) => "E_POLICY_DENIED",
+            VpeopleError::BranchExists(_) => "E_BRANCH_EXISTS",
+            VpeopleError::TagExists(_) => "E_TAG_EXISTS",
+            VpeopleError::DirtyWorktree(_) => "E_DIRTY_WORKTREE",
+            VpeopleError::NoPersona(_) => "E_NO_PERSONA",
+            VpeopleError::ImportInvalid(_) => "E_IMPORT_INVALID",
+            VpeopleError::InteractiveRequired(_) => "E_INTERACTIVE_REQUIRED",
+            // 退出码（§14.2）：状态冲突 7 / 交互与校验 3（其余见上方分支）
             VpeopleError::Media { code, .. } => code,
             VpeopleError::ConfigMissing(_) => "E_CONFIG_MISSING",
+            VpeopleError::BranchExists(_) => "E_BRANCH_EXISTS",
+            VpeopleError::TagExists(_) => "E_TAG_EXISTS",
+            VpeopleError::DirtyWorktree(_) => "E_DIRTY_WORKTREE",
+            VpeopleError::NoPersona(_) => "E_NO_PERSONA",
+            VpeopleError::ImportInvalid(_) => "E_IMPORT_INVALID",
+            VpeopleError::InteractiveRequired(_) => "E_INTERACTIVE_REQUIRED",
+            // 退出码（§14.2）：状态冲突 7 / 交互与校验 3（其余见上方分支）
             VpeopleError::Busy(_) => "E_BUSY",
             VpeopleError::PathEscaped(_) => "E_PATH_ESCAPED",
             VpeopleError::FormatNotAllowed(_) => "E_FORMAT_NOT_ALLOWED",
@@ -101,10 +129,12 @@ impl VpeopleError {
             | VpeopleError::DocumentMissing(_)
             | VpeopleError::PathEscaped(_)
             | VpeopleError::FormatNotAllowed(_) => 3,
-            // 冲突（文档/合并/导入）→ 7（§14.2）；策略拒绝 → 4；媒体依赖 → 5
+            // 冲突（文档/合并/导入/分支标签）→ 7（§14.2）；策略拒绝 → 4；媒体依赖 → 5
             VpeopleError::Conflict(_) => 7,
             VpeopleError::PolicyDenied(_) => 4,
             VpeopleError::Media { .. } => 5,
+            VpeopleError::BranchExists(_) | VpeopleError::TagExists(_) => 7,
+            VpeopleError::ImportInvalid(_) => 7,
             // 依赖不可用（模型后端）→ 5；超时/结果未知/写者忙 → 6
             VpeopleError::ConfigMissing(_) => 5,
             VpeopleError::Busy(_) => 6,

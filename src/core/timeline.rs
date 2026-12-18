@@ -406,7 +406,7 @@ pub async fn branch_create(
             .fetch_optional(pool)
             .await?;
     if exists.is_some() {
-        return Err(VpeopleError::Usage(format!("分支已存在：{name}")));
+        return Err(VpeopleError::BranchExists(name.to_string()));
     }
     sqlx::query(
         "INSERT INTO branches (person_id, name, head_commit_id, updated_at) VALUES (?, ?, ?, ?)",
@@ -457,7 +457,7 @@ pub async fn tag(pool: &SqlitePool, person_id: &str, name: &str, commit_id: &str
             .fetch_optional(pool)
             .await?;
     if exists.is_some() {
-        return Err(VpeopleError::Usage(format!("标签已存在：{name}")));
+        return Err(VpeopleError::TagExists(name.to_string()));
     }
     sqlx::query("INSERT INTO tags (person_id, name, commit_id, message, created_at) VALUES (?, ?, ?, '', ?)")
         .bind(person_id)

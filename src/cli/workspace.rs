@@ -32,4 +32,20 @@ pub fn print_status(s: &WorkspaceStatus, json: bool) {
     } else {
         println!("缺失目录：{}", s.missing_dirs.join(", "));
     }
+    if let Some(h) = &s.health {
+        println!(
+            "一致性：FTS {}/{} {} | 对象抽样 {}/{} | 悬空提交 {} | 审计 {} 条",
+            h.fts_rows,
+            h.chunks_rows,
+            if h.fts_consistent {
+                "一致"
+            } else {
+                "不一致!"
+            },
+            h.objects_files_sampled - h.objects_missing,
+            h.objects_files_sampled,
+            h.dangling_commits,
+            h.audit_events
+        );
+    }
 }

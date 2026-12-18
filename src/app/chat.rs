@@ -323,12 +323,21 @@ pub async fn chat_turn(
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         for (tool_name, params) in &actions {
             // 同轮去重：相同工具+相同参数只执行一次，重复调用回填既有语义
-            let dedup_key = format!("{tool_name}:{}", ids::sha256_hex(params.to_string().as_bytes()));
+            let dedup_key = format!(
+                "{tool_name}:{}",
+                ids::sha256_hex(params.to_string().as_bytes())
+            );
             if !seen.insert(dedup_key) {
                 let env = serde_json::json!({"ok": true, "deduped": true,
-                    "note": "本轮已执行过相同调用，结果见前一条工具消息"}).to_string();
+                    "note": "本轮已执行过相同调用，结果见前一条工具消息"})
+                .to_string();
                 conversation::append_message(
-                    pool, &conv.conversation_id, "tool", Some(&env), None, Some(&run_id),
+                    pool,
+                    &conv.conversation_id,
+                    "tool",
+                    Some(&env),
+                    None,
+                    Some(&run_id),
                 )
                 .await?;
                 continue;
@@ -357,7 +366,10 @@ pub async fn chat_turn(
                     )
                     .await?;
                     crate::services::audit::record(
-                        pool, Some(&trace_id), Some(&conv.person_id), "model",
+                        pool,
+                        Some(&trace_id),
+                        Some(&conv.person_id),
+                        "model",
                         "tool.invoked",
                         serde_json::json!({"tool": outcome.tool_id, "risk": outcome.risk_level}),
                     )
@@ -365,8 +377,7 @@ pub async fn chat_turn(
                 }
                 Err(e) => {
                     // 结构化错误回填模型，不中断回合（§7.1）；真实请求名入库
-                    let env =
-                        serde_json::json!({"ok": false, "error": e.to_string()}).to_string();
+                    let env = serde_json::json!({"ok": false, "error": e.to_string()}).to_string();
                     conversation::append_message(
                         pool,
                         &conv.conversation_id,

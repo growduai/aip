@@ -31,7 +31,11 @@ pub const MANIFEST_NAME: &str = "backup.json";
 const BACKUP_DIRS: &[&str] = &["config", "people", "objects"];
 
 /// 生成备份到 output_dir：vpeople.backup.sqlite + 文件树 + backup.json。
-pub async fn backup(ws_root: &Path, output_dir: &Path, pool: &SqlitePool) -> Result<BackupManifest> {
+pub async fn backup(
+    ws_root: &Path,
+    output_dir: &Path,
+    pool: &SqlitePool,
+) -> Result<BackupManifest> {
     std::fs::create_dir_all(output_dir)?;
     let staging = output_dir.join(format!("staging-{}", ids::new_id()));
     std::fs::create_dir_all(&staging)?;
@@ -85,7 +89,11 @@ pub async fn backup(ws_root: &Path, output_dir: &Path, pool: &SqlitePool) -> Res
 
 /// 恢复：校验 manifest 全部哈希 → 校验 schema 可迁移 → 返回 staging 预览路径。
 /// 确认换入（swap-into）由调用方在用户确认后执行。
-pub async fn restore_prepare(pool: &SqlitePool, ws_root: &Path, backup_dir: &Path) -> Result<PathBuf> {
+pub async fn restore_prepare(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    backup_dir: &Path,
+) -> Result<PathBuf> {
     let manifest_path = backup_dir.join(MANIFEST_NAME);
     let manifest: BackupManifest = serde_json::from_slice(&std::fs::read(&manifest_path)?)
         .map_err(|_| VpeopleError::Usage(format!("备份清单无效：{}", manifest_path.display())))?;
@@ -104,9 +112,8 @@ pub async fn restore_prepare(pool: &SqlitePool, ws_root: &Path, backup_dir: &Pat
     // 逐文件哈希校验（先于任何写入）
     for f in &manifest.files {
         let p = backup_dir.join(&f.path);
-        let bytes = std::fs::read(&p).map_err(|e| {
-            VpeopleError::PolicyDenied(format!("备份缺少文件 {}：{e}", f.path))
-        })?;
+        let bytes = std::fs::read(&p)
+            .map_err(|e| VpeopleError::PolicyDenied(format!("备份缺少文件 {}：{e}", f.path)))?;
         let actual = ids::sha256_hex(&bytes);
         if actual != f.sha256 {
             return Err(VpeopleError::PolicyDenied(format!(
@@ -121,11 +128,8 @@ pub async fn restore_prepare(pool: &SqlitePool, ws_root: &Path, backup_dir: &Pat
     let probe = crate::adapters::sqlite::connect(&backup_db, false).await?;
     let backup_schema = crate::adapters::sqlite::schema_version(&probe).await?;
     probe.close().await;
-    let current = crate::adapters::sqlite::connect(
-        &crate::core::workspace::db_path(ws_root),
-        false,
-    )
-    .await?;
+    let current =
+        crate::adapters::sqlite::connect(&crate::core::workspace::db_path(ws_root), false).await?;
     let current_schema = crate::adapters::sqlite::schema_version(&current).await?;
     current.close().await;
     if backup_schema > current_schema {
@@ -203,11 +207,7 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
 
 /// 确认后的原子换入：当前工作区数据先移入 pre-restore 安全区，
 /// 预览内容就位 → 迁移到当前 schema → 重建 person.json 投影。
-pub async fn restore_swap_in(
-    pool: &SqlitePool,
-    ws_root: &Path,
-    preview: &Path,
-) -> Result<()> {
+pub async fn restore_swap_in(pool: &SqlitePool, ws_root: &Path, preview: &Path) -> Result<()> {
     pool.close().await;
     // 1. 当前数据安全区（可回退；不做内容级恢复承诺，仅保留原样）
     let safety = ws_root
@@ -246,20 +246,22 @@ pub async fn restore_swap_in(
     for (pid, branch) in people {
         let dir = ws_root.join("people").join(&pid);
         std::fs::create_dir_all(&dir)?;
-        let head: Option<(String,)> = sqlx::query_as(
-            "SELECT head_commit_id FROM branches WHERE person_id=? AND name=?",
-        )
-        .bind(&pid)
-        .bind(&branch)
-        .fetch_optional(&pool)
-        .await?;
+        let head: Option<(String,)> =
+            sqlx::query_as("SELECT head_commit_id FROM branches WHERE person_id=? AND name=?")
+                .bind(&pid)
+                .bind(&branch)
+                .fetch_optional(&pool)
+                .await?;
         let body = serde_json::json!({
             "schema_version": 1,
             "person_id": pid,
             "current_branch": branch,
             "head_commit_id": head.map(|h| h.0),
         });
-        std::fs::write(dir.join("person.json"), serde_json::to_string_pretty(&body)?)?;
+        std::fs::write(
+            dir.join("person.json"),
+            serde_json::to_string_pretty(&body)?,
+        )?;
     }
     pool.close().await;
     Ok(())

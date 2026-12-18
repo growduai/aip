@@ -322,9 +322,11 @@ pub async fn transcribe_audio(
     let adapter = crate::adapters::media::voice(&cfg)?;
     let model = asr_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "asr"))
-        .ok_or_else(|| VpeopleError::ConfigMissing(format!(
-            "供应商 {provider_id} 未配置 asr 模型（models JSON 加 \"asr\": \"<model>\"）"
-        )))?;
+        .ok_or_else(|| {
+            VpeopleError::ConfigMissing(format!(
+                "供应商 {provider_id} 未配置 asr 模型（models JSON 加 \"asr\": \"<model>\"）"
+            ))
+        })?;
     let t = adapter
         .transcribe(&crate::ports::media::TranscriptRequest {
             audio_path: audio_path.to_string(),
@@ -334,7 +336,10 @@ pub async fn transcribe_audio(
         .await
         .map_err(|e| {
             let code = crate::ports::media::error_code(&e);
-            VpeopleError::Media { code, message: e.to_string() }
+            VpeopleError::Media {
+                code,
+                message: e.to_string(),
+            }
         })?;
     Ok(t.text)
 }

@@ -135,19 +135,36 @@ pub async fn run_chat(
     let single_message = match (single_message, audio) {
         (Some(m), None) => Some(m),
         (None, Some(a)) => {
-            let provider_id = crate::app::presentation::media_provider(&pool, &p.person_id, "voice")
-                .await?
-                .ok_or_else(|| VpeopleError::ConfigMissing(
-                    "voice 通道未绑定 ASR 供应商（vp presentation configure --channel voice）".into(),
-                ))?;
-            let text = crate::app::media::transcribe_audio(&pool, root, "voice", Some(&provider_id), &a, None).await?;
+            let provider_id = crate::app::presentation::media_provider(
+                &pool,
+                &p.person_id,
+                "voice",
+            )
+            .await?
+            .ok_or_else(|| {
+                VpeopleError::ConfigMissing(
+                    "voice 通道未绑定 ASR 供应商（vp presentation configure --channel voice）"
+                        .into(),
+                )
+            })?;
+            let text = crate::app::media::transcribe_audio(
+                &pool,
+                root,
+                "voice",
+                Some(&provider_id),
+                &a,
+                None,
+            )
+            .await?;
             if !json {
                 println!("[语音转写] {text}");
             }
             Some(text)
         }
         (Some(_), Some(_)) => {
-            return Err(VpeopleError::Usage("--message 与 --audio 不可同时使用".into()));
+            return Err(VpeopleError::Usage(
+                "--message 与 --audio 不可同时使用".into(),
+            ));
         }
         (None, None) => None,
     };

@@ -70,6 +70,18 @@ fn write_config_if_absent<T: serde::Serialize>(root: &Path, rel: &str, value: &T
     Ok(())
 }
 
+#[derive(Debug, Serialize, Default)]
+pub struct HealthReport {
+    pub fts_rows: u64,
+    pub chunks_rows: u64,
+    pub fts_consistent: bool,
+    pub objects_rows: u64,
+    pub objects_files_sampled: usize,
+    pub objects_missing: usize,
+    pub dangling_commits: u64,
+    pub audit_events: u64,
+}
+
 #[derive(Debug, Serialize)]
 pub struct WorkspaceStatus {
     pub root: String,
@@ -77,6 +89,8 @@ pub struct WorkspaceStatus {
     pub schema_version: Option<u32>,
     pub people_count: Option<u64>,
     pub missing_dirs: Vec<String>,
+    /// §4.5 一致性健康摘要
+    pub health: Option<HealthReport>,
 }
 
 pub async fn status(root: &Path) -> Result<WorkspaceStatus> {
@@ -88,6 +102,7 @@ pub async fn status(root: &Path) -> Result<WorkspaceStatus> {
     let pool: SqlitePool = sqlite::connect(&db, false).await?;
     let version = sqlite::schema_version(&pool).await?;
     let people = sqlite::count(&pool, "people").await?;
+    let health = health_report(&pool, root).await;
     pool.close().await;
     Ok(WorkspaceStatus {
         root: root.display().to_string(),
@@ -95,5 +110,59 @@ pub async fn status(root: &Path) -> Result<WorkspaceStatus> {
         schema_version: Some(version),
         people_count: Some(people),
         missing_dirs: missing,
+        health: Some(health),
     })
+}
+
+/// §4.5 一致性健康报告：FTS↔chunks 行数一致、objects 行↔文件抽样校验、
+/// 悬空提交数（branches 之外的提交引用）、审计事件量。全部只读。
+async fn health_report(pool: &SqlitePool, root: &Path) -> crate::app::workspace::HealthReport {
+    let fts: u64 = sqlx::query_as("SELECT COUNT(*) FROM knowledge_fts")
+        .fetch_one(pool)
+        .await
+        .map(|(c,): (i64,)| c as u64)
+        .unwrap_or(0);
+    let chunks: u64 = sqlx::query_as("SELECT COUNT(*) FROM knowledge_chunks")
+        .fetch_one(pool)
+        .await
+        .map(|(c,): (i64,)| c as u64)
+        .unwrap_or(0);
+    let objects_rows: u64 = sqlx::query_as("SELECT COUNT(*) FROM objects")
+        .fetch_one(pool)
+        .await
+        .map(|(c,): (i64,)| c as u64)
+        .unwrap_or(0);
+    // 对象文件抽样：最多抽 20 个对象行核对磁盘文件存在
+    let sample_rows: Vec<(String,)> = sqlx::query_as("SELECT object_hash FROM objects LIMIT 20")
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
+    let mut objects_missing = 0usize;
+    for (h,) in &sample_rows {
+        if !root.join("objects").join(&h[..2]).join(h).exists() {
+            objects_missing += 1;
+        }
+    }
+    // 悬空提交：不在任何分支头祖先链且无子提交引用的提交（简化：非任何分支头的叶子提交）
+    let dangling: u64 = sqlx::query_as(
+        "SELECT COUNT(*) FROM commits c WHERE NOT EXISTS \
+         (SELECT 1 FROM commit_parents cp WHERE cp.parent_id = c.commit_id) \
+         AND NOT EXISTS (SELECT 1 FROM branches b WHERE b.head_commit_id = c.commit_id) \
+         AND NOT EXISTS (SELECT 1 FROM tags t WHERE t.commit_id = c.commit_id)",
+    )
+    .fetch_one(pool)
+    .await
+    .map(|(c,): (i64,)| c as u64)
+    .unwrap_or(0);
+    let audit_events = crate::services::audit::count(pool).await.unwrap_or(0);
+    crate::app::workspace::HealthReport {
+        fts_rows: fts,
+        chunks_rows: chunks,
+        fts_consistent: fts == chunks,
+        objects_rows,
+        objects_files_sampled: sample_rows.len(),
+        objects_missing,
+        dangling_commits: dangling,
+        audit_events,
+    }
 }

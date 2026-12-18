@@ -165,7 +165,11 @@ pub enum Cmd {
         model: String,
         #[arg(long, help = "强制本地后端（M0 未实现，会报错）")]
         offline: bool,
-        #[arg(long, value_name = "FILE", help = "语音提问：先转写为文本再进入对话（需 voice 通道 ASR 供应商）")]
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "语音提问：先转写为文本再进入对话（需 voice 通道 ASR 供应商）"
+        )]
         audio: Option<String>,
     },
 }
@@ -628,7 +632,11 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 if cli.json {
                     print_ok(serde_json::to_value(&m).expect("serialize"), true);
                 } else {
-                    println!("备份完成：{} 个文件，schema 版本 {}", m.files.len(), m.schema_version);
+                    println!(
+                        "备份完成：{} 个文件，schema 版本 {}",
+                        m.files.len(),
+                        m.schema_version
+                    );
                 }
                 Ok(())
             }
@@ -1627,7 +1635,11 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 }
             }
         }
-        Cmd::EvalAuto { person, suite, model } => {
+        Cmd::EvalAuto {
+            person,
+            suite,
+            model,
+        } => {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
             let p = crate::app::person::resolve(&pool, &person).await?;
@@ -1637,7 +1649,14 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let _guard = ws::acquire_writer_lock(&root)?;
             println!("自动评测中（suite {suite} × 模型 {}）…", prof.model);
             let r = crate::app::learning::run_auto_evaluation(
-                &pool, &root, &p.person_id, &suite, &adapter, &model, &model_ref, "580s",
+                &pool,
+                &root,
+                &p.person_id,
+                &suite,
+                &adapter,
+                &model,
+                &model_ref,
+                "580s",
             )
             .await;
             pool.close().await;
