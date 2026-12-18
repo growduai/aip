@@ -1,0 +1,172 @@
+//! workspace backup/restore 集成测试（§4.6、FR-W1）。
+
+use std::path::Path;
+
+use vpeople::app::{self, backup, document, workspace};
+use vpeople::error::VpeopleError;
+
+async fn setup(ws: &Path) -> sqlx::SqlitePool {
+    app::workspace::init(ws, false).await.unwrap();
+    let pool = app::open_workspace(ws).await.unwrap();
+    app::person::create(&pool, &ws.join("people"), "Alice", "").await.unwrap();
+    pool
+}
+
+#[tokio::test]
+async fn backup_manifest_covers_sqlite_and_files_with_hashes() {
+    let ws = tempfile::tempdir().unwrap();
+    let pool = setup(ws.path()).await;
+    let corpus = ws.path().join("c");
+    std::fs::create_dir_all(&corpus).unwrap();
+    std::fs::write(corpus.join("doc.md"), "# 文档\n\n内容\n").unwrap();
+    document::grant_add(&pool, &corpus, &["read".into()], &["md".into(), "txt".into()])
+        .await
+        .unwrap();
+    document::import(&pool, ws.path(), &app::person::list(&pool).await.unwrap().remove(0).person_id, &corpus.join("doc.md"))
+        .await
+        .unwrap();
+
+    let out = ws.path().join("backups");
+    let m = backup::backup(ws.path(), &out, &pool).await.unwrap();
+    let bdir = std::fs::read_dir(&out)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .find(|p| p.join("backup.json").exists())
+        .expect("backup dir with manifest");
+    assert!(m.files.iter().any(|f| f.path == "vpeople.backup.sqlite"));
+    assert!(m.files.iter().any(|f| f.path.starts_with("objects/")));
+    assert!(m.files.iter().any(|f| f.path.starts_with("config/")));
+    // 每个清单条目的哈希都与实际文件一致（路径相对备份目录）
+    for f in &m.files {
+        let bytes = std::fs::read(bdir.join(&f.path)).unwrap();
+        assert_eq!(vpeople::ids::sha256_hex(&bytes), f.sha256, "hash {}", f.path);
+    }
+    pool.close().await;
+}
+
+#[tokio::test]
+async fn restore_roundtrip_recovers_person_knowledge_fts() {
+    let ws = tempfile::tempdir().unwrap();
+    let pool = setup(ws.path()).await;
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    let corpus = ws.path().join("c");
+    std::fs::create_dir_all(&corpus).unwrap();
+    std::fs::write(corpus.join("guide.md"), "# 规范\n\n纪要必须分节且带来源。\n").unwrap();
+    document::grant_add(&pool, &corpus, &["read".into()], &["md".into(), "txt".into()])
+        .await
+        .unwrap();
+    document::import(&pool, ws.path(), &pid, &corpus.join("guide.md"))
+        .await
+        .unwrap();
+
+    // 备份 → 恢复到全新工作区
+    let out = ws.path().join("backups");
+    backup::backup(ws.path(), &out, &pool).await.unwrap();
+    let backup_dir = out.clone();
+    let entries: Vec<_> = std::fs::read_dir(&backup_dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.join("backup.json").exists())
+        .collect();
+    let bdir = entries.last().unwrap().clone();
+
+    let ws2 = tempfile::tempdir().unwrap();
+    app::workspace::init(ws2.path(), false).await.unwrap();
+    let pool2 = app::open_workspace(ws2.path()).await.unwrap();
+    let preview = backup::restore_prepare(&pool2, ws2.path(), &bdir).await.unwrap();
+    pool2.close().await;
+    backup::restore_swap_in(&pool2, ws2.path(), &preview)
+        .await
+        .unwrap();
+
+    // 恢复后（swap_in 会关闭传入的池——sqlite 文件已被换入）：重开连接验证
+    let pool2 = app::open_workspace(ws2.path()).await.unwrap();
+    let people = vpeople::app::person::list(&pool2).await.unwrap();
+    assert_eq!(people.len(), 1);
+    assert_eq!(people[0].display_name, "Alice");
+    let hits = document::search(&pool2, &people[0].person_id, "纪要必须分节", 8)
+        .await
+        .unwrap();
+    assert!(!hits.is_empty(), "恢复后 FTS 可检索");
+    let st = workspace::status(ws2.path()).await.unwrap();
+    assert!(st.initialized);
+    pool.close().await;
+    pool2.close().await;
+}
+
+#[tokio::test]
+async fn tampered_backup_refused_before_any_write() {
+    let ws = tempfile::tempdir().unwrap();
+    let pool = setup(ws.path()).await;
+    let out = ws.path().join("backups");
+    backup::backup(ws.path(), &out, &pool).await.unwrap();
+
+    // 篡改备份里的 sqlite
+    let bdir = std::fs::read_dir(&out)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .find(|p| p.join("backup.json").exists())
+        .unwrap();
+    let dbf = bdir.join("vpeople.backup.sqlite");
+    let mut bytes = std::fs::read(&dbf).unwrap();
+    let mid = bytes.len() / 2;
+    bytes[mid] ^= 0xff;
+    std::fs::write(&dbf, &bytes).unwrap();
+
+    // 恢复到一个已初始化的新工作区：哈希不符 → 拒绝（不动任何现有数据）
+    let ws2 = tempfile::tempdir().unwrap();
+    app::workspace::init(ws2.path(), false).await.unwrap();
+    let pool2 = app::open_workspace(ws2.path()).await.unwrap();
+    let before = std::fs::read(ws2.path().join("vpeople.sqlite")).unwrap();
+    let err = backup::restore_prepare(&pool2, ws2.path(), &bdir)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "E_POLICY_DENIED");
+    assert_eq!(
+        std::fs::read(ws2.path().join("vpeople.sqlite")).unwrap(),
+        before,
+        "拒绝时不得改动现有工作区"
+    );
+    pool.close().await;
+    pool2.close().await;
+}
+
+#[tokio::test]
+async fn schema_guard_refuses_newer_backup() {
+    // 伪造 manifest 声明高 schema 版本（哈希一致）→ schema 门拒绝
+    let ws = tempfile::tempdir().unwrap();
+    let pool = setup(ws.path()).await;
+    let out = ws.path().join("backups");
+    backup::backup(ws.path(), &out, &pool).await.unwrap();
+    let bdir = std::fs::read_dir(&out)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .find(|p| p.join("backup.json").exists())
+        .unwrap();
+    let mp = bdir.join("backup.json");
+    let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&mp).unwrap()).unwrap();
+    v["schema_version"] = serde_json::json!(9999);
+    // 重算 manifest 自身哈希需同步改 files？manifest 不在 files 里校验自身，直接改版本即可触发 schema 门
+    std::fs::write(&mp, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+
+    let ws2 = tempfile::tempdir().unwrap();
+    app::workspace::init(ws2.path(), false).await.unwrap();
+    let pool2 = app::open_workspace(ws2.path()).await.unwrap();
+    eprintln!("[dbg] bdir={}", bdir.display());
+    eprintln!("[dbg] manifest exists: {}", bdir.join("backup.json").exists());
+    eprintln!("[dbg] sqlite exists: {}", bdir.join("vpeople.backup.sqlite").exists());
+    let err = backup::restore_prepare(&pool2, ws2.path(), &bdir).await.unwrap_err();
+    assert!(
+        err.to_string().contains("高于当前程序"),
+        "schema 门拒绝，实际：{err}"
+    );
+    pool.close().await;
+    pool2.close().await;
+}
+
+#[allow(unused)]
+fn _e(_: &VpeopleError) {}

@@ -23,7 +23,7 @@ async fn tree_of_commit(
     crate::core::timeline::tree_entries(pool, root, &th).await
 }
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
 use serde_json::json;
@@ -572,6 +572,17 @@ pub enum WorkspaceCmd {
     },
     /// 显示工作区状态与健康摘要
     Status,
+    /// 备份工作区（SQLite 一致副本 + 文件树 + 哈希清单）
+    Backup {
+        #[arg(long, value_name = "DIR", help = "备份输出目录（默认 <ws>/backups）")]
+        output: Option<String>,
+    },
+    /// 从备份恢复（哈希全量校验 → 预览 → 确认换入；当前数据移入安全区）
+    Restore {
+        backup_dir: String,
+        #[arg(long, help = "跳过交互确认（脚本化）")]
+        yes: bool,
+    },
 }
 
 pub async fn run() -> i32 {
@@ -600,6 +611,55 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 let root = ws::resolve(cli.workspace.as_deref());
                 let out = crate::app::workspace::status(&root).await?;
                 workspace::print_status(&out, cli.json);
+                Ok(())
+            }
+            WorkspaceCmd::Backup { output } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                let out_dir = match output {
+                    Some(d) => PathBuf::from(d),
+                    None => root.join("backups"),
+                };
+                let _guard = ws::acquire_writer_lock(&root)?;
+                let m = crate::app::backup::backup(&root, &out_dir, &pool).await?;
+                pool.close().await;
+                if cli.json {
+                    print_ok(serde_json::to_value(&m).expect("serialize"), true);
+                } else {
+                    println!("备份完成：{} 个文件，schema 版本 {}", m.files.len(), m.schema_version);
+                }
+                Ok(())
+            }
+            WorkspaceCmd::Restore { backup_dir, yes } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                let bdir = PathBuf::from(&backup_dir);
+                let _guard = ws::acquire_writer_lock(&root)?;
+                let preview = crate::app::backup::restore_prepare(&pool, &root, &bdir).await?;
+                pool.close().await;
+                if !yes {
+                    println!(
+                        "⚠ 恢复将覆盖当前工作区数据（当前数据移入 backups/pre-restore-*）\n  备份：{backup_dir}\n  预览：{}",
+                        preview.display()
+                    );
+                    print!("确认换入？[a] 确认  [n] 取消：");
+                    use std::io::Write as _;
+                    let _ = std::io::stdout().flush();
+                    let mut line = String::new();
+                    std::io::stdin().read_line(&mut line)?;
+                    if line.trim() != "a" {
+                        return Err(VpeopleError::PolicyDenied("用户取消恢复".into()));
+                    }
+                }
+                let pool = crate::app::open_workspace(&root).await?;
+                let _guard2 = ws::acquire_writer_lock(&root)?;
+                crate::app::backup::restore_swap_in(&pool, &root, &preview).await?;
+                pool.close().await;
+                if cli.json {
+                    print_ok(json!({"restored": true}), true);
+                } else {
+                    println!("恢复完成；建议 vp workspace status 核对。");
+                }
                 Ok(())
             }
         },
