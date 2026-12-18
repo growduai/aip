@@ -6,7 +6,6 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-use crate::adapters::objects;
 use crate::error::{Result, VpeopleError};
 use crate::ids;
 use crate::services::memory;

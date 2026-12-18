@@ -3,7 +3,6 @@
 use crate::app::media::GenerationOutcome;
 use crate::cli::print_ok;
 use crate::config::MediaProviderConfig;
-use crate::error::Result;
 use crate::ids;
 
 pub fn provider_masked(p: &MediaProviderConfig) -> serde_json::Value {

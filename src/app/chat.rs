@@ -53,24 +53,24 @@ fn finish_str(f: FinishReason) -> &'static str {
     }
 }
 
-/// 约束解析（§6.4）：从回复中提取 {"tool": ..., "params": {...}}。
-/// 健壮性（真实模型联调教训）：模型常把动作 JSON 混在叙述文字里——
-/// 用括号配平扫描提取全部候选 JSON，取最后一个含 tool 键者；
-/// 无工具调用 → None（视为最终回答）。
-fn parse_action(reply: &str) -> Option<(String, serde_json::Value)> {
-    // 1) 围栏块优先
-    if let Some(c) = fenced_json(reply) {
+/// 约束解析（§6.4）：从回复中提取全部 {"tool": ..., "params": {...}} 动作。
+/// 健壮性（真实模型联调教训）：① 模型常把动作 JSON 混在叙述文字里——括号
+/// 配平扫描（跳过字符串字面量）；② MiniMax 等模型会在一条消息里批量发出
+/// 多个动作——全部按序提取、逐个执行回填（§6.3 轮数上限仍约束整回合）。
+fn parse_actions(reply: &str) -> Vec<(String, serde_json::Value)> {
+    let mut out: Vec<(String, serde_json::Value)> = Vec::new();
+    // 1) 围栏块优先（每个围栏块内的全部 tool JSON）
+    for c in fenced_blocks(reply) {
         if let Some(found) = try_tool_json(&c) {
-            return Some(found);
+            out.push(found);
         }
     }
-    // 2) 全文配平扫描
+    // 2) 全文括号配平扫描
     let bytes = reply.as_bytes();
     let mut depth = 0i32;
     let mut start: Option<usize> = None;
     let mut in_str = false;
     let mut esc = false;
-    let mut last_tool: Option<(String, serde_json::Value)> = None;
     for (i, &c) in bytes.iter().enumerate() {
         if in_str {
             if esc {
@@ -93,10 +93,10 @@ fn parse_action(reply: &str) -> Option<(String, serde_json::Value)> {
             b'}' => {
                 depth -= 1;
                 if depth == 0 {
-                    if let (Some(s), true) = (start, i + 1 <= bytes.len()) {
+                    if let Some(s) = start {
                         let cand = &reply[s..i + 1];
                         if let Some(found) = try_tool_json(cand) {
-                            last_tool = Some(found);
+                            out.push(found);
                         }
                     }
                     start = None;
@@ -105,7 +105,19 @@ fn parse_action(reply: &str) -> Option<(String, serde_json::Value)> {
             _ => {}
         }
     }
-    last_tool
+    out
+}
+
+fn fenced_blocks(reply: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = reply;
+    while let Some(pos) = rest.find("```json") {
+        let after = &rest[pos + 7..];
+        let Some(end) = after.find("```") else { break };
+        out.push(after[..end].trim().to_string());
+        rest = &after[end + 3..];
+    }
+    out
 }
 
 fn try_tool_json(cand: &str) -> Option<(String, serde_json::Value)> {
@@ -297,82 +309,94 @@ pub async fn chat_turn(
             }
         };
         let reply = buffer.lock().unwrap().clone();
-        match parse_action(&reply) {
-            Some((tool_name, params)) => {
-                let ctx = tools::ToolCtx {
-                    pool,
-                    ws_root: root,
-                    person_id: &conv.person_id,
-                };
-                match tools::execute(&tool_name, &params, &ctx).await {
-                    Ok(outcome) => {
-                        let env = tools::envelope(outcome.result.clone());
-                        conversation::append_message(
-                            pool,
-                            &conv.conversation_id,
-                            "tool",
-                            Some(&env),
-                            None,
-                            Some(&run_id),
-                        )
-                        .await?;
-                        record_tool_call(
-                            pool,
-                            &run_id,
-                            outcome.tool_id,
-                            outcome.risk_level,
-                            &outcome.params_hash,
-                            &outcome.params_summary,
-                            "ok",
-                            None,
-                        )
-                        .await?;
-                        crate::services::audit::record(
-                            pool, Some(&trace_id), Some(&conv.person_id), "model",
-                            "tool.invoked",
-                            serde_json::json!({"tool": outcome.tool_id, "risk": outcome.risk_level}),
-                        )
-                        .await?;
-                    }
-                    Err(e) => {
-                        // 结构化错误回填模型，不中断回合（§7.1）；真实请求名入库
-                        let env =
-                            serde_json::json!({"ok": false, "error": e.to_string()}).to_string();
-                        conversation::append_message(
-                            pool,
-                            &conv.conversation_id,
-                            "tool",
-                            Some(&env),
-                            None,
-                            Some(&run_id),
-                        )
-                        .await?;
-                        record_tool_call(
-                            pool,
-                            &run_id,
-                            &tool_name,
-                            "L0",
-                            &ids::sha256_hex(params.to_string().as_bytes()),
-                            &params.to_string(),
-                            "error",
-                            Some(e.code()),
-                        )
-                        .await?;
-                    }
+        let actions = parse_actions(&reply);
+        if actions.is_empty() {
+            final_reply = Some(reply);
+            break;
+        }
+        // 批量动作：一轮内按序执行全部动作，逐个回填（MiniMax 批发形态）
+        let ctx = tools::ToolCtx {
+            pool,
+            ws_root: root,
+            person_id: &conv.person_id,
+        };
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for (tool_name, params) in &actions {
+            // 同轮去重：相同工具+相同参数只执行一次，重复调用回填既有语义
+            let dedup_key = format!("{tool_name}:{}", ids::sha256_hex(params.to_string().as_bytes()));
+            if !seen.insert(dedup_key) {
+                let env = serde_json::json!({"ok": true, "deduped": true,
+                    "note": "本轮已执行过相同调用，结果见前一条工具消息"}).to_string();
+                conversation::append_message(
+                    pool, &conv.conversation_id, "tool", Some(&env), None, Some(&run_id),
+                )
+                .await?;
+                continue;
+            }
+            match tools::execute(tool_name, params, &ctx).await {
+                Ok(outcome) => {
+                    let env = tools::envelope(outcome.result.clone());
+                    conversation::append_message(
+                        pool,
+                        &conv.conversation_id,
+                        "tool",
+                        Some(&env),
+                        None,
+                        Some(&run_id),
+                    )
+                    .await?;
+                    record_tool_call(
+                        pool,
+                        &run_id,
+                        outcome.tool_id,
+                        outcome.risk_level,
+                        &outcome.params_hash,
+                        &outcome.params_summary,
+                        "ok",
+                        None,
+                    )
+                    .await?;
+                    crate::services::audit::record(
+                        pool, Some(&trace_id), Some(&conv.person_id), "model",
+                        "tool.invoked",
+                        serde_json::json!({"tool": outcome.tool_id, "risk": outcome.risk_level}),
+                    )
+                    .await?;
                 }
-                if round == MAX_TOOL_ROUNDS - 1 {
-                    // 达到轮数上限：暂停并返回已完成内容（§6.3）
-                    final_reply = Some(format!(
-                        "（工具轮数上限，回合暂停；Run：{run_id}）\n{reply}"
-                    ));
-                    last_finish = FinishReason::Length;
-                    break;
+                Err(e) => {
+                    // 结构化错误回填模型，不中断回合（§7.1）；真实请求名入库
+                    let env =
+                        serde_json::json!({"ok": false, "error": e.to_string()}).to_string();
+                    conversation::append_message(
+                        pool,
+                        &conv.conversation_id,
+                        "tool",
+                        Some(&env),
+                        None,
+                        Some(&run_id),
+                    )
+                    .await?;
+                    record_tool_call(
+                        pool,
+                        &run_id,
+                        tool_name,
+                        "L0",
+                        &ids::sha256_hex(params.to_string().as_bytes()),
+                        &params.to_string(),
+                        "error",
+                        Some(e.code()),
+                    )
+                    .await?;
                 }
             }
-            None => {
-                final_reply = Some(reply);
-                break;
-            }
+        }
+        if round == MAX_TOOL_ROUNDS - 1 {
+            // 达到轮数上限：暂停并返回已完成内容（§6.3）
+            final_reply = Some(format!(
+                "（工具轮数上限，回合暂停；Run：{run_id}）\n{reply}"
+            ));
+            last_finish = FinishReason::Length;
+            break;
         }
     }
     let elapsed_ms = t0.elapsed().as_millis() as u64;
