@@ -6,7 +6,9 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
+use crate::adapters::objects;
 use crate::error::{Result, VpeopleError};
+use crate::services::conversation;
 use crate::ids;
 use crate::services::memory;
 
@@ -416,3 +418,180 @@ pub async fn latest_pass_eval(
     .await?;
     Ok(r.map(|x| x.0))
 }
+
+// —— 评测自动化闭环（§10 自动执行路径，G1–G8 指标数据生产线）——
+
+/// 从产物文本中解析引用标注：（来源：<source_id>@rev<N>）或（来源：<sid>@rev<N> span <S>-<E>）。
+/// 确定性检查（D13）：引用可解析 = source 存在且 span 落在原文内。
+fn scan_citations(text: &str) -> Vec<(String, i64, Option<(usize, usize)>)> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(p) = rest.find("来源：") {
+        let seg = &rest[p + "来源：".len()..];
+        let end = seg.find('）').or_else(|| seg.find(')')).unwrap_or(seg.len());
+        let token = &seg[..end.min(seg.len())];
+        let mut parts = token.split_whitespace();
+        if let Some(head) = parts.next() {
+            if let Some((sid, rev)) = head.split_once("@rev") {
+                let rev = rev.parse().unwrap_or(0);
+                let span = parts.next().and_then(|sp| {
+                    let sp = sp.strip_prefix("span")?;
+                    let mut it = sp.trim().split('-');
+                    Some((it.next()?.parse::<usize>().ok()?, it.next()?.parse::<usize>().ok()?))
+                });
+                out.push((sid.to_string(), rev, span));
+            }
+        }
+        rest = &seg[end.min(seg.len())..];
+    }
+    out
+}
+
+/// 引用指标：解析成功数 / 总数 + 失败明细（引用正确率的确定性分母分子）。
+pub async fn citation_metrics(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    text: &str,
+) -> Result<(usize, usize, Vec<String>)> {
+    let cits = scan_citations(text);
+    let mut resolved = 0usize;
+    let mut fails = Vec::new();
+    for (sid, _rev, span) in &cits {
+        // 引用解析回退链：source_id 精确 → rel_path 精确 → source_id 前缀
+        // （真实模型走工具拿到的是 source_id；文件名形式如 meeting.md 也可解析）
+        let mut src: Option<(String,)> = sqlx::query_as(
+            "SELECT original_hash FROM knowledge_sources WHERE person_id=? AND source_id=?",
+        )
+        .bind(person_id)
+        .bind(sid)
+        .fetch_optional(pool)
+        .await?;
+        if src.is_none() {
+            src = sqlx::query_as(
+                "SELECT original_hash FROM knowledge_sources WHERE person_id=? AND rel_path=?",
+            )
+            .bind(person_id)
+            .bind(sid)
+            .fetch_optional(pool)
+            .await?;
+        }
+        if src.is_none() {
+            src = sqlx::query_as(
+                "SELECT original_hash FROM knowledge_sources WHERE person_id=? AND source_id LIKE ?",
+            )
+            .bind(person_id)
+            .bind(format!("{sid}.%"))
+            .fetch_optional(pool)
+            .await?;
+        }
+        let Some((original_hash,)) = src else {
+            fails.push(format!("引用的来源不存在：{sid}"));
+            continue;
+        };
+        if let Some((s, e)) = span {
+            let bytes = objects::read_object(ws_root, &original_hash).await?;
+            if *e > bytes.len() || e <= s {
+                fails.push(format!("引用 span 越界：{sid} {s}..{e}（原文 {} 字节）", bytes.len()));
+                continue;
+            }
+            if bytes[*s..*e].is_empty() {
+                fails.push(format!("引用 span 为空：{sid} {s}..{e}"));
+                continue;
+            }
+        }
+        resolved += 1;
+    }
+    Ok((resolved, cits.len(), fails))
+}
+
+#[derive(Debug, Serialize)]
+pub struct AutoEvalReport {
+    pub eval: EvalReport,
+    pub draft_document_id: String,
+    pub task_run_id: String,
+    pub metrics: serde_json::Value,
+}
+
+/// 自动评测（§10 全流程）：suite.task_template 经对话管线真实执行
+/// （模型 + 工具循环 → 草稿）→ 确定性断言 → 指标绑定四元组落库。
+/// adapter/model 由编排层按 profile 解析后传入。
+pub async fn run_auto_evaluation(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    suite_id: &str,
+    adapter: &std::sync::Arc<dyn crate::ports::chat_model::ChatModel>,
+    model_profile: &str,
+    model_ref: &str,
+    timeout_hint: &str,
+) -> Result<AutoEvalReport> {
+    let (suite, suite_hash) = load_suite(ws_root, person_id, suite_id)?;
+    let started = ids::now_iso();
+
+    // 1. 任务执行：对话管线 + 工具循环（真实模型或脚本化模型）
+    let conv = conversation::create(pool, person_id, model_profile, &crate::app::chat::m0_policy_hash()).await?;
+    let prompt = format!(
+        "{}
+\n执行要求：检索词逐一调用 knowledge.search；事实必须逐字来自工具结果并在每条后用（来源：<source_id>@rev<source_revision> span <起>-<止>）标注；不编造；缺失信息放入「待确认」节；完成后用 draft.create 创建草稿。",
+        suite.task_template
+    );
+    // 评测模式下不流式渲染；静默 sink（采集由 chat_turn 内部缓冲完成）
+    let mut sink = |_: String| {};
+    let out = crate::app::chat::chat_turn(
+        ws_root, pool, adapter, model_ref, &conv, &prompt, &mut sink,
+    )
+    .await?;
+
+    // 2. 捕获本回合产出的草稿（run 期间创建的最新 draft）
+    let draft: Option<(String,)> = sqlx::query_as(
+        "SELECT dr.document_id FROM document_revisions dr          JOIN documents d ON d.person_id=dr.person_id AND d.document_id=dr.document_id          WHERE dr.person_id=? AND dr.created_at >= ? AND dr.origin='import'            AND d.rel_path LIKE 'documents/drafts%'          ORDER BY dr.created_at DESC LIMIT 1",
+    )
+    .bind(person_id)
+    .bind(&started)
+    .fetch_optional(pool)
+    .await?;
+    let Some((draft_document_id,)) = draft else {
+        return Err(VpeopleError::Usage(
+            "任务未产出草稿（模型未调用 draft.create）；评测中止".into(),
+        ));
+    };
+
+    // 3. 确定性断言 + 引用指标
+    let eval = run_suite(pool, ws_root, person_id, suite_id, &draft_document_id, model_profile).await?;
+    let blocks = doc_blocks(pool, ws_root, person_id, &draft_document_id, None).await?;
+    let text: String = blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\n");
+    let (citations_resolved, citations_total, citation_fails) =
+        citation_metrics(pool, ws_root, person_id, &text).await?;
+
+    let completion = if eval.verdict == "pass" && citation_fails.is_empty() { 1.0 } else { 0.0 };
+    let metrics = serde_json::json!({
+        "task_run_id": out.run_id,
+        "completion_rate": completion,
+        "sections_passed": eval.passed,
+        "sections_failed": eval.failed,
+        "citations_total": citations_total,
+        "citations_resolved": citations_resolved,
+        "citation_ratio": if citations_total == 0 { serde_json::Value::Null } else {
+            serde_json::json!(citations_resolved as f64 / citations_total as f64)
+        },
+        "citation_failures": citation_fails,
+        "timeout_hint": timeout_hint,
+    });
+    sqlx::query("UPDATE evaluation_runs SET artifact_doc_id=?, metrics_json=? WHERE eval_run_id=?")
+        .bind(&draft_document_id)
+        .bind(metrics.to_string())
+        .bind(&eval.eval_run_id)
+        .execute(pool)
+        .await?;
+
+    Ok(AutoEvalReport {
+        eval,
+        draft_document_id,
+        task_run_id: out.run_id,
+        metrics,
+    })
+}
+
+// doc_blocks 由 document 模块复用（避免循环依赖：此处只调用其 pub 接口）
+use crate::app::document::doc_blocks;

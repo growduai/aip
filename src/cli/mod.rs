@@ -140,6 +140,14 @@ pub enum Cmd {
         #[command(subcommand)]
         command: EvaluateCmd,
     },
+    /// 自动评测：任务经对话管线真实执行 → 草稿 → 断言 → 指标报告
+    EvalAuto {
+        person: String,
+        #[arg(long, value_name = "SUITE")]
+        suite: String,
+        #[arg(long, value_name = "PROFILE")]
+        model: String,
+    },
     /// 与数字人自然语言对话
     Chat {
         /// Person ID 或精确显示名
@@ -1555,6 +1563,41 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     }
                     Ok(())
                 }
+            }
+        }
+        Cmd::EvalAuto { person, suite, model } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let p = crate::app::person::resolve(&pool, &person).await?;
+            let prof = crate::app::model::get(&pool, &model).await?;
+            let adapter = crate::adapters::model::for_profile(&prof)?;
+            let model_ref = prof.model.clone();
+            let _guard = ws::acquire_writer_lock(&root)?;
+            println!("自动评测中（suite {suite} × 模型 {}）…", prof.model);
+            let r = crate::app::learning::run_auto_evaluation(
+                &pool, &root, &p.person_id, &suite, &adapter, &model, &model_ref, "580s",
+            )
+            .await;
+            pool.close().await;
+            match r {
+                Ok(report) => {
+                    learn::print_eval(&report.eval, cli.json);
+                    if !cli.json {
+                        println!("产物草稿：{}", report.draft_document_id);
+                        println!(
+                            "指标：完成率 {} / 引用 {}/{}",
+                            report.metrics["completion_rate"],
+                            report.metrics["citations_resolved"],
+                            report.metrics["citations_total"]
+                        );
+                        println!(
+                            "Run：{}（G1–G8 数据已绑定四元组落库）",
+                            report.metrics["task_run_id"]
+                        );
+                    }
+                    Ok(())
+                }
+                Err(e) => Err(e),
             }
         }
         Cmd::Person { command } => {
