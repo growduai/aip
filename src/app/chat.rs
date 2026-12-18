@@ -266,7 +266,7 @@ pub async fn chat_turn(
         let req = crate::ports::chat_model::ModelRequest {
             model_ref: model_ref.to_string(),
             messages,
-            max_output_tokens: 1024,
+            max_output_tokens: 4096,
             temperature: 0.2,
         };
         let buf_sink = buffer.clone();

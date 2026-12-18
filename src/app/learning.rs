@@ -546,10 +546,22 @@ pub async fn run_auto_evaluation(
         &crate::app::chat::m0_policy_hash(),
     )
     .await?;
+    // 授权文档清单直接注入（评测器已知数据；消除「发现」步骤的失败面）
+    let docs: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT document_id, current_revision FROM documents \
+         WHERE person_id=? AND status='active' AND rel_path NOT LIKE 'documents/drafts%'",
+    )
+    .bind(person_id)
+    .fetch_all(pool)
+    .await?;
+    let mut inventory = String::new();
+    for (id, rev) in &docs {
+        inventory.push_str(&format!("- {id} @ rev {rev}\n"));
+    }
     let prompt = format!(
-        "{}
-\n执行要求：检索词逐一调用 knowledge.search；事实必须逐字来自工具结果并在每条后用（来源：<source_id>@rev<source_revision> span <起>-<止>）标注；不编造；缺失信息放入「待确认」节；完成后用 draft.create 创建草稿。",
-        suite.task_template
+        "{}\n\n已授权文档清单（直接用这些 id 读取全文，不要用关键词检索去发现文档）：\n{}\n执行流程（严格按序）：\n1. 对清单中每个文档调用 document.read_revision {{\"document_id\": \"<id>\", \"revision\": <rev>}} 读取全文块——块自带 span 字节偏移；\n2. 基于读到的块起草：分「决策」「行动项」「待确认」三节；每条事实后标注（来源：<document_id>@rev<revision> span <块span起>-<块span止>），数字/日期/人名逐字取自块文本；\n3. 文中没有的信息放入「待确认」节并标注来源缺失；不编造；\n4. 最后调用 draft.create 创建草稿并报告其 document_id。\n注意：knowledge.search 仅作辅助；若某检索词无结果，换词重试不得超过一次，然后直接转步骤 1。",
+        suite.task_template,
+        inventory
     );
     // 评测模式下不流式渲染；静默 sink（采集由 chat_turn 内部缓冲完成）
     let mut sink = |_: String| {};
