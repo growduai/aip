@@ -10,6 +10,7 @@ pub mod learning;
 pub mod media;
 pub mod model;
 pub mod person;
+pub mod persona;
 pub mod presentation;
 pub mod task;
 pub mod timeline_ops;

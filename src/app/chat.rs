@@ -220,12 +220,16 @@ pub async fn chat_turn(
     let mut final_reply: Option<String> = None;
     let mut last_finish = FinishReason::Stop;
     for round in 0..MAX_TOOL_ROUNDS {
+        // §6.2 段 1：已发布人格契约（无发布 → 占位符 + 警告语义）
+        let persona_text =
+            crate::app::persona::published_content(pool, root, &conv.person_id).await?;
+        let persona_section = match &persona_text {
+            Some(text) => format!("(人格契约——当前发布版本)\n{text}"),
+            None => "(persona: 该 Person 尚未发布人格契约)".to_string(),
+        };
         let mut messages: Vec<ChatMessage> = vec![ChatMessage {
             role: Role::System,
-            content: format!(
-                "(persona: 该 Person 尚未发布人格契约)\n\n{}",
-                tools::TOOL_INSTRUCTIONS
-            ),
+            content: format!("{persona_section}\n\n{}", tools::TOOL_INSTRUCTIONS),
         }];
         // §6.2 段 5：已审核记忆（rule 类优先）；未审核候选绝不进入上下文（INV-04）
         let memories =

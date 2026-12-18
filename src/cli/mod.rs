@@ -89,6 +89,16 @@ pub enum Cmd {
         #[command(subcommand)]
         command: PresentationCmd,
     },
+    /// 人格契约（编辑/发布/历史）
+    Persona {
+        #[command(subcommand)]
+        command: PersonaCmd,
+    },
+    /// 产物查看与溯源
+    Artifact {
+        #[command(subcommand)]
+        command: ArtifactCmd,
+    },
     /// 生成语音（声音通道）
     Speak {
         person: String,
@@ -470,6 +480,40 @@ pub enum MediaProviderCmd {
         models: Option<String>,
     },
     List,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum PersonaCmd {
+    /// 显示当前发布契约与修订历史
+    Show {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+    },
+    /// 编辑（产生新 draft 修订）
+    Edit {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "FILE", help = "契约内容文件（Markdown）")]
+        from: String,
+    },
+    /// 发布 draft 修订（同一时刻仅一份 published）
+    Publish {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        revision_id: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ArtifactCmd {
+    /// 列出 Person 产物
+    List { person: String },
+    /// 显示产物及其溯源链（run → tool_calls → base_refs）
+    Show {
+        artifact_id: String,
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1679,6 +1723,175 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     Ok(())
                 }
                 Err(e) => Err(e),
+            }
+        }
+        Cmd::Persona { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let (person, command) = match command {
+                PersonaCmd::Show { person } => (person, PersonaAction::Show),
+                PersonaCmd::Edit { person, from } => (person, PersonaAction::Edit { from }),
+                PersonaCmd::Publish { person, revision_id } => {
+                    (person, PersonaAction::Publish { revision_id })
+                }
+            };
+            #[derive(clap::Subcommand)]
+            enum PersonaAction {
+                Show,
+                Edit { from: String },
+                Publish { revision_id: String },
+            }
+            let pool = pool;
+            let p = crate::app::person::resolve(&pool, &person).await?;
+            let res = match command {
+                PersonaAction::Show => {
+                    let revisions = crate::app::persona::list(&pool, &p.person_id).await?;
+                    let published =
+                        crate::app::persona::published_content(&pool, &root, &p.person_id).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(
+                            json!({
+                                "published": published,
+                                "revisions": revisions.iter().map(|r| serde_json::to_value(r).expect("serialize")).collect::<Vec<_>>(),
+                            }),
+                            true,
+                        );
+                    } else {
+                        match published {
+                            Some(text) => println!("当前发布契约：\n{text}"),
+                            None => println!("（尚无发布契约；vp persona edit）"),
+                        }
+                        if !revisions.is_empty() {
+                            println!("修订历史：");
+                            for r in revisions {
+                                println!("  {}  {}  {}", r.revision_id, r.status, r.published_at.as_deref().unwrap_or("-"));
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+                PersonaAction::Edit { from } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let content = std::fs::read_to_string(&from)?;
+                    let rid = crate::app::persona::edit(&pool, &root, &p.person_id, &content).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(json!({"revision_id": rid, "status": "draft"}), true);
+                    } else {
+                        println!("草稿修订：{rid}");
+                        println!("发布：vp persona publish {person} {rid}");
+                    }
+                    Ok(())
+                }
+                PersonaAction::Publish { revision_id } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    crate::app::persona::publish(&pool, &p.person_id, &revision_id).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(json!({"revision_id": revision_id, "status": "published"}), true);
+                    } else {
+                        println!("已发布：{revision_id}");
+                    }
+                    Ok(())
+                }
+            };
+            res
+        }
+        Cmd::Artifact { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            match command {
+                ArtifactCmd::List { person } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+                        "SELECT artifact_id, kind, format, created_at FROM artifacts WHERE person_id=? ORDER BY created_at DESC",
+                    )
+                    .bind(&p.person_id)
+                    .fetch_all(&pool)
+                    .await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(
+                            serde_json::Value::Array(
+                                rows.iter()
+                                    .map(|(id, kind, format, at)| {
+                                        json!({"artifact_id": id, "kind": kind, "format": format, "created_at": at})
+                                    })
+                                    .collect(),
+                            ),
+                            true,
+                        );
+                    } else if rows.is_empty() {
+                        println!("（无产物）");
+                    } else {
+                        for (id, kind, format, at) in rows {
+                            println!("{id}  {kind}  {format}  {at}");
+                        }
+                    }
+                    Ok(())
+                }
+                ArtifactCmd::Show { artifact_id, person } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let row: Option<(String, String, String, String, String, String)> = sqlx::query_as(
+                        "SELECT artifact_id, kind, content_hash, format, base_refs, created_at FROM artifacts WHERE person_id=? AND artifact_id=?",
+                    )
+                    .bind(&p.person_id)
+                    .bind(&artifact_id)
+                    .fetch_optional(&pool)
+                    .await?;
+                    let run_row: Option<(String, String, String)> = sqlx::query_as(
+                        "SELECT r.run_id, r.status, r.model_profile FROM runs r JOIN artifacts a ON a.run_id=r.run_id WHERE a.artifact_id=?",
+                    )
+                    .bind(&artifact_id)
+                    .fetch_optional(&pool)
+                    .await?;
+                    let tools: Vec<(String, String, String)> = if let Some((rid, _, _)) = &run_row {
+                        sqlx::query_as(
+                            "SELECT tool_id, status, substr(params_summary,1,80) FROM tool_calls WHERE run_id=?",
+                        )
+                        .bind(rid)
+                        .fetch_all(&pool)
+                        .await?
+                    } else {
+                        vec![]
+                    };
+                    pool.close().await;
+                    let Some((id, kind, content_hash, format, base_refs, created_at)) = row else {
+                        return Err(VpeopleError::Usage(format!("产物不存在：{artifact_id}")));
+                    };
+                    if cli.json {
+                        print_ok(
+                            json!({
+                                "artifact_id": id, "kind": kind, "format": format,
+                                "content_hash": content_hash,
+                                "base_refs": serde_json::from_str::<serde_json::Value>(&base_refs).unwrap_or_default(),
+                                "created_at": created_at,
+                                "provenance": {
+                                    "run": run_row.map(|(rid, status, profile)| {
+                                        json!({"run_id": rid, "status": status, "model_profile": profile})
+                                    }),
+                                    "tool_calls": tools.iter().map(|(t, s, p)| {
+                                        json!({"tool": t, "status": s, "params": p})
+                                    }).collect::<Vec<_>>()
+                                }
+                            }),
+                            true,
+                        );
+                        return Ok(());
+                    }
+                    println!("产物：{id}（{kind}，{format}）");
+                    println!("内容哈希：{content_hash}");
+                    println!("创建于：{created_at}");
+                    println!("base_refs：{base_refs}");
+                    if let Some((rid, status, profile)) = run_row {
+                        println!("溯源 Run：{rid}（{status}，模型 {profile}）");
+                        for (t, s2, p2) in tools {
+                            println!("  工具 {t} [{s2}] {p2}");
+                        }
+                    }
+                    Ok(())
+                }
             }
         }
         Cmd::Person { command } => {
