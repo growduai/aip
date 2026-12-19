@@ -30,6 +30,8 @@ aip learn start|list|review
 aip evaluate run <person> --suite <suite-id> [--artifact <doc>] [--auto]
 aip eval-auto <person> --suite <suite-id> --model <profile>   # 已实现（全自动评测闭环）
 aip model list|configure|test
+aip capabilities                            # 已实现（能力目录：命令表的机器可读视图，契约四格齐全）
+aip doctor [--person <person>]              # 已实现（就绪度体检：只报告，不修改）
 ```
 
 - `workspace` 管理本地工作区、备份与恢复。
@@ -44,6 +46,8 @@ aip model list|configure|test
 - `skill` 查看该 Person 通过学习形成的私有技能记录、实现依赖、掌握情况并执行评估；技能不支持搜索、安装或跨 Person 共享。
 - `learn` 与 `evaluate` 记录学习目标、资料、练习和结果，并运行 Person 私有评测集；学习候选经用户审核后才能生效。
 - `model` 配置对话可用的模型供应方；模型是实现依赖，不是数字人本身。
+- `capabilities` 输出能力目录：命令组 id 与摘要现读自命令树，契约四格（`inputs` / `outputs` / `idempotency` / `approval`，approval 用 L0–L3 词汇）为单一出处的元数据，守卫测试保证不漂移；是机器发现 aip 能做什么的唯一入口。
+- `doctor` 输出就绪度体检：迁移进度、库完整性、published 人格、四通道绑定、模型与媒体供应商配置、授权目录、任务与对象库概览——**只报告，不修改**；空工作区如实报告「未就绪」项，不粉饰。
 
 数字人必须提供对话、声音、图片和视频四种对外表现。四个通道共享同一 Person 提交中的人格、表现配置和媒体资产版本。每次生成都创建带来源的新产物，不覆盖身份源素材。
 

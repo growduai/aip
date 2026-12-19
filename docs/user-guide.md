@@ -208,6 +208,8 @@ aip person import <file.aip>
 
 ## 11. 日常维护与排错
 
+- 接入或排查环境时先跑 `aip doctor`（加 `--person <id>` 聚焦单个数字人）：它逐项报告迁移进度、库完整性、published 人格、四通道绑定、模型与媒体供应商配置、授权目录与对象库——**只报告，不修改**；`--json` 时结果在信封 data 里，逐条带 `ok` 与 `detail`。
+- 要看「aip 能做什么」跑 `aip capabilities --json`：能力目录是命令表的机器可读视图，每条能力带契约四格（inputs / outputs / idempotency / approval）。
 - 定期运行 `aip workspace backup`，并确认备份包含 SQLite 与 Person 文件的一致快照。
 - 模型认证失败时检查 profile 和系统凭据库，不要在日志中粘贴密钥。
 - 引用缺失时检查源文件是否移动、解析是否完成和索引状态。

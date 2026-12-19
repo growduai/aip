@@ -1,6 +1,7 @@
 //! CLI 外壳（detailed-design §14）：每命令 = 一个用例的薄壳；
 //! `--json` 信封 + 退出码是唯一机器界面。
 
+pub mod catalog;
 pub mod chat;
 pub mod document;
 pub mod learn;
@@ -181,6 +182,14 @@ pub enum Cmd {
             help = "语音提问：先转写为文本再进入对话（需 voice 通道 ASR 供应商）"
         )]
         audio: Option<String>,
+    },
+    /// 能力目录：命令表的机器可读视图（契约四格齐全）
+    Capabilities,
+    /// 就绪度体检：schema、完整性、人格发布、通道绑定、凭据配置（只报告不修改）
+    Doctor {
+        /// 聚焦单个 Person（缺省体检全部）
+        #[arg(long, value_name = "PERSON")]
+        person: Option<String>,
     },
 }
 
@@ -2168,6 +2177,40 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 cli.json,
             )
             .await
+        }
+        Cmd::Capabilities => {
+            let catalog = catalog::catalog_json();
+            if cli.json {
+                print_ok(catalog, true);
+            } else {
+                println!("{}", serde_json::to_string_pretty(&catalog)?);
+            }
+            Ok(())
+        }
+        Cmd::Doctor { person } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let checks = crate::app::doctor::run(&pool, &root, person.as_deref()).await?;
+            if cli.json {
+                print_ok(serde_json::to_value(&checks)?, true);
+            } else {
+                for c in &checks {
+                    println!(
+                        "{} {}: {}",
+                        if c.ok { "✓" } else { "✗" },
+                        c.check,
+                        serde_json::to_string(&c.detail).unwrap_or_default()
+                    );
+                }
+                let red = checks.iter().filter(|c| !c.ok).count();
+                println!(
+                    "体检 {} 项：{} 绿 / {} 红（只报告，不修改）",
+                    checks.len(),
+                    checks.len() - red,
+                    red
+                );
+            }
+            Ok(())
         }
     }
 }
