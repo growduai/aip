@@ -10,6 +10,8 @@ fn cfg(provider: &str) -> MediaProviderConfig {
         endpoint: "https://x".into(),
         api_key: Some("k".into()),
         models: serde_json::json!({"tts": "tts-m", "image": "img-m", "video": "vid-m"}),
+        scope: None,
+        command: None,
     }
 }
 

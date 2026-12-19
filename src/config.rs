@@ -54,7 +54,7 @@ impl ModelsConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MediaProviderConfig {
     pub id: String,
-    /// minimax | glm |（未来：piper、openai-image…）
+    /// minimax | glm |（内置）；external 供应商 id 任意（scope 决定）
     pub provider: String,
     pub endpoint: String,
     #[serde(default)]
@@ -62,6 +62,12 @@ pub struct MediaProviderConfig {
     /// 各通道模型标识 {"tts": "...", "image": "...", "video": "..."}
     #[serde(default)]
     pub models: serde_json::Value,
+    /// builtin（缺省）| external——external 走进程 + 文件信封（vai aip.md §四.1）
+    #[serde(default)]
+    pub scope: Option<String>,
+    /// external 必配：可执行文件路径（`<command> run --request R --result X`）
+    #[serde(default)]
+    pub command: Option<String>,
 }
 
 /// 模型 profile（§4.3 model_profiles 表的文件侧对应物）。

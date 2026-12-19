@@ -484,7 +484,7 @@ pub enum MediaProviderCmd {
     Add {
         #[arg(long, value_name = "ID")]
         id: Option<String>,
-        #[arg(long, value_name = "PROVIDER", help = "minimax|glm")]
+        #[arg(long, value_name = "PROVIDER", help = "minimax|glm|piper 或外部供应商名")]
         provider: String,
         #[arg(long, value_name = "URL")]
         endpoint: String,
@@ -492,6 +492,12 @@ pub enum MediaProviderCmd {
         api_key: Option<String>,
         #[arg(long, value_name = "JSON", help = "通道模型 JSON")]
         models: Option<String>,
+        /// builtin（缺省）| external——external 走进程 + 文件信封
+        #[arg(long, value_name = "SCOPE")]
+        scope: Option<String>,
+        /// external 必配：可执行文件路径
+        #[arg(long, value_name = "CMD")]
+        command: Option<String>,
     },
     List,
 }
@@ -1493,13 +1499,32 @@ async fn dispatch(cli: Cli) -> Result<()> {
                             endpoint,
                             api_key,
                             models,
+                            scope,
+                            command,
                         },
                 } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
-                    if !crate::adapters::media::MEDIA_PROVIDERS.contains(&provider.as_str()) {
+                    let scope = match scope.as_deref() {
+                        None | Some("builtin") => "builtin".to_string(),
+                        Some("external") => "external".to_string(),
+                        Some(other) => {
+                            return Err(AipError::Usage(format!(
+                                "--scope 要是 builtin|external 之一，收到：{other}"
+                            )))
+                        }
+                    };
+                    if scope == "external" {
+                        // X2：白名单只管内置；external 供应商任意 id + 必配 command
+                        if command.as_deref().map(str::trim).unwrap_or("").is_empty() {
+                            return Err(AipError::Usage(
+                                "scope=external 必配 --command（可执行文件路径，调用契约见 vai aip.md §四.1）".into(),
+                            ));
+                        }
+                    } else if !crate::adapters::media::BUILTIN_PROVIDERS.contains(&provider.as_str())
+                    {
                         return Err(AipError::Usage(format!(
-                            "未知媒体供应商：{provider}（支持：{}）",
-                            crate::adapters::media::MEDIA_PROVIDERS.join(", ")
+                            "未知内置媒体供应商：{provider}（{}）",
+                            crate::adapters::media::dispatch_hint()
                         )));
                     }
                     let cfg = crate::config::MediaProviderConfig {
@@ -1511,6 +1536,8 @@ async fn dispatch(cli: Cli) -> Result<()> {
                             .as_deref()
                             .and_then(|m| serde_json::from_str(m).ok())
                             .unwrap_or_else(|| json!({})),
+                        scope: Some(scope),
+                        command,
                     };
                     crate::app::media::save_provider(&root, &cfg)?;
                     media::print_providers(&[cfg], cli.json);

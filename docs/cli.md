@@ -15,7 +15,7 @@ aip person create|list|show|edit|export|import|history|commit|branch|checkout|di
 aip persona edit|publish|show|export         # 已实现（edit 产生 draft，publish 单一 published；export 导出正本给外部程序）
 aip asset add|list|show|remove               # 已实现（身份素材登记：同 (person, 哈希) 幂等；素材本体入对象库）
 aip presentation show|configure|preview      # show/configure 已实现；preview 预期设计
-aip media add|list|show|derive               # provider add/list 已实现；derive 预期设计
+aip media provider add|list                  # 已实现（内置 minimax|glm|piper；外部供应商 --scope external --command …，走进程信封）
 aip speak <person> [文本]                    # 已实现（TTS 适配器，离线兜底 Piper 待真机）
 aip image <person> [描述]                    # 已实现（MiniMax/GLM 实测）
 aip video <person> [描述]                    # 已实现（Hailuo 实测；aip video-poll 恢复）

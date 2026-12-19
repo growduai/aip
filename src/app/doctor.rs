@@ -136,7 +136,14 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, person: Option<&str>) -> Res
             .map(|mc| {
                 mc.media_providers
                     .iter()
-                    .map(|p| serde_json::json!({"id": p.id}))
+                    .map(|p| {
+                        serde_json::json!({
+                            "id": p.id,
+                            "provider": p.provider,
+                            "scope": p.scope.as_deref().unwrap_or("builtin"),
+                            "command": p.command.as_deref().unwrap_or(""),
+                        })
+                    })
                     .collect()
             })
             .unwrap_or_default(),
