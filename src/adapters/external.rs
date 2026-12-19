@@ -177,10 +177,33 @@ impl VoiceAdapter for ExternalVoice {
 
     async fn transcribe(
         &self,
-        _req: &TranscriptRequest,
+        req: &TranscriptRequest,
     ) -> std::result::Result<Transcript, MediaError> {
-        // 词表里没有 transcript capability；ASR 走内置或未来扩展（不伪造）
-        Err(MediaError::NotConfigured("外部声音适配器不支持 ASR".into()))
+        if !req.remote_allowed {
+            return Err(MediaError::RemoteSendNotAllowed);
+        }
+        if req.audio_path.trim().is_empty() {
+            return Err(MediaError::UnsupportedFormat("audio_path 为空".into()));
+        }
+        let input = json!({
+            "audio_path": req.audio_path,
+            "model": req.asr_model,
+        });
+        let data = invoke(&self.0, "voice.transcribe", input, SYNC_TIMEOUT_SECS).await?;
+        let text = data["text"]
+            .as_str()
+            .ok_or_else(|| {
+                MediaError::GenerationValidationFailed("voice.transcribe 的 data 缺 text".into())
+            })?
+            .to_string();
+        Ok(Transcript {
+            text,
+            asr_model: req.asr_model.clone(),
+            provider_ref: data["provider_ref"]
+                .as_str()
+                .unwrap_or("external:asr")
+                .to_string(),
+        })
     }
 }
 

@@ -41,7 +41,7 @@ aip doctor [--person <person>]              # 已实现（就绪度体检：只�
 - `persona export` 把当前 published 正本导出给外部程序：`--output FILE` 写 Markdown 文件，缺省打进 `--json` 信封（带 `revision_id` / `published_at` 指针）；无发布契约时报错，不假装成功。
 - `presentation` 管理对话、声音、图片、视频四种通道的表现绑定与预览；`media` 管理版本化源素材和派生资产。
 - `speak`、`image`、`video` 通过当前 Person 的表现配置生成媒体回应；不可用时必须报告缺失依赖，不能伪称成功。
-- `chat` 与 `conversation` 承担自然语言对话与会话管理；REPL 本地控制指令见[对话与运行时设计](runtime.md)。
+- `chat` 与 `conversation` 承担自然语言对话与会话管理；REPL 本地控制指令见[对话与运行时设计](runtime.md)。`--audio` 语音提问经 voice 通道供应商的 ASR 能力转写（models JSON 配 `"asr": "<model>"`）；内置适配器暂无 ASR，外部声音适配器以 `voice.transcribe` 能力提供（调用契约见 vai `docs/modules/aip.md` §四.1）。
 - `document` 管理授权文档目录、文档导入、版本与差异；授权等级见[配置手册](configuration.md)。
 - `task` 与 `artifact` 执行工作并查看所用数字人、来源、工具调用和依赖版本。
 - `skill` 查看该 Person 通过学习形成的私有技能记录、实现依赖、掌握情况并执行评估；技能不支持搜索、安装或跨 Person 共享。

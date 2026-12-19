@@ -5,7 +5,7 @@
 use aip::adapters::{external, media};
 use aip::config::MediaProviderConfig;
 use aip::ports::media::{
-    error_code, ImageRequest, MediaError, VideoRequest, VoiceRequest,
+    error_code, ImageRequest, MediaError, TranscriptRequest, VideoRequest, VoiceRequest,
 };
 use serde_json::json;
 use std::path::PathBuf;
@@ -22,6 +22,8 @@ CAP=$(grep -o '"capability":"[^"]*"' "$R" | cut -d'"' -f4)
 M="${X}.media"
 if [ "$CAP" = "video.generate" ]; then
   printf '{"schema_version":1,"ok":true,"data":{"done":false,"task_id":"task-77"}}' > "$X"
+elif [ "$CAP" = "voice.transcribe" ]; then
+  printf '{"schema_version":1,"ok":true,"data":{"text":"这是转写文本","provider_ref":"asr-1"}}' > "$X"
 elif [ "$CAP" = "video.poll" ]; then
   printf 'mp4-bytes-poll' > "$M"
   printf '{"schema_version":1,"ok":true,"data":{"done":true,"media_path":"%s","media_type":"video/mp4","provider_ref":"task-77"}}' "$M" > "$X"
@@ -148,4 +150,24 @@ async fn external_without_command_is_not_configured() {
         .await
         .unwrap_err();
     assert!(matches!(err, MediaError::NotConfigured(_)));
+}
+
+#[tokio::test]
+async fn external_transcribe_returns_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = ext_cfg(&fake_provider(dir.path()));
+    let adapter = media::voice(&cfg).unwrap();
+    let audio = dir.path().join("question.wav");
+    std::fs::write(&audio, b"wav-bytes").unwrap();
+    let t = adapter
+        .transcribe(&TranscriptRequest {
+            audio_path: audio.display().to_string(),
+            asr_model: "asr-m".into(),
+            remote_allowed: true,
+        })
+        .await
+        .unwrap();
+    assert_eq!(t.text, "这是转写文本");
+    assert_eq!(t.provider_ref, "asr-1");
+    assert_eq!(t.asr_model, "asr-m");
 }
