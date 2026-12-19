@@ -12,8 +12,8 @@ CLI 是管理本地数字人工作区和自然语言对话的入口。目标命�
 ```text
 aip workspace init|status|backup|restore
 aip person create|list|show|edit|export|import|history|commit|branch|checkout|diff|merge|revert|tag
-aip persona edit|publish|show                # 已实现（edit 产生 draft，publish 单一 published）
-aip asset add|list|remove                    # 预期设计（身份素材，随 M5 完整化）
+aip persona edit|publish|show|export         # 已实现（edit 产生 draft，publish 单一 published；export 导出正本给外部程序）
+aip asset add|list|show|remove               # 已实现（身份素材登记：同 (person, 哈希) 幂等；素材本体入对象库）
 aip presentation show|configure|preview      # show/configure 已实现；preview 预期设计
 aip media add|list|show|derive               # provider add/list 已实现；derive 预期设计
 aip speak <person> [文本]                    # 已实现（TTS 适配器，离线兜底 Piper 待真机）
@@ -37,7 +37,8 @@ aip doctor [--person <person>]              # 已实现（就绪度体检：只�
 - `workspace` 管理本地工作区、备份与恢复。
 - `person` 管理完整数字人及其导出、导入；`aip person history` 查看版本与变更记录。
 - `persona` 管理身份、性格、立场、表达风格和偏好。
-- `asset` 管理声音、形象、视频及其他身份素材。
+- `asset` 登记声音、形象、视频及其他身份素材：文件本体入内容寻址对象库，SQLite 只装事实（归属、种类、哈希、许可）；同 (Person, 哈希) 幂等返回既有行；remove 只删登记不删对象（需 `--yes`）。
+- `persona export` 把当前 published 正本导出给外部程序：`--output FILE` 写 Markdown 文件，缺省打进 `--json` 信封（带 `revision_id` / `published_at` 指针）；无发布契约时报错，不假装成功。
 - `presentation` 管理对话、声音、图片、视频四种通道的表现绑定与预览；`media` 管理版本化源素材和派生资产。
 - `speak`、`image`、`video` 通过当前 Person 的表现配置生成媒体回应；不可用时必须报告缺失依赖，不能伪称成功。
 - `chat` 与 `conversation` 承担自然语言对话与会话管理；REPL 本地控制指令见[对话与运行时设计](runtime.md)。

@@ -191,6 +191,11 @@ pub enum Cmd {
         #[arg(long, value_name = "PERSON")]
         person: Option<String>,
     },
+    /// 身份素材登记（素材本体入对象库；同 (person, 哈希) 幂等）
+    Asset {
+        #[command(subcommand)]
+        command: AssetCmd,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -510,6 +515,47 @@ pub enum PersonaCmd {
         #[arg(long, value_name = "PERSON")]
         person: String,
         revision_id: String,
+    },
+    /// 导出 published 正本给外部程序（文件或信封；X4）
+    Export {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        /// 写入文件（缺省打进信封 data）
+        #[arg(long, value_name = "FILE")]
+        output: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AssetCmd {
+    /// 登记素材文件（读文件 → 对象库 → 登记；同 (person, 哈希) 幂等返回既有行）
+    Add {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        /// 素材文件路径
+        file: String,
+        /// image | voice | video | font | other（缺省按扩展名推断）
+        #[arg(long, value_name = "KIND")]
+        kind: Option<String>,
+        /// 许可说明
+        #[arg(long)]
+        license: Option<String>,
+        /// 备注
+        #[arg(long)]
+        notes: Option<String>,
+    },
+    /// 列出 Person 的身份素材
+    List {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+    },
+    /// 显示素材登记与对象库位置
+    Show { asset_id: String },
+    /// 移除登记（不删对象库内容；确认加 --yes）
+    Remove {
+        asset_id: String,
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -1744,12 +1790,16 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     person,
                     revision_id,
                 } => (person, PersonaAction::Publish { revision_id }),
+                PersonaCmd::Export { person, output } => {
+                    (person, PersonaAction::Export { output })
+                }
             };
             #[derive(clap::Subcommand)]
             enum PersonaAction {
                 Show,
                 Edit { from: String },
                 Publish { revision_id: String },
+                Export { output: Option<String> },
             }
             let pool = pool;
             let p = crate::app::person::resolve(&pool, &person).await?;
@@ -1811,6 +1861,46 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         );
                     } else {
                         println!("已发布：{revision_id}");
+                    }
+                    Ok(())
+                }
+                PersonaAction::Export { output } => {
+                    let e =
+                        crate::app::persona::export_published(&pool, &root, &p.person_id).await?;
+                    match output {
+                        Some(f) => {
+                            std::fs::write(&f, &e.content)?;
+                            pool.close().await;
+                            if cli.json {
+                                print_ok(
+                                    json!({
+                                        "person_id": e.person_id,
+                                        "revision_id": e.revision_id,
+                                        "published_at": e.published_at,
+                                        "output": f,
+                                        "content_chars": e.content.chars().count(),
+                                    }),
+                                    true,
+                                );
+                            } else {
+                                println!(
+                                    "已导出 {} 修订 {}（published {}）→ {f}",
+                                    e.person_id, e.revision_id, e.published_at
+                                );
+                            }
+                        }
+                        None => {
+                            pool.close().await;
+                            if cli.json {
+                                print_ok(serde_json::to_value(&e)?, true);
+                            } else {
+                                println!(
+                                    "person: {} 修订: {} published: {}",
+                                    e.person_id, e.revision_id, e.published_at
+                                );
+                                println!("{}", e.content);
+                            }
+                        }
                     }
                     Ok(())
                 }
@@ -2211,6 +2301,82 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 );
             }
             Ok(())
+        }
+        Cmd::Asset { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            match command {
+                AssetCmd::Add {
+                    person,
+                    file,
+                    kind,
+                    license,
+                    notes,
+                } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let added = crate::app::asset::add(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        Path::new(file.as_str()),
+                        kind.as_deref(),
+                        license.as_deref(),
+                        notes.as_deref(),
+                    )
+                    .await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(serde_json::to_value(&added)?, true);
+                    } else {
+                        if !added.registered {
+                            println!("同哈希已登记，幂等返回既有行");
+                        }
+                        println!("{}", serde_json::to_string_pretty(&added.asset)?);
+                    }
+                    Ok(())
+                }
+                AssetCmd::List { person } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let items = crate::app::asset::list(&pool, &p.person_id).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(serde_json::to_value(&items)?, true);
+                    } else {
+                        println!("{} 项", items.len());
+                        println!("{}", serde_json::to_string_pretty(&items)?);
+                    }
+                    Ok(())
+                }
+                AssetCmd::Show { asset_id } => {
+                    let v = crate::app::asset::show(&pool, &root, &asset_id).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(v, true);
+                    } else {
+                        println!("{}", serde_json::to_string_pretty(&v)?);
+                    }
+                    Ok(())
+                }
+                AssetCmd::Remove { asset_id, yes } => {
+                    if !yes {
+                        pool.close().await;
+                        return Err(AipError::Usage(
+                            "移除素材登记影响可追溯性：确认请加 --yes".into(),
+                        ));
+                    }
+                    let a = crate::app::asset::remove(&pool, &asset_id).await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(serde_json::to_value(&a)?, true);
+                    } else {
+                        println!(
+                            "已移除登记 {}（对象库内容保留：{}）",
+                            a.asset_id, a.content_hash
+                        );
+                    }
+                    Ok(())
+                }
+            }
         }
     }
 }

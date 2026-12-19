@@ -107,6 +107,50 @@ pub async fn publish(pool: &SqlitePool, person_id: &str, revision_id: &str) -> R
     Ok(())
 }
 
+/// 导出当前 published 正本（vai aip.md §四，解 X4——「这个人」给不到模块）：
+/// 返回修订指针 + 全文，外部程序（如 aig 登记的实例）按此取「这个人是谁」。
+pub async fn export_published(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+) -> Result<ExportedPersona> {
+    let r: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT revision_id, file_path, published_at FROM persona_revisions \
+         WHERE person_id=? AND status='published' ORDER BY published_at DESC LIMIT 1",
+    )
+    .bind(person_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((revision_id, path, published_at)) = r else {
+        return Err(AipError::NoPersona(format!(
+            "{person_id} 没有 published 人格契约（先 persona edit → persona publish）"
+        )));
+    };
+    let content = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(_) => {
+            let alt = file_for(ws_root, person_id, &revision_id);
+            std::fs::read_to_string(&alt).map_err(|_| {
+                AipError::Usage(format!("published 人格文件丢失：{}", alt.display()))
+            })?
+        }
+    };
+    Ok(ExportedPersona {
+        person_id: person_id.to_string(),
+        revision_id,
+        published_at,
+        content,
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct ExportedPersona {
+    pub person_id: String,
+    pub revision_id: String,
+    pub published_at: String,
+    pub content: String,
+}
+
 /// 对话上下文读取：当前 published 契约文本；无发布 → None。
 pub async fn published_content(
     pool: &SqlitePool,
