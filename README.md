@@ -32,6 +32,8 @@
 
 ## 快速上手
 
+预编译包：从 [GitHub Release](https://github.com/growduai/aip/releases) 下载（linux x86_64 / macOS，含 SHA256 校验和；无 Windows 版）。
+
 ```bash
 cargo build
 export AIP=target/debug/aip

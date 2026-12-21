@@ -21,6 +21,8 @@ aip 帮助你在本地培养并呈现一个有身份、人格、知识、记忆�
 
 ## 2. 快速上手（约 5 分钟）
 
+不愿本地编译的，从 [GitHub Release](https://github.com/growduai/aip/releases) 下载预编译包（linux x86_64 / macOS，含校验和与溯源信息；无 Windows 版，见 §14），解包即用。
+
 ```bash
 cargo build
 export AIP=target/debug/aip
@@ -288,6 +290,7 @@ aip workspace restore <backup-dir>  # 哈希全量校验 → 预览 → 确认�
 | 内置适配器 ASR | 内置三家（minimax/glm/piper）暂无语音转写；`chat --audio` 需外部声音适配器提供 `voice.transcribe`（配置 `"asr"` 模型） |
 | Piper 本地 TTS 兜底 | 适配器已注册，真机链路待验证 |
 | 文档格式 | 默认只收 `md,txt`；DOCX 等复杂格式未支持 |
+| Windows | 不提供 Windows 制品：单写者锁未接入，非 unix 平台写操作直接报 Busy；跨平台随后续里程碑 |
 | 模型质量评测 | `eval-auto` 提供确定性断言；「模型是否适合你的任务」请用自己的验收集检查 |
 | 多机并发 | 工作区按单机单用户设计；请勿多进程同时写同一工作区 |
 

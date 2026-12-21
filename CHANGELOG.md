@@ -46,6 +46,17 @@
 
 ### 安装与升级
 
+从 [GitHub Release](https://github.com/growduai/aip/releases/tag/v0.1.0) 下载预编译包（`x86_64-linux-gnu`、`aarch64-macos`、`x86_64-macos`、`universal2-macos`），解包后校验与运行：
+
+```bash
+sha256sum -c aip-0.1.0-checksums-sha256.txt   # 汇总校验和
+tar xzf aip-0.1.0-x86_64-linux-gnu.tar.gz && ./aip-0.1.0/aip --help
+```
+
+包内含 `aip`、README、CHANGELOG、用户 / 配置手册与 `BUILD-INFO.txt`（版本 / commit / rustc 溯源）。**不提供 Windows 制品**：单写者锁未接入（非 unix 平台写操作报 Busy），跨平台随后续里程碑。
+
+或从源码构建：
+
 ```bash
 git clone https://github.com/growduai/aip && cd aip
 cargo build --release   # 产物 target/release/aip

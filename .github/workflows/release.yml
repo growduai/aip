@@ -1,0 +1,154 @@
+# 发布制品工作流：tag 推送（v*）或手动触发（回填已有 tag）时构建三目标二进制并挂到 GitHub Release。
+#
+# 口径（vai docs/release.md §5）：
+# - 制品关联源码版本（checkout 锁定 tag + BUILD-INFO.txt 记录 commit/rustc）与依赖清单（--locked 用提交内 Cargo.lock）。
+# - 校验摘要：每制品一份 .sha256，汇总为 aip-<ver>-checksums-sha256.txt（sha256sum -c 可验）。
+# - 签名 / 可信构建仍待部署形态确定后细化（见 vai docs/release.md §5）。
+# - 不发 Windows 制品：单写者锁未接入（src/core/workspace.rs 非 unix 直接报 Busy），发布即伪称可用。
+#
+# 合并门仍是本地 ./ci.sh（fmt → clippy → test → 文档一致性）；本工作流只做制品，不做 PR 门。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已存在的 tag（回填场景，如 v0.1.0）
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          # glibc 底线 2.35（ubuntu-22.04），兼顾较旧发行版
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            run_tests: true
+          - os: macos-14
+            target: aarch64-apple-darwin
+            run_tests: false
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: release-${{ matrix.target }}
+
+      # Linux 腿跑离线全量测试（mock 后端，无密钥依赖）作为出包前冒烟门
+      - name: cargo test（离线全量）
+        if: matrix.run_tests
+        run: cargo test --locked --quiet
+
+      - name: 构建（x86_64-unknown-linux-gnu / aarch64-apple-darwin）
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      # macOS 腿加做：x86_64 交叉编译 + universal2 合并（免于已退役的 x64 免费 runner）
+      - name: 构建（x86_64-apple-darwin 交叉 + universal2）
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          lipo -create \
+            "target/aarch64-apple-darwin/release/aip" \
+            "target/x86_64-apple-darwin/release/aip" \
+            -output "target/aip-universal2"
+
+      - name: 打包 + 校验和
+        id: pkg
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          COMMIT: ${{ github.sha }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          VER="${TAG#v}"
+          pkg() { # $1=二进制路径 $2=制品短名
+            local stage="aip-${VER}"
+            rm -rf "${stage}" && mkdir -p "${stage}/docs"
+            cp "$1" "${stage}/aip"
+            cp README.md CHANGELOG.md "${stage}/"
+            cp docs/user-guide.md docs/configuration.md "${stage}/docs/"
+            {
+              echo "package:   ${stage}-${2}"
+              echo "version:   ${VER} (tag ${TAG})"
+              echo "commit:    ${COMMIT}"
+              echo "target:    $3"
+              echo "rustc:     $(rustc -vV | sed -n 's/^release: *//p')"
+              echo "built_at:  $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+              echo "verify:    sha256sum -c aip-${VER}-checksums-sha256.txt"
+            } > "${stage}/BUILD-INFO.txt"
+            tar czf "aip-${VER}-${2}.tar.gz" "${stage}"
+            if command -v sha256sum >/dev/null; then
+              sha256sum "aip-${VER}-${2}.tar.gz" > "aip-${VER}-${2}.tar.gz.sha256"
+            else
+              shasum -a 256 "aip-${VER}-${2}.tar.gz" > "aip-${VER}-${2}.tar.gz.sha256"
+            fi
+            rm -rf "${stage}"
+          }
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            pkg "target/aarch64-apple-darwin/release/aip" "aarch64-macos" "aarch64-apple-darwin"
+            pkg "target/x86_64-apple-darwin/release/aip"  "x86_64-macos"  "x86_64-apple-darwin"
+            pkg "target/aip-universal2"                   "universal2-macos" "universal2 (aarch64 + x86_64)"
+          else
+            pkg "target/${TARGET}/release/aip" "x86_64-linux-gnu" "${TARGET}"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artifacts-${{ matrix.os }}
+          path: |
+            *.tar.gz
+            *.tar.gz.sha256
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 汇总校验和
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VER="${TAG#v}"
+          {
+            echo "# aip ${VER} — 发布制品 SHA256"
+            echo "# 校验：sha256sum -c aip-${VER}-checksums-sha256.txt"
+          } > "aip-${VER}-checksums-sha256.txt"
+          cat dist/*.sha256 >> "aip-${VER}-checksums-sha256.txt"
+          rm dist/*.sha256
+          cat "aip-${VER}-checksums-sha256.txt"
+
+      # 已存在的 Release（如回填 v0.1.0）追加资产；不存在则创建
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          files: |
+            dist/*.tar.gz
+            *.txt
+          fail_on_unmatched_files: true
