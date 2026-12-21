@@ -297,6 +297,7 @@ aip workspace restore <backup-dir>  # 哈希全量校验 → 预览 → 确认�
 ## 15. 相关文档
 
 - [墨白培养全流程](mowhite-walkthrough.md)：编译 → 配置 → 训练 → 应用的实测复现教程（学习闭环照它做即可）
+- [网文写手培养全流程](shuangwen-writer-walkthrough.md)：大猫小猫32只（爽文写手）的实测教程，含章节评测集设计
 - [产品手册](product-manual.md)：能力矩阵、培养流程、质量证据与已知边界
 - [配置手册](configuration.md)：配置字段、优先级与凭据约定
 - [CLI 命令设计](cli.md)：目标命令面（含未实现部分的规划）
