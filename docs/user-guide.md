@@ -125,17 +125,21 @@ aip document overwrite --person Alice --patch-file patches.json <doc-id>
 
 ### 6.3 多步任务
 
+**语义**：`draft` 步骤是确定性的——把步骤 JSON 里的 `content` **原样**落为草稿文档（内容由你或上游对话产出）；`tool` 步骤是占位（需在对话中执行，任务内跳过）；`review` 是人审门。**模型驱动的生成不走 task**——用 `chat` 让数字人产出并通过 `draft.create` 提交草稿，再用 task 做「落稿 → review → deliver」的簿记。
+
 ```bash
-# 步骤来自 JSON 文件：draft → review → deliver
+# ① 模型生成：对话中让数字人起草，经 draft.create 落为草稿
+aip chat Alice --model glm --message "按会议记录起草决策纪要，每条事实标注来源；完成后 draft.create 提交"
+
+# ② 任务簿记：把已写好的内容落稿，过 review 门后交付
 cat > steps.json <<'EOF'
-[{"kind":"draft","name":"纪要","content":"按会议记录起草决策纪要，每条事实标注来源"},{"kind":"review"},{"kind":"deliver"}]
+[{"kind":"draft","name":"纪要","content":"<已确认的纪要全文，或留空由 deliver 引用上游草稿>"},{"kind":"review"},{"kind":"deliver"}]
 EOF
 aip task create --person Alice --title "会议纪要" --goal "产出带来源的决策纪要" --steps steps.json
-aip task run <task-id>      # 运行到 review 门 / 完成 / 失败
-aip task list               # 列出任务
-aip task show <task-id>
-aip task pause / resume / cancel <task-id>
+aip task run <task-id>      # 运行到 review 门（停）
+aip task show <task-id>     # 查看产物
 aip task accept <task-id>   # 审阅接受
+aip task pause / resume / cancel <task-id>
 ```
 
 - 写操作先出计划与审批需求，你确认后才执行；审批用 nonce + 目标哈希绑定，复制粘贴旧确认无效。

@@ -151,7 +151,7 @@ $AIP --workspace <ws> chat "大猫小猫32只" --model minimax
 > 写第二章。上章结尾：赵总限时九点签两万一的合同，母亲手术费被拿捏。
 ```
 
-产物用 `artifact show` 追溯引用了哪几条设定；`task create`（draft → review → deliver 步骤 JSON）跑章节流水线，review 门处你当编辑。**剧情线实验**用 `person branch create` 开番外分支试写，`person diff` 对比，满意再合并；`revert` 不删历史。**周边输出**（需媒体供应商）：`image` 章节封面、`speak` 有声试读、`video` 推文短视频（异步，超时 `video-poll`）。
+产物用 `artifact show` 追溯引用了哪几条设定。**章节流水线的正确接法**：模型驱动的生成走 `chat`（数字人经 `draft.create` 落稿）；`task` 的 draft 步骤是确定性的（把步骤 JSON 的 content 原样落稿），适合做「落稿 → review 门 → deliver」的簿记，不驱动模型。**剧情线实验**用 `person branch create` 开番外分支试写，`person diff` 对比，满意再合并；`revert` 不删历史。**周边输出**（需媒体供应商）：`image` 章节封面、`speak` 有声试读、`video` 推文短视频（异步，超时 `video-poll`）。
 
 ## 7. 当前状态与诚实边界
 
