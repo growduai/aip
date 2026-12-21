@@ -1,227 +1,301 @@
-# aip 用户手册（预期产品流程）
+# aip 用户手册（v0.1.0）
 
-> 本手册描述 aip 的使用方式。命令示例中的大部分已实现（实现清单见 [detailed-design.md](detailed-design.md) 头部）；标注「预期」的小节仍属设计。快速上手：`cargo build` 后从 §3 开始。
+> 本手册只描述 v0.1.0 **已实现**能力：示例命令均对照当前命令面核对过，可直接运行。预期中、尚未实现的能力一律不入正文，集中列在 [§14 已知限制](#14-v010-已知限制)。安装与全量命令见 [README](../README.md) 与 [CLI 设计](cli.md)。
 
 ## 1. aip 能做什么
 
-aip 帮助你培养并呈现一个有身份、知识、记忆和个人学习成果的数字人（Person）。完整对外表现必须包括**对话、声音、图片和视频**，四种通道共享人格与版本时间线。Person 可在授权范围内完成文档协作任务，并从团队规范和反馈中学习。历史支持提交、分支、比较、合并与回滚；模型和媒体工具是依赖，不是私有技能。
+aip 帮助你在本地培养并呈现一个有身份、人格、知识、记忆和私有学习成果的数字人（Person）。数字人以**对话、声音、图片、视频**四种通道对外表现；在授权范围内处理文档协作任务，并从示范与反馈中以可评测的方式成长。历史是一条可提交、分支、比较、合并、回滚的版本时间线；最终可导出为 `.aip` 包迁移到其他机器。
 
-适合的任务包括：根据会议记录起草纪要、依据团队规范改写文档、汇总多份资料并附来源、审阅修改意见、生成报告草稿。你应检查高影响内容和事实判断；aip 会保留来源、差异和任务记录以便复核。
+适合的任务：根据会议记录起草带来源的纪要、依据团队规范改写文档、汇总多份资料并附引用、把修订意见沉淀为 Person 的规则。高影响内容与事实判断由你把关；aip 保留来源、差异与任务记录供复核。
 
-## 2. 概念速览
-
-| 名称 | 你可以把它理解为 |
+| 概念 | 你可以把它理解为 |
 |---|---|
-| Workspace | 本机管理 Person、配置、任务与文件的工作区 |
+| Workspace | 本机一个目录：管理 Person、配置、任务与文件 |
 | Person | 一个有独立人格、知识、记忆和成长记录的数字人 |
+| Persona | 人格契约：身份/语气/立场/品味四类声明，发布后约束对话 |
 | Conversation | 你与某个 Person 的持续对话 |
-| Document Workspace | 你明确授权它读取/写入的一组目录和文档 |
-| Task | 一项有目标、输入版本、步骤、审核和产物的工作 |
-| Learning Activity | 用示范、练习和反馈帮助某个 Person 成长的记录 |
-| Skill | 该 Person 通过学习形成、并有评估证据的私有能力记录 |
-| Artifact | 任务生成的文档、修订、报告或其他结果及其来源 |
+| Document Workspace | 你明确授权它读取/写入的目录与权限等级 |
+| Task | 有步骤、有审批门、可断点恢复的工作 |
+| Artifact | 任务产物，带完整溯源链 |
+| Skill | 该 Person 通过学习形成、有评测证据的**私有**能力记录 |
 
-## 3. 首次开始
+## 2. 快速上手（约 5 分钟）
 
-### 3.1 创建工作区
+```bash
+cargo build
+export AIP=target/debug/aip
 
-```text
-aip workspace init
-aip workspace status
+# ① 工作区：初始化（不联网、不建 Person、不读密钥）
+$AIP --workspace ~/aip workspace init
+$AIP --workspace ~/aip workspace status
+
+# ② 创建数字人（交互输入；或 --name/--bio 非交互）
+$AIP --workspace ~/aip person create --name Alice
+
+# ③ 配置对话模型（OpenAI 兼容端点；api_key 明文存于工作区配置，决策 D17）
+$AIP --workspace ~/aip model configure --id glm --provider openai-compatible \
+    --endpoint https://open.bigmodel.cn/api/paas/v4 --model glm-4.6 --api-key sk-xxx \
+    --extra-json '{"thinking":{"type":"disabled"}}'
+$AIP --workspace ~/aip model test glm
+
+# ④ 对话（注意：--model 缺省是 mock，真对话必须指定 profile）
+$AIP --workspace ~/aip chat Alice --model glm --message "用一句话介绍你自己"
 ```
 
-初始化只创建本地数据目录，不自动联网、不创建数字人，也不授予任何文档目录访问权。检查工作区路径和备份状态后再继续。
+之后按需推进：授权文档（§5）→ 文档协作（§6）→ 媒体表现（§7）→ 人格契约（§8）→ 学习成长（§9）。
 
-### 3.2 配置模型
+## 3. 配置模型
 
-```text
-aip model configure
-aip model test <profile>
+```bash
+aip model configure   # 交互；或全部 --flags 非交互（见快速上手）
+aip model list
+aip model test <profile>   # 连通性测试，不代表质量评测
 ```
 
-选择本地或远程模型后端。凭据通过系统安全存储录入；不要把密钥粘贴到命令参数、文档或聊天中。若使用远程模型，先设置允许发送的上下文范围；若需要完全离线，配置本地模型并在对话时使用 `--offline`。
-
-模型连通性测试仅确认服务可用，不代表该模型适合你的文档任务。后续应使用自己的验收任务检查准确性和格式质量。
-
-### 3.3 创建数字人
-
-```text
-aip person create
-aip person list
-aip person show <person>
-```
-
-为 Person 设置易识别的名称、简介、身份定位、语言和表达偏好。可以补充团队规范、受众、术语和明确红线。人格变化先形成提案，经你审阅后发布；普通对话不会静默改变已发布人格。
-
-### 3.4 配置对话、声音、图片和视频
-
-```text
-aip presentation configure <person>
-aip presentation preview <person>
-```
-
-分别为对话、声音生成/播放、图片生成/默认形象、视频生成/口播形象配置适配器和媒体资产。媒体身份素材预览后提交为新版本；重生成创建新产物，不覆盖源素材。未配置的通道应明确显示未就绪。
+- 模型是运行依赖，不是数字人本身；换模型不改变 Person。
+- 支持本地（Ollama）与 OpenAI 兼容远程端点，另有离线 mock 供测试。
+- 凭据明文存于工作区配置（决策 D17）；不要把密钥粘贴到聊天或文档里，日志与导出包不含密钥。
 
 ## 4. 日常对话
 
-```text
-aip chat <person>
+```bash
+aip chat Alice --model glm                 # 进入 REPL
+aip chat Alice --model glm --message "…"   # 单轮模式（脚本化）
+aip chat Alice --conversation <id>         # 恢复指定会话
 ```
 
-进入对话后，直接说明目标、背景、期望格式和限制，例如：
-
-> 根据本次会议记录起草决策纪要。只使用已授权的会议材料；列出决策、负责人和截止日期。缺少信息时先提问，不要推断。
-
-可以继续补充说明、纠正结果、要求解释来源或提出修改。CLI 会显示任务进度、引用和待确认操作。以下本地控制指令只由 CLI 处理，不发送给数字人：
+REPL 里直接输入内容即对话回合；本地控制指令由 CLI 处理、不发送给模型：
 
 | 指令 | 用途 |
 |---|---|
-| `:help` | 查看可用控制指令 |
+| `:help` | 查看可用指令 |
 | `:new` | 开始新会话 |
-| `:resume <id>` | 恢复指定会话 |
-| `:model` | 查看/切换会话模型配置 |
-| `:privacy` | 查看当前上下文发送策略 |
-| `:quit` | 退出对话 |
+| `:resume <会话ID>` | 恢复指定会话 |
+| `:quit`（或 `:exit`） | 退出对话 |
 
-如模型不可用，对话会停止并显示原因；Person 查询、工作区备份等确定性管理功能仍可使用。
+会话管理：
 
-## 5. 授权文档并准备资料
-
-先从只读权限开始：
-
-```text
-aip document workspace add <directory> --access read
-aip document add <path>
-aip document list
+```bash
+aip conversation list --person Alice
+aip conversation show <id>
+aip conversation delete <id>   # 软删；不影响已审核记忆与知识
 ```
 
-授权某目录不等于允许它覆盖文件。检查路径、子目录范围和权限级别；不要授权包含无关隐私资料的宽泛目录。导入的知识会保留来源和文档版本，可在回答中追溯。
+对话发言建议说清：目标、资料范围、期望格式、缺少信息时的处理方式（「先提问，不要推断」）。模型不可用时对话会停止并显示原因；工作区、时间线、备份等确定性功能不受影响。
 
-首期设计优先从 Markdown 与纯文本开始；DOCX 等复杂格式需等产品声明支持范围后再依赖其格式保真能力。无法解析的文件应明确报错，不应静默丢弃表格、批注或修订信息。
+## 5. 授权文档与资料
 
-## 6. 完成一项文档协作任务
+先从最小权限开始：
 
-推荐把任务说清楚：目标、资料范围、读写权限、输出位置、格式、截止时间和不确定时的处理方式。系统会先生成计划和权限需求；你确认后才执行写操作。
+```bash
+# 授权目录：等级逗号分隔，按需给
+aip document workspace add ~/docs --access read
+aip document workspace add ~/docs --access read,draft,edit-copy
 
-典型流程：
+# 导入文档（必须在授权目录内；默认只收 md,txt，可用 --formats 扩展）
+aip document add ~/docs/meeting.md --person Alice
+aip document list --person Alice
+aip document show --person Alice <doc-id>   # 查看解析后的块结构
+aip document diff --person Alice <doc-id> <rev-a> <rev-b>
+```
 
-1. Person 检索授权资料并给出引用。
-2. 对目标含糊或事实缺失之处向你提问。
-3. 在草稿区创建新版本，不覆盖原文件。
-4. 执行来源、结构和权限检查，展示差异。
-5. 你接受、修改或拒绝草稿；拒绝时可以说明原因。
-6. 产物记录输入版本、引用、执行配置和最终审核结果。
+- 授权某目录不等于允许它覆盖文件；`--access` 的完整等级词汇：`read,draft,edit-copy,overwrite,external-send,delete`。
+- 导入保留来源与版本；回答中的引用可追溯到具体文档与 revision。
+- 无法解析的文件会明确报错，不静默丢弃内容。
 
-高风险操作（覆盖原件、批量修改、外发、删除）需要单独确认。任务超时或连接中断时，记录 Task/Run ID；先查询状态，不要盲目重复可能产生副作用的操作。
+## 6. 文档协作闭环与任务
 
-```text
-aip task list
+### 6.1 草稿与修订（不触碰原文件）
+
+```bash
+aip document draft --person Alice --name 纪要草稿 --from 内容.md   # 草稿区新建文档（L1，不触碰外部目录）
+aip document patch --person Alice --base <REV> --ops ops.json <doc-id>   # 提交 PatchSet 提案，输出预览（不生效）
+aip document apply --person Alice --patch-file patches.json <doc-id>     # 应用已确认的 PatchSet；base 漂移即冲突报错
+aip document sync --person Alice <doc-id>                                # 检测源文件被外部修改的情况
+```
+
+### 6.2 覆盖原文件（最高风险，单独审批）
+
+```bash
+aip document overwrite --person Alice --patch-file patches.json <doc-id>
+# L3：审批卡片确认；目标哈希漂移即失效，不会盖错版本
+```
+
+### 6.3 多步任务
+
+```bash
+# 步骤来自 JSON 文件：draft → review → deliver
+cat > steps.json <<'EOF'
+[{"kind":"draft","name":"纪要","content":"按会议记录起草决策纪要，每条事实标注来源"},{"kind":"review"},{"kind":"deliver"}]
+EOF
+aip task create --person Alice --title "会议纪要" --goal "产出带来源的决策纪要" --steps steps.json
+aip task run <task-id>      # 运行到 review 门 / 完成 / 失败
+aip task list               # 列出任务
 aip task show <task-id>
-aip task resume <task-id>
-aip document diff <document> <revision-a> <revision-b>
+aip task pause / resume / cancel <task-id>
+aip task accept <task-id>   # 审阅接受
 ```
 
-## 7. 让数字人从反馈中学习
+- 写操作先出计划与审批需求，你确认后才执行；审批用 nonce + 目标哈希绑定，复制粘贴旧确认无效。
+- 任务中断先 `task show` 查状态，确认无未完成副作用再 `resume`；不要盲目重跑。
 
-给出反馈时尽量说明具体差异和原因：例如“将决策与讨论事项分开；没有明确负责人的项目写‘待确认’，不要猜测”。系统可以从修订差异、评论、拒绝原因和验收结果提出学习候选。
+## 7. 四通道媒体表现
 
-学习不会在后台自动生效。你可以查看候选规则及来源，选择接受、编辑、拒绝或设置有效期。接受后，产品应对该 Person 的评测任务集进行学习前后比较；若质量退化，可不激活或回滚。另一个 Person 不会继承这项技能、记忆或学习证据。
+### 7.1 配置媒体供应商
 
-```text
-aip learn list <person>
-aip learn review <candidate-id>
-aip skill show <person> <skill-id>
-aip evaluate run <person> --suite <suite-id>
+```bash
+# 内置：minimax | glm | piper（编译期适配器）
+aip media provider add --provider minimax \
+    --endpoint https://api.minimaxi.com --api-key eyJ... \
+    --models '{"tts":"speech-2.5-hd-preview","image":"image-01","video":"MiniMax-Hailuo-02"}'
+aip media provider list
+
+# 外部供应商：任意可执行文件 + 文件信封（进程协议）
+aip media provider add --provider my-tts --endpoint http://localhost \
+    --scope external --command /path/to/my-tts
 ```
 
-“学习成功”指这位 Person 在可重复任务中更稳定地遵循已审核的规则，不代表基础模型权重已被训练。若产品将来提供模型微调，会作为单独且明确的能力说明。
+### 7.2 生成语音 / 图片 / 视频
 
-## 7.5 人格契约（编辑/发布）
-
-```text
-aip persona edit 墨白 --from persona.md      # 契约为 Markdown；编辑产生新 draft 修订
-aip persona publish --person 墨白 <revision-id>  # 发布（同一时刻仅一份 published）
-aip persona show --person 墨白               # 发布契约 + 修订历史
+```bash
+aip speak Alice "你好，我是 Alice" --provider minimax-media
+aip image Alice "数字人形象插画" --provider minimax-media
+aip video Alice "数字人对镜头挥手" --provider minimax-media   # 异步任务，--timeout 控制等待上限
+aip video-poll Alice <task_id>   # 超时/中断后恢复等待已提交的视频任务
 ```
 
-发布后对话自动读取契约（身份/红线/风格直接约束回答）；旧发布降级为历史，可追。
+每次生成都创建带来源的新产物，不覆盖身份源素材。
 
-## 7.6 产物溯源
+### 7.3 绑定通道与登记素材
 
-```text
-aip artifact list 墨白
-aip artifact show <artifact-id> --person 墨白    # 含溯源链：Run → 工具调用 → base_refs
+```bash
+aip presentation configure Alice --channel voice --provider minimax-media
+aip presentation show Alice        # 查看 dialogue/voice/image/video 当前绑定；绑定后生成命令可省 --provider
+aip asset add ./voice-sample.mp3 --person Alice   # 身份素材入对象库；同 (person, 哈希) 幂等
+aip asset list / show Alice
+aip asset remove <asset-id> --yes        # 只删登记，不删对象库内容
 ```
 
-## 7.7 评测自动化
+表现绑定随 `person commit` 进入版本快照：回滚时间线会一并回滚绑定。
 
-```text
-aip eval-auto 墨白 --suite suite-minutes --model minimax
+## 8. 人格契约
+
+```bash
+aip persona edit --person Alice --from persona.md        # 契约为任意非空 Markdown；编辑产生新 draft 修订
+aip persona publish --person Alice <revision-id>         # 发布（同一时刻仅一份 published）
+aip persona show --person Alice                          # 发布契约 + 修订历史
+aip persona export --person Alice --output persona.md    # 导出 published 正本给外部程序
 ```
 
-一条命令完成任务真实执行（模型+工具循环）→ 草稿捕获 → 确定性断言 → 指标报告，绑定四元组落库。
+发布后对话自动读取契约（身份/红线/风格直接约束回答）；旧发布降级为历史，可追溯。没有发布契约就对话，Person 以默认设定回答。
 
-## 7.8 备份与恢复
+## 9. 学习与技能
 
-```text
-aip workspace backup                          # 备份到 <ws>/backups/backup-<时间戳>
-aip workspace restore <backup-dir>            # 全量哈希校验 → 预览 → 确认换入
+### 9.1 从反馈到规则
+
+```bash
+aip learn start Alice --skill minutes-writing        # 开始学习活动（技能以 learning 态创建）
+aip learn list Alice                                 # 列出待审候选（规则即记忆）
+aip learn review --person Alice <candidate-id>       # accept / edit / reject / expire
 ```
 
-恢复前数据自动移入 `backups/pre-restore-*` 安全区；备份含配置目录（决策 D17：api_key 明文），请妥善保护。
+学习不会在后台自动生效：候选规则经你审核才进入该 Person；给出反馈时说明具体差异和原因（例：「决策与讨论事项分开；没有负责人的写『待确认』」）。
 
-## 8. 查看来源、版本和成长
+### 9.2 技能成长与评测
 
-当你需要复核结果时，查看产物来源：任务输入版本、引用片段、Person/人格版本、模型配置标识、工具调用、用户确认和评估结果。无法提供来源的内容应视为未核实。
-
-```text
-aip artifact show <artifact-id>
-aip task show <task-id> --provenance
-aip person history <person>
+```bash
+aip skill list / show Alice
+aip skill practice <person> <skill-id>          # 记录练习（learning → practicing）
+aip skill evaluate <person> <skill-id>          # 运行评测（不改状态）
+aip skill master <person> <skill-id>            # 人工确认掌握；必须引用一次 pass 评测（D10 掌握门）
+aip skill regression <person> <skill-id>        # 回归检查；mastered 技能回归失败自动降级 practicing
 ```
 
-会话历史、长期记忆、知识资料和产物分别管理。删除会话不会自动删除已确认的记忆；删除来源前，系统应提示依赖关系。
+### 9.3 评测自动化
 
-## 9. Person 版本时间线
-
-```text
-aip person history <person>
-aip person commit <person> -m "更新声音和欢迎语"
-aip person branch create <person> experiment --from <revision>
-aip person diff <person> <revision-a> <revision-b>
-aip person merge <person> experiment --into main
-aip person revert <person> <revision>
+```bash
+aip evaluate run Alice --suite suite-minutes --artifact <doc-id>   # 确定性断言（suite 相对产物文档）
+aip eval-auto Alice --suite suite-minutes --model glm              # 全自动：真实执行 → 草稿 → 断言 → 指标报告
 ```
 
-提交是不可变快照；分支用于尝试不同人格、媒体表现和学习路径。合并先展示差异；声音/图片/视频资产由你选择保留哪一项或生成新派生物；记忆、学习状态和人格发布冲突需显式裁决。回滚创建新提交，不删除历史。技能状态不跨 Person 转移。
+「学习成功」指这位 Person 在可重复任务中更稳定地遵循已审核的规则（实测案例见 [reports/pg-kernel-training.md](../reports/pg-kernel-training.md)），不代表基础模型权重被训练。技能与学习成果是 Person 私有的：不提供搜索、安装或跨 Person 复制。
 
-## 10. 导出、导入和迁移
+## 10. 版本时间线
 
-`.aip` 是包含清单和 Person 数据的 ZIP 归档。导出前选择是否包含知识原文、已审核记忆、学习证据、评测集、会话和产物。默认不包含会话全文、模型权重、OS 凭据或外部文档目录权限。
-
-```text
-aip person export <person> --output <file.aip>
-aip person import <file.aip>
+```bash
+aip person commit Alice -m "更新声音和欢迎语"   # 提交不可变快照
+aip person history Alice
+aip person branch create Alice experiment --from <revision>   # create / checkout / list
+aip person diff Alice <rev-a> <rev-b>
+aip person merge Alice experiment    # 冲突须 --decision <路径>=ours|theirs 逐条裁决，不静默合并
+aip person revert Alice <commit>     # 回滚生成新提交，不删历史
+aip person tag Alice v1 <commit>     # 标记发布快照
+aip person fsck                      # 完整性自检
 ```
 
-导入先校验格式版本、路径、哈希、兼容性和依赖，再展示 Person ID 冲突及缺失依赖。确认恢复范围后才写入。导入不会自动执行任何模型/外部工具，也不会携带原机器的密钥；目标机器需自行配置模型后端和重新授权文档目录。
+- 分支用于尝试不同人格、媒体表现和学习路径；分支有共同祖先。
+- 合并先展示差异；声音/图片/视频等资产按引用选边，不做自动混合；记忆、学习状态和人格发布冲突必须显式裁决。
+- 技能状态不随分支转移到另一 Person。
 
-## 11. 日常维护与排错
+## 11. 产物溯源
 
-- 接入或排查环境时先跑 `aip doctor`（加 `--person <id>` 聚焦单个数字人）：它逐项报告迁移进度、库完整性、published 人格、四通道绑定、模型与媒体供应商配置、授权目录与对象库——**只报告，不修改**；`--json` 时结果在信封 data 里，逐条带 `ok` 与 `detail`。
-- 要看「aip 能做什么」跑 `aip capabilities --json`：能力目录是命令表的机器可读视图，每条能力带契约四格（inputs / outputs / idempotency / approval）。
-- 定期运行 `aip workspace backup`，并确认备份包含 SQLite 与 Person 文件的一致快照。
-- 模型认证失败时检查 profile 和系统凭据库，不要在日志中粘贴密钥。
-- 引用缺失时检查源文件是否移动、解析是否完成和索引状态。
-- 结果格式异常时保留输入 revision 和产物，提交具体差异作为反馈。
-- 任务卡住时先查看状态和 Run ID，明确是否存在未完成的外部副作用后再恢复。
-- 文档访问被拒时检查授权目录和权限；不要通过扩大路径范围绕过安全检查。
-- 多模态通道未就绪时检查对应 profile、资产引用和隐私授权。
-- 分支合并前查看共同祖先和差异；不要手工复制目录拼接历史。
+```bash
+aip artifact list Alice
+aip artifact show <artifact-id> --person Alice   # 溯源链：Run → 工具调用 → base_refs
+```
 
-## 12. 相关文档
+无法提供来源的内容应视为未核实。复核一条纪要时，从 `artifact show` 能一路看到：输入文档 revision、引用片段、模型配置、每次工具调用与最终审核记录。
 
-- [配置手册](configuration.md)
-- [CLI 命令设计](cli.md)
-- [模块设计](modules.md)
-- [产品化差距评估](product-gap.md)
+## 12. 导出、导入与备份恢复
+
+### 12.1 迁移（`.aip` 包）
+
+```bash
+aip person export Alice --output alice.aip
+aip person import alice.aip    # 校验通过才写入；同 ID 冲突转新副本
+```
+
+导出含清单与 Person 数据（人格、素材、知识/记忆、技能记录等）；不含密钥、不含原机器授权。导入后需在目标机器自行配置模型后端、重新授权文档目录。
+
+### 12.2 本地备份与恢复
+
+```bash
+aip workspace backup              # SQLite 一致副本 + 文件树 + 哈希清单，存 <ws>/backups/
+aip workspace restore <backup-dir>  # 哈希全量校验 → 预览 → 确认换入
+```
+
+恢复前当前数据自动移入 `backups/pre-restore-*` 安全区。备份包含配置目录（D17：api_key 明文），请妥善保护备份文件。
+
+## 13. 运维与排错
+
+- **体检**：`aip doctor`（`--person <id>` 聚焦单个数字人）——逐项报告迁移进度、库完整性、published 人格、四通道绑定、模型与媒体供应商配置、授权目录与对象库。只报告，不修改。
+- **能力目录**：`aip capabilities --json`——机器可读的「aip 能做什么」，每条能力带契约四格（inputs / outputs / idempotency / approval）。
+- **结构化输出**：任何命令加 `--json` 得到版本化 JSON 信封；错误信封含 `error` 段与 `E_*` 错误码。
+- **退出码八档**：`0` 成功 / `2` 用法错误 / `3` 输入校验失败 / `4` 策略拒绝 / `5` 依赖不可用 / `6` 超时或结果不确定 / `7` 冲突 / `1` 其他内部错误。脚本按退出码分支，不要解析界面文案。
+- 引用缺失：检查源文件是否移动、是否已 `document add` 导入。
+- 通道未就绪：先 `doctor` 看绑定与供应商配置；`speak/image/video` 不会伪称成功。
+- 超时类错误（退出码 6）返回操作标识：视频用 `video-poll`，任务用 `task show`，先查再动。
+
+## 14. v0.1.0 已知限制
+
+以下是当前**未实现**或**受限**的部分，使用时请避开：
+
+| 项 | 现状 |
+|---|---|
+| `chat --offline` | 本地离线对话后端未实现，调用会报错；离线场景用 mock 或等后续版本 |
+| REPL 指令 `:model` / `:privacy` | 未实现；切换模型请退出后用 `--model` 重进 |
+| `presentation preview` | 未实现；通道就绪状态用 `presentation show` 与 `doctor` 查看 |
+| 内置适配器 ASR | 内置三家（minimax/glm/piper）暂无语音转写；`chat --audio` 需外部声音适配器提供 `voice.transcribe`（配置 `"asr"` 模型） |
+| Piper 本地 TTS 兜底 | 适配器已注册，真机链路待验证 |
+| 文档格式 | 默认只收 `md,txt`；DOCX 等复杂格式未支持 |
+| 模型质量评测 | `eval-auto` 提供确定性断言；「模型是否适合你的任务」请用自己的验收集检查 |
+| 多机并发 | 工作区按单机单用户设计；请勿多进程同时写同一工作区 |
+
+## 15. 相关文档
+
+- [产品手册](product-manual.md)：能力矩阵、培养流程、质量证据与已知边界
+- [配置手册](configuration.md)：配置字段、优先级与凭据约定
+- [CLI 命令设计](cli.md)：目标命令面（含未实现部分的规划）
+- [详细设计](detailed-design.md)：schema、状态机、协议与验收细化
+- [测试手册](testing.md)：测试策略与验收标准
+- 联调与训练实测：`reports/baseline-2026-12.md`、`reports/pg-kernel-training.md`

@@ -20,11 +20,11 @@
 | **Skill** | 数字人能做什么？ | 有明确输入输出、实现依赖和评估方法的具体能力；可学习、集成、组合和替换 |
 | **Learning & Export** | 如何成长并迁移？ | 记录学习证据与掌握状态；将数字人版本和依赖清单导出，在其他环境校验恢复 |
 
-领域模型见 [`docs/kernel.md`](docs/kernel.md)，产品需求与验收章程见 [`docs/product.md`](docs/product.md)，版本与多模态架构见 [`docs/modules.md`](docs/modules.md)，实现级详细设计（字段、schema、状态机、协议与验收细化）见 [`docs/detailed-design.md`](docs/detailed-design.md)，技术选型见 [`docs/select.md`](docs/select.md)，开源产品与组件调研见 [`docs/research-and-technology-selection.md`](docs/research-and-technology-selection.md)，运行时见 [`docs/runtime.md`](docs/runtime.md)，产品化差距见 [`docs/product-gap.md`](docs/product-gap.md)。预期配置、使用和测试验收见[配置手册](docs/configuration.md)、[用户手册](docs/user-guide.md)与[测试手册](docs/testing.md)；命令设计见 [`docs/cli.md`](docs/cli.md)。
+领域模型见 [`docs/kernel.md`](docs/kernel.md)，产品需求与验收章程见 [`docs/product.md`](docs/product.md)，版本与多模态架构见 [`docs/modules.md`](docs/modules.md)，实现级详细设计（字段、schema、状态机、协议与验收细化）见 [`docs/detailed-design.md`](docs/detailed-design.md)，技术选型见 [`docs/select.md`](docs/select.md)，开源产品与组件调研见 [`docs/research-and-technology-selection.md`](docs/research-and-technology-selection.md)，运行时见 [`docs/runtime.md`](docs/runtime.md)，产品化差距见 [`docs/product-gap.md`](docs/product-gap.md)。配置、使用（v0.1.0 用户手册）与测试验收见[配置手册](docs/configuration.md)、[用户手册](docs/user-guide.md)与[测试手册](docs/testing.md)；命令设计见 [`docs/cli.md`](docs/cli.md)，各版本变更见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ## 实现状态
 
-**M0–M5 全部实现并经真实联调**（103 项自动化测试全绿，CI 门四步全过）：对话运行时（OpenAI 兼容/Ollama/mock 三后端 + 5 个模型可调用工具 + 批量工具调用协议）、文档工作区闭环（授权→解析→trigram 中文检索→草稿→PatchSet→冲突检测）、审批协议（nonce + 目标哈希绑定）、任务状态机与断点恢复、学习闭环（规则即记忆 + 回归门 + 掌握门 D10）、时间线 DAG（commit/branch/merge/revert/fsck）、`.aip` 导入导出、**可插拔四通道媒体（MiniMax/GLM/Piper 适配器）**、人格契约闭环、评测自动化（`aip eval-auto`）、备份恢复（哈希清单 + 预览换入）。
+**M0–M5 全部实现并经真实联调**（123 项自动化测试全绿，CI 门四步全过）：对话运行时（OpenAI 兼容/Ollama/mock 三后端 + 5 个模型可调用工具 + 批量工具调用协议）、文档工作区闭环（授权→解析→trigram 中文检索→草稿→PatchSet→冲突检测）、审批协议（nonce + 目标哈希绑定）、任务状态机与断点恢复、学习闭环（规则即记忆 + 回归门 + 掌握门 D10）、时间线 DAG（commit/branch/merge/revert/fsck）、`.aip` 导入导出、**可插拔四通道媒体（MiniMax/GLM/Piper 适配器）**、人格契约闭环、评测自动化（`aip eval-auto`）、备份恢复（哈希清单 + 预览换入）。
 
 **真实联调**：GLM（glm-4.6）对话全链路 ✅（工具循环、带 span 引用的来源纪要）；MiniMax 四通道 ✅——对话（批量工具循环 + E2E-01）、语音（65KB MP3）、图片（160KB JPEG）、视频（两条 MP4 全流程）；**PostgreSQL 内核专家培养实测** ✅（学习增益可测量，见 reports/pg-kernel-training.md）。
 
