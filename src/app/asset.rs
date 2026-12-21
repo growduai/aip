@@ -64,18 +64,16 @@ pub async fn add(
     notes: Option<&str>,
 ) -> Result<AssetAdded> {
     // Person 必须在
-    let exists: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM people WHERE person_id=?")
-            .bind(person_id)
-            .fetch_one(pool)
-            .await?;
+    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM people WHERE person_id=?")
+        .bind(person_id)
+        .fetch_one(pool)
+        .await?;
     if exists == 0 {
         return Err(AipError::PersonMissing(person_id.to_string()));
     }
 
-    let bytes = std::fs::read(file).map_err(|e| {
-        AipError::Usage(format!("素材文件读不到（{}）：{e}", file.display()))
-    })?;
+    let bytes = std::fs::read(file)
+        .map_err(|e| AipError::Usage(format!("素材文件读不到（{}）：{e}", file.display())))?;
     let (inferred_kind, media_type) = infer_kind(file);
     let kind = match kind {
         Some(k) => {
@@ -95,11 +93,15 @@ pub async fn add(
         .unwrap_or_default()
         .to_ascii_lowercase();
 
-    let content_hash = objects::put_object(ws_root, pool, &bytes, media_type, "asset:source").await?;
+    let content_hash =
+        objects::put_object(ws_root, pool, &bytes, media_type, "asset:source").await?;
 
     // 幂等：同 (person, hash) 已登记 → 返回既有行
     if let Some(existing) = find_by_hash(pool, person_id, &content_hash).await? {
-        return Ok(AssetAdded { asset: existing, registered: false });
+        return Ok(AssetAdded {
+            asset: existing,
+            registered: false,
+        });
     }
 
     let asset_id = ids::new_id();
@@ -150,29 +152,39 @@ pub async fn add(
 }
 
 pub async fn list(pool: &SqlitePool, person_id: &str) -> Result<Vec<Asset>> {
-    let rows: Vec<(String, String, String, String, String, String, String, String)> =
-        sqlx::query_as(
-            "SELECT asset_id, kind, content_hash, format, source_path, license, notes, \
+    let rows: Vec<(
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+    )> = sqlx::query_as(
+        "SELECT asset_id, kind, content_hash, format, source_path, license, notes, \
              registered_at FROM assets WHERE person_id=? ORDER BY registered_at",
-        )
-        .bind(person_id)
-        .fetch_all(pool)
-        .await?;
+    )
+    .bind(person_id)
+    .fetch_all(pool)
+    .await?;
     Ok(rows
         .into_iter()
-        .map(|(asset_id, kind, content_hash, format, source_path, license, notes, registered_at)| {
-            Asset {
-                asset_id,
-                person_id: person_id.to_string(),
-                kind,
-                content_hash,
-                format,
-                source_path: Some(source_path).filter(|s| !s.is_empty()),
-                license: Some(license).filter(|s| !s.is_empty()),
-                notes: Some(notes).filter(|s| !s.is_empty()),
-                registered_at,
-            }
-        })
+        .map(
+            |(asset_id, kind, content_hash, format, source_path, license, notes, registered_at)| {
+                Asset {
+                    asset_id,
+                    person_id: person_id.to_string(),
+                    kind,
+                    content_hash,
+                    format,
+                    source_path: Some(source_path).filter(|s| !s.is_empty()),
+                    license: Some(license).filter(|s| !s.is_empty()),
+                    notes: Some(notes).filter(|s| !s.is_empty()),
+                    registered_at,
+                }
+            },
+        )
         .collect())
 }
 
@@ -209,14 +221,22 @@ pub async fn remove(pool: &SqlitePool, asset_id: &str) -> Result<Asset> {
 }
 
 async fn fetch(pool: &SqlitePool, asset_id: &str) -> Result<Asset> {
-    let row: Option<(String, String, String, String, String, String, String, String)> =
-        sqlx::query_as(
-            "SELECT person_id, kind, content_hash, format, source_path, license, notes, \
+    let row: Option<(
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+    )> = sqlx::query_as(
+        "SELECT person_id, kind, content_hash, format, source_path, license, notes, \
              registered_at FROM assets WHERE asset_id=?",
-        )
-        .bind(asset_id)
-        .fetch_optional(pool)
-        .await?;
+    )
+    .bind(asset_id)
+    .fetch_optional(pool)
+    .await?;
     let Some((person_id, kind, content_hash, format, source_path, license, notes, registered_at)) =
         row
     else {

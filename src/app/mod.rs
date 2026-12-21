@@ -23,7 +23,7 @@ use std::path::Path;
 use sqlx::SqlitePool;
 
 use crate::adapters::sqlite;
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 
 /// 打开既有工作区的数据库；不存在时报 E_WORKSPACE_MISSING。
 /// 打开时应用未跑的迁移（§4.3：迁移可升级本地工作区；迁移只追加，安全）。

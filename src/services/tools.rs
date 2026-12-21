@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use sqlx::SqlitePool;
 
 use crate::app::document;
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ids;
 
 pub const MAX_RESULT_BYTES: usize = 32 * 1024;
@@ -80,9 +80,7 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
             let doc_id = params
                 .get("document_id")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| {
-                    AipError::Usage("document.read_revision 缺 document_id".into())
-                })?;
+                .ok_or_else(|| AipError::Usage("document.read_revision 缺 document_id".into()))?;
             match params.get("revision").and_then(|v| v.as_i64()) {
                 Some(rev) => {
                     let blocks = document::doc_blocks(

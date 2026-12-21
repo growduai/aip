@@ -7,7 +7,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use serde_json::json;
 use aip::adapters::objects;
 use aip::app::{self, chat, media, presentation};
 use aip::core::timeline;
@@ -15,6 +14,7 @@ use aip::ports::chat_model::{
     ChatModel, FinishReason, ModelCapabilities, ModelError, ModelRequest,
 };
 use aip::services::conversation;
+use serde_json::json;
 
 /// 固定回复的脚本适配器（stub 通道）：对话成员由真实回合管线产生。
 struct Scripted(String);

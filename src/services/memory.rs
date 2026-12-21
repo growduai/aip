@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ids;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

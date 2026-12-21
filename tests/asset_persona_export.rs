@@ -36,7 +36,9 @@ async fn asset_add_is_idempotent_per_person_hash() {
     assert_eq!(first.asset.kind, "image");
 
     // 同文件再登记：幂等返回既有行
-    let again = asset::add(&pool, &ws, &pid, &src, None, None, None).await.unwrap();
+    let again = asset::add(&pool, &ws, &pid, &src, None, None, None)
+        .await
+        .unwrap();
     assert!(!again.registered);
     assert_eq!(again.asset.asset_id, first.asset.asset_id);
 
@@ -45,7 +47,9 @@ async fn asset_add_is_idempotent_per_person_hash() {
     assert_eq!(items[0].license.as_deref(), Some("CC-BY-4.0"));
 
     // 对象真的在对象库里，show 报得出位置
-    let detail = asset::show(&pool, &ws, &first.asset.asset_id).await.unwrap();
+    let detail = asset::show(&pool, &ws, &first.asset.asset_id)
+        .await
+        .unwrap();
     assert_eq!(detail["object_exists"], true);
     assert_eq!(detail["asset"]["content_hash"], first.asset.content_hash);
 }
@@ -69,7 +73,9 @@ async fn asset_kind_validation_and_person_missing() {
 
     // 未知扩展名归 other
     let bin = tmp_png(&ws, "blob.dat", b"y");
-    let added = asset::add(&pool, &ws, &pid, &bin, None, None, None).await.unwrap();
+    let added = asset::add(&pool, &ws, &pid, &bin, None, None, None)
+        .await
+        .unwrap();
     assert_eq!(added.asset.kind, "other");
 }
 
@@ -79,7 +85,9 @@ async fn asset_remove_keeps_object_store() {
     let pool = setup_with_person(&ws).await;
     let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
     let src = tmp_png(&ws, "v.png", b"video-cover");
-    let added = asset::add(&pool, &ws, &pid, &src, None, None, None).await.unwrap();
+    let added = asset::add(&pool, &ws, &pid, &src, None, None, None)
+        .await
+        .unwrap();
 
     let removed = asset::remove(&pool, &added.asset.asset_id).await.unwrap();
     assert_eq!(removed.content_hash, added.asset.content_hash);
@@ -98,7 +106,9 @@ async fn persona_export_requires_published_revision() {
     let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
 
     // 未发布：NoPersona，不假装成功
-    let err = persona::export_published(&pool, &ws, &pid).await.unwrap_err();
+    let err = persona::export_published(&pool, &ws, &pid)
+        .await
+        .unwrap_err();
     assert!(matches!(err, aip::error::AipError::NoPersona(_)));
 }
 

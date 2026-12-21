@@ -4,7 +4,7 @@
 use sqlx::SqlitePool;
 
 use crate::config::ModelProfile;
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ids;
 
 pub const DEFAULT_MOCK: &str = "mock";

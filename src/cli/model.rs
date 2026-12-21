@@ -4,7 +4,7 @@
 use crate::app::model;
 use crate::cli::print_ok;
 use crate::config::ModelProfile;
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 
 pub fn prompt(field: &str, default: Option<&str>) -> Result<String> {
     use std::io::Write;

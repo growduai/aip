@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::services::parser::DocumentBlock;
 use crate::{
-    error::{Result, AipError},
+    error::{AipError, Result},
     ids,
 };
 

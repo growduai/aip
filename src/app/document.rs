@@ -8,7 +8,7 @@ use sqlx::SqlitePool;
 
 use crate::adapters::objects;
 use crate::core::pathsafe;
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ids;
 use crate::services::parser;
 
@@ -92,9 +92,7 @@ pub async fn grant_add(
     formats: &[String],
 ) -> Result<Grant> {
     if access_levels.is_empty() {
-        return Err(AipError::Usage(
-            "--access 至少需要一级（如 read）".into(),
-        ));
+        return Err(AipError::Usage("--access 至少需要一级（如 read）".into()));
     }
     for a in access_levels {
         if !ACCESS_LEVELS.contains(&a.as_str()) {
@@ -165,9 +163,7 @@ pub async fn grant_revoke(pool: &SqlitePool, grant_id: &str) -> Result<()> {
         .execute(pool)
         .await?;
     if res.rows_affected() == 0 {
-        return Err(AipError::Usage(format!(
-            "授权不存在或已撤销：{grant_id}"
-        )));
+        return Err(AipError::Usage(format!("授权不存在或已撤销：{grant_id}")));
     }
     crate::services::audit::record(
         pool,

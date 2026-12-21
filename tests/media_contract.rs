@@ -75,10 +75,7 @@ fn minimax_contract_parse() {
         &serde_json::json!({"status": "Fail", "fail_reason": "policy"}),
     )
     .unwrap_err();
-    assert_eq!(
-        aip::ports::media::error_code(&err),
-        "E_CONTENT_REJECTED"
-    );
+    assert_eq!(aip::ports::media::error_code(&err), "E_CONTENT_REJECTED");
 }
 
 #[test]
@@ -109,10 +106,7 @@ fn glm_contract_parse() {
     let err =
         glm::parse_video_status(&serde_json::json!({"task_status": "FAIL", "fail_reason": "x"}))
             .unwrap_err();
-    assert_eq!(
-        aip::ports::media::error_code(&err),
-        "E_CONTENT_REJECTED"
-    );
+    assert_eq!(aip::ports::media::error_code(&err), "E_CONTENT_REJECTED");
 }
 
 #[tokio::test]
@@ -141,9 +135,7 @@ async fn remote_send_not_allowed_is_enforced_in_adapters() {
 #[tokio::test]
 async fn store_generation_creates_artifact_and_object() {
     let ws = tempfile::tempdir().unwrap();
-    aip::app::workspace::init(ws.path(), false)
-        .await
-        .unwrap();
+    aip::app::workspace::init(ws.path(), false).await.unwrap();
     let pool = aip::app::open_workspace(ws.path()).await.unwrap();
     app_person(&pool, ws.path()).await;
     let pid = aip::app::person::list(&pool)

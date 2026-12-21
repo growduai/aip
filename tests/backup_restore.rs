@@ -52,12 +52,7 @@ async fn backup_manifest_covers_sqlite_and_files_with_hashes() {
     // 每个清单条目的哈希都与实际文件一致（路径相对备份目录）
     for f in &m.files {
         let bytes = std::fs::read(bdir.join(&f.path)).unwrap();
-        assert_eq!(
-            aip::ids::sha256_hex(&bytes),
-            f.sha256,
-            "hash {}",
-            f.path
-        );
+        assert_eq!(aip::ids::sha256_hex(&bytes), f.sha256, "hash {}", f.path);
     }
     pool.close().await;
 }

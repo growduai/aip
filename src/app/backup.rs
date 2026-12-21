@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};
 
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ids;
 
 #[derive(Debug, Serialize, Deserialize)]

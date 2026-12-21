@@ -65,7 +65,10 @@ async fn piper_synthesize_follows_subprocess_protocol() {
     );
     assert_eq!(
         out.hash,
-        format!("sha256:{}", aip::ids::sha256_hex(out.bytes.as_ref().unwrap()))
+        format!(
+            "sha256:{}",
+            aip::ids::sha256_hex(out.bytes.as_ref().unwrap())
+        )
     );
 }
 

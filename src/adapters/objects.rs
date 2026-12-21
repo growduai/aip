@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use sqlx::SqlitePool;
 
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ids;
 
 pub fn objects_dir(root: &Path) -> PathBuf {

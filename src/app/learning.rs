@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
 use crate::adapters::objects;
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ids;
 use crate::services::conversation;
 use crate::services::memory;

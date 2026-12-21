@@ -9,7 +9,7 @@ use sqlx::SqlitePool;
 use crate::adapters::sqlite;
 use crate::config::{ModelsConfig, WorkspaceConfig};
 use crate::core::workspace;
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 
 #[derive(Debug, Serialize)]
 pub struct InitOutcome {

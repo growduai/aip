@@ -211,7 +211,10 @@ pub struct ExternalImage(pub MediaProviderConfig);
 
 #[async_trait]
 impl ImageAdapter for ExternalImage {
-    async fn generate(&self, req: &ImageRequest) -> std::result::Result<MediaObjectRef, MediaError> {
+    async fn generate(
+        &self,
+        req: &ImageRequest,
+    ) -> std::result::Result<MediaObjectRef, MediaError> {
         if !req.remote_allowed {
             return Err(MediaError::RemoteSendNotAllowed);
         }
@@ -229,7 +232,10 @@ pub struct ExternalVideo(pub MediaProviderConfig);
 
 #[async_trait]
 impl VideoAdapter for ExternalVideo {
-    async fn generate(&self, req: &VideoRequest) -> std::result::Result<MediaObjectRef, MediaError> {
+    async fn generate(
+        &self,
+        req: &VideoRequest,
+    ) -> std::result::Result<MediaObjectRef, MediaError> {
         if !req.remote_allowed {
             return Err(MediaError::RemoteSendNotAllowed);
         }

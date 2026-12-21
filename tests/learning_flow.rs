@@ -186,11 +186,11 @@ async fn regression_failure_blocks_activation() {
 
 #[tokio::test]
 async fn memory_propose_tool_in_chat_loop() {
-    use std::sync::Arc;
     use aip::ports::chat_model::{
         ChatModel, FinishReason, ModelCapabilities, ModelError, ModelRequest,
     };
     use aip::services::conversation;
+    use std::sync::Arc;
 
     struct Scripted(Vec<String>, std::sync::atomic::AtomicUsize);
     #[async_trait::async_trait]

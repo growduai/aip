@@ -30,7 +30,7 @@ use clap::{Parser, Subcommand};
 use serde_json::json;
 
 use crate::core::workspace as ws;
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 
 #[derive(Parser, Debug)]
 #[command(name = "aip", version, about = "aip：本地数字人工作区 CLI")]
@@ -484,7 +484,11 @@ pub enum MediaProviderCmd {
     Add {
         #[arg(long, value_name = "ID")]
         id: Option<String>,
-        #[arg(long, value_name = "PROVIDER", help = "minimax|glm|piper 或外部供应商名")]
+        #[arg(
+            long,
+            value_name = "PROVIDER",
+            help = "minimax|glm|piper 或外部供应商名"
+        )]
         provider: String,
         #[arg(long, value_name = "URL")]
         endpoint: String,
@@ -1023,7 +1027,10 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     if !cli.json {
                         println!("⚠ 覆盖源文件  {}", req.target_path);
                         println!("  操作：overwrite（{}）", req.risk_level);
-                        println!("  变更：{} 操作（预览: aip document diff）", patch.ops.len());
+                        println!(
+                            "  变更：{} 操作（预览: aip document diff）",
+                            patch.ops.len()
+                        );
                         println!(
                             "  当前文件哈希：sha256:{}  审批基于哈希：sha256:{}",
                             &current_hash[..12],
@@ -1046,9 +1053,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                                 )
                                 .await?;
                                 pool.close().await;
-                                return Err(AipError::PolicyDenied(
-                                    "用户拒绝覆盖源文件".into(),
-                                ));
+                                return Err(AipError::PolicyDenied("用户拒绝覆盖源文件".into()));
                             }
                             other => {
                                 return Err(AipError::Usage(format!("无效选择：{other}")));
@@ -1273,9 +1278,9 @@ async fn dispatch(cli: Cli) -> Result<()> {
                             Ok(())
                         }
                         "edit" => {
-                            let text = text.clone().ok_or_else(|| {
-                                AipError::Usage("edit 需要 --text 新内容".into())
-                            })?;
+                            let text = text
+                                .clone()
+                                .ok_or_else(|| AipError::Usage("edit 需要 --text 新内容".into()))?;
                             crate::services::memory::edit(
                                 &pool,
                                 &p.person_id,
@@ -1520,7 +1525,8 @@ async fn dispatch(cli: Cli) -> Result<()> {
                                 "scope=external 必配 --command（可执行文件路径，调用契约见 vai aip.md §四.1）".into(),
                             ));
                         }
-                    } else if !crate::adapters::media::BUILTIN_PROVIDERS.contains(&provider.as_str())
+                    } else if !crate::adapters::media::BUILTIN_PROVIDERS
+                        .contains(&provider.as_str())
                     {
                         return Err(AipError::Usage(format!(
                             "未知内置媒体供应商：{provider}（{}）",
@@ -1817,9 +1823,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     person,
                     revision_id,
                 } => (person, PersonaAction::Publish { revision_id }),
-                PersonaCmd::Export { person, output } => {
-                    (person, PersonaAction::Export { output })
-                }
+                PersonaCmd::Export { person, output } => (person, PersonaAction::Export { output }),
             };
             #[derive(clap::Subcommand)]
             enum PersonaAction {

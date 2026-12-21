@@ -9,7 +9,7 @@ use sqlx::SqlitePool;
 
 use crate::adapters::objects;
 use crate::config::{MediaProviderConfig, ModelsConfig};
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ids;
 
 /// 从 config/models.json 取媒体供应商配置。
@@ -129,9 +129,7 @@ pub async fn speak(
     let adapter = crate::adapters::media::voice(&cfg)?;
     let model = voice_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "tts"))
-        .ok_or_else(|| {
-            AipError::ConfigMissing(format!("供应商 {provider_id} 未配置 tts 模型"))
-        })?;
+        .ok_or_else(|| AipError::ConfigMissing(format!("供应商 {provider_id} 未配置 tts 模型")))?;
     let out = adapter
         .synthesize(&crate::ports::media::VoiceRequest {
             text: text.to_string(),

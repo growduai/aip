@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};
 
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ids;
 
 pub const PERSONA_FILE_EXT: &str = "md";
@@ -171,9 +171,9 @@ pub async fn published_content(
         Ok(text) => Ok(Some(text)),
         Err(_) => {
             let alt = file_for(ws_root, person_id, &rid);
-            std::fs::read_to_string(&alt).map(Some).map_err(|_| {
-                AipError::Usage(format!("published 人格文件丢失：{}", alt.display()))
-            })
+            std::fs::read_to_string(&alt)
+                .map(Some)
+                .map_err(|_| AipError::Usage(format!("published 人格文件丢失：{}", alt.display())))
         }
     }
 }

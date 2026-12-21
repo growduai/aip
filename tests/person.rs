@@ -1,9 +1,9 @@
 //! Person create/list/show 集成测试（testing.md §4.1）。
 
-use sqlx::SqlitePool;
-use std::path::Path;
 use aip::adapters::sqlite;
 use aip::app::{open_workspace, person, workspace};
+use sqlx::SqlitePool;
+use std::path::Path;
 
 async fn setup(dir: &Path) -> SqlitePool {
     workspace::init(dir, false).await.unwrap();

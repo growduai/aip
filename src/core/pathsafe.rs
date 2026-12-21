@@ -3,7 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 
 /// 规范化并校验目标路径位于授权根内；返回 realpath。
 pub fn check_path(grant_root: &Path, target: &Path) -> Result<PathBuf> {

@@ -11,7 +11,7 @@ use sqlx::SqlitePool;
 
 use crate::adapters::objects;
 use crate::core::timeline::{self, TreeEntry};
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ids;
 
 pub const FORMAT: &str = "aip";
@@ -182,17 +182,11 @@ pub async fn import(pool: &SqlitePool, ws_root: &Path, file: &Path) -> Result<(S
         let body = extract(&mut archive, &e.path)?;
         total += body.len() as u64;
         if e.size != body.len() as u64 {
-            return Err(AipError::PolicyDenied(format!(
-                "条目大小不符：{}",
-                e.path
-            )));
+            return Err(AipError::PolicyDenied(format!("条目大小不符：{}", e.path)));
         }
         let actual = ids::sha256_hex(&body);
         if actual != e.sha256 {
-            return Err(AipError::PolicyDenied(format!(
-                "条目哈希不符：{}",
-                e.path
-            )));
+            return Err(AipError::PolicyDenied(format!("条目哈希不符：{}", e.path)));
         }
         if total > MAX_TOTAL_UNCOMPRESSED {
             return Err(AipError::PolicyDenied("解压总量超限".into()));

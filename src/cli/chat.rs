@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::adapters::model::mock::MockAdapter;
 use crate::app::{self, chat};
 use crate::cli::print_ok;
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ports::chat_model::ChatModel;
 use crate::services::conversation;
 
@@ -159,9 +159,7 @@ pub async fn run_chat(
             Some(text)
         }
         (Some(_), Some(_)) => {
-            return Err(AipError::Usage(
-                "--message 与 --audio 不可同时使用".into(),
-            ));
+            return Err(AipError::Usage("--message 与 --audio 不可同时使用".into()));
         }
         (None, None) => None,
     };

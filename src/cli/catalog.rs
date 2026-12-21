@@ -23,7 +23,8 @@ const META: &[Meta] = &[
         id: "asset",
         inputs: "素材文件（--person 归属；--kind/--license/--notes）",
         outputs: "assets 行 + 对象库 objects/<hash>（登记事实，不含素材本体）",
-        idempotency: "add=once（同 (person, 哈希) 幂等返回既有行） / list,show=read-only / remove=overwrite",
+        idempotency:
+            "add=once（同 (person, 哈希) 幂等返回既有行） / list,show=read-only / remove=overwrite",
         approval: "L1（登记）；remove 须 --yes",
     },
     Meta {

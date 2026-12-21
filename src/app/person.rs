@@ -5,7 +5,7 @@ use std::path::Path;
 use sqlx::SqlitePool;
 
 use crate::core::person::{self, Person};
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ids;
 
 pub async fn create(

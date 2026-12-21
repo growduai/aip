@@ -4,7 +4,7 @@ use sqlx::SqlitePool;
 use std::path::Path;
 
 use crate::core::timeline::{self, TreeEntry};
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ids;
 
 /// 树 → 活表重建（§5.2 revert/merge 的落地步骤）：删除树外路径，恢复树内内容。

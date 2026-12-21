@@ -34,9 +34,7 @@ async fn make_suite(
         sections_json.join(",")
     );
     std::fs::write(suite_dir.join("suite.json"), body).unwrap();
-    aip::app::learning::load_suite(ws, pid, suite_id)
-        .unwrap()
-        .1
+    aip::app::learning::load_suite(ws, pid, suite_id).unwrap().1
 }
 
 async fn artifact(pool: &sqlx::SqlitePool, ws: &Path, pid: &str, good: bool) -> String {

@@ -9,7 +9,7 @@ pub mod piper;
 
 use crate::adapters::external;
 use crate::config::MediaProviderConfig;
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ports::media::{ImageAdapter, VideoAdapter, VoiceAdapter};
 
 /// 内置适配器清单（external 供应商不在此列，见 vai aip.md §四.1）。

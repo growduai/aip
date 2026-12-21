@@ -8,7 +8,7 @@ pub mod openai;
 use std::sync::Arc;
 
 use crate::config::ModelProfile;
-use crate::error::{Result, AipError};
+use crate::error::{AipError, Result};
 use crate::ports::chat_model::ChatModel;
 
 pub const PROVIDERS: &[&str] = &["mock", "openai-compatible", "ollama"];
