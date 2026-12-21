@@ -2115,12 +2115,13 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let head =
                         crate::core::timeline::head(&pool, &p.person_id, &p.current_branch).await?;
-                    pool.close().await;
                     let Some(h) = head else {
+                        pool.close().await;
                         println!("（当前分支还没有提交；aip person commit）");
                         return Ok(());
                     };
                     let log = crate::core::timeline::log(&pool, &h, limit).await?;
+                    pool.close().await;
                     person::print_history(&log, cli.json);
                     Ok(())
                 }
