@@ -559,7 +559,7 @@ pub async fn run_auto_evaluation(
         inventory.push_str(&format!("- {id} @ rev {rev}\n"));
     }
     let prompt = format!(
-        "{}\n\n已授权文档清单（直接用这些 id 读取全文，不要用关键词检索去发现文档）：\n{}\n执行流程（严格按序）：\n1. 对清单中每个文档调用 document.read_revision {{\"document_id\": \"<id>\", \"revision\": <rev>}} 读取全文块——块自带 span 字节偏移；\n2. 按上方任务模板给出的产物形式、分节、来源标注与字数要求起草（模板未指定分节时，默认分「决策」「行动项」「待确认」三节）；每条事实后标注（来源：<document_id>@rev<revision> span <块span起>-<块span止>），数字/日期/人名逐字取自块文本；\n3. 语料中没有的信息不编造，按任务模板要求的位置标注「待确认」或「待定」并注明来源缺失；\n4. 最后调用 draft.create 创建草稿并报告其 document_id。\n注意：knowledge.search 仅作辅助；若某检索词无结果，换词重试不得超过一次，然后直接转步骤 1。",
+        "{}\n\n已授权文档清单（直接用这些 id 读取全文，不要用关键词检索去发现文档）：\n{}\n执行流程（严格按序）：\n1. 对清单中每个文档调用 document.read_revision {{\"document_id\": \"<id>\", \"revision\": <rev>}} 读取全文块——块自带 span 字节偏移；每个文档最多读取一次，全部读完立即进入步骤 2，不要反复回读；\n2. 按上方任务模板给出的产物形式、分节、来源标注与字数要求起草（模板未指定分节时，默认分「决策」「行动项」「待确认」三节）；每条事实后标注（来源：<document_id>@rev<revision> span <块span起>-<块span止>），数字/日期/人名逐字取自块文本；\n3. 语料中没有的信息不编造，按任务模板要求的位置标注「待确认」或「待定」并注明来源缺失；\n4. 最后调用 draft.create 创建草稿并报告其 document_id。\n注意：knowledge.search 仅作辅助；若某检索词无结果，换词重试不得超过一次，然后直接转步骤 1。",
         suite.task_template,
         inventory
     );
