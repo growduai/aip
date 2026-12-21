@@ -97,7 +97,7 @@
 
 ### 1.1 产品定位
 
-aip 是本地优先 CLI：用户在本地工作区培养、呈现并导出数字人（Person）。数字人必须以**对话、声音、图片、视频**四通道呈现；在用户授权的文档范围内完成任务；从示范与反馈中以可评测方式成长；历史形成可提交、分支、比较、合并、回滚的版本时间线；最终可导出为可校验恢复的 `.aip` 包。
+aip 是本地优先 CLI：用户在本地工作区培养、呈现并导出数字人（Person）。**对话是核心必需通道；声音、图片、视频为可选扩展通道，按需绑定**；在用户授权的文档范围内完成任务；从示范与反馈中以可评测方式成长；历史形成可提交、分支、比较、合并、回滚的版本时间线；最终可导出为可校验恢复的 `.aip` 包。
 
 ### 1.2 阶段目标与验收门槛
 
@@ -304,7 +304,7 @@ IdentityAsset（SQLite `identity_assets`）：
 
 `status` ∈ `ready` / `unconfigured`（缺依赖）/ `external_dependency`（需目标环境配置）。运行时快照 `PresentationSnapshot`（runtime.md）由当前 published presentation revision + 各适配器实际能力在 RunContext 创建时冻结。
 
-不变量：四通道共享同一 person_revision；通道配置随 Person 提交版本化；历史 Run 引用旧 revision，不随后续切换漂移。
+不变量：已绑定通道共享同一 person_revision；通道配置随 Person 提交版本化；历史 Run 引用旧 revision，不随后续切换漂移。
 
 ### 3.5 Knowledge（知识与片段）
 

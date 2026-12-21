@@ -2,6 +2,13 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本遵循语义化版本。已实现能力以本日志与 [docs/detailed-design.md](docs/detailed-design.md) 头部实现状态行为准，预期设计不入本日志。
 
+## [Unreleased]
+
+### Changed
+
+- **媒体通道改为可选**（设计修订，vai `docs/modules/aip.md` 同步）：对话是核心必需通道（CLI 对话与文档产出为主能力）；声音/图片/视频按需绑定，未绑定不影响就绪度。
+- `doctor` 体检项语义调整：`channels_ready`（四通道全要求 ready）拆分为 `dialogue_ready`（必需，未绑定判红）与 `media_channels`（可选，恒为说明性）；`media_providers` 未配置供应商时不再判红，改为信息项。依赖 `doctor --json` 输出的脚本需要同步。
+
 ## [0.1.0] - 2026-12-21
 
 首个公开发布版本：本地优先的数字人工作区 CLI——培养、呈现并导出数字人（Person）。

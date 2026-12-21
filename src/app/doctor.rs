@@ -9,8 +9,6 @@ use std::path::Path;
 
 use crate::error::{AipError, Result};
 
-pub const CHANNELS: [&str; 4] = ["dialogue", "voice", "image", "video"];
-
 #[derive(Debug, Serialize)]
 pub struct Check {
     pub check: String,
@@ -86,18 +84,34 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, person: Option<&str>) -> Res
             .filter(|(_, st)| st == "ready")
             .map(|(ch, _)| ch.as_str())
             .collect();
-        let missing: Vec<&str> = CHANNELS
+        // 对话是核心必需通道；声音/图片/视频为可选扩展（未绑定不影响就绪度）
+        let dialogue_ready = ready.contains("dialogue");
+        let media_ready: Vec<&str> = ["voice", "image", "video"]
+            .iter()
+            .copied()
+            .filter(|c| ready.contains(c))
+            .collect();
+        let media_unbound: Vec<&str> = ["voice", "image", "video"]
             .iter()
             .copied()
             .filter(|c| !ready.contains(c))
             .collect();
         out.push(Check {
-            check: "channels_ready".into(),
-            ok: missing.is_empty(),
+            check: "dialogue_ready".into(),
+            ok: dialogue_ready,
             detail: serde_json::json!({
                 "person": pid,
-                "ready": ready.iter().collect::<Vec<_>>(),
-                "missing": missing,
+                "dialogue": if dialogue_ready { "ready" } else { "未绑定；chat 需要对话通道（presentation configure --channel dialogue）" },
+            }),
+        });
+        out.push(Check {
+            check: "media_channels".into(),
+            ok: true,
+            detail: serde_json::json!({
+                "person": pid,
+                "ready": media_ready,
+                "unbound": media_unbound,
+                "note": "声音/图片/视频为可选通道，按需绑定；生成类命令在未绑定时会报依赖缺失",
             }),
         });
     }
@@ -108,9 +122,14 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, person: Option<&str>) -> Res
             detail: serde_json::json!({"note": "工作区还没有 Person；建人后才会有人格与通道"}),
         });
         out.push(Check {
-            check: "channels_ready".into(),
+            check: "dialogue_ready".into(),
             ok: false,
             detail: serde_json::json!({"note": "同上"}),
+        });
+        out.push(Check {
+            check: "media_channels".into(),
+            ok: true,
+            detail: serde_json::json!({"note": "同上；媒体通道可选，建人后按需绑定"}),
         });
     }
 
@@ -151,11 +170,11 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, person: Option<&str>) -> Res
     };
     out.push(Check {
         check: "media_providers".into(),
-        ok: !providers.is_empty(),
+        ok: true,
         detail: serde_json::json!({
             "count": providers.len(),
             "providers": providers,
-            "note": if providers.is_empty() { "config/models.json 无供应商；speak/image/video 会报依赖缺失" } else { "" },
+            "note": if providers.is_empty() { "媒体通道可选：未配置供应商时 speak/image/video 会报依赖缺失；只做对话与文档产出不受影响" } else { "" },
         }),
     });
 

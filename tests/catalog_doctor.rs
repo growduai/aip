@@ -72,21 +72,23 @@ async fn doctor_fresh_workspace_reports_honestly() {
     let integrity = checks.iter().find(|c| c.check == "integrity").unwrap();
     assert!(integrity.ok);
 
-    // 空工作区：无人格可发布、无通道绑定——如实红，不粉饰
+    // 空工作区：无人格可发布、对话通道无从谈起——如实红，不粉饰
     let persona = checks
         .iter()
         .find(|c| c.check == "persona_published")
         .unwrap();
     assert!(!persona.ok);
-    let channels = checks.iter().find(|c| c.check == "channels_ready").unwrap();
-    assert!(!channels.ok);
+    let dialogue = checks.iter().find(|c| c.check == "dialogue_ready").unwrap();
+    assert!(!dialogue.ok);
 
-    // 无媒体供应商配置：四通道生成的前置缺失——如实红
-    let media = checks
+    // 媒体通道为可选：未配置供应商是正常状态，doctor 只作说明不判红
+    let media = checks.iter().find(|c| c.check == "media_channels").unwrap();
+    assert!(media.ok);
+    let providers = checks
         .iter()
         .find(|c| c.check == "media_providers")
         .unwrap();
-    assert!(!media.ok);
+    assert!(providers.ok);
 }
 
 #[tokio::test]
@@ -105,9 +107,12 @@ async fn doctor_per_person_reports_persona_and_channels() {
         .unwrap();
     assert_eq!(persona.detail["person"], pid);
     assert!(!persona.ok, "建人未发人格：doctor 应如实报告");
-    let channels = checks.iter().find(|c| c.check == "channels_ready").unwrap();
-    let missing = channels.detail["missing"].as_array().unwrap();
-    assert_eq!(missing.len(), 4, "四通道都未绑定");
+    let dialogue = checks.iter().find(|c| c.check == "dialogue_ready").unwrap();
+    assert!(!dialogue.ok, "对话是必需通道：未绑定应如实红");
+    let media = checks.iter().find(|c| c.check == "media_channels").unwrap();
+    assert!(media.ok, "媒体通道可选：未绑定不影响就绪度");
+    let unbound = media.detail["unbound"].as_array().unwrap();
+    assert_eq!(unbound.len(), 3, "voice/image/video 三个可选通道都未绑定");
 }
 
 #[tokio::test]
