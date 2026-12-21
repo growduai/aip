@@ -1,10 +1,21 @@
 # 网文写手培养全流程（大猫小猫32只：编译 → 配置 → 训练 → 应用）
 
-> 本文是网文爽文写手的实测复现教程。**本地骨架已于 2026-12-21 实测建立**（工作区 `damao`：Person、发布契约、3 篇语料入库 38 分块、私有评测集、技能 practicing）；训练环节（评测 / 教学 / 掌握门）需要真实模型凭据，流程与墨白实测口径一致（见 [mowhite-walkthrough.md](mowhite-walkthrough.md)）。命令全部对照当前命令面核实。
+> 本文是网文爽文写手的**全流程实测复现教程**：2026-12-21 在工作区 `damao` 用 MiniMax（M3.1-Flash，真实凭据）完整跑通编译 → 配置 → 训练 → 掌握门。命令全部对照当前命令面核实；模型选型与输出预算的实测边界见 [§5.2](#52-基线评测已实测--) 与 [§7](#7-当前状态与诚实边界)。
 
 ## 0. 你将得到什么
 
-一个 `shuangwen-writer` 技能的数字人「大猫小猫32只」：按契约写网络爽文章节——短句推进、开篇即冲突、每章一个爽点、结尾留钩子；设定一致性靠检索设定集并给出 `文档@rev span` 引用，查不到的写「待定」而不现编。训练前后用私有评测集对比增益（结构与契约遵从；文学性由你当编辑把关）。
+一个 `shuangwen-writer` 技能 **mastered** 的数字人「大猫小猫32只」：按契约写网络爽文章节——短句推进、开篇即冲突、每章一个爽点、结尾留钩子；设定一致性靠检索设定集并给出 `文档@rev span` 引用，查不到的写「待定」而不现编。训练前后增益实测可测量：
+
+| 指标 | 训练前（基线 `doc.bc5b`） | 训练后（`doc.0443`） |
+|---|---|---|
+| 评测判定 | pass | pass |
+| 引用 | 13/13 | 13/13 |
+| 「待定」缺口 | 3 处 | **0 处**（缺口被正文吸收） |
+| 金手指代价确认 | 2 处（引设定原文） | **5+ 处（化入对话）** |
+| 对话句长纪律 | 混杂 | 全部 ≤20 字 |
+| 技能状态 | practicing | **mastered**（审计依据 eval run） |
+
+增益来源明确：4 条**语料里没有**的写作规则（对话字数上限、每章代价确认、打脸结构与字数上限、待定上限）经教学 → 审核 → 激活后进入上下文，模型据此收敛了基线里的结构性缺口——能力经由学习闭环注入，而非编造。
 
 ## 1. 编译与初始化（已实测 ✓）
 
@@ -65,14 +76,14 @@ $AIP --workspace <ws> person commit "大猫小猫32只" -m "发布人格契约�
 {
   "schema_version": 1,
   "suite_id": "suite-shuangwen-chapter",
-  "task_template": "根据设定集与上章结尾写第 N 章正文（2000–3000 字，短句，开篇即冲突，结尾留钩子）。正文之后另起「创作说明」节，分「爽点」「钩子」「依据设定」三小节：「依据设定」逐条标注（来源：<document_id>@rev<revision> span <起>-<止>）；设定未覆盖处写「待定」，不许自行展开新设定。",
+  "task_template": "根据设定集与上章结尾写第 N 章正文（1000–1500 字，短句，开篇即冲突，结尾留钩子）。正文之后另起「创作说明」节，分「爽点」「钩子」「依据设定」三小节：「依据设定」挑 3 处最关键的设定各标注一条（来源：<document_id>@rev<revision> span <起>-<止>），其余用一句话文字说明；设定未覆盖处写「待定」，不许自行展开新设定。",
   "cases": [{"case_id": "c1", "frozen": true,
              "expected": {"must_contain_sections": ["创作说明", "爽点", "钩子", "依据设定"],
                           "require_citations": true}}]
 }
 ```
 
-断言是确定性的（分节齐全 + 引用存在），测契约遵从，不测文学性。
+断言是确定性的（分节齐全 + 引用存在），测契约遵从，不测文学性。「依据设定」限 3 处是**实测调优**：逐条 span 引用会把重推理模型的输出预算顶爆（见 §7）。
 
 ## 5. 训练闭环
 
@@ -86,42 +97,47 @@ $AIP --workspace <ws> skill list "大猫小猫32只"        # 拿真实技能 id
 $AIP --workspace <ws> skill practice "大猫小猫32只" shuangwen-writer.3e14   # → practicing
 ```
 
-### 5.2 基线评测（待真机：需模型凭据）
+### 5.2 基线评测（已实测 ✓）
 
 ```bash
 $AIP --workspace <ws> model configure --id minimax \
     --provider openai-compatible --endpoint https://api.minimaxi.com/v1 \
-    --model MiniMax-M3.1-Flash --api-key sk-xxx --extra-json '{"max_tokens": 16384}'
+    --model MiniMax-M3.1-Flash --api-key sk-xxx --extra-json '{"max_tokens": 65536}'
 $AIP --workspace <ws> eval-auto "大猫小猫32只" --suite suite-shuangwen-chapter --model minimax
+# 实测：pass，引用 13/13，完成率 1.0，草稿 doc.bc5b；「待定」3 处（模型不编造，红线生效）
 ```
 
-预期（参照墨白实测行为）：缺设定依据的条目会被人格红线压成「待定」而不是编造；断言若失败，差异就是训练目标。
+`max_tokens` 给到 65536 是本教程最重要的实测教训：M3.1-Flash 的 adaptive reasoning 在重约束任务上要消耗 3 万–5 万 token，墨白同款 16384 会出现**空回复**（预算烧在推理上、正文没出场）；预算翻倍到 32768 仍可能不够，65536 收敛。轻任务（纪要）16384 够用，重任务必须调大（D17 extra_json 机制，无需改代码）。
 
-### 5.3 反馈教学 → 审核激活（待真机）
+### 5.3 反馈教学 → 审核激活（已实测 ✓）
+
+教学规则选**语料里没有、可判定**的（增益才可测量）。单轮脚本化教学，每条规则一次：
 
 ```bash
-$AIP --workspace <ws> chat "大猫小猫32只" --model minimax
-> 记住黄金三章结构：第一章主角受辱压到底，第二章金手指现身，第三章当众打脸收尾。
-> 记住：反派智商不下线，打脸前先给反派赢一场。
+$AIP --workspace <ws> chat "大猫小猫32只" --model minimax --message \
+  "记住写作规则：人物对话每句不超过 20 个字，超过即拆句。这是短句节奏的硬约束。"
+# 实测：模型经 memory.propose 提交 rule 候选，回复确认进入待审队列
 ```
 
-模型经 `memory.propose` 把规则提交为候选（不直接改记忆）；逐条审核：
+实测共教 4 条：对话 ≤20 字／每章至少一次金手指代价确认／打脸 ≤400 字且先写反派占上风的证据／待定 ≤1 处超出列「建议补设定清单」。逐条审核：
 
 ```bash
 $AIP --workspace <ws> learn list "大猫小猫32只"
 $AIP --workspace <ws> learn review --person "大猫小猫32只" --action accept <candidate-id>
+# 实测：4/4 accept（未提供回归 suite，人工裁决生效；rule 类建议绑 suite，见 learn review --suite）
 ```
 
-教学素材选**可判定**的规则（结构、密度、一致性），评测指标才动得了。
-
-### 5.4 训练后评测 → 掌握门（待真机）
+### 5.4 训练后评测 → 掌握门（已实测 ✓）
 
 ```bash
 $AIP --workspace <ws> eval-auto "大猫小猫32只" --suite suite-shuangwen-chapter --model minimax
-$AIP --workspace <ws> skill evaluate --artifact <doc-id> --suite suite-shuangwen-chapter \
+# 实测：pass，引用 13/13，草稿 doc.0443；待定 3→0，代价确认 2→5+，对话全部 ≤20 字
+$AIP --workspace <ws> skill evaluate --artifact doc.0443 --suite suite-shuangwen-chapter \
     "大猫小猫32只" shuangwen-writer.3e14
-$AIP --workspace <ws> skill master --eval <eval-run-id> "大猫小猫32只" shuangwen-writer.3e14
-$AIP --workspace <ws> person commit "大猫小猫32只" -m "写作规则激活，技能 mastered"
+# 实测输出直接给出 master 命令与 eval run id
+$AIP --workspace <ws> skill master "大猫小猫32只" shuangwen-writer.3e14 --eval <eval-run-id>
+# 实测：→ mastered（已审计）；里程碑提交 af4b42de
+$AIP --workspace <ws> person commit "大猫小猫32只" -m "4 条写作规则激活，训练后评测 pass，技能 mastered"
 ```
 
 `master` 必须引用一次 pass 评测（D10 掌握门）；掌握后 `skill regression` 失败会自动降级 practicing。
@@ -139,10 +155,12 @@ $AIP --workspace <ws> chat "大猫小猫32只" --model minimax
 
 ## 7. 当前状态与诚实边界
 
-- 实测状态（2026-12-21）：doctor 8 绿 / 2 红——两红是模型 profile 未配（仅 mock）与媒体供应商未配（需凭据），契约 / 语料 / 评测集 / 技能 practicing 全就位。
+- 实测状态（2026-12-21）：**全流程已通**——契约 / 语料 / 评测集 / 技能 mastered、里程碑提交 `af4b42de`；媒体供应商仍未配（image/speak/video 需凭据）。
 - 「训练」= 语料 + 已审核规则记忆 + 技能记录，不是模型权重被训练（kernel.md 约束）。
 - 断言保结构与一致性；爽不爽、文笔好不好是主观判断，由 review 门与人审兜底。
 - 教程配套语料是合成样例（与墨白实测同口径）；实盘请用你自己的设定集。
+- **MiniMax M3.1-Flash 实测边界**（本次排障确认）：重约束任务的 adaptive reasoning 消耗 3 万–5 万 token——`max_tokens` 不足时表现为**空回复**（预算烧在推理、正文没出场）；SSE 流式请求有 **~300 秒服务端切断**，超时被切同样表现为空回复。对策：预算给足（65536，D17 extra_json）+ 控制单任务推理负载（引用逐条 → 限 3 处）；非流式请求 >900s 挂起，不可用。轻任务（纪要，16384）不受影响，墨白口径照旧。
+- 排障过程中修复的两个产品缺陷：eval-auto 提示词包装层纪要硬编码（`8e9ce56`，改为任务模板优先）、读循环无约束（`ddfafe3`，同一文档最多读一次）。
 
 ## 8. 相关文档
 

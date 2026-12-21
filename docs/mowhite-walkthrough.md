@@ -220,7 +220,7 @@ $AIP --workspace ~/mowhite doctor --person <PID>   # 墨白实录：10 项全绿
 
 ## 7. 相关文档
 
-- [网文写手培养全流程](shuangwen-writer-walkthrough.md)：同一闭环的领域迁移教程（爽文写手，2026-12-21 本地骨架实测）
+- [网文写手培养全流程](shuangwen-writer-walkthrough.md)：同一闭环的领域迁移教程（爽文写手，2026-12-21 全流程实测，含 MiniMax 重任务输出预算边界）
 - [用户手册](user-guide.md)：全量命令与已知限制
 - [产品手册](product-manual.md)：能力矩阵与质量证据
 - [培养实测报告](../reports/pg-kernel-training.md)：本文的原始数据来源
