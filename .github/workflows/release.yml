@@ -37,7 +37,8 @@ jobs:
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             run_tests: true
-          - os: macos-14
+          # macos-14 镜像已退役（本账号 "configuration not supported"）；macos-latest 取当前受支持的 arm64 镜像
+          - os: macos-latest
             target: aarch64-apple-darwin
             run_tests: false
     runs-on: ${{ matrix.os }}
