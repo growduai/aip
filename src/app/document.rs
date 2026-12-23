@@ -366,7 +366,10 @@ pub async fn draft_create(
         .join("documents")
         .join("drafts");
     std::fs::create_dir_all(&drafts_dir)?;
-    let file = drafts_dir.join(format!("{slug}.md"));
+    // 文件名带 document 后缀：不同名字 slug 化碰撞（如中文名都归一成 doc）
+    // 时不得互相覆盖落稿文件（迭代 T03 实测暴露）
+    let document_id = format!("{slug}.{}", suffix());
+    let file = drafts_dir.join(format!("{document_id}.md"));
     std::fs::write(&file, content)?;
     let bytes = std::fs::read(&file)?;
     let original_hash = objects::put_object(ws_root, pool, &bytes, "text/plain", "draft").await?;
@@ -381,9 +384,8 @@ pub async fn draft_create(
     )
     .await?;
 
-    let document_id = format!("{slug}.{}", suffix());
     let now = ids::now_iso();
-    let rel_path = format!("documents/drafts/{}.md", slug);
+    let rel_path = format!("documents/drafts/{document_id}.md");
     sqlx::query(
         "INSERT INTO documents (person_id, document_id, grant_id, rel_path, current_revision, status) \
          VALUES (?, ?, ?, ?, 1, 'active')",

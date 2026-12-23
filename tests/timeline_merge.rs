@@ -310,7 +310,11 @@ async fn revert_restores_old_tree_as_new_commit() {
     assert_ne!(c3, c1);
     let docs = document::doc_list(&pool, &pid).await.unwrap();
     assert_eq!(docs.len(), 1, "bad 草稿被树外删除");
-    assert_eq!(docs[0].rel_path, "documents/drafts/keep.md");
+    assert!(
+        docs[0].rel_path.starts_with("documents/drafts/keep."),
+        "keep 草稿 rel_path 保留（文件名带 document 后缀）：{}",
+        docs[0].rel_path
+    );
     // 历史完整（3 个提交都可从 head 回溯）
     let head = timeline::head(&pool, &pid, "main").await.unwrap().unwrap();
     let log = timeline::log(&pool, &head, 10).await.unwrap();

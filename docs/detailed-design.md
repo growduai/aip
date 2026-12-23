@@ -393,7 +393,10 @@ Task（SQLite `tasks` / `task_steps`）字段：`task_id`、`person_id`、`title
 | ReviewRequired → Completed | 用户接受；产物与溯源落库 |
 | ReviewRequired → Running | 用户要求修改，新步骤循环 |
 | Running → Failed | 步骤失败且无补偿路径 |
-| Running → NeedsHuman | 低置信/冲突/预算超限/越权意图 |
+| Running → NeedsHuman | 步骤中断结果未知；或 `tool` 步骤待人工执行（不占位放行） |
+| NeedsHuman → Paused | 人工核实后 `aip task resolve` 回填：`--confirm`（步骤记 `done`，附真实输出引用）或 `--reset`（核实副作用未落地，步骤回 `pending` 允许重试） |
+
+tool 步骤语义（2026-12-23 迭代第 1 轮，iteration.md T01/T02）：M2 任务步骤不驱动模型工具循环，`tool` 步骤运行时若仍为 `pending`，任务转 `NeedsHuman`——步骤**不得**记 `done`，交付被阻止；人在对话中完成工具调用后经 `task resolve --confirm` 回填真实 `output_refs`（区分三种事实：待人工处理 / 实际执行 / 结果未知）。交付门（`deliver` 步骤与 `task accept`）先校验全部 `done` 步骤 `output_refs` 引用的 `document_id` 存在且属于本 Person（iteration.md T04），引用无效报 `E_DOCUMENT_MISSING` 并指明步骤与文档。
 
 Run：`run_id`、`trace_id`、`conversation_id?`、`task_id?`、`person_id`、`person_revision`、`presentation_revision`、`model_profile`、`policy_snapshot_hash`、`status`（`running`/`succeeded`/`failed`/`cancelled`/`timeout`/`indeterminate`）、`error_class`、`usage_json`（token/时延）、起止时间。
 

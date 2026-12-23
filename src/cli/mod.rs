@@ -364,6 +364,18 @@ pub enum TaskCmd {
     Accept {
         id: String,
     },
+    /// 人工回填 NeedsHuman 步骤结果：--confirm 附 --output（实际执行完成）
+    /// 或 --reset（副作用未落地，允许重试）
+    Resolve {
+        id: String,
+        step_id: String,
+        #[arg(long, help = "确认步骤已实际执行并回填结果")]
+        confirm: bool,
+        #[arg(long, help = "核实副作用未落地，允许重试")]
+        reset: bool,
+        #[arg(long, value_name = "FILE", help = "输出引用 JSON 文件（confirm 必填）")]
+        output: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1170,7 +1182,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         Ok(())
                     }
                     TaskCmd::Resume { id } => {
-                        // Paused → 继续运行；NeedsHuman → 需显式人工确认（不盲目重跑）
+                        // Paused → 继续运行；NeedsHuman → 先 resolve 回填核实结果（不盲目重跑）
                         let (state, _): (String, String) =
                             sqlx::query_as("SELECT state, person_id FROM tasks WHERE task_id=?")
                                 .bind(&id)
@@ -1179,11 +1191,40 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         let state = match state.as_str() {
                             "NeedsHuman" => {
                                 return Err(AipError::PolicyDenied(
-                                    "任务处于 NeedsHuman（步骤结果未知）；核实产物后用 aip task accept 或 cancel".into(),
+                                    "任务处于 NeedsHuman；先 aip task resolve <task-id> <step-id> --confirm|--reset 回填核实结果，再 resume，或 cancel".into(),
                                 ));
                             }
                             _ => crate::app::task::run(&pool, &root, &id).await?,
                         };
+                        task::print_state(&id, &state, cli.json);
+                        Ok(())
+                    }
+                    TaskCmd::Resolve {
+                        id,
+                        step_id,
+                        confirm,
+                        reset,
+                        output,
+                    } => {
+                        if !confirm && !reset {
+                            return Err(AipError::Usage("需指定 --confirm 或 --reset".into()));
+                        }
+                        let refs = match output.as_deref() {
+                            Some(f) => {
+                                let body = std::fs::read_to_string(f)?;
+                                Some(serde_json::from_str::<serde_json::Value>(&body)?)
+                            }
+                            None if confirm => {
+                                return Err(AipError::Usage(
+                                    "--confirm 需附 --output <json> 回填真实结果（无证据不放行）"
+                                        .into(),
+                                ));
+                            }
+                            None => None,
+                        };
+                        let state =
+                            crate::app::task::resolve_step(&pool, &id, &step_id, confirm, refs)
+                                .await?;
                         task::print_state(&id, &state, cli.json);
                         Ok(())
                     }

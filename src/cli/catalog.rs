@@ -66,7 +66,7 @@ const META: &[Meta] = &[
         id: "task",
         inputs: "目标与步骤 JSON",
         outputs: "tasks + task_steps + approval_requests",
-        idempotency: "create=once / resume=overwrite / cancel=once",
+        idempotency: "create=once / resume=overwrite / resolve=overwrite / cancel=once",
         approval: "L0–L3（按步骤审批分级）",
     },
     Meta {

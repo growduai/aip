@@ -1,8 +1,10 @@
 //! 任务用例（detailed-design §3.7/§3.9）：
 //! Planned → Running →（review 门）ReviewRequired → Completed；
-//! Failed / Cancelled / NeedsHuman 终态可入。
+//! Failed / Cancelled 终态可入；NeedsHuman 经人工 resolve 回填后转 Paused 可继续。
 //! 恢复规则（§4.5）：done 步骤绝不重复执行；running 态中断的步骤
-//! 结果未知 → 转 NeedsHuman，不盲目重跑非幂等副作用。
+//! 结果未知 → 转 NeedsHuman，不盲目重跑非幂等副作用；
+//! 未执行的 tool 步骤不占位放行（转 NeedsHuman，交付被阻止，T01）；
+//! 交付门校验证据引用（T04）；恢复场景 review 门不得跳过（T03）。
 
 use std::path::Path;
 
@@ -155,10 +157,7 @@ async fn run_step(
                 .await?;
             serde_json::json!({"document_id": o.document_id})
         }
-        "tool" => {
-            // M2 任务步骤不直接驱动模型工具循环；占位为人工确认工具步骤
-            serde_json::json!({"note": "tool 步骤需在对话中执行；此处跳过"})
-        }
+        // tool 步骤在 run() 的工具门拦截（不占位放行，T01）；review/deliver 也在门里处理
         other => {
             return Err(AipError::Usage(format!(
                 "步骤类型 {other} 不可作为执行步骤"
@@ -173,6 +172,36 @@ async fn run_step(
         .await?;
     let _ = idem;
     Ok(out)
+}
+
+/// 交付前证据校验（iteration.md T04）：done 步骤 output_refs 引用的
+/// document_id 必须存在且属于本 Person；无效引用报 E_DOCUMENT_MISSING 并指明步骤。
+async fn verify_outputs(pool: &SqlitePool, person_id: &str, task_id: &str) -> Result<()> {
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT ordinal, kind, output_refs FROM task_steps \
+         WHERE task_id=? AND status='done' ORDER BY ordinal",
+    )
+    .bind(task_id)
+    .fetch_all(pool)
+    .await?;
+    for (ordinal, kind, refs) in rows {
+        let v: serde_json::Value = serde_json::from_str(&refs).unwrap_or_default();
+        if let Some(doc_id) = v.get("document_id").and_then(|x| x.as_str()) {
+            let hit: Option<(String,)> = sqlx::query_as(
+                "SELECT document_id FROM documents WHERE document_id=? AND person_id=?",
+            )
+            .bind(doc_id)
+            .bind(person_id)
+            .fetch_optional(pool)
+            .await?;
+            if hit.is_none() {
+                return Err(AipError::DocumentMissing(format!(
+                    "交付证据引用无效：步骤 #{ordinal}（{kind}）引用的文档 {doc_id} 不存在或不属于本 Person"
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// 运行任务到 review 门/完成/失败。返回到达的状态。
@@ -216,6 +245,26 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
             }
             _ => {}
         }
+        if kind == "tool" {
+            // 工具门（T01）：M2 任务步骤不驱动模型工具循环，未实际执行的
+            // tool 步骤不得占位放行——转 NeedsHuman，交付被阻止。
+            let reason = format!(
+                "工具步骤 {step_id} 待人工执行：在对话中完成工具调用后，\
+                 用 aip task resolve {task_id} {step_id} --confirm --output <json> 回填结果，\
+                 或 --reset 重试"
+            );
+            set_state(pool, task_id, "NeedsHuman", Some(&reason)).await?;
+            crate::services::audit::record(
+                pool,
+                None,
+                Some(&person_id),
+                "system:task",
+                "task.needs_human",
+                serde_json::json!({"task_id": task_id, "step_id": step_id, "cause": "tool_awaiting"}),
+            )
+            .await?;
+            return Ok("NeedsHuman".into());
+        }
         if kind == "review" {
             sqlx::query("UPDATE task_steps SET status='done' WHERE task_id=? AND step_id=?")
                 .bind(task_id)
@@ -226,6 +275,23 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
             return Ok("ReviewRequired".into());
         }
         if kind == "deliver" {
+            // 交付门（T04）：证据引用先校验，无效引用不放行交付
+            if let Err(e) = verify_outputs(pool, &person_id, task_id).await {
+                let reason = format!(
+                    "{e}；用 aip task resolve {task_id} <step-id> --confirm --output <json> 修正引用后 resume"
+                );
+                set_state(pool, task_id, "NeedsHuman", Some(&reason)).await?;
+                crate::services::audit::record(
+                    pool,
+                    None,
+                    Some(&person_id),
+                    "system:task",
+                    "task.needs_human",
+                    serde_json::json!({"task_id": task_id, "step_id": step_id, "cause": "invalid_evidence"}),
+                )
+                .await?;
+                return Ok("NeedsHuman".into());
+            }
             sqlx::query("UPDATE task_steps SET status='done' WHERE task_id=? AND step_id=?")
                 .bind(task_id)
                 .bind(step_id)
@@ -265,7 +331,33 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
             }
         }
     }
-    // 无 review/deliver 步骤 → 直接完成
+    // 步骤跑完（含恢复场景全部 done）：有 review 步骤 → review 门不得跳过（T03）；
+    // 否则交付前校验证据引用后完成。
+    let (review_count,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM task_steps WHERE task_id=? AND kind='review'")
+            .bind(task_id)
+            .fetch_one(pool)
+            .await?;
+    if review_count > 0 {
+        set_state(pool, task_id, "ReviewRequired", Some("等待用户审阅产物")).await?;
+        return Ok("ReviewRequired".into());
+    }
+    if let Err(e) = verify_outputs(pool, &person_id, task_id).await {
+        let reason = format!(
+            "{e}；用 aip task resolve {task_id} <step-id> --confirm --output <json> 修正引用后 resume"
+        );
+        set_state(pool, task_id, "NeedsHuman", Some(&reason)).await?;
+        crate::services::audit::record(
+            pool,
+            None,
+            Some(&person_id),
+            "system:task",
+            "task.needs_human",
+            serde_json::json!({"task_id": task_id, "cause": "invalid_evidence"}),
+        )
+        .await?;
+        return Ok("NeedsHuman".into());
+    }
     set_state(pool, task_id, "Completed", None).await?;
     Ok("Completed".into())
 }
@@ -310,27 +402,116 @@ pub async fn cancel(pool: &SqlitePool, task_id: &str) -> Result<()> {
     Ok(())
 }
 
-/// 审阅接受：ReviewRequired → Completed。
+/// 审阅接受：ReviewRequired → Completed。交付前校验证据引用（T04）。
 pub async fn accept(pool: &SqlitePool, task_id: &str) -> Result<()> {
-    let (state, _) = load_state(pool, task_id).await?;
+    let (state, person_id) = load_state(pool, task_id).await?;
     if state != "ReviewRequired" {
         return Err(AipError::Usage(format!(
             "仅 ReviewRequired 可接受（当前 {state}）"
         )));
     }
+    verify_outputs(pool, &person_id, task_id).await?;
     set_state(pool, task_id, "Completed", None).await?;
     Ok(())
 }
 
-/// NeedsHuman → Running（人工核实后重试；中断步骤保持 running 待人工处理或取消）。
-pub async fn force_resume(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<String> {
-    let (state, _) = load_state(pool, task_id).await?;
-    if state != "NeedsHuman" {
+/// 人工回填步骤结果（iteration.md T01/T02：区分待人工处理、实际执行、结果未知）。
+///
+/// - NeedsHuman + 步骤 `pending`/`running` + confirm：人工核实工具已实际执行，
+///   回填真实 output_refs → 步骤 `done`，任务转 Paused（`aip task resume` 继续）。
+/// - NeedsHuman + 步骤 `pending`/`running` + reset：人工核实副作用未落地，
+///   允许重试 → 步骤回 `pending`，任务转 Paused。
+/// - done 步骤 + confirm：修正交付证据引用（T04 修复路径），任务转 Paused
+///   （ReviewRequired 场景保持 ReviewRequired，修正后重新 accept）。
+/// - 确认必须附 output_refs——没有证据不放行。
+pub async fn resolve_step(
+    pool: &SqlitePool,
+    task_id: &str,
+    step_id: &str,
+    confirmed: bool,
+    output_refs: Option<serde_json::Value>,
+) -> Result<String> {
+    let (state, person_id) = load_state(pool, task_id).await?;
+    if !matches!(state.as_str(), "NeedsHuman" | "ReviewRequired") {
         return Err(AipError::Usage(format!(
-            "仅 NeedsHuman 可人工恢复（当前 {state}）"
+            "仅 NeedsHuman/ReviewRequired 可回填步骤结果（当前 {state}）"
         )));
     }
-    run(pool, ws_root, task_id).await
+    let (status, kind): (String, String) =
+        sqlx::query_as("SELECT status, kind FROM task_steps WHERE task_id=? AND step_id=?")
+            .bind(task_id)
+            .bind(step_id)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| AipError::Usage(format!("步骤不存在：{step_id}")))?;
+
+    if confirmed {
+        let refs = output_refs.ok_or_else(|| {
+            AipError::Usage("确认步骤结果必须附 output_refs（无证据不放行）".into())
+        })?;
+        sqlx::query(
+            "UPDATE task_steps SET status='done', output_refs=? WHERE task_id=? AND step_id=?",
+        )
+        .bind(refs.to_string())
+        .bind(task_id)
+        .bind(step_id)
+        .execute(pool)
+        .await?;
+        let fixing_done = status == "done";
+        let event = if fixing_done {
+            "task.step_evidence_fixed"
+        } else {
+            "task.step_resolved"
+        };
+        crate::services::audit::record(
+            pool,
+            None,
+            Some(&person_id),
+            "user",
+            event,
+            serde_json::json!({"task_id": task_id, "step_id": step_id, "kind": kind, "output_refs": refs}),
+        )
+        .await?;
+        if state == "ReviewRequired" {
+            return Ok("ReviewRequired".into());
+        }
+        set_state(pool, task_id, "Paused", Some("人工已核实步骤结果，可继续")).await?;
+        return Ok("Paused".into());
+    }
+
+    // reset：仅未完成步骤可重置（done 步骤用 confirm 修正引用）
+    if status == "done" {
+        return Err(AipError::Usage(
+            "done 步骤不可 reset；用 --confirm --output 修正引用".into(),
+        ));
+    }
+    if !matches!(status.as_str(), "pending" | "running") {
+        return Err(AipError::Usage(format!("步骤状态 {status} 不可 reset")));
+    }
+    sqlx::query(
+        "UPDATE task_steps SET status='pending', output_refs='{}' WHERE task_id=? AND step_id=?",
+    )
+    .bind(task_id)
+    .bind(step_id)
+    .execute(pool)
+    .await?;
+    crate::services::audit::record(
+        pool,
+        None,
+        Some(&person_id),
+        "user",
+        "task.step_resolved",
+        serde_json::json!({"task_id": task_id, "step_id": step_id, "kind": kind, "decision": "reset"}),
+    )
+    .await?;
+    set_state(
+        pool,
+        task_id,
+        "Paused",
+        Some("人工核实副作用未落地，允许重试"),
+    )
+    .await?;
+    Ok("Paused".into())
 }
 
 pub async fn list(pool: &SqlitePool, person_id: Option<&str>) -> Result<Vec<TaskInfo>> {

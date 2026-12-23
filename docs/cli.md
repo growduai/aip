@@ -23,7 +23,7 @@ aip chat <person> [--conversation <id>] [--model <profile>] [--offline] [--messa
 aip conversation list|show|resume|delete <id>
 aip document workspace add <directory> --access <level>
 aip document add|list|show|diff
-aip task create|show|list|resume|cancel
+aip task create|show|list|run|pause|resume|cancel|accept|resolve   # 已实现；resolve 人工回填 NeedsHuman 步骤结果（--confirm 附 --output JSON / --reset 允许重试）
 aip artifact list|show <artifact-id>         # 已实现（含溯源链）
 aip skill list|show|evaluate|practice|master|regression   # evaluate/master/regression 已实现
 aip learn start|list|review
@@ -44,6 +44,7 @@ aip doctor [--person <person>]              # 已实现（就绪度体检：只�
 - `chat` 与 `conversation` 承担自然语言对话与会话管理；REPL 本地控制指令见[对话与运行时设计](runtime.md)。`--audio` 语音提问经 voice 通道供应商的 ASR 能力转写（models JSON 配 `"asr": "<model>"`）；内置适配器暂无 ASR，外部声音适配器以 `voice.transcribe` 能力提供（调用契约见 vai `docs/modules/aip.md` §四.1）。
 - `document` 管理授权文档目录、文档导入、版本与差异；授权等级见[配置手册](configuration.md)。
 - `task` 与 `artifact` 执行工作并查看所用数字人、来源、工具调用和依赖版本。
+- `task resolve <task-id> <step-id> --confirm --output <file>`：任务处于 NeedsHuman 时，人工核实步骤结果后回填真实输出引用（步骤记 `done`，任务转 Paused，再 `aip task resume` 继续）；`--reset` 表示人工核实副作用未落地、允许重跑（步骤回 `pending`，任务转 Paused）。确认时必须附输出引用，防止无证据放行。
 - `skill` 查看该 Person 通过学习形成的私有技能记录、实现依赖、掌握情况并执行评估；技能不支持搜索、安装或跨 Person 共享。
 - `learn` 与 `evaluate` 记录学习目标、资料、练习和结果，并运行 Person 私有评测集；学习候选经用户审核后才能生效。
 - `model` 配置对话可用的模型供应方；模型是实现依赖，不是数字人本身。
