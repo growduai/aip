@@ -306,6 +306,11 @@ pub async fn set_scope(
             return Err(AipError::Usage("scope.project 必须是非空字符串".into()));
         }
     }
+    if let Some(o) = scope.get("one_off") {
+        if !o.is_boolean() {
+            return Err(AipError::Usage("scope.one_off 必须是布尔值".into()));
+        }
+    }
     let r = sqlx::query(
         "UPDATE memories SET scope=? WHERE person_id=? AND memory_id=? AND status='active'",
     )
@@ -369,6 +374,63 @@ fn scope_project(scope: &serde_json::Value) -> Option<&str> {
         .get("project")
         .and_then(|v| v.as_str())
         .filter(|s| !s.trim().is_empty())
+}
+
+/// 成长四分类（派生，零新列；detailed-design §9.2 第 5 轮）：
+/// `scope.one_off=true` → `one_off`（一次性要求，交付即消费）；
+/// `scope.project` 非空 → `project_pref`（项目偏好）；`category=fact` →
+/// `fact_fix`（事实纠正）；其余全局规则/偏好 → `general`（通用技能与偏好）。
+pub fn classify(m: &Memory) -> &'static str {
+    if m.scope.get("one_off").and_then(|v| v.as_bool()) == Some(true) {
+        return "one_off";
+    }
+    if scope_project(&m.scope).is_some() {
+        return "project_pref";
+    }
+    if m.category == "fact" {
+        "fact_fix"
+    } else {
+        "general"
+    }
+}
+
+/// 一次性要求消费（detailed-design §9.2 第 5 轮）：任务交付点
+/// （deliver 门通过 / task accept）调用——全部 one_off 记忆置 expired + audit。
+/// 对话不消费；任务未完成不消费（Paused/NeedsHuman/Failed 不经过本函数）。
+pub async fn consume_one_off(pool: &SqlitePool, person_id: &str) -> Result<u64> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT memory_id, scope FROM memories WHERE person_id=? AND status='active'",
+    )
+    .bind(person_id)
+    .fetch_all(pool)
+    .await?;
+    let mut n = 0u64;
+    for (memory_id, scope_json) in rows {
+        let scope: serde_json::Value = serde_json::from_str(&scope_json).unwrap_or_default();
+        if scope.get("one_off").and_then(|v| v.as_bool()) != Some(true) {
+            continue;
+        }
+        let r = sqlx::query(
+            "UPDATE memories SET status='expired' WHERE person_id=? AND memory_id=? AND status='active'",
+        )
+        .bind(person_id)
+        .bind(&memory_id)
+        .execute(pool)
+        .await?;
+        if r.rows_affected() > 0 {
+            n += 1;
+            crate::services::audit::record(
+                pool,
+                None,
+                Some(person_id),
+                "system:task",
+                "memory.one_off_consumed",
+                serde_json::json!({"memory_id": memory_id}),
+            )
+            .await?;
+        }
+    }
+    Ok(n)
 }
 
 /// 上下文检索（detailed-design §3.6 迭代第 3 轮已实现形态）：

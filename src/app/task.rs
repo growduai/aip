@@ -364,6 +364,8 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
                 serde_json::json!({"task_id": task_id}),
             )
             .await?;
+            // 交付点消费一次性要求（第 5 轮）
+            crate::services::memory::consume_one_off(pool, &person_id).await?;
             return Ok("Completed".into());
         }
         // 预算门（第 4 轮）：本轮执行额度用完 → 暂停（不是失败），可恢复
@@ -437,6 +439,8 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
         return Ok("NeedsHuman".into());
     }
     set_state(pool, task_id, "Completed", None).await?;
+    // 兜底完成同样是交付点：消费一次性要求（第 5 轮）
+    crate::services::memory::consume_one_off(pool, &person_id).await?;
     Ok("Completed".into())
 }
 
@@ -490,6 +494,8 @@ pub async fn accept(pool: &SqlitePool, task_id: &str) -> Result<()> {
     }
     verify_outputs(pool, &person_id, task_id).await?;
     set_state(pool, task_id, "Completed", None).await?;
+    // 审阅接受也是交付点：消费一次性要求（第 5 轮）
+    crate::services::memory::consume_one_off(pool, &person_id).await?;
     Ok(())
 }
 

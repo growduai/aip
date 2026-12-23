@@ -165,6 +165,18 @@ pub async fn run_suite(
     };
     let eval_run_id = ids::new_id();
     let now = ids::now_iso();
+    // 评测三项分记（第 5 轮，iteration.md §五）：标记存在 / 引用可解析形态 /
+    // 证据支持结论（需证据链比对——本轮未实现，显式 pending 不冒充）；
+    // 并绑定分支与 Person commit（评估可归因）。
+    let marker_present = text.contains("来源：");
+    let citations = scan_citations(&text);
+    let citations_parsed = citations.iter().filter(|(_, rev, _)| *rev > 0).count();
+    let (branch,): (String,) =
+        sqlx::query_as("SELECT current_branch FROM people WHERE person_id=?")
+            .bind(person_id)
+            .fetch_one(pool)
+            .await?;
+    let head = crate::core::timeline::head(pool, person_id, &branch).await?;
     sqlx::query(
         "INSERT INTO evaluation_suites (person_id, suite_id, suite_hash, created_at) \
          VALUES (?, ?, ?, ?) ON CONFLICT(person_id, suite_id) DO NOTHING",
@@ -186,7 +198,20 @@ pub async fn run_suite(
     .bind(artifact_doc_id)
     .bind(model_profile)
     .bind(verdict)
-    .bind(serde_json::json!({"passed": passed, "failed": failed_cases, "failures": failures}).to_string())
+    .bind(
+        serde_json::json!({
+            "passed": passed, "failed": failed_cases, "failures": failures,
+            "checks": {
+                "marker_present": marker_present,
+                "citations_parsed": citations_parsed,
+                "citations_total": citations.len(),
+                "evidence_support": "pending",
+            },
+            "branch": branch,
+            "person_commit": head,
+        })
+        .to_string(),
+    )
     .bind(&now)
     .bind(&now)
     .execute(pool)
@@ -234,6 +259,72 @@ pub async fn accept_rule_candidate(
     // 无 suite：警告语义由 CLI 呈现；仅人工裁决生效（§9.4）
     let memory_id = memory::accept(pool, person_id, candidate_id, effective_until).await?;
     Ok((Some(memory_id), None))
+}
+
+/// 成长对照报告（detailed-design §9.2 第 5 轮）。
+#[derive(Debug, Serialize)]
+pub struct GrowthReport {
+    pub baseline: EvalReport,
+    pub candidate: EvalReport,
+    pub delta_passed: i64,
+    /// improved / regressed / flat
+    pub verdict: String,
+}
+
+/// 分支对照（iteration.md §二 第 5 轮）：同一 suite 对基线产物与候选产物
+/// 各跑一次评测（评估行各自绑定当时分支与 commit），产出 delta 与 verdict。
+/// 「未参与学习的样本比较分支」的确定性形态——样本由调用方冻结，本函数
+/// 只做对照与归因。
+pub async fn growth_compare(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    suite_id: &str,
+    artifact_baseline: &str,
+    artifact_candidate: &str,
+    model_profile: &str,
+) -> Result<GrowthReport> {
+    let baseline = run_suite(
+        pool,
+        ws_root,
+        person_id,
+        suite_id,
+        artifact_baseline,
+        model_profile,
+    )
+    .await?;
+    let candidate = run_suite(
+        pool,
+        ws_root,
+        person_id,
+        suite_id,
+        artifact_candidate,
+        model_profile,
+    )
+    .await?;
+    let delta_passed = candidate.passed as i64 - baseline.passed as i64;
+    let verdict = if delta_passed > 0 {
+        "improved"
+    } else if delta_passed < 0 {
+        "regressed"
+    } else {
+        "flat"
+    };
+    crate::services::audit::record(
+        pool,
+        None,
+        Some(person_id),
+        "user",
+        "growth.compared",
+        serde_json::json!({"suite": suite_id, "delta_passed": delta_passed, "verdict": verdict}),
+    )
+    .await?;
+    Ok(GrowthReport {
+        baseline,
+        candidate,
+        delta_passed,
+        verdict: verdict.to_string(),
+    })
 }
 
 // —— 技能掌握门（§3.7 状态机 + 决策 D10）——

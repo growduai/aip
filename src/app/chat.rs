@@ -281,15 +281,19 @@ pub async fn chat_turn(
                         .get("project")
                         .and_then(|v| v.as_str())
                         .filter(|s| !s.trim().is_empty());
-                    match project {
-                        Some(p) => {
-                            format!(
-                                "- [{}][适用项目：{}] {}",
-                                cm.memory.category, p, cm.memory.content
-                            )
-                        }
-                        None => format!("- [{}] {}", cm.memory.category, cm.memory.content),
-                    }
+                    let kind_tag = match crate::services::memory::classify(&cm.memory) {
+                        "one_off" => "[一次性要求，交付后作废]",
+                        "project_pref" => "[项目偏好]",
+                        "fact_fix" => "[事实]",
+                        _ => "",
+                    };
+                    let project_tag = project
+                        .map(|p| format!("[适用项目：{p}] "))
+                        .unwrap_or_default();
+                    format!(
+                        "- [{}]{}{} {}",
+                        cm.memory.category, kind_tag, project_tag, cm.memory.content
+                    )
                 })
                 .collect::<Vec<_>>()
                 .join("\n");

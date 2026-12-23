@@ -1211,6 +1211,13 @@ PatchSet 是模型产出修订的唯一形态——模型永远不直接写文�
 
 去重：同一 `source_refs` 集合 + 相似 statement（归一化后精确匹配）不重复创建；用户明确重复反馈 → 在既有候选上追加来源。
 
+**成长验证（2026-12-23 迭代第 5 轮「已实现形态」，iteration.md §二/§五）**：
+
+1. **四分类派生**（`memory::classify`，零新列——从既有字段推导）：`scope.one_off = true` → **一次性要求**（作用域只到下一次交付）；`scope.project` 非空 → **项目偏好**；`category = fact` → **事实纠正**；其余全局规则/偏好 → **通用技能与偏好**。审核时经 `task resolve` 同源的 `set_scope` 人工标注（`one_off` 键必须为布尔）。未审核候选无论分类一律不进上下文（INV-04 不变）。
+2. **一次性要求的消费**：任务交付点（`deliver` 门通过 / `task accept`）调用 `consume_one_off`——该 Person 全部 `one_off` 记忆置 `expired` + audit `memory.one_off_consumed`。对话不消费；任务未完成（Paused/NeedsHuman/Failed）不消费——「本章删掉心理独白」在下一次交付后自动失效，项目偏好不受影响。
+3. **评测三项分记**（§五 口径）：`run_suite` 的 metrics_json 增量 `checks`——`marker_present`（存在「来源：」字样，只证明第一项）/ `citations_parsed`（`scan_citations` 解析出 `sid@revN` 形态的条数与总数）/ `evidence_support: "pending"`（证据支持结论需证据链比对，**本轮未实现，显式标 pending 不冒充**）；并绑定 `branch` 与 `person_commit`（评估可归因到分支与版本）。
+4. **分支对照**（`learning::growth_compare`）：同一 suite 对**基线产物**与**候选产物**各跑一次 `run_suite`，产出 `delta_passed` 与 verdict（improved / regressed / flat），评估行各自绑定当时分支——「用未参与学习的样本比较分支」的确定性形态。接受（`accept_rule_candidate` 回归门）、拒绝（`reject`）、回滚（`expire` / branch `revert`）、复验（回滚后新产物重跑对照应回到基线水平）四操作全部复用既有机制。
+
 ### 9.3 审核操作
 
 `aip learn review <candidate-id>` 统一审核规则与记忆候选：展示内容、来源、类别；操作：`accept` / `edit`（改内容后走 accept）/ `reject`（记录理由）/ `expire <duration>`。rule 类 accept 前先过回归门（§9.4）。全部写 audit。
