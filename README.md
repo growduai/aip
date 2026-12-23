@@ -24,7 +24,7 @@
 
 ## 实现状态
 
-**M0–M5 全部实现并经真实联调**（130 项自动化测试全绿，CI 门四步全过）：对话运行时（OpenAI 兼容/Ollama/mock 三后端 + 5 个模型可调用工具 + 批量工具调用协议）、文档工作区闭环（授权→解析→trigram 中文检索→草稿→PatchSet→冲突检测）、审批协议（nonce + 目标哈希绑定）、任务状态机与断点恢复、学习闭环（规则即记忆 + 回归门 + 掌握门 D10）、时间线 DAG（commit/branch/merge/revert/fsck）、`.aip` 导入导出、**可插拔四通道媒体（MiniMax/GLM/Piper 适配器）**、人格契约闭环、评测自动化（`aip eval-auto`）、备份恢复（哈希清单 + 预览换入）。
+**M0–M5 全部实现并经真实联调**（137 项自动化测试全绿，CI 门四步全过）：对话运行时（OpenAI 兼容/Ollama/mock 三后端 + 5 个模型可调用工具 + 批量工具调用协议）、文档工作区闭环（授权→解析→trigram 中文检索→草稿→PatchSet→冲突检测）、审批协议（nonce + 目标哈希绑定）、任务状态机与断点恢复、学习闭环（规则即记忆 + 回归门 + 掌握门 D10）、时间线 DAG（commit/branch/merge/revert/fsck）、`.aip` 导入导出、**可插拔四通道媒体（MiniMax/GLM/Piper 适配器）**、人格契约闭环、评测自动化（`aip eval-auto`）、备份恢复（哈希清单 + 预览换入）。
 
 **真实联调**：GLM（glm-4.6）对话全链路 ✅（工具循环、带 span 引用的来源纪要）；MiniMax 四通道 ✅——对话（批量工具循环 + E2E-01）、语音（65KB MP3）、图片（160KB JPEG）、视频（两条 MP4 全流程）；**PostgreSQL 内核专家培养实测** ✅（学习增益可测量，原始数据见 reports/pg-kernel-training.md，全流程教程见 [docs/mowhite-walkthrough.md](docs/mowhite-walkthrough.md)）。
 

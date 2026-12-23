@@ -195,6 +195,10 @@ aip persona export --person Alice --output persona.md    # 导出 published 正�
 
 发布后对话自动读取契约（身份/红线/风格直接约束回答）；旧发布降级为历史，可追溯。没有发布契约就对话，Person 以默认设定回答。
 
+契约可选四资产约定节（`## Identity` / `## Tone` / `## Stance` / `## Taste`，全部可缺省）：
+对话提示词按资产分段装配，身份、判断原则、表达偏好可分别核对；不用约定节的纯自由文本契约同样有效（旧契约兼容）。
+模板与写法见 [persona-template.md](persona-template.md)；重复约定节以最后一节为准，空节视为未填。
+
 ## 9. 学习与技能
 
 ### 9.1 从反馈到规则

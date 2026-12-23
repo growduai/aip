@@ -203,3 +203,88 @@ pub fn read_file(ws_root: &Path, person_id: &str, revision_id: &str) -> Result<S
     std::fs::read_to_string(file_for(ws_root, person_id, revision_id))
         .map_err(|_| AipError::Usage(format!("人格修订文件丢失：{revision_id}")))
 }
+
+/// 四资产解析结果（detailed-design §3.2 已实现形态）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParsedPersona {
+    /// 自由背景段（约定节之外的内容，含未知标题行，原样保留）
+    pub background: String,
+    pub identity: Option<String>,
+    pub tone: Option<String>,
+    pub stance: Option<String>,
+    pub taste: Option<String>,
+}
+
+/// 四资产约定节解析：Markdown 标题行 `## Identity / Tone / Stance / Taste`
+/// （任意级标题，大小写不敏感）开启对应资产节，节内容到下一个标题行为止；
+/// 节外内容是自由背景段。约定节全部可缺省——无任何约定节即旧契约
+/// （四资产全 None，背景段为全文，装配与旧版逐字一致）；
+/// 同名节重复 → 最后一节生效；节标题下无正文 → 未填（None）。
+pub fn parse_assets(content: &str) -> ParsedPersona {
+    #[derive(PartialEq, Clone, Copy)]
+    enum Slot {
+        Background,
+        Identity,
+        Tone,
+        Stance,
+        Taste,
+    }
+    // (槽, 内容)；背景段可能有多段（节外文本 + 未知标题段），按序拼接
+    let mut slots: Vec<(Slot, String)> = vec![(Slot::Background, String::new())];
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with('#') && !trimmed.starts_with("#!") {
+            let title = trimmed.trim_start_matches('#').trim().to_ascii_lowercase();
+            let slot = match title.as_str() {
+                "identity" => Some(Slot::Identity),
+                "tone" => Some(Slot::Tone),
+                "stance" => Some(Slot::Stance),
+                "taste" => Some(Slot::Taste),
+                _ => None,
+            };
+            match slot {
+                Some(s) => slots.push((s, String::new())),
+                // 未知标题行归背景段（结构不丢）
+                None => slots.push((Slot::Background, format!("{line}\n"))),
+            }
+        } else {
+            let cur = slots.last_mut().expect("初始背景段存在");
+            cur.1.push_str(line);
+            cur.1.push('\n');
+        }
+    }
+    let mut background = String::new();
+    let take = |slot: Slot, into: &mut Option<String>| {
+        for (s, body) in &slots {
+            if *s == slot {
+                let t = body.trim();
+                // 后节生效；空节视为未填
+                *into = if t.is_empty() {
+                    None
+                } else {
+                    Some(t.to_string())
+                };
+            }
+        }
+    };
+    for (s, body) in &slots {
+        if *s == Slot::Background {
+            background.push_str(body);
+        }
+    }
+    let mut identity = None;
+    let mut tone = None;
+    let mut stance = None;
+    let mut taste = None;
+    take(Slot::Identity, &mut identity);
+    take(Slot::Tone, &mut tone);
+    take(Slot::Stance, &mut stance);
+    take(Slot::Taste, &mut taste);
+    ParsedPersona {
+        background,
+        identity,
+        tone,
+        stance,
+        taste,
+    }
+}

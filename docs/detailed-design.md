@@ -256,6 +256,14 @@ src/
 
 不变量：published revision 不可修改（新变更产生新 revision）；对话上下文只读 published；`proposed → published` 必须有人工裁决记录（audit_event）。
 
+**已实现形态（D11 简化 + 2026-12-23 迭代第 2 轮）**：人格契约是**单个 Markdown 文件**（任意非空文本，旧契约继续可用），四 JSON 资产目录仍是**设计稿**。在此之上提供**可选的四资产约定节**（模板正本：`docs/persona-template.md`）：
+
+- Markdown 标题行 `## Identity` / `## Tone` / `## Stance` / `## Taste`（大小写不敏感）开启对应资产节；节内容到下一个 Markdown 标题行为止。节外内容（含未知标题段）是**自由背景段**，原样保留。
+- 约定节全部可缺省：无任何约定节的契约即旧契约，解析结果为纯背景段，提示词装配与旧版逐字一致。
+- 同名约定节重复 → **最后一节生效**（确定性规则）；约定节标题下无正文 → 视为未填（None）。
+- 解析结果用于：提示词**分段装配**（背景段在最前，其后按 Identity/Tone/Stance/Taste 顺序各自带资产标签注入，缺省节跳过）；确定性检查（如 Tone 禁用表达）以此结构为入口，本轮不接策略引擎。
+- 运行时装配只读 published revision；人工修订产生新 draft → publish，历史只读（不变量同上）。
+
 ### 3.3 IdentityAsset 与 MediaObject
 
 MediaObject（`objects/` 条目元数据，SQLite `objects` + 伴随 `object_meta` JSON）：

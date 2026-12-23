@@ -220,11 +220,45 @@ pub async fn chat_turn(
     let mut final_reply: Option<String> = None;
     let mut last_finish = FinishReason::Stop;
     for round in 0..MAX_TOOL_ROUNDS {
-        // §6.2 段 1：已发布人格契约（无发布 → 占位符 + 警告语义）
+        // §6.2 段 1：已发布人格契约（无发布 → 占位符 + 警告语义）；
+        // 四资产约定节分段装配（detailed-design §3.2 已实现形态）——
+        // 无约定节的旧契约走单段，与旧版逐字一致。
         let persona_text =
             crate::app::persona::published_content(pool, root, &conv.person_id).await?;
         let persona_section = match &persona_text {
-            Some(text) => format!("(人格契约——当前发布版本)\n{text}"),
+            Some(text) => {
+                let parsed = crate::app::persona::parse_assets(text);
+                if parsed.identity.is_none()
+                    && parsed.tone.is_none()
+                    && parsed.stance.is_none()
+                    && parsed.taste.is_none()
+                {
+                    format!("(人格契约——当前发布版本)\n{text}")
+                } else {
+                    let mut s = String::from("(人格契约——当前发布版本)");
+                    let bg = parsed.background.trim();
+                    if !bg.is_empty() {
+                        s.push_str(&format!("\n{bg}"));
+                    }
+                    if let Some(v) = &parsed.identity {
+                        s.push_str("\n\n(Identity——身份、定位、受众与红线)\n");
+                        s.push_str(v);
+                    }
+                    if let Some(v) = &parsed.tone {
+                        s.push_str("\n\n(Tone——语言、风格与禁用表达)\n");
+                        s.push_str(v);
+                    }
+                    if let Some(v) = &parsed.stance {
+                        s.push_str("\n\n(Stance——性格、原则与行为边界)\n");
+                        s.push_str(v);
+                    }
+                    if let Some(v) = &parsed.taste {
+                        s.push_str("\n\n(Taste——主题、形式与审美)\n");
+                        s.push_str(v);
+                    }
+                    s
+                }
+            }
             None => "(persona: 该 Person 尚未发布人格契约)".to_string(),
         };
         let mut messages: Vec<ChatMessage> = vec![ChatMessage {
