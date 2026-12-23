@@ -3,7 +3,7 @@
 | 项目 | 说明 |
 |---|---|
 | 文档地位 | 实现级详细设计：领域模型字段、存储 schema、状态机、协议、算法、CLI、测试与验收的完整约定 |
-| 设计状态 | **M0–M4 + M5 媒体框架已实现，M3/M4 完整收口**：掌握门（D10 全语义）、**presentation 绑定版本化**（§3.4：live 绑定随 commit 进入树快照、revert 随时间线回滚绑定；解析顺序 CLI > Person 绑定 > 默认；`aip presentation show/configure`）。**真实供应商联调已通过**：MiniMax 三通道全通——voice（65KB 真 MP3）、image（160KB 真 JPEG）、video（419KB/791KB 真 MP4，提交→轮询→file_id 检索→下载全流程，OQ10 关闭），产物均入对象库且哈希校验通过；GLM 对话/工具循环/检索/草稿实测打通（glm-4.6，thinking disabled）。**待实现**：Piper 本地 TTS 兜底、ASR 输入、真实模型质量评测。迁移进度：0001–0015 |
+| 设计状态 | **M0–M4 + M5 媒体框架已实现，M3/M4 完整收口**：掌握门（D10 全语义）、**presentation 绑定版本化**（§3.4：live 绑定随 commit 进入树快照、revert 随时间线回滚绑定；解析顺序 CLI > Person 绑定 > 默认；`aip presentation show/configure`）。**真实供应商联调已通过**：MiniMax 三通道全通——voice（65KB 真 MP3）、image（160KB 真 JPEG）、video（419KB/791KB 真 MP4，提交→轮询→file_id 检索→下载全流程，OQ10 关闭），产物均入对象库且哈希校验通过；GLM 对话/工具循环/检索/草稿实测打通（glm-4.6，thinking disabled）。**待实现**：Piper 本地 TTS 兜底、ASR 输入、真实模型质量评测。迁移进度：0001–0016 |
 | 上位文档 | [核心架构](kernel.md)（领域约束）、[模块设计](modules.md)（模块边界）、[对话与运行时设计](runtime.md)、[技术选型](select.md)、[技术调研与选型](research-and-technology-selection.md)（组件候选、采纳条件与许可复核） |
 | 冲突规则 | 本文不得违反 kernel.md 的领域约束；本文对存储布局、schema、协议给出更具体定义，若与上位文档的示意冲突，以本文为准并回改上位文档 |
 | 变更规则 | 接口 schema、状态机、存储结构、协议细节变化时必须同步更新本文（见 AGENTS.md 文档同步表） |
@@ -329,6 +329,13 @@ IdentityAsset（SQLite `identity_assets`）：
 | Memory | memory_id、content、category、source_refs（含候选链）、status（`active`/`expired`/`superseded_by:<id>`）、effective_from、effective_until、created_at |
 
 category 取值 `fact` / `preference` / `rule`：**个人规则即 rule 类记忆**（D14），复用同一套候选/审核/过期/冲突机制。不变量：模型只能**提议**候选（tool `memory.propose`），写入长期记忆必须人工裁决（kernel.md/runtime.md）；未审核候选不进入任何上下文与远程请求；冲突记忆（与既有 active 记忆矛盾）标记 `conflicts_with` 并要求裁决后旧记忆转 `superseded`；`rule` 类记忆接受前必须通过回归门（§9.4）。
+
+**上下文检索（2026-12-23 迭代第 3 轮「已实现形态」）**：`memory::select_for_context(pool, person_id, project, query, limit)` 取代原先写死上限 10 的 `active_for_context` 朴素截取——
+
+1. **先过滤**：Person 隔离（`person_id`）→ 审核状态（仅 `active`）→ 有效期（未过期）→ **适用范围**（迁移 0016 新增 `scope` JSON 列：记忆 `scope.project` 为空 = 全局生效；指定项目时仅召回全局记忆 + 该项目记忆）。
+2. **再按相关性选择**：以当前用户消息为 query，对记忆内容做**字符 trigram 重叠**打分——命中的记忆按分降序排前，未命中的按既有序（rule 类优先、长期优先）补足 `limit`；早期关键事实与近期无关信息同台竞争时仍能召回。
+3. **冲突标识**（runtime.md §5「冲突记忆需标识」的落地）：`rule` 类按语句形态约定 `<条件> 时，<行为>` 确定性解析；**同适用范围 + 同归一化条件 + 不同行为**的两条 active 记忆判定为未解决冲突，检索结果携带冲突对标记，对话上下文写入「请向用户确认适用规则」，不静默任选一边。
+4. **边界（本轮不做，后续轮次接入）**：会话级项目绑定（检索的 `project` 参数当前由调用方传入，chat 固定 `None` = 全局视图）；审核面标注 scope 的 CLI（当前经 app 层 API 标注）；语义检索（iteration.md §六：先比较现有检索与全文检索的漏召回样本再决定）。`conflicts_with` 列保留给显式裁决标记，动态检测不写库、不漂移。
 
 ### 3.7 Skill（技能）
 

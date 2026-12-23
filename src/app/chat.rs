@@ -265,18 +265,49 @@ pub async fn chat_turn(
             role: Role::System,
             content: format!("{persona_section}\n\n{}", tools::TOOL_INSTRUCTIONS),
         }];
-        // §6.2 段 5：已审核记忆（rule 类优先）；未审核候选绝不进入上下文（INV-04）
+        // §6.2 段 5：已审核记忆——先过滤（Person/审核/有效期/适用范围）再按
+        // 相关性选择（detailed-design §3.6 第 3 轮）；未审核候选绝不进入上下文
+        // （INV-04）；适用范围标注 + 同级冲突未解决时请求确认（runtime.md §5）
         let memories =
-            crate::services::memory::active_for_context(pool, &conv.person_id, 10).await?;
+            crate::services::memory::select_for_context(pool, &conv.person_id, None, input, 10)
+                .await?;
         if !memories.is_empty() {
-            let body: String = memories
+            let body = memories
                 .iter()
-                .map(|m| format!("- [{}] {}", m.category, m.content))
+                .map(|cm| {
+                    let project = cm
+                        .memory
+                        .scope
+                        .get("project")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.trim().is_empty());
+                    match project {
+                        Some(p) => {
+                            format!(
+                                "- [{}][适用项目：{}] {}",
+                                cm.memory.category, p, cm.memory.content
+                            )
+                        }
+                        None => format!("- [{}] {}", cm.memory.category, cm.memory.content),
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join("\n");
+            let conflicts = memories
+                .iter()
+                .filter(|cm| cm.conflict_with.is_some())
+                .count();
+            let conflict_note = if conflicts > 0 {
+                format!(
+                    "\n(注意：以上 {conflicts} 条记忆存在未解决的同级冲突——同适用范围的规则给出了不同做法；\
+                     请向用户确认适用规则，不要静默任选一边。)"
+                )
+            } else {
+                String::new()
+            };
             messages.push(ChatMessage {
                 role: Role::System,
-                content: format!("(该 Person 的已审核记忆)\n{body}"),
+                content: format!("(该 Person 的已审核记忆)\n{body}{conflict_note}"),
             });
         }
         for m in conversation::recent_messages(pool, &conv.conversation_id, 40).await? {

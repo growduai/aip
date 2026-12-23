@@ -26,6 +26,17 @@ pub struct Memory {
     pub category: String,
     pub status: String,
     pub effective_until: Option<String>,
+    /// 适用范围（JSON 对象：{"project": "..."}；空对象 = 全局生效，迁移 0016）
+    #[serde(default)]
+    pub scope: serde_json::Value,
+}
+
+/// 上下文检索单条结果：记忆 + 未解决冲突标记（迭代第 3 轮）。
+#[derive(Debug, Clone, Serialize)]
+pub struct ContextMemory {
+    pub memory: Memory,
+    /// 同适用范围、同条件、不同行为的另一条 active 记忆 id；无冲突为 None
+    pub conflict_with: Option<String>,
 }
 
 pub const CATEGORIES: &[&str] = &["fact", "preference", "rule"];
@@ -248,8 +259,8 @@ pub async fn active_for_context(
     person_id: &str,
     limit: i64,
 ) -> Result<Vec<Memory>> {
-    let rows: Vec<(String, String, String, String, Option<String>)> = sqlx::query_as(
-        "SELECT memory_id, content, category, status, effective_until FROM memories \
+    let rows: Vec<(String, String, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT memory_id, content, category, status, effective_until, scope FROM memories \
          WHERE person_id=? AND status='active' \
            AND (effective_until IS NULL OR effective_until > ?) \
          ORDER BY CASE category WHEN 'rule' THEN 0 ELSE 1 END, effective_until IS NULL DESC, effective_until \
@@ -263,14 +274,203 @@ pub async fn active_for_context(
     Ok(rows
         .into_iter()
         .map(
-            |(memory_id, content, category, status, effective_until)| Memory {
+            |(memory_id, content, category, status, effective_until, scope)| Memory {
                 memory_id,
                 content,
                 category,
                 status,
                 effective_until,
+                scope: serde_json::from_str(&scope).unwrap_or_default(),
             },
         )
+        .collect())
+}
+
+/// scope 列默认值（空对象 = 全局生效）。
+pub const GLOBAL_SCOPE: &str = "{}";
+
+/// 标注已审核记忆的适用范围（人工裁决动作；detailed-design §3.6 第 3 轮）。
+/// scope 必须是 JSON 对象；`project` 键（如有）必须是非空字符串。
+pub async fn set_scope(
+    pool: &SqlitePool,
+    person_id: &str,
+    memory_id: &str,
+    scope: serde_json::Value,
+) -> Result<()> {
+    if !scope.is_object() {
+        return Err(AipError::Usage("scope 必须是 JSON 对象".into()));
+    }
+    if let Some(p) = scope.get("project") {
+        let ok = p.as_str().map(|s| !s.trim().is_empty()).unwrap_or(false);
+        if !ok {
+            return Err(AipError::Usage("scope.project 必须是非空字符串".into()));
+        }
+    }
+    let r = sqlx::query(
+        "UPDATE memories SET scope=? WHERE person_id=? AND memory_id=? AND status='active'",
+    )
+    .bind(scope.to_string())
+    .bind(person_id)
+    .bind(memory_id)
+    .execute(pool)
+    .await?;
+    if r.rows_affected() == 0 {
+        return Err(AipError::Usage(format!(
+            "记忆不存在或非 active：{memory_id}"
+        )));
+    }
+    crate::services::audit::record(
+        pool,
+        None,
+        Some(person_id),
+        "user",
+        "memory.scoped",
+        serde_json::json!({"memory_id": memory_id, "scope": scope}),
+    )
+    .await?;
+    Ok(())
+}
+
+/// 字符 trigram 覆盖度：query 的 trigram 有多少出现在 content 里（0.0–1.0）。
+/// query 无足够 trigram 时返回 0（不影响既有排序）。
+fn trigram_coverage(query: &str, content: &str) -> f64 {
+    fn trigrams(s: &str) -> std::collections::HashSet<Vec<char>> {
+        let chars: Vec<char> = s
+            .to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect();
+        if chars.len() < 3 {
+            return std::collections::HashSet::new();
+        }
+        (0..chars.len() - 2)
+            .map(|i| chars[i..i + 3].to_vec())
+            .collect()
+    }
+    let q = trigrams(query);
+    if q.is_empty() {
+        return 0.0;
+    }
+    let c = trigrams(content);
+    let hit = q.iter().filter(|t| c.contains(*t)).count();
+    hit as f64 / q.len() as f64
+}
+
+/// rule 语句形态约定 `<条件> 时，<行为>`（§9.2）的确定性解析。
+fn rule_condition_action(content: &str) -> Option<(String, String)> {
+    let (cond, action) = content.split_once("时，")?;
+    let norm = |s: &str| s.trim().chars().filter(|c| !c.is_whitespace()).collect();
+    Some((norm(cond), norm(action)))
+}
+
+/// 记忆的作用域项目键（None = 全局）。
+fn scope_project(scope: &serde_json::Value) -> Option<&str> {
+    scope
+        .get("project")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+}
+
+/// 上下文检索（detailed-design §3.6 迭代第 3 轮已实现形态）：
+/// 先过滤（Person / active / 未过期 / 适用范围）再按相关性选择；
+/// 返回集合内对 rule 类做确定性冲突对检测（同范围同条件不同行为）。
+///
+/// `project`：Some(项目) = 项目视图（全局记忆 + 该项目记忆）；
+/// None = 对话全局视图（全部可见，靠 scope 标注说明适用范围）。
+pub async fn select_for_context(
+    pool: &SqlitePool,
+    person_id: &str,
+    project: Option<&str>,
+    query: &str,
+    limit: i64,
+) -> Result<Vec<ContextMemory>> {
+    let rows: Vec<(String, String, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT memory_id, content, category, status, effective_until, scope FROM memories \
+         WHERE person_id=? AND status='active' \
+           AND (effective_until IS NULL OR effective_until > ?)",
+    )
+    .bind(person_id)
+    .bind(ids::now_iso())
+    .fetch_all(pool)
+    .await?;
+
+    // 既有排序键：rule 类优先、长期（无到期）优先、临期在前
+    let legacy_key = |m: &Memory| -> (i32, i64, String) {
+        let rule_rank = if m.category == "rule" { 0 } else { 1 };
+        match &m.effective_until {
+            None => (rule_rank, 0, String::new()),
+            Some(u) => (rule_rank, 1, u.clone()),
+        }
+    };
+
+    let mut items: Vec<(Memory, f64)> = rows
+        .into_iter()
+        .map(
+            |(memory_id, content, category, status, effective_until, scope_json)| {
+                let scope: serde_json::Value =
+                    serde_json::from_str(&scope_json).unwrap_or_default();
+                let m = Memory {
+                    memory_id,
+                    content,
+                    category,
+                    status,
+                    effective_until,
+                    scope,
+                };
+                let score = trigram_coverage(query, &m.content);
+                (m, score)
+            },
+        )
+        .filter(|(m, _)| match project {
+            None => true, // 全局视图不按项目过滤，靠标注说明
+            Some(p) => scope_project(&m.scope).is_none_or(|sp| sp == p),
+        })
+        .collect();
+    // 相关性命中排前（分降序）；未命中按既有序补足
+    items.sort_by(|a, b| {
+        b.1.partial_cmp(&a.1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| legacy_key(&a.0).cmp(&legacy_key(&b.0)))
+    });
+    let page: Vec<Memory> = items
+        .into_iter()
+        .take(limit.max(0) as usize)
+        .map(|(m, _)| m)
+        .collect();
+
+    // 冲突对检测（返回集合内；动态判定不写库，裁决后随状态消失）
+    let mut conflict: Vec<Option<String>> = vec![None; page.len()];
+    for i in 0..page.len() {
+        if page[i].category != "rule" {
+            continue;
+        }
+        // pi 保留 Option：全局 scope（None）与具名 scope 平等参与冲突检测
+        let (Some((ci, ca)), pi) = (
+            rule_condition_action(&page[i].content),
+            scope_project(&page[i].scope),
+        ) else {
+            continue;
+        };
+        for (j, other) in page.iter().enumerate() {
+            if i == j || other.category != "rule" {
+                continue;
+            }
+            let Some((cj, aj)) = rule_condition_action(&other.content) else {
+                continue;
+            };
+            if scope_project(&other.scope) == pi && ci == cj && ca != aj {
+                conflict[i] = Some(other.memory_id.clone());
+                break;
+            }
+        }
+    }
+    Ok(page
+        .into_iter()
+        .zip(conflict)
+        .map(|(memory, conflict_with)| ContextMemory {
+            memory,
+            conflict_with,
+        })
         .collect())
 }
 
