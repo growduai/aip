@@ -41,6 +41,10 @@ pub struct StepInfo {
     pub kind: String,
     pub status: String,
     pub output_refs: serde_json::Value,
+    /// 执行时刻的输入版本快照（Person head commit / 产物哈希，第 4 轮）
+    pub input_version: serde_json::Value,
+    /// 步骤验证结果（checks 数组，第 4 轮）
+    pub verify_result: Option<serde_json::Value>,
 }
 
 pub async fn create(
@@ -50,8 +54,28 @@ pub async fn create(
     goal: &str,
     steps: &[StepSpec],
 ) -> Result<String> {
+    create_with_budget(pool, person_id, title, goal, steps, serde_json::json!({})).await
+}
+
+/// 创建任务（可带预算：`{"max_steps": N}` = 单次 run 执行预算，缺省不限制）。
+pub async fn create_with_budget(
+    pool: &SqlitePool,
+    person_id: &str,
+    title: &str,
+    goal: &str,
+    steps: &[StepSpec],
+    budget_json: serde_json::Value,
+) -> Result<String> {
     if steps.is_empty() {
         return Err(AipError::Usage("任务至少需要一个步骤".into()));
+    }
+    if !budget_json.is_object() {
+        return Err(AipError::Usage("budget_json 必须是 JSON 对象".into()));
+    }
+    if let Some(n) = budget_json.get("max_steps") {
+        if n.as_u64().is_none() {
+            return Err(AipError::Usage("budget.max_steps 必须是非负整数".into()));
+        }
     }
     for s in steps {
         if !["tool", "draft", "review", "deliver"].contains(&s.kind.as_str()) {
@@ -65,12 +89,13 @@ pub async fn create(
     let now = ids::now_iso();
     sqlx::query(
         "INSERT INTO tasks (task_id, person_id, title, goal, auto_level, input_refs, budget_json, state, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, 'A2', '{}', '{}', 'Planned', ?, ?)",
+         VALUES (?, ?, ?, ?, 'A2', '{}', ?, 'Planned', ?, ?)",
     )
     .bind(&task_id)
     .bind(person_id)
     .bind(title)
     .bind(goal)
+    .bind(budget_json.to_string())
     .bind(&now)
     .bind(&now)
     .execute(pool)
@@ -146,32 +171,54 @@ async fn run_step(
         .fetch_one(pool)
         .await?;
 
-    let out = match kind.as_str() {
-        "draft" => {
-            let name = spec
-                .name
-                .clone()
-                .unwrap_or_else(|| format!("step{ordinal}"));
-            let content = spec.content.clone().unwrap_or_default();
-            let o = crate::app::document::draft_create(pool, ws_root, &person.0, &name, &content)
-                .await?;
-            serde_json::json!({"document_id": o.document_id})
-        }
-        // tool 步骤在 run() 的工具门拦截（不占位放行，T01）；review/deliver 也在门里处理
-        other => {
-            return Err(AipError::Usage(format!(
-                "步骤类型 {other} 不可作为执行步骤"
-            )));
-        }
-    };
-    sqlx::query("UPDATE task_steps SET status='done', output_refs=? WHERE task_id=? AND step_id=?")
-        .bind(out.to_string())
-        .bind(task_id)
-        .bind(step_id)
-        .execute(pool)
-        .await?;
+    // 执行步骤目前只有落稿（tool/review/deliver 都在 run() 的门里处理）
+    if kind != "draft" {
+        return Err(AipError::Usage(format!("步骤类型 {kind} 不可作为执行步骤")));
+    }
+    let name = spec
+        .name
+        .clone()
+        .unwrap_or_else(|| format!("step{ordinal}"));
+    let content = spec.content.clone().unwrap_or_default();
+    let o = crate::app::document::draft_create(pool, ws_root, &person.0, &name, &content).await?;
+    // 步骤执行记录（第 4 轮）：输入版本 = Person head + 产物哈希/revision；
+    // 验证结果 = 产物行存在 + 哈希已入对象库（draft_create 内已校验写入）
+    let (branch,): (String,) =
+        sqlx::query_as("SELECT current_branch FROM people WHERE person_id=?")
+            .bind(&person.0)
+            .fetch_one(pool)
+            .await?;
+    let head = crate::core::timeline::head(pool, &person.0, &branch).await?;
+    let doc_exists: Option<(String,)> =
+        sqlx::query_as("SELECT document_id FROM documents WHERE document_id=? AND person_id=?")
+            .bind(&o.document_id)
+            .bind(&person.0)
+            .fetch_optional(pool)
+            .await?;
+    let input_version = serde_json::json!({
+        "person_commit": head,
+        "content_hash": o.original_hash,
+        "revision": o.revision,
+    });
+    let verify_result = serde_json::json!({
+        "checks": [
+            {"check": "document_exists", "ok": doc_exists.is_some()},
+            {"check": "content_hash_recorded", "ok": !o.original_hash.is_empty()},
+        ],
+        "document_id": o.document_id,
+    });
+    sqlx::query(
+        "UPDATE task_steps SET status='done', output_refs=?, input_version=?, verify_result=? WHERE task_id=? AND step_id=?",
+    )
+    .bind(serde_json::json!({"document_id": o.document_id}).to_string())
+    .bind(input_version.to_string())
+    .bind(verify_result.to_string())
+    .bind(task_id)
+    .bind(step_id)
+    .execute(pool)
+    .await?;
     let _ = idem;
-    Ok(out)
+    Ok(serde_json::json!({"document_id": o.document_id}))
 }
 
 /// 交付前证据校验（iteration.md T04）：done 步骤 output_refs 引用的
@@ -205,12 +252,22 @@ async fn verify_outputs(pool: &SqlitePool, person_id: &str, task_id: &str) -> Re
 }
 
 /// 运行任务到 review 门/完成/失败。返回到达的状态。
+/// 步数预算（第 4 轮）：`budget_json.max_steps` 是**单次 run** 的执行预算
+/// （落稿步骤计数；review/deliver 门不消耗），达到上限转 Paused，
+/// resume 继续时预算重新计；缺省 `{}` 不限制（向后兼容）。
 pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<String> {
     let (state, person_id) = load_state(pool, task_id).await?;
     if !matches!(state.as_str(), "Planned" | "Paused" | "Running") {
         return Err(AipError::Usage(format!("任务状态 {state} 不可运行")));
     }
     set_state(pool, task_id, "Running", None).await?;
+    let (budget_json,): (String,) = sqlx::query_as("SELECT budget_json FROM tasks WHERE task_id=?")
+        .bind(task_id)
+        .fetch_one(pool)
+        .await?;
+    let budget: serde_json::Value = serde_json::from_str(&budget_json).unwrap_or_default();
+    let max_steps = budget.get("max_steps").and_then(|v| v.as_u64());
+    let mut executed: u64 = 0;
     let steps: Vec<(String, i64, String, String, String)> = sqlx::query_as(
         "SELECT step_id, ordinal, kind, idempotency_key, input_refs FROM task_steps \
          WHERE task_id=? ORDER BY ordinal",
@@ -309,8 +366,29 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
             .await?;
             return Ok("Completed".into());
         }
+        // 预算门（第 4 轮）：本轮执行额度用完 → 暂停（不是失败），可恢复
+        if let Some(max) = max_steps {
+            if executed >= max {
+                let reason = format!(
+                    "本轮步数预算耗尽（max_steps={max}）；aip task resume 继续（预算重新计）"
+                );
+                set_state(pool, task_id, "Paused", Some(&reason)).await?;
+                crate::services::audit::record(
+                    pool,
+                    None,
+                    Some(&person_id),
+                    "system:task",
+                    "task.budget_paused",
+                    serde_json::json!({"task_id": task_id, "executed": executed, "max_steps": max}),
+                )
+                .await?;
+                return Ok("Paused".into());
+            }
+        }
         match run_step(pool, ws_root, task_id, &steps_iter_item(&steps, step_id)).await {
-            Ok(_) => {}
+            Ok(_) => {
+                executed += 1;
+            }
             Err(e) => {
                 sqlx::query("UPDATE task_steps SET status='failed' WHERE task_id=? AND step_id=?")
                     .bind(task_id)
@@ -449,10 +527,16 @@ pub async fn resolve_step(
         let refs = output_refs.ok_or_else(|| {
             AipError::Usage("确认步骤结果必须附 output_refs（无证据不放行）".into())
         })?;
+        // 回填也是一次「执行」：记录输入版本（裁决者）与验证结果（第 4 轮）
+        let input_version = serde_json::json!({"resolved_by": "user", "at": ids::now_iso()});
+        let verify_result =
+            serde_json::json!({"checks": [{"check": "output_refs_present", "ok": true}]});
         sqlx::query(
-            "UPDATE task_steps SET status='done', output_refs=? WHERE task_id=? AND step_id=?",
+            "UPDATE task_steps SET status='done', output_refs=?, input_version=?, verify_result=? WHERE task_id=? AND step_id=?",
         )
         .bind(refs.to_string())
+        .bind(input_version.to_string())
+        .bind(verify_result.to_string())
         .bind(task_id)
         .bind(step_id)
         .execute(pool)
@@ -554,9 +638,10 @@ pub async fn show(pool: &SqlitePool, task_id: &str) -> Result<TaskInfo> {
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| AipError::Usage(format!("任务不存在：{task_id}")))?;
-    let steps: Vec<(String, i64, String, String, String)> = sqlx::query_as(
-        "SELECT step_id, ordinal, kind, status, output_refs FROM task_steps WHERE task_id=? ORDER BY ordinal",
-    )
+    let steps: Vec<(String, i64, String, String, String, String, Option<String>)> =
+        sqlx::query_as(
+            "SELECT step_id, ordinal, kind, status, output_refs, input_version, verify_result FROM task_steps WHERE task_id=? ORDER BY ordinal",
+        )
     .bind(task_id)
     .fetch_all(pool)
     .await?;
@@ -569,13 +654,21 @@ pub async fn show(pool: &SqlitePool, task_id: &str) -> Result<TaskInfo> {
         stop_reason,
         steps: steps
             .into_iter()
-            .map(|(step_id, ordinal, kind, status, output_refs)| StepInfo {
-                step_id,
-                ordinal,
-                kind,
-                status,
-                output_refs: serde_json::from_str(&output_refs).unwrap_or_default(),
-            })
+            .map(
+                |(step_id, ordinal, kind, status, output_refs, input_version, verify_result)| {
+                    StepInfo {
+                        step_id,
+                        ordinal,
+                        kind,
+                        status,
+                        output_refs: serde_json::from_str(&output_refs).unwrap_or_default(),
+                        input_version: serde_json::from_str(&input_version).unwrap_or_default(),
+                        verify_result: verify_result
+                            .as_deref()
+                            .and_then(|s| serde_json::from_str(s).ok()),
+                    }
+                },
+            )
             .collect(),
     })
 }

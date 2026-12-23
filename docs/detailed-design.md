@@ -3,7 +3,7 @@
 | 项目 | 说明 |
 |---|---|
 | 文档地位 | 实现级详细设计：领域模型字段、存储 schema、状态机、协议、算法、CLI、测试与验收的完整约定 |
-| 设计状态 | **M0–M4 + M5 媒体框架已实现，M3/M4 完整收口**：掌握门（D10 全语义）、**presentation 绑定版本化**（§3.4：live 绑定随 commit 进入树快照、revert 随时间线回滚绑定；解析顺序 CLI > Person 绑定 > 默认；`aip presentation show/configure`）。**真实供应商联调已通过**：MiniMax 三通道全通——voice（65KB 真 MP3）、image（160KB 真 JPEG）、video（419KB/791KB 真 MP4，提交→轮询→file_id 检索→下载全流程，OQ10 关闭），产物均入对象库且哈希校验通过；GLM 对话/工具循环/检索/草稿实测打通（glm-4.6，thinking disabled）。**待实现**：Piper 本地 TTS 兜底、ASR 输入、真实模型质量评测。迁移进度：0001–0016 |
+| 设计状态 | **M0–M4 + M5 媒体框架已实现，M3/M4 完整收口**：掌握门（D10 全语义）、**presentation 绑定版本化**（§3.4：live 绑定随 commit 进入树快照、revert 随时间线回滚绑定；解析顺序 CLI > Person 绑定 > 默认；`aip presentation show/configure`）。**真实供应商联调已通过**：MiniMax 三通道全通——voice（65KB 真 MP3）、image（160KB 真 JPEG）、video（419KB/791KB 真 MP4，提交→轮询→file_id 检索→下载全流程，OQ10 关闭），产物均入对象库且哈希校验通过；GLM 对话/工具循环/检索/草稿实测打通（glm-4.6，thinking disabled）。**待实现**：Piper 本地 TTS 兜底、ASR 输入、真实模型质量评测。迁移进度：0001–0017 |
 | 上位文档 | [核心架构](kernel.md)（领域约束）、[模块设计](modules.md)（模块边界）、[对话与运行时设计](runtime.md)、[技术选型](select.md)、[技术调研与选型](research-and-technology-selection.md)（组件候选、采纳条件与许可复核） |
 | 冲突规则 | 本文不得违反 kernel.md 的领域约束；本文对存储布局、schema、协议给出更具体定义，若与上位文档的示意冲突，以本文为准并回改上位文档 |
 | 变更规则 | 接口 schema、状态机、存储结构、协议细节变化时必须同步更新本文（见 AGENTS.md 文档同步表） |
@@ -412,6 +412,12 @@ Task（SQLite `tasks` / `task_steps`）字段：`task_id`、`person_id`、`title
 | NeedsHuman → Paused | 人工核实后 `aip task resolve` 回填：`--confirm`（步骤记 `done`，附真实输出引用）或 `--reset`（核实副作用未落地，步骤回 `pending` 允许重试） |
 
 tool 步骤语义（2026-12-23 迭代第 1 轮，iteration.md T01/T02）：M2 任务步骤不驱动模型工具循环，`tool` 步骤运行时若仍为 `pending`，任务转 `NeedsHuman`——步骤**不得**记 `done`，交付被阻止；人在对话中完成工具调用后经 `task resolve --confirm` 回填真实 `output_refs`（区分三种事实：待人工处理 / 实际执行 / 结果未知）。交付门（`deliver` 步骤与 `task accept`）先校验全部 `done` 步骤 `output_refs` 引用的 `document_id` 存在且属于本 Person（iteration.md T04），引用无效报 `E_DOCUMENT_MISSING` 并指明步骤与文档。
+
+**长期任务（2026-12-23 迭代第 4 轮「已实现形态」，iteration.md §二）**：`draft` 保留按给定内容确定性落稿的语义（不经模型改写）；任务执行复用既有的审批分级（`auto_level`）与审计链。三块增量：
+
+1. **步骤执行记录**（迁移 0017：`task_steps` 新增 `input_version` / `verify_result`）：每个步骤完成时记录**输入版本**（执行时刻的 Person head commit + 产物 `content_hash` / `revision`）与**验证结果**（draft：`document_exists` + 哈希入档；resolve 回填：`output_refs_present`）。`task show` 展示两字段（`--json` 数据段增量字段，信封格式不变）。
+2. **步数预算**（`budget_json.max_steps`，缺省 `{}` = 不限制，向后兼容）：**单次 run 的执行预算**——每执行一个落稿步骤计数 +1，达到上限任务转 `Paused`（停止原因「本轮步数预算耗尽」）；`aip task resume` 继续时预算重新计。review/deliver 门不消耗预算（它们是人工交互点，不是执行）。
+3. **恢复语义**（汇总）：跨会话（进程重启 / 新连接）恢复到**最近已确认步骤**——`done` 步骤绝不重跑（T03），中断结果未知转 `NeedsHuman`（T02/e2e-05），预算暂停转 `Paused`；恢复后不重复落稿（draft 每次执行落新文档，靠「done 不重跑」保证不重复）或重复交付（交付门一次性）。
 
 Run：`run_id`、`trace_id`、`conversation_id?`、`task_id?`、`person_id`、`person_revision`、`presentation_revision`、`model_profile`、`policy_snapshot_hash`、`status`（`running`/`succeeded`/`failed`/`cancelled`/`timeout`/`indeterminate`）、`error_class`、`usage_json`（token/时延）、起止时间。
 

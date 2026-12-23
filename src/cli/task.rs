@@ -46,9 +46,28 @@ pub fn print_show(t: &TaskInfo, json: bool) {
         println!("停止原因：{r}");
     }
     for s in &t.steps {
+        // 验证标记（第 4 轮）：checks 全过 → 已验证；有记录未全过 → 验证未全过
+        let verify = match &s.verify_result {
+            Some(v) => {
+                let all_ok = v
+                    .get("checks")
+                    .and_then(|c| c.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .all(|c| c.get("ok").and_then(|o| o.as_bool()).unwrap_or(false))
+                    })
+                    .unwrap_or(false);
+                if all_ok {
+                    "已验证"
+                } else {
+                    "验证未全过"
+                }
+            }
+            None => "-",
+        };
         println!(
-            "  #{:<3} {:<10} {:<8}  {}",
-            s.ordinal, s.kind, s.status, s.output_refs
+            "  #{:<3} {:<10} {:<8}  {}  [{}]",
+            s.ordinal, s.kind, s.status, s.output_refs, verify
         );
     }
 }
