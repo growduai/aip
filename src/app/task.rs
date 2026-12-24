@@ -347,7 +347,9 @@ async fn run_capability_step(
     };
     let capability = crate::app::capability::load(Path::new(&capability_root))?;
     crate::app::capability::ensure_authorized(pool, &capability).await?;
-    if capability_id == "aiv" && operation == "storyboard.plan" {
+    let task_dir = step_dir(ws_root, task_id, step_id)?;
+    std::fs::create_dir_all(&task_dir)?;
+    if capability_id == "aiv" && matches!(operation.as_str(), "storyboard.plan" | "video.render") {
         let parent = object
             .get("script_task_id")
             .and_then(|v| v.as_str())
@@ -358,11 +360,29 @@ async fn run_capability_step(
         if script["status"] != "accepted" || script["sha256"] != recording["script_sha256"] {
             return Err(AipError::Conflict("口播与录音版本不匹配".into()));
         }
+        if operation == "video.render" {
+            use std::io::Write;
+            let hash = recording["recording_sha256"]
+                .as_str()
+                .ok_or_else(|| AipError::Conflict("缺少录音摘要".into()))?;
+            let bytes = crate::adapters::objects::read_object(ws_root, hash).await?;
+            let path = task_dir.join("recording.wav");
+            if path.is_symlink() {
+                return Err(AipError::PolicyDenied("录音路径不能为符号链接".into()));
+            }
+            if !path.exists() {
+                let mut tmp = tempfile::NamedTempFile::new_in(&task_dir)?;
+                tmp.write_all(&bytes)?;
+                tmp.persist_noclobber(path).map_err(|e| e.error)?;
+            }
+            object.insert(
+                "inputs".into(),
+                serde_json::json!([{"kind":"recording","path":"recording.wav","sha256":hash}]),
+            );
+        }
         object.insert("script".into(), script);
         object.insert("recording".into(), recording);
     }
-    let task_dir = step_dir(ws_root, task_id, step_id)?;
-    std::fs::create_dir_all(&task_dir)?;
     let invocation_id = ids::new_id();
     let request_id = ids::new_id();
     object.insert("request_id".into(), serde_json::json!(request_id));
