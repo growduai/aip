@@ -27,6 +27,7 @@ pub struct StepSpec {
 pub struct TaskInfo {
     pub task_id: String,
     pub person_id: String,
+    pub person_revision: Option<String>,
     pub title: String,
     pub goal: String,
     pub state: String,
@@ -130,8 +131,8 @@ pub async fn create_with_budget(
     let task_id = ids::new_id();
     let now = ids::now_iso();
     sqlx::query(
-        "INSERT INTO tasks (task_id, person_id, title, goal, auto_level, input_refs, budget_json, state, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, 'A2', '{}', ?, 'Planned', ?, ?)",
+        "INSERT INTO tasks (task_id, person_id, title, goal, auto_level, input_refs, budget_json, state, created_at, updated_at, person_revision) \
+         VALUES (?, ?, ?, ?, 'A2', '{}', ?, 'Planned', ?, ?, (SELECT b.head_commit_id FROM branches b JOIN people p ON p.person_id=b.person_id AND p.current_branch=b.name WHERE p.person_id=?))",
     )
     .bind(&task_id)
     .bind(person_id)
@@ -140,6 +141,7 @@ pub async fn create_with_budget(
     .bind(budget_json.to_string())
     .bind(&now)
     .bind(&now)
+    .bind(person_id)
     .execute(pool)
     .await?;
     for (i, s) in steps.iter().enumerate() {
@@ -305,10 +307,11 @@ async fn run_capability_step(
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| AipError::Usage("能力工具请求缺少 operation".into()))?
         .to_string();
-    let (person_id,): (String,) = sqlx::query_as("SELECT person_id FROM tasks WHERE task_id=?")
-        .bind(task_id)
-        .fetch_one(pool)
-        .await?;
+    let (person_id, person_revision): (String, Option<String>) =
+        sqlx::query_as("SELECT person_id,person_revision FROM tasks WHERE task_id=?")
+            .bind(task_id)
+            .fetch_one(pool)
+            .await?;
     let supplied_person = object
         .get("person")
         .and_then(|p| p.get("id"))
@@ -323,7 +326,18 @@ async fn run_capability_step(
         .or_insert(serde_json::json!(crate::app::capability::PROTOCOL_VERSION));
     object.insert("capability".into(), serde_json::json!(capability_id));
     object.insert("task_id".into(), serde_json::json!(task_id));
-    object.insert("person".into(), serde_json::json!({"id": person_id}));
+    if object
+        .get("person")
+        .and_then(|v| v.get("revision"))
+        .is_some_and(|v| v != &serde_json::json!(person_revision))
+    {
+        return Err(AipError::PolicyDenied("请求与任务人物版本不符".into()));
+    }
+    let mut identity = serde_json::json!({"id":person_id});
+    if let Some(rev) = &person_revision {
+        identity["revision"] = rev.clone().into();
+    }
+    object.insert("person".into(), identity);
     if !object.contains_key("output_dir") {
         return Err(AipError::Usage("能力工具请求缺少 output_dir".into()));
     }
@@ -354,6 +368,16 @@ async fn run_capability_step(
             .get("script_task_id")
             .and_then(|v| v.as_str())
             .ok_or_else(|| AipError::Usage("缺少 script_task_id".into()))?;
+        let parent_revision: Option<String> =
+            sqlx::query_scalar("SELECT person_revision FROM tasks WHERE task_id=? AND person_id=?")
+                .bind(parent)
+                .bind(&person_id)
+                .fetch_optional(pool)
+                .await?
+                .ok_or_else(|| AipError::PolicyDenied("找不到当前人物的口播任务".into()))?;
+        if parent_revision != person_revision {
+            return Err(AipError::Conflict("口播和视频任务的人物版本不一致".into()));
+        }
         let recording =
             super::recording::recording(pool, ws_root, &person_id, parent, None, None).await?;
         let script = super::script_review::review(pool, ws_root, parent, None, None).await?;
@@ -459,7 +483,7 @@ async fn run_capability_step(
         "request_id": response.request_id,
         "artifacts": response.artifacts,
     });
-    let input_version = serde_json::json!({"person_id": person_id, "capability_version": capability.manifest.version, "request_sha256": request_hash});
+    let input_version = serde_json::json!({"person_id": person_id, "person_revision":person_revision,"capability_version": capability.manifest.version, "request_sha256": request_hash});
     let verify = serde_json::json!({"checks":[{"check":"response_request_id","ok":true},{"check":"artifact_paths_and_hashes","ok":true}]});
     sqlx::query("UPDATE task_steps SET status='done', output_refs=?, input_version=?, verify_result=? WHERE task_id=? AND step_id=?")
         .bind(refs.to_string())
@@ -1098,25 +1122,32 @@ pub async fn resolve_step(
 }
 
 pub async fn list(pool: &SqlitePool, person_id: Option<&str>) -> Result<Vec<TaskInfo>> {
-    let rows: Vec<(String, String, String, String, String, Option<String>)> = if let Some(pid) =
-        person_id
-    {
-        sqlx::query_as("SELECT task_id, person_id, title, state, goal, stop_reason FROM tasks WHERE person_id=? ORDER BY created_at DESC")
+    let rows: Vec<(
+        String,
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+    )> = if let Some(pid) = person_id {
+        sqlx::query_as("SELECT task_id, person_id, title, state, goal, stop_reason,person_revision FROM tasks WHERE person_id=? ORDER BY created_at DESC")
             .bind(pid).fetch_all(pool).await?
     } else {
-        sqlx::query_as("SELECT task_id, person_id, title, state, goal, stop_reason FROM tasks ORDER BY created_at DESC")
+        sqlx::query_as("SELECT task_id, person_id, title, state, goal, stop_reason,person_revision FROM tasks ORDER BY created_at DESC")
             .fetch_all(pool).await?
     };
     Ok(rows
         .into_iter()
         .map(
-            |(task_id, person_id, title, state, goal, stop_reason)| TaskInfo {
+            |(task_id, person_id, title, state, goal, stop_reason, person_revision)| TaskInfo {
                 task_id,
                 person_id,
                 title,
                 goal,
                 state,
                 stop_reason,
+                person_revision,
                 steps: vec![],
             },
         )
@@ -1124,14 +1155,14 @@ pub async fn list(pool: &SqlitePool, person_id: Option<&str>) -> Result<Vec<Task
 }
 
 pub async fn show(pool: &SqlitePool, task_id: &str) -> Result<TaskInfo> {
-    let (state, person_id, title, goal, stop_reason): (
+    let (state, person_id, title, goal, stop_reason,person_revision): (
         String,
         String,
         String,
         String,
-        Option<String>,
+        Option<String>,Option<String>,
     ) = sqlx::query_as(
-        "SELECT state, person_id, title, goal, stop_reason FROM tasks WHERE task_id=?",
+        "SELECT state, person_id, title, goal, stop_reason,person_revision FROM tasks WHERE task_id=?",
     )
     .bind(task_id)
     .fetch_optional(pool)
@@ -1151,6 +1182,7 @@ pub async fn show(pool: &SqlitePool, task_id: &str) -> Result<TaskInfo> {
         goal,
         state,
         stop_reason,
+        person_revision,
         steps: steps
             .into_iter()
             .map(

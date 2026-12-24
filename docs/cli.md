@@ -165,3 +165,7 @@ aip workspace import-history --person "$PERSON" --progress "$PROGRESS_JSON" --ru
 progress 指向单一分支的 JSON 文件，runs 是其各运行目录的父目录，queue 使用该合集完整有序队列。程序检查推进和回退链、运行清单摘要、成品校验值和对应版本最后一次审核。legacy_next 是按旧游标在所给队列中推算的下一篇，current_next 是当前人物的下一篇。两者都为空表示均已结束。
 
 核实 scope 和归属后，追加 `--apply` 将进度、运行记录、清单、审核历史以及队列快照保存到 legacy_history。重复写入同一快照不会增加行。不会复制成品本体、代签审核或修改当前进度。历史需保留在原位置，资料缺失或检查失败时不写入该批记录。
+
+## 任务人物版本
+
+创建任务时固定当前人物分支的提交号。使用 `aip --json task show <id>` 查看 person_revision。旧任务和未提交过的人物保留 null。能力调用收到已固定的版本号，分镜与渲染任务须与口播任务的人物和提交号相同。录音仍按当前 voice 绑定单独校验。
