@@ -171,7 +171,25 @@ async fn run_step(
         .fetch_one(pool)
         .await?;
 
-    // 执行步骤目前只有落稿（tool/review/deliver 都在 run() 的门里处理）
+    if kind == "tool" {
+        if let Some(capability_id) = spec.name.as_deref() {
+            return run_capability_step(
+                pool,
+                ws_root,
+                task_id,
+                step_id,
+                idem,
+                capability_id,
+                &spec,
+            )
+            .await;
+        }
+        // 兼容旧式人工工具步骤；run() 会将其停在 NeedsHuman 门。
+        return Err(AipError::Usage(
+            "工具步骤待人工执行，不应进入能力调度".into(),
+        ));
+    }
+    // review/deliver 在 run() 的门里处理。
     if kind != "draft" {
         return Err(AipError::Usage(format!("步骤类型 {kind} 不可作为执行步骤")));
     }
@@ -219,6 +237,203 @@ async fn run_step(
     .await?;
     let _ = idem;
     Ok(serde_json::json!({"document_id": o.document_id}))
+}
+
+async fn run_capability_step(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    task_id: &str,
+    step_id: &str,
+    idempotency_key: &str,
+    capability_id: &str,
+    spec: &StepSpec,
+) -> Result<serde_json::Value> {
+    let content = spec
+        .content
+        .as_deref()
+        .ok_or_else(|| AipError::Usage("能力工具步骤缺少 content JSON 请求".into()))?;
+    let mut request: serde_json::Value = serde_json::from_str(content)?;
+    let object = request
+        .as_object_mut()
+        .ok_or_else(|| AipError::Usage("能力工具请求必须是 JSON 对象".into()))?;
+    let operation = object
+        .get("operation")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| AipError::Usage("能力工具请求缺少 operation".into()))?
+        .to_string();
+    let (person_id,): (String,) = sqlx::query_as("SELECT person_id FROM tasks WHERE task_id=?")
+        .bind(task_id)
+        .fetch_one(pool)
+        .await?;
+    let supplied_person = object
+        .get("person")
+        .and_then(|p| p.get("id"))
+        .and_then(serde_json::Value::as_str);
+    if supplied_person.is_some_and(|id| id != person_id) {
+        return Err(AipError::PolicyDenied(
+            "能力请求 Person 与任务归属不匹配".into(),
+        ));
+    }
+    object
+        .entry("protocol")
+        .or_insert(serde_json::json!(crate::app::capability::PROTOCOL_VERSION));
+    object.insert("capability".into(), serde_json::json!(capability_id));
+    object.insert("task_id".into(), serde_json::json!(task_id));
+    object.insert("person".into(), serde_json::json!({"id": person_id}));
+    if !object.contains_key("output_dir") {
+        return Err(AipError::Usage("能力工具请求缺少 output_dir".into()));
+    }
+
+    let root: Option<(String,)> =
+        sqlx::query_as("SELECT root_path FROM capability_installations WHERE capability_id=?")
+            .bind(capability_id)
+            .fetch_optional(pool)
+            .await?;
+    let Some((capability_root,)) = root else {
+        return Err(AipError::ConfigMissing(format!(
+            "能力未安装：{capability_id}"
+        )));
+    };
+    let capability = crate::app::capability::load(Path::new(&capability_root))?;
+    crate::app::capability::ensure_authorized(pool, &capability).await?;
+    let task_dir = ws_root.join("staging/tasks").join(task_id).join(step_id);
+    std::fs::create_dir_all(&task_dir)?;
+    let invocation_id = ids::new_id();
+    let request_id = ids::new_id();
+    object.insert("request_id".into(), serde_json::json!(request_id));
+    let request_json = serde_json::to_string(&request)?;
+    let request_hash = ids::sha256_hex(request_json.as_bytes());
+    let now = ids::now_iso();
+    sqlx::query(
+        "INSERT INTO capability_invocations (invocation_id, task_id, step_id, capability_id, operation, idempotency_key, request_id, request_sha256, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?)",
+    )
+    .bind(&invocation_id)
+    .bind(task_id)
+    .bind(step_id)
+    .bind(capability_id)
+    .bind(&operation)
+    .bind(idempotency_key)
+    .bind(&request_id)
+    .bind(&request_hash)
+    .bind(&now)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+
+    let response = match crate::app::capability::invoke(
+        &capability,
+        &operation,
+        &task_dir,
+        request,
+        120,
+    )
+    .await
+    {
+        Ok(response) => response,
+        Err(error) => {
+            let state = if error.code() == "E_BUSY" {
+                "needs_human"
+            } else {
+                "failed"
+            };
+            sqlx::query(
+                "UPDATE capability_invocations SET state=?, updated_at=? WHERE invocation_id=?",
+            )
+            .bind(state)
+            .bind(ids::now_iso())
+            .bind(&invocation_id)
+            .execute(pool)
+            .await?;
+            return Err(error);
+        }
+    };
+    if !response.ok {
+        let message = response
+            .error
+            .as_ref()
+            .map(|e| format!("能力调用失败 [{}]：{}", e.code, e.message))
+            .unwrap_or_else(|| "能力调用失败".into());
+        sqlx::query("UPDATE capability_invocations SET state='failed', response_json=?, updated_at=? WHERE invocation_id=?")
+            .bind(serde_json::to_string(&response)?)
+            .bind(ids::now_iso())
+            .bind(&invocation_id)
+            .execute(pool)
+            .await?;
+        return Err(AipError::Usage(message));
+    }
+    let response_json = serde_json::to_string(&response)?;
+    sqlx::query("UPDATE capability_invocations SET state='completed', response_json=?, updated_at=? WHERE invocation_id=?")
+        .bind(&response_json)
+        .bind(ids::now_iso())
+        .bind(&invocation_id)
+        .execute(pool)
+        .await?;
+    let refs = serde_json::json!({
+        "capability": capability_id,
+        "operation": operation,
+        "request_id": response.request_id,
+        "artifacts": response.artifacts,
+    });
+    let input_version = serde_json::json!({"person_id": person_id, "capability_version": capability.manifest.version, "request_sha256": request_hash});
+    let verify = serde_json::json!({"checks":[{"check":"response_request_id","ok":true},{"check":"artifact_paths_and_hashes","ok":true}]});
+    sqlx::query("UPDATE task_steps SET status='done', output_refs=?, input_version=?, verify_result=? WHERE task_id=? AND step_id=?")
+        .bind(refs.to_string())
+        .bind(input_version.to_string())
+        .bind(verify.to_string())
+        .bind(task_id)
+        .bind(step_id)
+        .execute(pool)
+        .await?;
+    crate::services::audit::record(
+        pool,
+        None,
+        Some(&person_id),
+        "system:capability",
+        "capability.invoked",
+        serde_json::json!({"task_id": task_id, "step_id": step_id, "capability": capability_id, "operation": operation, "request_id": response.request_id}),
+    )
+    .await?;
+    Ok(refs)
+}
+
+async fn recover_completed_capability_step(
+    pool: &SqlitePool,
+    task_id: &str,
+    step_id: &str,
+) -> Result<bool> {
+    let response: Option<(String,)> = sqlx::query_as(
+        "SELECT response_json FROM capability_invocations WHERE task_id=? AND step_id=? AND state='completed'",
+    )
+    .bind(task_id)
+    .bind(step_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((response_json,)) = response else {
+        return Ok(false);
+    };
+    let response: crate::app::capability::CapabilityResponse =
+        serde_json::from_str(&response_json)?;
+    let (capability_id, operation, request_hash): (String, String, String) = sqlx::query_as(
+        "SELECT capability_id, operation, request_sha256 FROM capability_invocations WHERE task_id=? AND step_id=?",
+    )
+    .bind(task_id)
+    .bind(step_id)
+    .fetch_one(pool)
+    .await?;
+    let refs = serde_json::json!({
+        "capability": capability_id,
+        "operation": operation,
+        "request_id": response.request_id,
+        "artifacts": response.artifacts,
+    });
+    sqlx::query("UPDATE task_steps SET status='done', output_refs=?, verify_result=? WHERE task_id=? AND step_id=?")
+        .bind(refs.to_string())
+        .bind(serde_json::json!({"checks":[{"check":"durable_capability_receipt","ok":true}],"request_sha256":request_hash}).to_string())
+        .bind(task_id)
+        .bind(step_id)
+        .execute(pool)
+        .await?;
+    Ok(true)
 }
 
 /// 交付前证据校验（iteration.md T04）：done 步骤 output_refs 引用的
@@ -287,6 +502,11 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
             "done" | "skipped" => continue,
             // 中断在 running：副作用结果未知 → 转人工（E2E-05 核心，§4.5）
             "running" => {
+                if kind == "tool"
+                    && recover_completed_capability_step(pool, task_id, step_id).await?
+                {
+                    continue;
+                }
                 let reason = format!("步骤 {} 中断，结果未知；请人工核实后重试或取消", step_id);
                 set_state(pool, task_id, "NeedsHuman", Some(&reason)).await?;
                 crate::services::audit::record(
@@ -303,24 +523,31 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
             _ => {}
         }
         if kind == "tool" {
-            // 工具门（T01）：M2 任务步骤不驱动模型工具循环，未实际执行的
-            // tool 步骤不得占位放行——转 NeedsHuman，交付被阻止。
-            let reason = format!(
-                "工具步骤 {step_id} 待人工执行：在对话中完成工具调用后，\
-                 用 aip task resolve {task_id} {step_id} --confirm --output <json> 回填结果，\
-                 或 --reset 重试"
-            );
-            set_state(pool, task_id, "NeedsHuman", Some(&reason)).await?;
-            crate::services::audit::record(
-                pool,
-                None,
-                Some(&person_id),
-                "system:task",
-                "task.needs_human",
-                serde_json::json!({"task_id": task_id, "step_id": step_id, "cause": "tool_awaiting"}),
-            )
-            .await?;
-            return Ok("NeedsHuman".into());
+            let spec: StepSpec = serde_json::from_str(_input)?;
+            let has_request = spec
+                .content
+                .as_deref()
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+                .is_some_and(|value| value.get("operation").is_some());
+            if spec.name.is_none() || !has_request {
+                // 兼容旧人工工具步骤；名称和请求齐全才走 protocol v1。
+                let reason = format!(
+                    "工具步骤 {step_id} 待人工执行：在对话中完成工具调用后，\
+                     用 aip task resolve {task_id} {step_id} --confirm --output <json> 回填结果，\
+                     或 --reset 重试"
+                );
+                set_state(pool, task_id, "NeedsHuman", Some(&reason)).await?;
+                crate::services::audit::record(
+                    pool,
+                    None,
+                    Some(&person_id),
+                    "system:task",
+                    "task.needs_human",
+                    serde_json::json!({"task_id": task_id, "step_id": step_id, "cause": "tool_awaiting"}),
+                )
+                .await?;
+                return Ok("NeedsHuman".into());
+            }
         }
         if kind == "review" {
             sqlx::query("UPDATE task_steps SET status='done' WHERE task_id=? AND step_id=?")
@@ -392,6 +619,19 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
                 executed += 1;
             }
             Err(e) => {
+                if kind == "tool" && e.code() == "E_BUSY" {
+                    let reason = format!("能力步骤 {step_id} 执行超时，副作用结果未知；请核实后 resolve，不要直接重放");
+                    set_state(pool, task_id, "NeedsHuman", Some(&reason)).await?;
+                    crate::services::audit::record(
+                        pool,
+                        None,
+                        Some(&person_id),
+                        "system:task",
+                        "task.needs_human",
+                        serde_json::json!({"task_id": task_id, "step_id": step_id, "cause": "capability_outcome_unknown"}),
+                    ).await?;
+                    return Ok("NeedsHuman".into());
+                }
                 sqlx::query("UPDATE task_steps SET status='failed' WHERE task_id=? AND step_id=?")
                     .bind(task_id)
                     .bind(step_id)
@@ -547,6 +787,13 @@ pub async fn resolve_step(
         .bind(step_id)
         .execute(pool)
         .await?;
+        sqlx::query("UPDATE capability_invocations SET state='confirmed', response_json=?, updated_at=? WHERE task_id=? AND step_id=? AND state IN ('running','needs_human','completed')")
+            .bind(refs.to_string())
+            .bind(ids::now_iso())
+            .bind(task_id)
+            .bind(step_id)
+            .execute(pool)
+            .await?;
         let fixing_done = status == "done";
         let event = if fixing_done {
             "task.step_evidence_fixed"
@@ -569,6 +816,20 @@ pub async fn resolve_step(
         return Ok("Paused".into());
     }
 
+    let receipt: Option<(String,)> =
+        sqlx::query_as("SELECT state FROM capability_invocations WHERE task_id=? AND step_id=?")
+            .bind(task_id)
+            .bind(step_id)
+            .fetch_optional(pool)
+            .await?;
+    if receipt
+        .as_ref()
+        .is_some_and(|(state,)| state == "completed")
+    {
+        return Err(AipError::Usage(
+            "能力已有完成回执，不能 reset 重放；请用 --confirm --output 确认现有结果".into(),
+        ));
+    }
     // reset：仅未完成步骤可重置（done 步骤用 confirm 修正引用）
     if status == "done" {
         return Err(AipError::Usage(
@@ -585,6 +846,11 @@ pub async fn resolve_step(
     .bind(step_id)
     .execute(pool)
     .await?;
+    sqlx::query("DELETE FROM capability_invocations WHERE task_id=? AND step_id=? AND state IN ('running','needs_human','failed')")
+        .bind(task_id)
+        .bind(step_id)
+        .execute(pool)
+        .await?;
     crate::services::audit::record(
         pool,
         None,

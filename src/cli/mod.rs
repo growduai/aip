@@ -187,6 +187,11 @@ pub enum Cmd {
     },
     /// 能力目录：命令表的机器可读视图（契约四格齐全）
     Capabilities,
+    /// 已安装外部能力（协议 v1）
+    Capability {
+        #[command(subcommand)]
+        command: CapabilityCmd,
+    },
     /// 就绪度体检：schema、完整性、人格发布、通道绑定、凭据配置（只报告不修改）
     Doctor {
         /// 聚焦单个 Person（缺省体检全部）
@@ -197,6 +202,40 @@ pub enum Cmd {
     Asset {
         #[command(subcommand)]
         command: AssetCmd,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum CapabilityCmd {
+    /// 扫描指定目录并校验 capability.toml，不执行能力程序
+    Discover {
+        #[arg(required = true, value_name = "DIR")]
+        directories: Vec<PathBuf>,
+    },
+    /// 将能力登记到当前工作区（安装后默认禁用）
+    Install { directory: PathBuf },
+    /// 列出已安装能力及授权状态
+    List,
+    /// 从工作区卸载能力并清除授权记录
+    Uninstall { id: String },
+    /// 启用已安装能力
+    Enable { id: String },
+    /// 禁用能力并阻止新调用
+    Disable { id: String },
+    /// 授予清单声明的一项权限
+    Grant { id: String, permission: String },
+    /// 撤销一项已授予权限
+    Revoke { id: String, permission: String },
+    /// 对单个已发现能力执行一次协议 v1 请求
+    Invoke {
+        #[arg(value_name = "CAPABILITY_DIR")]
+        directory: PathBuf,
+        #[arg(value_name = "TASK_DIR")]
+        task_dir: PathBuf,
+        #[arg(value_name = "REQUEST_JSON")]
+        request: PathBuf,
+        #[arg(long, default_value_t = 120)]
+        timeout: u64,
     },
 }
 
@@ -721,6 +760,15 @@ pub enum WorkspaceCmd {
     },
     /// 显示工作区状态与健康摘要
     Status,
+    /// 只读迁移预检：检查新工作区、配置、v0.1.0 绑定与活跃任务
+    Preflight {
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "v0.1.0 workspace.toml；缺省只检查新工作区"
+        )]
+        legacy_config: Option<std::path::PathBuf>,
+    },
     /// 以 knowledge_chunks 全量重建 FTS 索引（归档/恢复后的一致性修复）
     RebuildFts,
     /// 备份工作区（SQLite 一致副本 + 文件树 + 哈希清单）
@@ -762,6 +810,12 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 let root = ws::resolve(cli.workspace.as_deref());
                 let out = crate::app::workspace::status(&root).await?;
                 workspace::print_status(&out, cli.json);
+                Ok(())
+            }
+            WorkspaceCmd::Preflight { legacy_config } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let out = crate::app::preflight::preflight(&root, legacy_config.as_deref()).await?;
+                workspace::print_preflight(&out, cli.json);
                 Ok(())
             }
             WorkspaceCmd::RebuildFts => {
@@ -2450,6 +2504,172 @@ async fn dispatch(cli: Cli) -> Result<()> {
             }
             Ok(())
         }
+        Cmd::Capability { command } => match command {
+            CapabilityCmd::Discover { directories } => {
+                let found = crate::app::capability::discover(&directories)?;
+                let items: Vec<_> = found
+                    .iter()
+                    .map(|cap| {
+                        json!({
+                            "id": cap.manifest.id,
+                            "version": cap.manifest.version,
+                            "protocol": cap.manifest.protocol,
+                            "operations": cap.manifest.operations,
+                            "permissions": cap.manifest.permissions,
+                            "root": cap.root,
+                        })
+                    })
+                    .collect();
+                if cli.json {
+                    print_ok(
+                        json!({"protocol": crate::app::capability::PROTOCOL_VERSION, "capabilities": items}),
+                        true,
+                    );
+                } else {
+                    println!("{} 个能力通过协议检查", items.len());
+                    for item in &items {
+                        println!("{} {}", item["id"], item["version"]);
+                    }
+                }
+                Ok(())
+            }
+            CapabilityCmd::Install { directory } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                let capability = crate::app::capability::load(&directory)?;
+                crate::app::capability::install(&pool, &capability).await?;
+                pool.close().await;
+                let result = json!({"id": capability.manifest.id, "version": capability.manifest.version, "enabled": false});
+                if cli.json {
+                    print_ok(result, true);
+                } else {
+                    println!(
+                        "能力已登记（默认禁用）：{} {}",
+                        capability.manifest.id, capability.manifest.version
+                    );
+                }
+                Ok(())
+            }
+            CapabilityCmd::List => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                let items = crate::app::capability::list(&pool).await?;
+                pool.close().await;
+                if cli.json {
+                    print_ok(serde_json::to_value(items)?, true);
+                } else {
+                    for item in items {
+                        println!(
+                            "{} {} {} grants={:?}",
+                            item.id,
+                            item.version,
+                            if item.enabled { "enabled" } else { "disabled" },
+                            item.granted
+                        );
+                    }
+                }
+                Ok(())
+            }
+            CapabilityCmd::Uninstall { id } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                crate::app::capability::uninstall(&pool, &id).await?;
+                pool.close().await;
+                let result = json!({"id": id, "installed": false});
+                if cli.json {
+                    print_ok(result, true);
+                } else {
+                    println!("能力已卸载：{id}");
+                }
+                Ok(())
+            }
+            CapabilityCmd::Enable { id } => {
+                let enabled = true;
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                crate::app::capability::set_enabled(&pool, &id, enabled).await?;
+                pool.close().await;
+                let result = json!({"id": id, "enabled": enabled});
+                if cli.json {
+                    print_ok(result, true);
+                } else {
+                    println!("能力 {}：已启用", id);
+                }
+                Ok(())
+            }
+            CapabilityCmd::Disable { id } => {
+                let enabled = false;
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                crate::app::capability::set_enabled(&pool, &id, enabled).await?;
+                pool.close().await;
+                let result = json!({"id": id, "enabled": enabled});
+                if cli.json {
+                    print_ok(result, true);
+                } else {
+                    println!("能力 {}：{}", id, if enabled { "已启用" } else { "已禁用" });
+                }
+                Ok(())
+            }
+            CapabilityCmd::Grant { id, permission } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                crate::app::capability::grant_installed(&pool, &id, &permission, "user").await?;
+                pool.close().await;
+                let result = json!({"id": id, "permission": permission, "granted": true});
+                if cli.json {
+                    print_ok(result, true);
+                } else {
+                    println!("已授权 {}：{}", id, permission);
+                }
+                Ok(())
+            }
+            CapabilityCmd::Revoke { id, permission } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                crate::app::capability::revoke(&pool, &id, &permission).await?;
+                pool.close().await;
+                let result = json!({"id": id, "permission": permission, "granted": false});
+                if cli.json {
+                    print_ok(result, true);
+                } else {
+                    println!("已撤销 {}：{}", id, permission);
+                }
+                Ok(())
+            }
+            CapabilityCmd::Invoke {
+                directory,
+                task_dir,
+                request,
+                timeout,
+            } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                let capability = crate::app::capability::load(&directory)?;
+                crate::app::capability::ensure_authorized(&pool, &capability).await?;
+                let request: serde_json::Value = serde_json::from_slice(&std::fs::read(request)?)?;
+                let operation = request
+                    .get("operation")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| AipError::Usage("能力请求缺少 operation".into()))?
+                    .to_string();
+                let response = crate::app::capability::invoke(
+                    &capability,
+                    &operation,
+                    &task_dir,
+                    request,
+                    timeout,
+                )
+                .await?;
+                pool.close().await;
+                if cli.json {
+                    print_ok(serde_json::to_value(response)?, true);
+                } else {
+                    println!("{}", serde_json::to_string_pretty(&response)?);
+                }
+                Ok(())
+            }
+        },
         Cmd::Doctor { person } => {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;

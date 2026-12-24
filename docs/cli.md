@@ -10,7 +10,15 @@ CLI 是管理本地数字人工作区和自然语言对话的入口。目标命�
 ## 核心资源与命令
 
 ```text
-aip workspace init|status|rebuild-fts|backup|restore   # 已实现；rebuild-fts 以 chunks 为准重建检索索引
+aip workspace init|status|preflight|rebuild-fts|backup|restore   # preflight 只读检查 v0.1.0 迁移绑定
+aip capability discover <dir>...              # 已实现：校验指定目录的 protocol v1 清单，不执行程序
+aip capability install <cap-dir>               # 已实现：登记到工作区，默认禁用
+aip capability list                            # 已实现：列出启用和授权状态
+aip capability uninstall <id>
+aip capability enable|disable <id>
+aip capability grant <id> <permission>
+aip capability revoke <id> <permission>
+aip capability invoke <cap-dir> <task-dir> <request.json> [--timeout <secs>] # 已实现：一次 JSON 子进程调用
 aip person create|list|show|edit|export|import|history|commit|branch|checkout|diff|merge|revert|tag
 aip persona edit|publish|show|export         # 已实现（edit 产生 draft，publish 单一 published；export 导出正本给外部程序）
 aip asset add|list|show|remove               # 已实现（身份素材登记：同 (person, 哈希) 幂等；素材本体入对象库）
@@ -23,7 +31,7 @@ aip chat <person> [--conversation <id>] [--model <profile>] [--offline] [--messa
 aip conversation list|show|resume|delete <id>
 aip document workspace add <directory> --access <level>
 aip document add|list|show|diff
-aip task create|show|list|run|pause|resume|cancel|accept|resolve   # 已实现；resolve 人工回填 NeedsHuman 步骤结果（--confirm 附 --output JSON / --reset 允许重试）
+aip task create|show|list|run|pause|resume|cancel|accept|resolve   # tool 可调用已授权能力；resolve 用于人工核实与恢复
 aip artifact list|show <artifact-id>         # 已实现（含溯源链）
 aip skill list|show|evaluate|practice|master|regression   # evaluate/master/regression 已实现
 aip learn start|list|review
@@ -35,6 +43,8 @@ aip doctor [--person <person>]              # 已实现（就绪度体检：只�
 ```
 
 - `workspace` 管理本地工作区、备份与恢复。
+- `workspace preflight --legacy-config <workspace.toml>` 只读检查迁移目标工作区、旧配置及 local.toml 覆盖、身份与 aip 人物 revision 绑定、任务和进度文件。可加 `--json` 获得机器可读结果。该命令不执行导入或修改旧目录；人物和任务数据摘要会脱敏。
+- `capability discover` 只扫描显式给出的目录或其直接子目录；清单协议版本、能力 ID、操作、入口路径和可选入口摘要都要通过校验，重复 ID 会整体报冲突。`install` 登记到当前工作区后仍为禁用状态；逐项 `grant` 清单声明的权限，再 `enable` 才允许 `invoke`。调用时重新核验清单摘要、工作区登记状态和全部权限。扩展必须是可信本地程序；首版没有操作系统沙箱，授权只控制 aip 是否启动，不构成系统级隔离。
 - `person` 管理完整数字人及其导出、导入；`aip person history` 查看版本与变更记录。
 - `persona` 管理身份、性格、立场、表达风格和偏好。
 - `asset` 登记声音、形象、视频及其他身份素材：文件本体入内容寻址对象库，SQLite 只装事实（归属、种类、哈希、许可）；同 (Person, 哈希) 幂等返回既有行；remove 只删登记不删对象（需 `--yes`）。
@@ -45,6 +55,7 @@ aip doctor [--person <person>]              # 已实现（就绪度体检：只�
 - `document` 管理授权文档目录、文档导入、版本与差异；授权等级见[配置手册](configuration.md)。
 - `task` 与 `artifact` 执行工作并查看所用数字人、来源、工具调用和依赖版本。
 - `task resolve <task-id> <step-id> --confirm --output <file>`：任务处于 NeedsHuman 时，人工核实步骤结果后回填真实输出引用（步骤记 `done`，任务转 Paused，再 `aip task resume` 继续）；`--reset` 表示人工核实副作用未落地、允许重跑（步骤回 `pending`，任务转 Paused）。确认时必须附输出引用，防止无证据放行。
+- `tool` 缺少 `name` 或 `content` 不是含 `operation` 的 JSON 对象 时等待人工确认（NeedsHuman）。提供名称和含 `operation` 的 JSON 请求时调用能力：`name` 是已安装能力 ID，`content` 是 JSON 请求文本，至少包含 `operation` 和 `output_dir`；aip 注入 protocol、request_id、task_id、capability 与任务所属 Person，并在任务目录内执行。成功结果先落入持久化回执，再标记步骤完成；恢复时优先读取完成回执，不重复执行。超时进入 NeedsHuman，必须人工核实后 `--confirm` 或在确认副作用未发生时 `--reset`。已有完成回执禁止 reset 重放。
 - `skill` 查看该 Person 通过学习形成的私有技能记录、实现依赖、掌握情况并执行评估；技能不支持搜索、安装或跨 Person 共享。
 - `learn` 与 `evaluate` 记录学习目标、资料、练习和结果，并运行 Person 私有评测集；学习候选经用户审核后才能生效。
 - `model` 配置对话可用的模型供应方；模型是实现依赖，不是数字人本身。

@@ -58,6 +58,7 @@ CLI / REPL
 | 产物与溯源 | 版本化产物、来源映射、执行配置、撤销关联 | Person artifacts |
 | 导入导出 | `.aip` 构建、验证、暂存和恢复 | Package / Person |
 | 基础设施适配器 | SQLite、文件、模型、解析器、凭据 | 不拥有业务规则 |
+| 能力注册与执行 | 发现可信能力、校验协议、维护工作区启用和权限授权、校验请求及产物 | Workspace capability registry；任务产物归对应 Task/Person |
 
 ## 3. 模块详细设计
 
@@ -70,6 +71,10 @@ CLI / REPL
 **核心命令**：`workspace init/status`、`person create/list/show`、`chat`、`document add/list/show/diff`、`task show/resume/cancel`、`learn review`、`model configure/test`、`person export/import`。
 
 **限制**：命令与对话共用应用用例。高风险动作由 CLI 呈现明确确认信息，确认 token/请求 ID 交回策略服务校验。
+
+### 3.1a 外部能力注册与调用
+
+协议 v1 清单由 `aip capability discover` 只读扫描；安装记录、启用状态和逐项 permission grant 存在 aip.sqlite。安装默认 disabled，卸载时同时清除授权记录。`invoke` 前要求能力已安装、enabled、清单摘要未漂移且全部声明权限已授权。子进程以任务临时目录为 cwd，通过 stdin/stdout 交换单个 JSON；输入和产物路径必须留在任务目录，摘要与请求编号由宿主核验。首版能力必须可信，permission grant 是 aip 调用门，不提供操作系统沙箱。
 
 ### 3.2 应用门面与用例模块
 

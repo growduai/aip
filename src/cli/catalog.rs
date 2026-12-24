@@ -168,6 +168,13 @@ const META: &[Meta] = &[
         approval: "L0",
     },
     Meta {
+        id: "capability",
+        inputs: "能力目录与 protocol v1 请求 JSON",
+        outputs: "发现报告或经校验的能力调用回执与产物",
+        idempotency: "discover,list=read-only / install=once / invoke=once（调用方负责幂等键）",
+        approval: "L0（本地可信程序；能力权限策略仍待接入）",
+    },
+    Meta {
         id: "doctor",
         inputs: "工作区路径（可选 --person 聚焦）",
         outputs: "体检报告（只报告，不修改）",

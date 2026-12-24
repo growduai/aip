@@ -279,6 +279,7 @@ aip workspace restore <backup-dir>  # 哈希全量校验 → 预览 → 确认�
 ## 13. 运维与排错
 
 - **体检**：`aip doctor`（`--person <id>` 聚焦单个数字人）——逐项报告迁移进度、库完整性、published 人格、对话通道（必需）与媒体通道（可选）绑定、模型与媒体供应商配置、授权目录与对象库。只报告，不修改。
+- **迁移预检**：`aip workspace preflight --legacy-config <旧工作区>/workspace.toml`——只读检查新工作区、旧配置、身份与 Person revision 绑定、任务和进度格式；加 `--json` 输出结构化检查结果。它不复制或导入旧数据，迁移前请自行备份并在副本上操作。
 - **能力目录**：`aip capabilities --json`——机器可读的「aip 能做什么」，每条能力带契约四格（inputs / outputs / idempotency / approval）。
 - **结构化输出**：任何命令加 `--json` 得到版本化 JSON 信封；错误信封含 `error` 段与 `E_*` 错误码。
 - **退出码八档**：`0` 成功 / `2` 用法错误 / `3` 输入校验失败 / `4` 策略拒绝 / `5` 依赖不可用 / `6` 超时或结果不确定 / `7` 冲突 / `1` 其他内部错误。脚本按退出码分支，不要解析界面文案。

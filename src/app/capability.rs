@@ -1,0 +1,592 @@
+//! Protocol v1 capability discovery and one-shot JSON process invocation.
+
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::error::{AipError, Result};
+
+pub const PROTOCOL_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct CapabilityManifest {
+    pub id: String,
+    pub version: String,
+    pub protocol: u32,
+    pub entry: String,
+    #[serde(default)]
+    pub target_platform: Option<String>,
+    pub operations: Vec<String>,
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    #[serde(default)]
+    pub sha256: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InstalledCapability {
+    pub root: PathBuf,
+    pub manifest_path: PathBuf,
+    pub entry_path: PathBuf,
+    pub manifest: CapabilityManifest,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Artifact {
+    pub kind: String,
+    pub path: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct CapabilityResponse {
+    pub protocol: u32,
+    pub request_id: String,
+    pub ok: bool,
+    #[serde(default)]
+    pub artifacts: Vec<Artifact>,
+    #[serde(default)]
+    pub error: Option<CapabilityFailure>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct CapabilityFailure {
+    pub code: String,
+    pub message: String,
+    #[serde(default)]
+    pub retryable: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CapabilityStatus {
+    pub id: String,
+    pub version: String,
+    pub root: String,
+    pub enabled: bool,
+    pub permissions: Vec<String>,
+    pub granted: Vec<String>,
+}
+
+fn invalid(message: impl Into<String>) -> AipError {
+    AipError::Usage(format!("能力协议错误：{}", message.into()))
+}
+
+fn safe_relative(path: &str) -> bool {
+    let p = Path::new(path);
+    !p.as_os_str().is_empty()
+        && !p.is_absolute()
+        && p.components()
+            .all(|part| matches!(part, Component::Normal(_)))
+}
+
+pub fn load(directory: &Path) -> Result<InstalledCapability> {
+    let root = directory
+        .canonicalize()
+        .map_err(|e| invalid(format!("能力目录不可读：{e}")))?;
+    let manifest_path = root.join("capability.toml");
+    if !manifest_path.canonicalize()?.starts_with(&root) {
+        return Err(invalid("capability.toml 越出能力目录"));
+    }
+    let body = std::fs::read_to_string(&manifest_path)?;
+    let manifest: CapabilityManifest =
+        toml::from_str(&body).map_err(|e| invalid(format!("{}：{e}", manifest_path.display())))?;
+    if !valid_identifier(&manifest.id) || manifest.version.trim().is_empty() {
+        return Err(invalid("id 或 version 无效"));
+    }
+    if manifest.protocol != PROTOCOL_VERSION {
+        return Err(invalid(format!(
+            "PROTOCOL_UNSUPPORTED：{}（支持 {}）",
+            manifest.protocol, PROTOCOL_VERSION
+        )));
+    }
+    if let Some(platform) = &manifest.target_platform {
+        let current = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+        if platform != &current {
+            return Err(invalid(format!(
+                "能力不支持当前平台：{platform}（当前 {current}）"
+            )));
+        }
+    }
+    if manifest.operations.is_empty()
+        || manifest.operations.iter().any(|op| !valid_operation(op))
+        || manifest.permissions.iter().any(|p| !valid_operation(p))
+    {
+        return Err(invalid("operations 或 permissions 含无效值"));
+    }
+    if !safe_relative(&manifest.entry) {
+        return Err(invalid("entry 必须是能力目录内的相对路径"));
+    }
+    let entry_path = root.join(&manifest.entry).canonicalize()?;
+    if !entry_path.starts_with(&root) || !entry_path.is_file() {
+        return Err(invalid("entry 不存在或越出能力目录"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if std::fs::metadata(&entry_path)?.permissions().mode() & 0o111 == 0 {
+            return Err(invalid("entry 没有可执行权限"));
+        }
+    }
+    if let Some(expected) = &manifest.sha256 {
+        if !is_sha256(expected) {
+            return Err(invalid("manifest sha256 格式错误"));
+        }
+        let actual = digest_file(&entry_path)?;
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(invalid("entry 摘要不匹配"));
+        }
+    }
+    Ok(InstalledCapability {
+        root,
+        manifest_path,
+        entry_path,
+        manifest,
+    })
+}
+
+pub fn discover(directories: &[PathBuf]) -> Result<Vec<InstalledCapability>> {
+    let mut by_id = BTreeMap::<String, InstalledCapability>::new();
+    for directory in directories {
+        if !directory.exists() {
+            continue;
+        }
+        let candidates = if directory.join("capability.toml").is_file() {
+            vec![directory.clone()]
+        } else {
+            std::fs::read_dir(directory)?
+                .filter_map(std::result::Result::ok)
+                .filter_map(|entry| {
+                    let is_real_directory =
+                        entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
+                    let path = entry.path();
+                    (is_real_directory && path.join("capability.toml").is_file()).then_some(path)
+                })
+                .collect()
+        };
+        for candidate in candidates {
+            let capability = load(&candidate)?;
+            let id = capability.manifest.id.clone();
+            if by_id.insert(id.clone(), capability).is_some() {
+                return Err(invalid(format!("能力 id 冲突：{id}；请显式解决版本选择")));
+            }
+        }
+    }
+    Ok(by_id.into_values().collect())
+}
+
+pub async fn install(pool: &sqlx::SqlitePool, capability: &InstalledCapability) -> Result<()> {
+    let manifest_hash = digest_file(&capability.manifest_path)?;
+    let existing: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT version, root_path, manifest_sha256 FROM capability_installations WHERE capability_id=?",
+    )
+    .bind(&capability.manifest.id)
+    .fetch_optional(pool)
+    .await?;
+    if let Some((version, root, hash)) = existing {
+        if version != capability.manifest.version
+            || root != capability.root.display().to_string()
+            || hash != manifest_hash
+        {
+            return Err(AipError::Conflict(format!(
+                "能力 {} 已安装不同版本或清单；先显式移除旧安装",
+                capability.manifest.id
+            )));
+        }
+        return Ok(());
+    }
+    let now = crate::ids::now_iso();
+    sqlx::query(
+        "INSERT INTO capability_installations (capability_id, version, root_path, manifest_sha256, enabled, installed_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)",
+    )
+    .bind(&capability.manifest.id)
+    .bind(&capability.manifest.version)
+    .bind(capability.root.display().to_string())
+    .bind(manifest_hash)
+    .bind(&now)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+    crate::services::audit::record(
+        pool,
+        None,
+        None,
+        "user",
+        "capability.installed",
+        serde_json::json!({"capability": capability.manifest.id, "version": capability.manifest.version}),
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn set_enabled(pool: &sqlx::SqlitePool, id: &str, enabled: bool) -> Result<()> {
+    let result = sqlx::query(
+        "UPDATE capability_installations SET enabled=?, updated_at=? WHERE capability_id=?",
+    )
+    .bind(enabled)
+    .bind(crate::ids::now_iso())
+    .bind(id)
+    .execute(pool)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(AipError::ConfigMissing(format!("能力未安装：{id}")));
+    }
+    crate::services::audit::record(
+        pool,
+        None,
+        None,
+        "user",
+        if enabled {
+            "capability.enabled"
+        } else {
+            "capability.disabled"
+        },
+        serde_json::json!({"capability": id}),
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn uninstall(pool: &sqlx::SqlitePool, id: &str) -> Result<()> {
+    let result = sqlx::query("DELETE FROM capability_installations WHERE capability_id=?")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(AipError::ConfigMissing(format!("能力未安装：{id}")));
+    }
+    crate::services::audit::record(
+        pool,
+        None,
+        None,
+        "user",
+        "capability.uninstalled",
+        serde_json::json!({"capability": id}),
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn grant(
+    pool: &sqlx::SqlitePool,
+    capability: &InstalledCapability,
+    permission: &str,
+    actor: &str,
+) -> Result<()> {
+    if !capability
+        .manifest
+        .permissions
+        .iter()
+        .any(|p| p == permission)
+    {
+        return Err(AipError::PolicyDenied(format!(
+            "能力 {} 未声明权限 {permission}",
+            capability.manifest.id
+        )));
+    }
+    let now = crate::ids::now_iso();
+    let result = sqlx::query(
+        "INSERT OR IGNORE INTO capability_grants (capability_id, permission, granted_by, granted_at) SELECT capability_id, ?, ?, ? FROM capability_installations WHERE capability_id=? AND version=? AND root_path=? AND manifest_sha256=?",
+    )
+    .bind(permission)
+    .bind(actor)
+    .bind(&now)
+    .bind(&capability.manifest.id)
+    .bind(&capability.manifest.version)
+    .bind(capability.root.display().to_string())
+    .bind(digest_file(&capability.manifest_path)?)
+    .execute(pool)
+    .await?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM capability_grants WHERE capability_id=? AND permission=?",
+    )
+    .bind(&capability.manifest.id)
+    .bind(permission)
+    .fetch_one(pool)
+    .await?;
+    if count == 0 {
+        return Err(AipError::ConfigMissing(format!(
+            "能力尚未安装：{}",
+            capability.manifest.id
+        )));
+    }
+    if result.rows_affected() > 0 {
+        crate::services::audit::record(
+            pool,
+            None,
+            None,
+            actor,
+            "capability.permission_granted",
+            serde_json::json!({"capability": capability.manifest.id, "permission": permission}),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn grant_installed(
+    pool: &sqlx::SqlitePool,
+    id: &str,
+    permission: &str,
+    actor: &str,
+) -> Result<()> {
+    let root: Option<(String,)> =
+        sqlx::query_as("SELECT root_path FROM capability_installations WHERE capability_id=?")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+    let Some((root,)) = root else {
+        return Err(AipError::ConfigMissing(format!("能力未安装：{id}")));
+    };
+    let capability = load(Path::new(&root))?;
+    grant(pool, &capability, permission, actor).await
+}
+
+pub async fn revoke(pool: &sqlx::SqlitePool, id: &str, permission: &str) -> Result<()> {
+    sqlx::query("DELETE FROM capability_grants WHERE capability_id=? AND permission=?")
+        .bind(id)
+        .bind(permission)
+        .execute(pool)
+        .await?;
+    crate::services::audit::record(
+        pool,
+        None,
+        None,
+        "user",
+        "capability.permission_revoked",
+        serde_json::json!({"capability": id, "permission": permission}),
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn list(pool: &sqlx::SqlitePool) -> Result<Vec<CapabilityStatus>> {
+    let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
+        "SELECT capability_id, version, root_path, enabled FROM capability_installations ORDER BY capability_id",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut result = Vec::new();
+    for (id, version, root, enabled) in rows {
+        let installed = load(Path::new(&root))?;
+        let granted: Vec<(String,)> = sqlx::query_as(
+            "SELECT permission FROM capability_grants WHERE capability_id=? ORDER BY permission",
+        )
+        .bind(&id)
+        .fetch_all(pool)
+        .await?;
+        result.push(CapabilityStatus {
+            id,
+            version,
+            root,
+            enabled: enabled != 0,
+            permissions: installed.manifest.permissions,
+            granted: granted.into_iter().map(|(p,)| p).collect(),
+        });
+    }
+    Ok(result)
+}
+
+pub async fn ensure_authorized(
+    pool: &sqlx::SqlitePool,
+    capability: &InstalledCapability,
+) -> Result<()> {
+    let installed: Option<(String, String, String, i64)> = sqlx::query_as(
+        "SELECT version, root_path, manifest_sha256, enabled FROM capability_installations WHERE capability_id=?",
+    )
+    .bind(&capability.manifest.id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((version, root, manifest_hash, enabled)) = installed else {
+        return Err(AipError::ConfigMissing(format!(
+            "能力未安装：{}",
+            capability.manifest.id
+        )));
+    };
+    if enabled == 0 {
+        return Err(AipError::PolicyDenied(format!(
+            "能力未启用：{}",
+            capability.manifest.id
+        )));
+    }
+    if version != capability.manifest.version
+        || root != capability.root.display().to_string()
+        || manifest_hash != digest_file(&capability.manifest_path)?
+    {
+        return Err(AipError::Conflict(format!(
+            "能力安装内容已变化：{}",
+            capability.manifest.id
+        )));
+    }
+    for permission in &capability.manifest.permissions {
+        let granted: Option<(String,)> = sqlx::query_as(
+            "SELECT permission FROM capability_grants WHERE capability_id=? AND permission=?",
+        )
+        .bind(&capability.manifest.id)
+        .bind(permission)
+        .fetch_optional(pool)
+        .await?;
+        if granted.is_none() {
+            return Err(AipError::PolicyDenied(format!(
+                "能力 {} 缺少权限授权：{permission}",
+                capability.manifest.id
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub async fn invoke(
+    capability: &InstalledCapability,
+    operation: &str,
+    task_dir: &Path,
+    mut request: Value,
+    timeout_secs: u64,
+) -> Result<CapabilityResponse> {
+    if !capability
+        .manifest
+        .operations
+        .iter()
+        .any(|op| op == operation)
+    {
+        return Err(AipError::PolicyDenied(format!(
+            "能力 {} 未声明操作 {operation}",
+            capability.manifest.id
+        )));
+    }
+    let task_root = task_dir.canonicalize()?;
+    let object = request
+        .as_object_mut()
+        .ok_or_else(|| invalid("请求必须是 JSON 对象"))?;
+    if object.get("protocol").and_then(Value::as_u64) != Some(PROTOCOL_VERSION as u64)
+        || object.get("capability").and_then(Value::as_str) != Some(capability.manifest.id.as_str())
+        || object.get("operation").and_then(Value::as_str) != Some(operation)
+    {
+        return Err(invalid("请求 protocol、capability 或 operation 不匹配"));
+    }
+    let request_id = object
+        .get("request_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| invalid("缺少 request_id"))?
+        .to_string();
+    let output_rel = object
+        .get("output_dir")
+        .and_then(Value::as_str)
+        .ok_or_else(|| invalid("缺少 output_dir"))?;
+    if !safe_relative(output_rel) {
+        return Err(invalid("output_dir 越界"));
+    }
+    let output_path = task_root.join(output_rel);
+    std::fs::create_dir_all(&output_path)?;
+    let output_real = output_path.canonicalize()?;
+    if !output_real.starts_with(&task_root) {
+        return Err(invalid("output_dir 符号链接越界"));
+    }
+    validate_inputs(&task_root, object.get("inputs"))?;
+
+    let payload = serde_json::to_vec(&request)?;
+    let mut child = tokio::process::Command::new(&capability.entry_path)
+        .current_dir(&task_root)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        use tokio::io::AsyncWriteExt;
+        stdin.write_all(&payload).await?;
+        stdin.shutdown().await?;
+    }
+    let output = tokio::time::timeout(
+        Duration::from_secs(timeout_secs.max(1)),
+        child.wait_with_output(),
+    )
+    .await
+    .map_err(|_| AipError::Busy(format!("能力调用超时：{}", capability.manifest.id)))??;
+    if !output.status.success() {
+        return Err(invalid(format!(
+            "PROCESS_FAILED：退出状态 {}",
+            output.status
+        )));
+    }
+    let response: CapabilityResponse = serde_json::from_slice(&output.stdout)
+        .map_err(|e| invalid(format!("能力 stdout 不是单个有效 JSON 对象：{e}")))?;
+    if response.protocol != PROTOCOL_VERSION || response.request_id != request_id {
+        return Err(invalid("响应协议或 request_id 不匹配"));
+    }
+    if response.ok {
+        for artifact in &response.artifacts {
+            validate_artifact(&task_root, &output_real, artifact)?;
+        }
+    } else if response.error.is_none() {
+        return Err(invalid("失败响应缺少 error"));
+    }
+    Ok(response)
+}
+
+fn validate_inputs(task_root: &Path, inputs: Option<&Value>) -> Result<()> {
+    let Some(inputs) = inputs else { return Ok(()) };
+    let items = inputs
+        .as_array()
+        .ok_or_else(|| invalid("inputs 必须是数组"))?;
+    for item in items {
+        let path = item
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid("input 缺少 path"))?;
+        let expected = item
+            .get("sha256")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid("input 缺少 sha256"))?;
+        if !safe_relative(path) || !is_sha256(expected) {
+            return Err(invalid("input path 或 sha256 无效"));
+        }
+        let file = task_root.join(path).canonicalize()?;
+        if !file.starts_with(task_root) || digest_file(&file)? != expected.to_ascii_lowercase() {
+            return Err(invalid(format!("INPUT_CHANGED：{path}")));
+        }
+    }
+    Ok(())
+}
+
+fn validate_artifact(task_root: &Path, output_root: &Path, artifact: &Artifact) -> Result<()> {
+    if artifact.kind.trim().is_empty()
+        || !safe_relative(&artifact.path)
+        || !is_sha256(&artifact.sha256)
+    {
+        return Err(invalid("产物描述无效"));
+    }
+    let file = task_root.join(&artifact.path).canonicalize()?;
+    if !file.starts_with(output_root) || digest_file(&file)? != artifact.sha256.to_ascii_lowercase()
+    {
+        return Err(invalid(format!("产物越界或摘要不匹配：{}", artifact.path)));
+    }
+    Ok(())
+}
+
+fn digest_file(path: &Path) -> Result<String> {
+    let bytes = std::fs::read(path)?;
+    Ok(hex::encode(Sha256::digest(bytes)))
+}
+
+fn is_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+fn valid_operation(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'_')
+}

@@ -1,5 +1,6 @@
 //! workspace 命令的输出渲染（人类可读 / --json）。
 
+use crate::app::preflight::PreflightReport;
 use crate::app::workspace::{InitOutcome, WorkspaceStatus};
 use crate::cli::print_ok;
 
@@ -48,4 +49,40 @@ pub fn print_status(s: &WorkspaceStatus, json: bool) {
             h.audit_events
         );
     }
+}
+
+pub fn print_preflight(r: &PreflightReport, json: bool) {
+    if json {
+        print_ok(serde_json::to_value(r).expect("serialize"), true);
+        return;
+    }
+    println!("迁移预检：{}（只读）", r.root);
+    println!(
+        "状态：{}",
+        if r.ready {
+            "可进入副本导入"
+        } else {
+            "存在待处理项"
+        }
+    );
+    if let Some(path) = &r.legacy_config {
+        println!("旧配置：{path}");
+    }
+    if let Some(path) = &r.identity {
+        println!("身份绑定：{path}");
+    }
+    for item in &r.checks {
+        let mark = if item.ok { "OK" } else { "待处理" };
+        println!("[{}] {}", mark, item.name);
+        println!("  {}", item.detail);
+    }
+    if r.tasks.is_empty() {
+        println!("活跃任务：0");
+    } else {
+        println!("活跃任务：{}", r.tasks.len());
+        for task in &r.tasks {
+            println!("  {} {} {}", task.task_id, task.state, task.title);
+        }
+    }
+    println!("提示：预检不改写原目录；迁移导入前先复制旧工作区副本。");
 }

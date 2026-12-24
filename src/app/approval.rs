@@ -8,6 +8,12 @@ use crate::core::policy;
 use crate::error::{AipError, Result};
 use crate::ids;
 
+fn stable_target_path(path: &str) -> String {
+    std::fs::canonicalize(path)
+        .map(|resolved| resolved.display().to_string())
+        .unwrap_or_else(|_| path.to_string())
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ApprovalRequest {
     pub approval_id: String,
@@ -30,6 +36,7 @@ pub async fn create(
     target_hash: &str,
     summary: &str,
 ) -> Result<ApprovalRequest> {
+    let target_path = stable_target_path(target_path);
     let risk = policy::risk_level(action);
     let now = time::OffsetDateTime::now_utc();
     let expires = now + time::Duration::minutes(policy::APPROVAL_TTL_MINUTES);
@@ -38,7 +45,7 @@ pub async fn create(
         approval_id: ids::new_id(),
         person_id: person_id.to_string(),
         action: action.to_string(),
-        target_path: target_path.to_string(),
+        target_path: target_path.clone(),
         target_hash: target_hash.to_string(),
         risk_level: risk.to_string(),
         summary: summary.to_string(),
@@ -53,7 +60,7 @@ pub async fn create(
     .bind(&req.approval_id)
     .bind(person_id)
     .bind(action)
-    .bind(target_path)
+    .bind(&target_path)
     .bind(target_hash)
     .bind(risk)
     .bind(summary)
@@ -126,6 +133,7 @@ pub async fn ensure_consumable(
     target_hash: &str,
 ) -> Result<()> {
     let row = load(pool, approval_id).await?;
+    let target_path = stable_target_path(target_path);
     let fail = |why: String| {
         let r = row.clone();
         async move {

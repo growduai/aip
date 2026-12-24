@@ -3,6 +3,7 @@
 pub mod approval;
 pub mod asset;
 pub mod backup;
+pub mod capability;
 pub mod chat;
 pub mod conversation;
 pub mod doctor;
@@ -14,6 +15,7 @@ pub mod media;
 pub mod model;
 pub mod person;
 pub mod persona;
+pub mod preflight;
 pub mod presentation;
 pub mod task;
 pub mod timeline_ops;
