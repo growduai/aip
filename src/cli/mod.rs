@@ -699,6 +699,8 @@ pub enum WorkspaceCmd {
     },
     /// 显示工作区状态与健康摘要
     Status,
+    /// 以 knowledge_chunks 全量重建 FTS 索引（归档/恢复后的一致性修复）
+    RebuildFts,
     /// 备份工作区（SQLite 一致副本 + 文件树 + 哈希清单）
     Backup {
         #[arg(long, value_name = "DIR", help = "备份输出目录（默认 <ws>/backups）")]
@@ -738,6 +740,23 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 let root = ws::resolve(cli.workspace.as_deref());
                 let out = crate::app::workspace::status(&root).await?;
                 workspace::print_status(&out, cli.json);
+                Ok(())
+            }
+            WorkspaceCmd::RebuildFts => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                let _guard = ws::acquire_writer_lock(&root)?;
+                let (before, inserted) = crate::app::workspace::rebuild_fts(&pool).await?;
+                pool.close().await;
+                if cli.json {
+                    print_ok(json!({"before": before, "inserted": inserted}), true);
+                } else {
+                    println!(
+                        "FTS 重建完成：{} → {} 行（以 knowledge_chunks 为准）",
+                        before, inserted
+                    );
+                    println!("复查：aip workspace status");
+                }
                 Ok(())
             }
             WorkspaceCmd::Backup { output } => {

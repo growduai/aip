@@ -166,3 +166,48 @@ async fn health_report(pool: &SqlitePool, root: &Path) -> crate::app::workspace:
         audit_events,
     }
 }
+
+/// FTS 重建（§4.5 一致性修复）：以 knowledge_chunks 为准全量重灌 knowledge_fts。
+/// 适用于：归档/清理文档后 FTS 残留行（trigram FTS 无法被无 tokenizer 的
+/// 工具按行删）、备份恢复后的索引重建（testing.md §4.7「FTS 索引可重建」）。
+/// 返回 (重建前行数, 重灌行数)。
+pub async fn rebuild_fts(pool: &SqlitePool) -> Result<(u64, u64)> {
+    let (old,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM knowledge_fts")
+        .fetch_one(pool)
+        .await
+        .map(|(c,): (i64,)| (c,))
+        .unwrap_or((0,));
+    sqlx::query("DELETE FROM knowledge_fts")
+        .execute(pool)
+        .await?;
+    let rows: Vec<(String, String, String, i64, String)> = sqlx::query_as(
+        "SELECT text, person_id, source_id, source_revision, chunk_id FROM knowledge_chunks",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut inserted = 0u64;
+    for (text, person_id, source_id, revision, chunk_id) in &rows {
+        sqlx::query(
+            "INSERT INTO knowledge_fts (text, person_id, source_id, source_revision, chunk_id) \
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(text)
+        .bind(person_id)
+        .bind(source_id)
+        .bind(revision)
+        .bind(chunk_id)
+        .execute(pool)
+        .await?;
+        inserted += 1;
+    }
+    crate::services::audit::record(
+        pool,
+        None,
+        None,
+        "user",
+        "workspace.rebuild_fts",
+        serde_json::json!({"before": old, "inserted": inserted}),
+    )
+    .await?;
+    Ok((old as u64, inserted))
+}

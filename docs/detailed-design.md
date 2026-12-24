@@ -863,7 +863,7 @@ CREATE TABLE model_profiles (
 | 导入中断 | staging 残留 | 导入幂等：重跑同一包先清空该包 staging 目录 |
 | 文档写入中断 | 目标文件 tmp 半截 | 写入协议（§8.5）保证原件完好；tmp 清理 |
 
-一致性检查命令：`aip workspace status` 显示 schema 版本、锁状态、FTS 行数 vs chunks 行数、objects 行数 vs 文件数（抽样哈希校验）、悬空提交数。
+一致性检查命令：`aip workspace status` 显示 schema 版本、锁状态、FTS 行数 vs chunks 行数、objects 行数 vs 文件数（抽样哈希校验）、悬空提交数；不一致时 `aip workspace rebuild-fts` 以 knowledge_chunks 为准全量重灌 knowledge_fts（2026-12-24 增，写锁 + audit）。
 
 ### 4.6 备份与恢复
 

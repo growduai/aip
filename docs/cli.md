@@ -10,7 +10,7 @@ CLI 是管理本地数字人工作区和自然语言对话的入口。目标命�
 ## 核心资源与命令
 
 ```text
-aip workspace init|status|backup|restore
+aip workspace init|status|rebuild-fts|backup|restore   # 已实现；rebuild-fts 以 chunks 为准重建检索索引
 aip person create|list|show|edit|export|import|history|commit|branch|checkout|diff|merge|revert|tag
 aip persona edit|publish|show|export         # 已实现（edit 产生 draft，publish 单一 published；export 导出正本给外部程序）
 aip asset add|list|show|remove               # 已实现（身份素材登记：同 (person, 哈希) 幂等；素材本体入对象库）
