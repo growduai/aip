@@ -109,6 +109,8 @@ pub enum Cmd {
         provider: Option<String>,
         #[arg(long, value_name = "MODEL")]
         voice_model: Option<String>,
+        #[arg(long)]
+        production: Option<std::path::PathBuf>,
     },
     /// 生成图片（图片通道）
     Image {
@@ -170,8 +172,8 @@ pub enum Cmd {
         #[arg(
             long,
             value_name = "PROFILE",
-            default_value = "mock",
-            help = "模型 profile（M0 仅 mock）"
+            default_value = "",
+            help = "默认使用数字人的 dialogue 绑定，未绑定则使用 mock"
         )]
         model: String,
         #[arg(long, help = "强制本地后端（M0 未实现，会报错）")]
@@ -629,6 +631,26 @@ pub enum PersonCmd {
     Branch {
         #[command(subcommand)]
         command: BranchCmd,
+    },
+    /// 从审稿记录生成待审核的规则候选
+    Feedback {
+        person: String,
+        #[arg(long)]
+        commit: String,
+        #[arg(long)]
+        document: String,
+        #[arg(long)]
+        revision: String,
+        #[arg(long)]
+        note: String,
+    },
+    /// 导出指定提交的生产身份，可选附带一份已提交文档
+    Handoff {
+        person: String,
+        #[arg(long)]
+        commit: String,
+        #[arg(long)]
+        document: Option<String>,
     },
     /// 版本历史
     History {
@@ -1627,6 +1649,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
             text,
             provider,
             voice_model,
+            production,
         } => {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
@@ -1639,6 +1662,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 provider.as_deref(),
                 &text,
                 voice_model,
+                production.as_deref(),
             )
             .await?;
             pool.close().await;
@@ -2171,6 +2195,63 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         Ok(())
                     }
                 },
+                PersonCmd::Feedback {
+                    person,
+                    commit,
+                    document,
+                    revision,
+                    note,
+                } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let doc = crate::app::handoff::export(
+                        &pool,
+                        &root,
+                        &person,
+                        &commit,
+                        Some(&document),
+                    )
+                    .await?;
+                    let candidate = crate::services::memory::propose(
+                        &pool,
+                        &person,
+                        &note,
+                        "rule",
+                        json!([{"commit":commit,"document":document,"revision":revision,
+                                "source_hash":doc["document"]["sha256"]}]),
+                    )
+                    .await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(
+                            json!({"candidate_id":candidate.candidate_id,"status":candidate.status}),
+                            true,
+                        );
+                    } else {
+                        println!("候选 {}", candidate.candidate_id);
+                    }
+                    Ok(())
+                }
+                PersonCmd::Handoff {
+                    person,
+                    commit,
+                    document,
+                } => {
+                    let data = crate::app::handoff::export(
+                        &pool,
+                        &root,
+                        &person,
+                        &commit,
+                        document.as_deref(),
+                    )
+                    .await?;
+                    pool.close().await;
+                    if cli.json {
+                        print_ok(data, true);
+                    } else {
+                        println!("{}", serde_json::to_string_pretty(&data)?);
+                    }
+                    Ok(())
+                }
                 PersonCmd::History { person, limit } => {
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let head =

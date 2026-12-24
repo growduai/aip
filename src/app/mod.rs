@@ -8,6 +8,7 @@ pub mod conversation;
 pub mod doctor;
 pub mod document;
 pub mod exchange;
+pub mod handoff;
 pub mod learning;
 pub mod media;
 pub mod model;

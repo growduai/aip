@@ -159,7 +159,7 @@ pub async fn test(pool: &SqlitePool, id: &str) -> Result<TestReport> {
                 "stream": false,
             });
             let mut probe = client.post(format!("{base}/chat/completions")).json(&ping);
-            if let Some(k) = profile.api_key.as_deref().filter(|k| !k.is_empty()) {
+            if let Some(k) = crate::adapters::model::credential(&profile)? {
                 probe = probe.header("Authorization", format!("Bearer {k}"));
             }
             match probe.send().await {

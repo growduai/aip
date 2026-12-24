@@ -76,3 +76,14 @@ aip person import <file>
 - 密钥通过操作系统安全存储管理，不接受或回显明文密钥。
 - 错误应区分无效输入、执行失败、需用户操作和超时/结果不确定。超时返回操作标识和查询方式，不自动重复执行。
 - 默认使用当前本地工作区，不启动远程服务。远程模型调用遵循数字人的隐私设置与最小上下文原则。
+
+## 数字人生产交接
+
+使用 --json 输出版本 1 信封。
+`person handoff <person_id> --commit <commit> [--document <id>]` 返回指定人的不可变提交标识及可选 UTF-8 文档。
+`person feedback <person_id> --commit <commit> --document <id> --revision <审核版本> --note <意见>` 生成待审规则候选。
+`speak` 可传 `--production <目录>`，MiniMax 读取该目录的音色、语速和音调。
+
+## MiniMax 对话绑定
+
+chat 优先采用显式 --model，其次采用当前数字人的 dialogue 绑定，未绑定则使用 mock。macOS 可将 --api-key 设为 keychain:MINIMAX_API_KEY，运行时按当前用户读取同名钥匙串条目，仅用于 https://api.minimaxi.com/v1 或 https://api.minimax.cn/v1。配置命令通用的明文提示在此模式下指引用名。可用 model test 检查连接，再在空白工作区绑定 dialogue，省略 --model 发起单轮测试。

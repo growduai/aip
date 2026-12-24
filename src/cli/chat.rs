@@ -86,6 +86,12 @@ pub async fn run_chat(
     let _guard = crate::core::workspace::acquire_writer_lock(root)?;
 
     // 适配器解析（§15.1 优先级：CLI > profile > 默认 mock）
+    let binding = app::presentation::chat_profile(&pool, &p.person_id).await?;
+    let model_arg = if model_arg.is_empty() {
+        binding.as_deref().unwrap_or("mock")
+    } else {
+        model_arg
+    };
     if offline && model_arg == "mock" {
         return Err(AipError::Usage(
             "--offline 需要本地后端：先 aip model configure --provider ollama，再 --model <profile>"

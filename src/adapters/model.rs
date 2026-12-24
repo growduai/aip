@@ -13,6 +13,35 @@ use crate::ports::chat_model::ChatModel;
 
 pub const PROVIDERS: &[&str] = &["mock", "openai-compatible", "ollama"];
 
+pub fn credential(profile: &ModelProfile) -> Result<Option<String>> {
+    if profile.api_key.as_deref() != Some("keychain:MINIMAX_API_KEY") {
+        return Ok(profile.api_key.clone().filter(|k| !k.is_empty()));
+    }
+    if !matches!(
+        profile.endpoint.as_deref(),
+        Some("https://api.minimaxi.com/v1" | "https://api.minimax.cn/v1")
+    ) {
+        return Err(AipError::Usage("MiniMax 凭据仅供指定服务使用".into()));
+    }
+    let output = std::process::Command::new("/usr/bin/security")
+        .args([
+            "find-generic-password",
+            "-s",
+            "MINIMAX_API_KEY",
+            "-a",
+            &std::env::var("USER").unwrap_or_default(),
+            "-w",
+        ])
+        .output()?;
+    let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if !output.status.success() || value.is_empty() {
+        return Err(AipError::ConfigMissing(
+            "无法读取 MiniMax 钥匙串凭据".into(),
+        ));
+    }
+    Ok(Some(value))
+}
+
 pub fn for_profile(profile: &ModelProfile) -> Result<Arc<dyn ChatModel>> {
     match profile.provider.as_str() {
         "mock" => Ok(Arc::new(mock::MockAdapter::new())),
@@ -25,7 +54,7 @@ pub fn for_profile(profile: &ModelProfile) -> Result<Arc<dyn ChatModel>> {
             })?;
             Ok(Arc::new(openai::OpenAiAdapter::new(
                 endpoint,
-                profile.api_key.clone().filter(|s| !s.is_empty()),
+                credential(profile)?,
                 profile.extra_json.clone().filter(|s| !s.is_empty()),
             )))
         }

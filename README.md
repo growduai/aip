@@ -67,3 +67,7 @@ $AIP --workspace ~/aip video Alice --provider minimax-media "数字人对镜头�
 ```
 
 更多命令：`aip --help`；测试：`cargo test`。
+
+## 数字人生产交接
+
+本地生产交接支持按数字人提交读取文档和接收待审反馈，见 [CLI](docs/cli.md)。

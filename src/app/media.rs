@@ -123,6 +123,7 @@ pub async fn speak(
     provider_id: Option<&str>,
     text: &str,
     voice_model: Option<String>,
+    production: Option<&Path>,
 ) -> Result<GenerationOutcome> {
     let provider_id = resolve_provider(pool, person_id, "voice", provider_id).await?;
     let cfg = load_provider(ws_root, &provider_id)?;
@@ -134,7 +135,10 @@ pub async fn speak(
         .synthesize(&crate::ports::media::VoiceRequest {
             text: text.to_string(),
             voice_model: model,
-            params: serde_json::json!({}),
+            params: match production {
+                Some(dir) => crate::app::handoff::voice_settings(pool, dir, person_id).await?,
+                None => serde_json::json!({}),
+            },
             remote_allowed: true,
         })
         .await

@@ -387,3 +387,11 @@ judge 校准（`model_judge` 启用时执行，首期延后，detailed-design D1
 - [对话与运行时设计](runtime.md)：确定会话、上下文和模型执行路径。
 - [配置手册](configuration.md)：确定模型、文档授权和隐私配置。
 - [用户手册](user-guide.md)：描述用户可执行流程。
+
+## 数字人生产交接
+
+隔离工作区生成两个人物。提交首人的文档，核对 handoff 返回正文及摘要，第二人使用同一提交必须失败。feedback 返回 pending。生产模型损坏时应在发送前失败。
+
+## MiniMax 对话绑定
+
+chat 优先采用显式 --model，其次采用当前数字人的 dialogue 绑定，未绑定则使用 mock。macOS 可将 --api-key 设为 keychain:MINIMAX_API_KEY，运行时按当前用户读取同名钥匙串条目，仅用于 https://api.minimaxi.com/v1 或 https://api.minimax.cn/v1。配置命令通用的明文提示在此模式下指引用名。可用 model test 检查连接，再在空白工作区绑定 dialogue，省略 --model 发起单轮测试。

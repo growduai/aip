@@ -1655,3 +1655,7 @@ M0 workspace+对话 ──► M1 文档闭环 ──► M2 任务+审批 ──�
 
 
 
+
+## 数字人生产交接
+
+handoff 按 person_id 和 commit_id 联合查找，限制 documents/<id> 并校验内容摘要。feedback 使用同一校验，来源包括提交、文档编号、审核版本及原文摘要。生产素材独立于提交树。
