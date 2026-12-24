@@ -96,6 +96,17 @@ pub async fn create_with_budget(
         else {
             continue;
         };
+        if step.name.as_deref() == Some("aiv")
+            && req["operation"] == "script.propose"
+            && (index != 0
+                || steps.len() != 3
+                || steps[1].kind != "review"
+                || steps[2].kind != "deliver")
+        {
+            return Err(AipError::Usage(
+                "口播草稿必须单独执行，步骤为 script.propose、review、deliver".into(),
+            ));
+        }
         if let Some(queue) = req.get("document_queue") {
             super::sequence::Queue::parse(queue)?;
             if index != 0
