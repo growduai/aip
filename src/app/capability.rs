@@ -496,15 +496,14 @@ pub async fn invoke(
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true)
         .spawn()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        use tokio::io::AsyncWriteExt;
-        stdin.write_all(&payload).await?;
-        stdin.shutdown().await?;
-    }
-    let output = tokio::time::timeout(
-        Duration::from_secs(timeout_secs.max(1)),
-        child.wait_with_output(),
-    )
+    let output = tokio::time::timeout(Duration::from_secs(timeout_secs.max(1)), async move {
+        if let Some(mut stdin) = child.stdin.take() {
+            use tokio::io::AsyncWriteExt;
+            stdin.write_all(&payload).await?;
+            stdin.shutdown().await?;
+        }
+        child.wait_with_output().await
+    })
     .await
     .map_err(|_| AipError::Busy(format!("能力调用超时：{}", capability.manifest.id)))??;
     if !output.status.success() {

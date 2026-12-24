@@ -284,6 +284,13 @@ async fn run_capability_step(
         return Err(AipError::Usage("能力工具请求缺少 output_dir".into()));
     }
 
+    let timeout_secs = match object.get("timeout_secs") {
+        None => 120,
+        Some(value) => value
+            .as_u64()
+            .filter(|n| (1..=120).contains(n))
+            .ok_or_else(|| AipError::Usage("timeout_secs 必须是 1 到 120 的整数".into()))?,
+    };
     let root: Option<(String,)> =
         sqlx::query_as("SELECT root_path FROM capability_installations WHERE capability_id=?")
             .bind(capability_id)
@@ -325,7 +332,7 @@ async fn run_capability_step(
         &operation,
         &task_dir,
         request,
-        120,
+        timeout_secs,
     )
     .await
     {

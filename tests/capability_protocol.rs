@@ -272,3 +272,112 @@ async fn task_runs_capability_step_once_and_holds_review_gate() {
     assert!(reset.unwrap_err().to_string().contains("完成回执"));
     pool.close().await;
 }
+
+#[tokio::test]
+async fn cli_stops_before_unauthorized_execution_and_after_unknown_outcomes() {
+    use std::{fs, process::Command, time::Duration};
+    let temp = tempfile::tempdir().unwrap();
+    let ws = temp.path().join("workspace");
+    aip::app::workspace::init(&ws, false).await.unwrap();
+    let pool = aip::app::open_workspace(&ws).await.unwrap();
+    let person = aip::app::person::create(&pool, &ws.join("people"), "Fixture", "cli")
+        .await
+        .unwrap();
+    let dir = fixture(temp.path(), "lesson", 1);
+    let entry = dir.join("bin/fixture");
+    fs::write(
+        &entry,
+        "#!/bin/sh\ncat >/dev/null\necho started >> calls\nexec sleep 3\n",
+    )
+    .unwrap();
+    let cap = capability::load(&dir).unwrap();
+    capability::install(&pool, &cap).await.unwrap();
+    capability::set_enabled(&pool, "lesson", true)
+        .await
+        .unwrap();
+    let command = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_aip"));
+        cmd.arg("--workspace").arg(&ws).args(["--json", "task"]);
+        cmd
+    };
+    let cli = |args: &[&str]| {
+        let output = command().args(args).output().unwrap();
+        assert!(output.status.success(), "{:?}", output);
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()["data"].clone()
+    };
+    let create = |seconds: u64| {
+        let file = temp.path().join("steps.json");
+        let request =
+            json!({"operation":"document.propose","output_dir":"out","timeout_secs":seconds});
+        fs::write(&file,json!([{"kind":"tool","name":"lesson","content":request.to_string()},{"kind":"review"},{"kind":"deliver"}]).to_string()).unwrap();
+        cli(&[
+            "create",
+            "--person",
+            &person.person_id,
+            "--title",
+            "fixture",
+            "--goal",
+            "test",
+            "--steps",
+            file.to_str().unwrap(),
+        ])["task_id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let denied = create(1);
+    assert_eq!(cli(&["run", &denied])["state"], "Failed");
+    assert!(cli(&["show", &denied])["stop_reason"]
+        .to_string()
+        .contains("缺少权限"));
+    for permission in &cap.manifest.permissions {
+        capability::grant(&pool, &cap, permission, "test")
+            .await
+            .unwrap();
+    }
+    let manifest = dir.join("capability.toml");
+    let original = fs::read_to_string(&manifest).unwrap();
+    let changed = create(1);
+    fs::write(&manifest, original.replace("0.2.0", "0.3.0")).unwrap();
+    assert_eq!(cli(&["run", &changed])["state"], "Failed");
+    assert!(cli(&["show", &changed])["stop_reason"]
+        .to_string()
+        .contains("已变化"));
+    fs::write(&manifest, original).unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM capability_invocations")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    let timeout = create(1);
+    assert_eq!(cli(&["run", &timeout])["state"], "NeedsHuman");
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM capability_invocations WHERE task_id=?")
+            .bind(&timeout)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(state, "needs_human");
+    let id = create(15);
+    let info = cli(&["show", &id]);
+    let step = info["steps"][0]["step_id"].as_str().unwrap();
+    let calls = ws.join("staging/tasks").join(&id).join(step).join("calls");
+    let mut child = command().args(["run", &id]).spawn().unwrap();
+    for _ in 0..200 {
+        if calls.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(cli(&["resume", &id])["state"], "NeedsHuman");
+    assert!(!command()
+        .args(["resume", &id])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert_eq!(fs::read_to_string(calls).unwrap(), "started\n");
+    pool.close().await;
+}

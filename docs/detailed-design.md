@@ -3,7 +3,7 @@
 | 项目 | 说明 |
 |---|---|
 | 文档地位 | 实现级详细设计：领域模型字段、存储 schema、状态机、协议、算法、CLI、测试与验收的完整约定 |
-| 设计状态 | 既有能力含掌握门（D10）、版本化 presentation、MiniMax 多通道和 GLM 对话联调。M1 工作区只读预检已实现；M2 已实现 protocol v1 能力发现、工作区安装/启停、逐项权限授权、JSON 子进程调用及 task tool 步骤持久化回执/恢复，迁移为 0018、0019。**待实现**：更完整的超时/拒权/版本变化恢复验收、Python 生产流程逐项迁入 Rust aip、Piper 本地 TTS 兜底、ASR 输入、真实模型质量评测。 |
+| 设计状态 | 既有能力含掌握门（D10）、版本化 presentation、MiniMax 多通道和 GLM 对话联调。M1 工作区只读预检已实现；M2 已实现 protocol v1 能力发现、工作区安装/启停、逐项权限授权、JSON 子进程调用及 task tool 步骤持久化回执/恢复，迁移为 0018、0019。**待实现**：Python 生产流程逐项迁入 Rust aip、Piper 本地 TTS 兜底、ASR 输入、真实模型质量评测。 |
 | 上位文档 | [核心架构](kernel.md)（领域约束）、[模块设计](modules.md)（模块边界）、[对话与运行时设计](runtime.md)、[技术选型](select.md)、[技术调研与选型](research-and-technology-selection.md)（组件候选、采纳条件与许可复核） |
 | 冲突规则 | 本文不得违反 kernel.md 的领域约束；本文对存储布局、schema、协议给出更具体定义，若与上位文档的示意冲突，以本文为准并回改上位文档 |
 | 变更规则 | 接口 schema、状态机、存储结构、协议细节变化时必须同步更新本文（见 AGENTS.md 文档同步表） |
