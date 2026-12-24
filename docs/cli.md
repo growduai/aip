@@ -127,3 +127,11 @@ aip task compose --person "$PERSON" --profile "$PROFILE" --source "$SOURCE" --ou
 首次运行只创建待确认请求。核对资料路径与摘要、人物、模型、服务地址和输出路径后，才可在相同命令后追加 `--confirm-send <approval_id>`。每个编号只能执行一次，失败也需重新预览。仅发送固定写作要求和指定文件全文，不附加人物简介、记忆或对话。正文保存到新文件，使用返回的 sha256 作为 document.propose 输入摘要，继续 task stage 与人工审稿。
 
 使用 MiniMax 的 openai-compatible 配置，服务地址为 https://api.minimaxi.com/v1 或 https://api.minimax.cn/v1，凭据可引用 `keychain:MINIMAX_API_KEY`。写作不接受 extra_json。mock 仅供离线验证。
+
+## 口播稿审核
+
+`script.propose` 完成后，任务停在 ReviewRequired。运行 `aip task script-review <id>` 查看原文摘要、待审正文、修订号和正文 SHA-256，对照原文核实事实和措辞。
+
+- 退回用 `aip task script-review <id> --return-note "修改意见"`。退回后不能直接接受。
+- 将修改后的纯文本保存到独立 UTF-8 文件，使用 `aip task script-review <id> --revision revised.txt` 重提。保留原始暂存文件。每次重提都需再次核对正文。
+- 人工确认后运行 `aip task accept <id> --script-sha256 <本次审阅的正文摘要>`。来源或初稿发生变化时需重新生成。任务完成后，script-review 读取已确认的数据库快照。

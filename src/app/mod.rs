@@ -18,6 +18,7 @@ pub mod person;
 pub mod persona;
 pub mod preflight;
 pub mod presentation;
+pub mod script_review;
 pub mod sequence;
 pub mod task;
 pub mod timeline_ops;

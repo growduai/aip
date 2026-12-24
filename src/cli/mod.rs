@@ -437,8 +437,17 @@ pub enum TaskCmd {
     Cancel {
         id: String,
     },
+    ScriptReview {
+        id: String,
+        #[arg(long, conflicts_with = "revision")]
+        return_note: Option<String>,
+        #[arg(long)]
+        revision: Option<PathBuf>,
+    },
     Accept {
         id: String,
+        #[arg(long)]
+        script_sha256: Option<String>,
     },
     /// 人工回填 NeedsHuman 步骤结果：--confirm 附 --output（实际执行完成）
     /// 或 --reset（副作用未落地，允许重试）
@@ -1429,8 +1438,29 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         task::print_state(&id, "Cancelled", cli.json);
                         Ok(())
                     }
-                    TaskCmd::Accept { id } => {
-                        crate::app::task::accept(&pool, &id).await?;
+                    TaskCmd::ScriptReview {
+                        id,
+                        return_note,
+                        revision,
+                    } => {
+                        let data = crate::app::script_review::review(
+                            &pool,
+                            &root,
+                            &id,
+                            return_note.as_deref(),
+                            revision.as_deref(),
+                        )
+                        .await?;
+                        if cli.json {
+                            print_ok(data, true)
+                        } else {
+                            println!("{}", serde_json::to_string_pretty(&data)?)
+                        }
+                        Ok(())
+                    }
+                    TaskCmd::Accept { id, script_sha256 } => {
+                        crate::app::task::accept_checked(&pool, &id, script_sha256.as_deref())
+                            .await?;
                         task::print_state(&id, "Completed", cli.json);
                         Ok(())
                     }

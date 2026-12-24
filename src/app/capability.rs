@@ -527,7 +527,7 @@ pub async fn invoke(
     Ok(response)
 }
 
-fn validate_inputs(task_root: &Path, inputs: Option<&Value>) -> Result<()> {
+pub(super) fn validate_inputs(task_root: &Path, inputs: Option<&Value>) -> Result<()> {
     let Some(inputs) = inputs else { return Ok(()) };
     let items = inputs
         .as_array()

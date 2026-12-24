@@ -487,7 +487,7 @@ async fn recover_completed_capability_step(
     Ok(true)
 }
 
-fn step_dir(root: &Path, task: &str, step: &str) -> Result<std::path::PathBuf> {
+pub(super) fn step_dir(root: &Path, task: &str, step: &str) -> Result<std::path::PathBuf> {
     let mut dir = root.canonicalize()?;
     for part in ["staging", "tasks", task, step] {
         if !super::capability::safe_relative(part) || Path::new(part).components().count() != 1 {
@@ -852,6 +852,13 @@ pub async fn cancel(pool: &SqlitePool, task_id: &str) -> Result<()> {
 
 /// 审阅接受：ReviewRequired → Completed。交付前校验证据引用（T04）。
 pub async fn accept(pool: &SqlitePool, task_id: &str) -> Result<()> {
+    accept_checked(pool, task_id, None).await
+}
+pub async fn accept_checked(
+    pool: &SqlitePool,
+    task_id: &str,
+    script_hash: Option<&str>,
+) -> Result<()> {
     let (state, person_id) = load_state(pool, task_id).await?;
     if state != "ReviewRequired" {
         return Err(AipError::Usage(format!(
@@ -864,6 +871,16 @@ pub async fn accept(pool: &SqlitePool, task_id: &str) -> Result<()> {
         .bind(ids::now_iso()).bind(task_id).execute(&mut *tx).await?;
     if updated.rows_affected() != 1 {
         return Err(AipError::Conflict("任务状态已变化".into()));
+    }
+    let options = pool.connect_options();
+    let root = options
+        .get_filename()
+        .parent()
+        .ok_or_else(|| AipError::Usage("无法定位工作区".into()))?;
+    if super::script_review::ensure_snapshot(&mut tx, root, task_id).await? {
+        super::script_review::accept(&mut tx, task_id, script_hash).await?;
+    } else if script_hash.is_some() {
+        return Err(AipError::Usage("非口播任务".into()));
     }
     let first: Option<(String, String)> = sqlx::query_as(
         "SELECT step_id,input_refs FROM task_steps WHERE task_id=? AND ordinal=0 AND kind='tool'",
