@@ -75,7 +75,7 @@ fn invalid(message: impl Into<String>) -> AipError {
     AipError::Usage(format!("能力协议错误：{}", message.into()))
 }
 
-fn safe_relative(path: &str) -> bool {
+pub(super) fn safe_relative(path: &str) -> bool {
     let p = Path::new(path);
     !p.as_os_str().is_empty()
         && !p.is_absolute()
@@ -552,7 +552,11 @@ fn validate_inputs(task_root: &Path, inputs: Option<&Value>) -> Result<()> {
     Ok(())
 }
 
-fn validate_artifact(task_root: &Path, output_root: &Path, artifact: &Artifact) -> Result<()> {
+pub(super) fn validate_artifact(
+    task_root: &Path,
+    output_root: &Path,
+    artifact: &Artifact,
+) -> Result<()> {
     if artifact.kind.trim().is_empty()
         || !safe_relative(&artifact.path)
         || !is_sha256(&artifact.sha256)

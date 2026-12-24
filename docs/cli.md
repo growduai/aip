@@ -31,6 +31,7 @@ aip chat <person> [--conversation <id>] [--model <profile>] [--offline] [--messa
 aip conversation list|show|resume|delete <id>
 aip document workspace add <directory> --access <level>
 aip document add|list|show|diff
+aip task stage <task-id> <step-id> in/body.md <source-file>  # 复制与 inputs 声明摘要一致的文件，不覆盖已有输入
 aip task create|show|list|run|pause|resume|cancel|accept|resolve   # tool 可调用已授权能力；resolve 用于人工核实与恢复
 aip artifact list|show <artifact-id>         # 已实现（含溯源链）
 aip skill list|show|evaluate|practice|master|regression   # evaluate/master/regression 已实现
@@ -55,6 +56,7 @@ aip doctor [--person <person>]              # 已实现（就绪度体检：只�
 - `document` 管理授权文档目录、文档导入、版本与差异；授权等级见[配置手册](configuration.md)。
 - `task` 与 `artifact` 执行工作并查看所用数字人、来源、工具调用和依赖版本。
 - `task resolve <task-id> <step-id> --confirm --output <file>`：任务处于 NeedsHuman 时，人工核实步骤结果后回填真实输出引用（步骤记 `done`，任务转 Paused，再 `aip task resume` 继续）；`--reset` 表示人工核实副作用未落地、允许重跑（步骤回 `pending`，任务转 Paused）。确认时必须附输出引用，防止无证据放行。
+- 创建任务后，用 `task show` 取得步骤编号，执行 `task stage` 后再运行。仅 Planned 或 Paused 任务中的 pending 工具步骤允许暂存。交付和 `task accept` 都会按完成回执复核产物摘要。修改草稿后需创建新任务重新生成和送审。
 - `tool` 缺少 `name` 或 `content` 不是含 `operation` 的 JSON 对象 时等待人工确认（NeedsHuman）。提供名称和含 `operation` 的 JSON 请求时调用能力：`name` 是已安装能力 ID，`content` 是 JSON 请求文本，至少包含 `operation` 和 `output_dir`；aip 注入 protocol、request_id、task_id、capability 与任务所属 Person，并在任务目录内执行。成功结果先落入持久化回执，再标记步骤完成；恢复时优先读取完成回执，不重复执行。请求顶层可设 `timeout_secs`（1 至 120 秒，默认 120），涵盖写入请求和等待响应。超时进入 NeedsHuman，必须人工核实后 `--confirm` 或在确认副作用未发生时 `--reset`。已有完成回执禁止 reset 重放。
 - `skill` 查看该 Person 通过学习形成的私有技能记录、实现依赖、掌握情况并执行评估；技能不支持搜索、安装或跨 Person 共享。
 - `learn` 与 `evaluate` 记录学习目标、资料、练习和结果，并运行 Person 私有评测集；学习候选经用户审核后才能生效。

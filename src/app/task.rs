@@ -303,7 +303,7 @@ async fn run_capability_step(
     };
     let capability = crate::app::capability::load(Path::new(&capability_root))?;
     crate::app::capability::ensure_authorized(pool, &capability).await?;
-    let task_dir = ws_root.join("staging/tasks").join(task_id).join(step_id);
+    let task_dir = step_dir(ws_root, task_id, step_id)?;
     std::fs::create_dir_all(&task_dir)?;
     let invocation_id = ids::new_id();
     let request_id = ids::new_id();
@@ -443,9 +443,84 @@ async fn recover_completed_capability_step(
     Ok(true)
 }
 
+fn step_dir(root: &Path, task: &str, step: &str) -> Result<std::path::PathBuf> {
+    let mut dir = root.canonicalize()?;
+    for part in ["staging", "tasks", task, step] {
+        if !super::capability::safe_relative(part) || Path::new(part).components().count() != 1 {
+            return Err(AipError::Usage("任务路径无效".into()));
+        }
+        dir.push(part);
+        if dir.is_symlink() {
+            return Err(AipError::PolicyDenied("任务目录不能是符号链接".into()));
+        }
+    }
+    Ok(dir)
+}
+
+/// 只复制用户显式指定且与计划摘要一致的文件。
+pub async fn stage(
+    pool: &SqlitePool,
+    root: &Path,
+    task: &str,
+    step: &str,
+    name: &str,
+    source: &Path,
+) -> Result<String> {
+    use std::io::Write;
+    if !super::capability::safe_relative(name) || !name.starts_with("in/") || !source.is_file() {
+        return Err(AipError::Usage("需提供普通文件和 in/ 下的相对路径".into()));
+    }
+    let raw:String=sqlx::query_scalar("SELECT s.input_refs FROM task_steps s JOIN tasks t ON t.task_id=s.task_id WHERE s.task_id=? AND s.step_id=? AND s.kind='tool' AND s.status='pending' AND t.state IN ('Planned','Paused')")
+        .bind(task).bind(step).fetch_optional(pool).await?.ok_or_else(||AipError::Usage("仅待执行的工具步骤可暂存输入".into()))?;
+    let spec: StepSpec = serde_json::from_str(&raw)?;
+    let request: serde_json::Value = serde_json::from_str(spec.content.as_deref().unwrap_or(""))?;
+    let inputs = request["inputs"]
+        .as_array()
+        .ok_or_else(|| AipError::Usage("缺少 inputs".into()))?;
+    let mut matches = inputs.iter().filter(|v| v["path"] == name);
+    let expected = matches
+        .next()
+        .and_then(|v| v["sha256"].as_str())
+        .ok_or_else(|| AipError::Usage("未声明输入或摘要".into()))?;
+    let bytes = std::fs::read(source)?;
+    let digest = ids::sha256_hex(&bytes);
+    if matches.next().is_some() || !digest.eq_ignore_ascii_case(expected) {
+        return Err(AipError::Conflict("输入重复或摘要不符".into()));
+    }
+    let mut dir = step_dir(root, task, step)?;
+    for component in Path::new(name).parent().unwrap().components() {
+        dir.push(component);
+        if dir.is_symlink() {
+            return Err(AipError::PolicyDenied("输入目录不能是符号链接".into()));
+        }
+    }
+    std::fs::create_dir_all(&dir)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
+    tmp.write_all(&bytes)?;
+    tmp.persist_noclobber(dir.join(Path::new(name).file_name().unwrap()))
+        .map_err(|e| e.error)?;
+    Ok(digest)
+}
+
 /// 交付前证据校验（iteration.md T04）：done 步骤 output_refs 引用的
 /// document_id 必须存在且属于本 Person；无效引用报 E_DOCUMENT_MISSING 并指明步骤。
 async fn verify_outputs(pool: &SqlitePool, person_id: &str, task_id: &str) -> Result<()> {
+    let receipts:Vec<(String,String)>=sqlx::query_as("SELECT step_id,response_json FROM capability_invocations WHERE task_id=? AND state='completed'")
+        .bind(task_id).fetch_all(pool).await?;
+    for (step, raw) in receipts {
+        let options = pool.connect_options();
+        let root = options
+            .get_filename()
+            .parent()
+            .ok_or_else(|| AipError::Usage("无法定位工作区".into()))?;
+        let dir = step_dir(root, task_id, &step)?;
+        let response: super::capability::CapabilityResponse = serde_json::from_str(&raw)?;
+        for artifact in response.artifacts {
+            super::capability::validate_artifact(&dir, &dir, &artifact).map_err(|_| {
+                AipError::Conflict(format!("步骤 {step} 产物已改变或缺失，请重新生成并审核"))
+            })?;
+        }
+    }
     let rows: Vec<(i64, String, String)> = sqlx::query_as(
         "SELECT ordinal, kind, output_refs FROM task_steps \
          WHERE task_id=? AND status='done' ORDER BY ordinal",

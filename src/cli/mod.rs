@@ -369,6 +369,13 @@ pub enum DocumentWorkspaceCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum TaskCmd {
+    /// 将已声明的输入文件复制到待执行步骤
+    Stage {
+        id: String,
+        step_id: String,
+        input: String,
+        source: PathBuf,
+    },
     /// 创建任务（步骤来自 JSON：[{"kind":"draft","name":"...","content":"..."},
     /// {"kind":"review"},{"kind":"deliver"}]）
     Create {
@@ -1230,6 +1237,22 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     ws::acquire_writer_lock(&root)?;
                 }
                 match command {
+                    TaskCmd::Stage {
+                        id,
+                        step_id,
+                        input,
+                        source,
+                    } => {
+                        let digest =
+                            crate::app::task::stage(&pool, &root, &id, &step_id, &input, &source)
+                                .await?;
+                        if cli.json {
+                            print_ok(json!({"path":input,"sha256":digest}), true);
+                        } else {
+                            println!("已暂存 {input} {digest}");
+                        }
+                        Ok(())
+                    }
                     TaskCmd::Create {
                         person,
                         title,
