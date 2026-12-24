@@ -113,3 +113,7 @@ aip --json task next --person "$PERSON" --queue queue.json
 `data.next` 为待审篇目，全部完成后为 null。任务依次包含 aik 的 `document.propose`、review、deliver。在工具请求顶层设置 `document_queue`（queue.json 的完整数组）和 `item_id`（篇目 id）。队列留在本地调度器。顺序以首次接受时提供的数组为准，请使用完整输出，不加 --after。
 
 人工检查后执行 `aip task accept <任务编号>`。工作区在同一事务中保存已审草稿原始字节和摘要、更新任务状态和篇目进度。不同数字人各自计数。重复接受、跳篇或更换队列会失败。此操作保留原始草稿标记，尚未写入用户母稿目录。再次运行 task next 可查询下一篇。
+
+### 导出母稿
+
+审核通过后运行 `aip task export-master <任务编号> --person "$PERSON" --output "$DEST.md"`。目标目录须已存在。命令校验人物归属和已审快照摘要，只移除稿头中的草稿标记，保留正文与来源摘要。暂存文件后续改动不会进入母稿。已有文件不会被覆盖。加 `--json` 可获取篇目编号、审核快照和母稿的 SHA-256。导出不修改知识目录和进度。

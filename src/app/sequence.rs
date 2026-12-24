@@ -76,3 +76,51 @@ impl<'a> Queue<'a> {
         Ok(())
     }
 }
+
+/// Export only the accepted snapshot. Never read mutable staging files.
+pub async fn export_master(
+    pool: &SqlitePool,
+    person: &str,
+    task: &str,
+    path: &std::path::Path,
+) -> Result<Value> {
+    use std::io::Write;
+    if path.extension().and_then(|s| s.to_str()) != Some("md") {
+        return Err(AipError::Usage("请指定 .md 文件".into()));
+    }
+    let (item,bytes,expected):(String,Vec<u8>,String)=sqlx::query_as(
+        "SELECT r.item_id,r.draft,r.draft_sha256 FROM reviewed_drafts r JOIN tasks t ON t.task_id=r.task_id AND t.person_id=r.person_id WHERE r.task_id=? AND r.person_id=? AND t.state='Completed'")
+        .bind(task).bind(person).fetch_optional(pool).await?
+        .ok_or_else(||AipError::PolicyDenied("该人物没有此任务的已审快照".into()))?;
+    if ids::sha256_hex(&bytes) != expected {
+        return Err(AipError::Conflict("审核快照摘要不符".into()));
+    }
+    let draft =
+        std::str::from_utf8(&bytes).map_err(|_| AipError::Conflict("快照编码无效".into()))?;
+    let (header, body) = draft
+        .strip_prefix("---\n")
+        .and_then(|s| s.split_once("\n---\n"))
+        .filter(|(h, b)| {
+            !b.trim().is_empty()
+                && h.lines().filter(|l| l.starts_with("draft:")).count() == 1
+                && h.lines().any(|l| l == "draft: true")
+        })
+        .ok_or_else(|| AipError::Conflict("无法识别草稿标记或正文".into()))?;
+    let header = header
+        .lines()
+        .filter(|l| *l != "draft: true")
+        .collect::<Vec<_>>()
+        .join("\n");
+    let master = format!("---\n{header}\n---\n{body}");
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(master.as_bytes())?;
+    tmp.as_file().sync_all()?;
+    tmp.persist_noclobber(path).map_err(|e| e.error)?;
+    Ok(
+        serde_json::json!({"task_id":task,"item_id":item,"draft_sha256":expected,"sha256":ids::sha256_hex(master.as_bytes()),"path":path}),
+    )
+}

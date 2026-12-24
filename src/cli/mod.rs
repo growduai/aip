@@ -369,6 +369,14 @@ pub enum DocumentWorkspaceCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum TaskCmd {
+    /// 将指定人物已审核的顺序任务快照导出为母稿，不覆盖已有文件
+    ExportMaster {
+        id: String,
+        #[arg(long)]
+        person: String,
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// 从已审核的篇目之后续选
     Next {
         #[arg(long)]
@@ -1247,6 +1255,18 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     ws::acquire_writer_lock(&root)?;
                 }
                 match command {
+                    TaskCmd::ExportMaster { id, person, output } => {
+                        let p = crate::app::person::resolve(&pool, &person).await?;
+                        let result =
+                            crate::app::sequence::export_master(&pool, &p.person_id, &id, &output)
+                                .await?;
+                        if cli.json {
+                            print_ok(result, true)
+                        } else {
+                            println!("母稿已导出 {}", output.display())
+                        }
+                        Ok(())
+                    }
                     TaskCmd::Next { person, queue } => {
                         let p = crate::app::person::resolve(&pool, &person).await?;
                         let rows = serde_json::from_slice(&std::fs::read(queue)?)?;
