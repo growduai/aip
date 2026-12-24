@@ -437,6 +437,16 @@ pub enum TaskCmd {
     Cancel {
         id: String,
     },
+    /// 导入或核对已审口播的本地录音
+    Recording {
+        id: String,
+        #[arg(long)]
+        person: String,
+        #[arg(long, requires = "script_sha256")]
+        input: Option<PathBuf>,
+        #[arg(long, requires = "input")]
+        script_sha256: Option<String>,
+    },
     ScriptReview {
         id: String,
         #[arg(long, conflicts_with = "revision")]
@@ -1436,6 +1446,29 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     TaskCmd::Cancel { id } => {
                         crate::app::task::cancel(&pool, &id).await?;
                         task::print_state(&id, "Cancelled", cli.json);
+                        Ok(())
+                    }
+                    TaskCmd::Recording {
+                        id,
+                        person,
+                        input,
+                        script_sha256,
+                    } => {
+                        let p = crate::app::person::resolve(&pool, &person).await?;
+                        let result = crate::app::recording::recording(
+                            &pool,
+                            &root,
+                            &p.person_id,
+                            &id,
+                            input.as_deref(),
+                            script_sha256.as_deref(),
+                        )
+                        .await?;
+                        if cli.json {
+                            print_ok(result, true)
+                        } else {
+                            println!("{}", serde_json::to_string_pretty(&result)?)
+                        }
                         Ok(())
                     }
                     TaskCmd::ScriptReview {

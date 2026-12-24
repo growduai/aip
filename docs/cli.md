@@ -135,3 +135,15 @@ aip task compose --person "$PERSON" --profile "$PROFILE" --source "$SOURCE" --ou
 - 退回用 `aip task script-review <id> --return-note "修改意见"`。退回后不能直接接受。
 - 将修改后的纯文本保存到独立 UTF-8 文件，使用 `aip task script-review <id> --revision revised.txt` 重提。保留原始暂存文件。每次重提都需再次核对正文。
 - 人工确认后运行 `aip task accept <id> --script-sha256 <本次审阅的正文摘要>`。来源或初稿发生变化时需重新生成。任务完成后，script-review 读取已确认的数据库快照。
+
+## 本地录音
+
+使用人物的 voice 通道绑定本地音色标识。确认口播后，从 task script-review 的已审结果取得正文摘要。
+
+```sh
+aip presentation configure "$PERSON" --channel voice --provider local --model "$VOICE_ID"
+aip task recording "$TASK" --person "$PERSON" --input "$WAV" --script-sha256 "$SCRIPT_SHA256"
+aip task recording "$TASK" --person "$PERSON"
+```
+
+支持单声道或双声道 16 位 PCM WAV。文件按摘要保存，当前人物、口播修订与音色绑定必须匹配。切换音色后需重新导入，切回原配置可重新读取原录音。相同配置下不同文件不会覆盖已有录音。命令校验格式、时长和文件完整性，实际说话人和朗读内容由用户核对。
