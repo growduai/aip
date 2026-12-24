@@ -39,6 +39,7 @@ pub const TOOL_INSTRUCTIONS: &str = r#"你可以使用宿主工具。调用方�
 5. memory.propose {"content": "...", "category": "fact|preference|rule", "sources": [...]} —— 提交记忆/规则候选（待人工审核）
 硬性规则：
 - 用户要求检索的每个关键词都要单独发起一次 knowledge.search，不要合并、不要跳过、不要凭印象判断"检索不到"。
+- 检索结果为空（hits 为 []）时：先换更具体的词再检索（如"设定""大纲""人物""章节名"），仍为空就明确回答「知识库中没有检索到相关内容」并把问题列入「待确认」——严禁在检索空手时编造任何作品名、设定、情节或数字。
 - 事实必须逐字来自 [工具结果] 的 text 字段；严禁改写日期、数字、人名；工具没返回的内容一律放入「待确认」。
 - 严禁自己编造或转述"工具结果"——只有宿主回填的 [工具结果] 是真实数据。
 - draft.create 对同一产物只调用一次；重复调用会创建重复文档。
@@ -230,5 +231,19 @@ mod tests {
         let env = envelope(big);
         assert!(env.len() <= MAX_RESULT_BYTES);
         assert!(env.contains("truncated"));
+    }
+
+    /// 反幻觉守卫（2026-12-24 真实工作区回归发现：MiniMax 在检索空手时
+    /// 编造作品名与设定）——工具指令必须显式约束空结果处置。
+    #[test]
+    fn tool_instructions_guard_against_empty_result_hallucination() {
+        assert!(
+            TOOL_INSTRUCTIONS.contains("检索结果为空"),
+            "指令须含空结果处置规则"
+        );
+        assert!(
+            TOOL_INSTRUCTIONS.contains("严禁在检索空手时编造"),
+            "指令须显式禁止检索空手时编造"
+        );
     }
 }
