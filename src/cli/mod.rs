@@ -369,6 +369,19 @@ pub enum DocumentWorkspaceCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum TaskCmd {
+    /// 预览单份资料写作请求，显式确认后调用模型
+    Compose {
+        #[arg(long)]
+        person: String,
+        #[arg(long)]
+        profile: String,
+        #[arg(long)]
+        source: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        confirm_send: Option<String>,
+    },
     /// 将指定人物已审核的顺序任务快照导出为母稿，不覆盖已有文件
     ExportMaster {
         id: String,
@@ -1264,6 +1277,29 @@ async fn dispatch(cli: Cli) -> Result<()> {
                             print_ok(result, true)
                         } else {
                             println!("母稿已导出 {}", output.display())
+                        }
+                        Ok(())
+                    }
+                    TaskCmd::Compose {
+                        person,
+                        profile,
+                        source,
+                        output,
+                        confirm_send,
+                    } => {
+                        let result = crate::app::compose::compose(
+                            &pool,
+                            &person,
+                            &profile,
+                            &source,
+                            &output,
+                            confirm_send.as_deref(),
+                        )
+                        .await?;
+                        if cli.json {
+                            print_ok(result, true)
+                        } else {
+                            println!("{}", serde_json::to_string_pretty(&result)?)
                         }
                         Ok(())
                     }

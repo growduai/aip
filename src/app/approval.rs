@@ -271,3 +271,39 @@ async fn audit(
     })
     .await
 }
+
+/// Claim the matching pending request once, before any network activity.
+pub(super) async fn confirm_send(
+    pool: &SqlitePool,
+    id: &str,
+    person: &str,
+    path: &str,
+    hash: &str,
+) -> Result<()> {
+    let row = load(pool, id).await?;
+    if row.person_id != person
+        || row.action != "external-send"
+        || row.target_path != path
+        || row.target_hash != hash
+        || expired(&row.expires_at)
+    {
+        return Err(AipError::PolicyDenied(
+            "发送范围已变化或授权过期，请重新预览".into(),
+        ));
+    }
+    let result=sqlx::query("UPDATE approval_requests SET status='consumed',decided_at=? WHERE approval_id=? AND status='pending'")
+        .bind(ids::now_iso()).bind(id).execute(pool).await?;
+    if result.rows_affected() != 1 {
+        return Err(AipError::PolicyDenied("授权已使用或不可用".into()));
+    }
+    audit(
+        pool,
+        id,
+        person,
+        "approval.consumed",
+        json_target(&row),
+        Some("confirm-send"),
+    )
+    .await?;
+    Ok(())
+}

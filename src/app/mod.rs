@@ -5,6 +5,7 @@ pub mod asset;
 pub mod backup;
 pub mod capability;
 pub mod chat;
+pub mod compose;
 pub mod conversation;
 pub mod doctor;
 pub mod document;

@@ -117,3 +117,13 @@ aip --json task next --person "$PERSON" --queue queue.json
 ### 导出母稿
 
 审核通过后运行 `aip task export-master <任务编号> --person "$PERSON" --output "$DEST.md"`。目标目录须已存在。命令校验人物归属和已审快照摘要，只移除稿头中的草稿标记，保留正文与来源摘要。暂存文件后续改动不会进入母稿。已有文件不会被覆盖。加 `--json` 可获取合集编号、篇目编号、审核快照和母稿的 SHA-256。导出不修改知识目录和进度。
+
+## 单份资料写作
+
+```sh
+aip task compose --person "$PERSON" --profile "$PROFILE" --source "$SOURCE" --output "$BODY"
+```
+
+首次运行只创建待确认请求。核对资料路径与摘要、人物、模型、服务地址和输出路径后，才可在相同命令后追加 `--confirm-send <approval_id>`。每个编号只能执行一次，失败也需重新预览。仅发送固定写作要求和指定文件全文，不附加人物简介、记忆或对话。正文保存到新文件，使用返回的 sha256 作为 document.propose 输入摘要，继续 task stage 与人工审稿。
+
+使用 MiniMax 的 openai-compatible 配置，服务地址为 https://api.minimaxi.com/v1 或 https://api.minimax.cn/v1，凭据可引用 `keychain:MINIMAX_API_KEY`。写作不接受 extra_json。mock 仅供离线验证。

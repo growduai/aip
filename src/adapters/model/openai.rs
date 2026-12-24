@@ -28,7 +28,10 @@ impl OpenAiAdapter {
             endpoint: endpoint.into(),
             api_key: api_key.filter(|s| !s.is_empty()),
             extra_json,
-            client: reqwest::Client::new(),
+            client: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .expect("HTTP client"),
         }
     }
 
@@ -93,25 +96,19 @@ impl ChatModel for OpenAiAdapter {
         }
 
         let mut stream = response.bytes_stream();
-        let mut buffer = String::new();
+        let mut buffer = Vec::new();
+        let mut finish = None;
         while let Some(chunk) = stream
             .next()
             .await
             .transpose()
             .map_err(|e| ModelError::Transient(e.to_string()))?
         {
-            buffer.push_str(&String::from_utf8_lossy(&chunk));
-            while let Some(pos) = buffer.find('\n') {
-                let line = buffer[..pos].trim_end_matches('\r').to_string();
-                buffer.drain(..=pos);
-                if let Some(content) = parse_sse_line(&line)? {
-                    if !content.is_empty() {
-                        sink(content);
-                    }
-                }
+            if read_chunk(&mut buffer, &chunk, &mut finish, sink)? {
+                return Ok(finish.unwrap_or(FinishReason::Stop));
             }
         }
-        Ok(FinishReason::Stop)
+        finish.ok_or_else(|| ModelError::InvalidResponse("流式响应意外中断".into()))
     }
 
     fn capabilities(&self) -> ModelCapabilities {
@@ -124,6 +121,45 @@ impl ChatModel for OpenAiAdapter {
             multimodal_input: false,
         }
     }
+}
+
+fn read_chunk(
+    buffer: &mut Vec<u8>,
+    chunk: &[u8],
+    finish: &mut Option<FinishReason>,
+    sink: &mut dyn FnMut(String),
+) -> Result<bool, ModelError> {
+    buffer.extend_from_slice(chunk);
+    while let Some(pos) = buffer.iter().position(|b| *b == b'\n') {
+        let line = std::str::from_utf8(&buffer[..pos])
+            .map_err(|_| ModelError::InvalidResponse("SSE 编码错误".into()))?;
+        if let Some(data) = line.strip_prefix("data:") {
+            if data.trim() == "[DONE]" {
+                return Ok(true);
+            }
+            let v: serde_json::Value = serde_json::from_str(data)
+                .map_err(|e| ModelError::InvalidResponse(e.to_string()))?;
+            if v.get("error").is_some_and(|v| !v.is_null()) {
+                return Err(ModelError::InvalidResponse("服务返回错误".into()));
+            }
+            let choice = &v["choices"][0];
+            if let Some(reason) = choice["finish_reason"].as_str() {
+                *finish = Some(match reason {
+                    "stop" => FinishReason::Stop,
+                    "length" => FinishReason::Length,
+                    _ => return Err(ModelError::InvalidResponse("模型未正常结束".into())),
+                });
+            }
+            if let Some(content) = choice["delta"]["content"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+            {
+                sink(content.to_owned());
+            }
+        }
+        buffer.drain(..=pos);
+    }
+    Ok(false)
 }
 
 /// 解析一行 SSE：`data: {json}` → 增量文本；`[DONE]` → None 结束。
@@ -147,6 +183,25 @@ pub fn parse_sse_line(line: &str) -> Result<Option<String>, ModelError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn split_chinese_and_length() {
+        let body="data: {\"choices\":[{\"delta\":{\"content\":\"中文\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n";
+        let mut buffer = Vec::new();
+        let mut finish = None;
+        let mut text = String::new();
+        let mut done = false;
+        for chunk in body.as_bytes().chunks(1) {
+            done = super::read_chunk(&mut buffer, chunk, &mut finish, &mut |s| text.push_str(&s))
+                .unwrap();
+            if done {
+                break;
+            }
+        }
+        assert!(done);
+        assert_eq!(text, "中文");
+        assert_eq!(finish, Some(super::FinishReason::Length));
+    }
+
     use super::*;
 
     #[test]
