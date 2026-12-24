@@ -130,6 +130,37 @@ pub async fn build_tree(
             meta,
         });
     }
+    // 人格契约修订（§3.2：契约文件随树快照；修复导出不含 persona 的迁移缺口）
+    let personas: Vec<(String, String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT revision_id, status, created_at, published_at, file_path \
+         FROM persona_revisions WHERE person_id=?",
+    )
+    .bind(person_id)
+    .fetch_all(pool)
+    .await?;
+    for (revision_id, status, created_at, published_at, file_path) in personas {
+        let content = std::fs::read_to_string(&file_path)
+            .map_err(|_| AipError::Usage(format!("人格修订文件丢失：{file_path}")))?;
+        let hash = objects::put_object(
+            ws_root,
+            pool,
+            content.as_bytes(),
+            "text/markdown",
+            "persona_revision",
+        )
+        .await?;
+        entries.push(TreeEntry {
+            path: format!("persona/{revision_id}"),
+            kind: "meta".into(),
+            hash,
+            size: content.len() as i64,
+            meta: serde_json::json!({
+                "status": status,
+                "created_at": created_at,
+                "published_at": published_at,
+            }),
+        });
+    }
     // 表现配置绑定（§3.4：绑定随 Person 提交版本化）
     let pres: Vec<(String, String)> = sqlx::query_as(
         "SELECT channel, binding FROM presentations WHERE person_id=? AND revision_id='live'",

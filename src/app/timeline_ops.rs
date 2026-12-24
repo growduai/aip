@@ -82,6 +82,21 @@ pub async fn restore_tree(
                 .await?;
         }
     }
+    // persona：树外删除（契约行；文件保留不碍事）
+    let personas: Vec<(String,)> =
+        sqlx::query_as("SELECT revision_id FROM persona_revisions WHERE person_id=?")
+            .bind(person_id)
+            .fetch_all(pool)
+            .await?;
+    for (r,) in personas {
+        if !keep.contains(&format!("persona/{r}").as_str()) {
+            sqlx::query("DELETE FROM persona_revisions WHERE person_id=? AND revision_id=?")
+                .bind(person_id)
+                .bind(&r)
+                .execute(pool)
+                .await?;
+        }
+    }
     // 恢复树内条目
     for e in entries {
         match e.path.split_once('/') {
@@ -144,11 +159,30 @@ pub async fn restore_tree(
                 )
                 .bind(person_id).bind(d).bind(rel).bind(rev)
                 .execute(pool).await?;
+                // 重解析内容重建解析块对象与 blocks_hash（包内不含解析块对象，
+                // 修复导入后 blocks_hash 为空导致 doc show/patch/eval 恐慌的缺陷）
+                let content_bytes = crate::adapters::objects::read_object(ws_root, &e.hash).await?;
+                let content_text = String::from_utf8_lossy(&content_bytes).to_string();
+                let doc_blocks = if rel.ends_with(".md") {
+                    crate::services::parser::parse_markdown(&content_text)?
+                } else {
+                    crate::services::parser::parse_txt(&content_text)?
+                };
+                let blocks_json = serde_json::to_string(&doc_blocks)?;
+                let blocks_hash = crate::adapters::objects::put_object(
+                    ws_root,
+                    pool,
+                    blocks_json.as_bytes(),
+                    "application/json",
+                    "import_blocks",
+                )
+                .await?;
                 sqlx::query(
                     "INSERT OR IGNORE INTO document_revisions (person_id, document_id, revision, content_hash, blocks_hash, parse_version, origin, base_revision, created_at) \
-                     VALUES (?, ?, ?, ?, '', ?, 'import', NULL, ?)",
+                     VALUES (?, ?, ?, ?, ?, ?, 'import', NULL, ?)",
                 )
                 .bind(person_id).bind(d).bind(rev).bind(&e.hash)
+                .bind(&blocks_hash)
                 .bind(crate::services::parser::MD_PARSE_VERSION)
                 .bind(&now)
                 .execute(pool).await?;
@@ -173,6 +207,54 @@ pub async fn restore_tree(
                     .bind(e.meta["category"].as_str().unwrap_or("fact"))
                     .bind(&now).bind(&now)
                     .execute(pool).await?;
+                }
+            }
+            Some(("persona", rid)) => {
+                // 人格契约恢复：写契约文件 + persona_revisions 行（幂等）
+                let bytes = crate::adapters::objects::read_object(ws_root, &e.hash).await?;
+                let content = String::from_utf8_lossy(&bytes).to_string();
+                let dir = ws_root.join("people").join(person_id).join("persona");
+                std::fs::create_dir_all(&dir)?;
+                let file = dir.join(format!("{rid}.md"));
+                if !file.exists() {
+                    std::fs::write(&file, &content)?;
+                }
+                let exists: Option<(String,)> = sqlx::query_as(
+                    "SELECT revision_id FROM persona_revisions WHERE person_id=? AND revision_id=?",
+                )
+                .bind(person_id)
+                .bind(rid)
+                .fetch_optional(pool)
+                .await?;
+                if exists.is_none() {
+                    let status = e.meta["status"].as_str().unwrap_or("draft").to_string();
+                    let created_at = e.meta["created_at"]
+                        .as_str()
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(ids::now_iso);
+                    let published_at = e.meta["published_at"].as_str().map(|s| s.to_string());
+                    // 同时刻仅一份 published：先降级旧的，再按快照状态落行
+                    if status == "published" {
+                        sqlx::query(
+                            "UPDATE persona_revisions SET status='draft', published_at=NULL \
+                             WHERE person_id=? AND status='published'",
+                        )
+                        .bind(person_id)
+                        .execute(pool)
+                        .await?;
+                    }
+                    sqlx::query(
+                        "INSERT INTO persona_revisions (person_id, revision_id, status, parent_revision_id, file_path, created_at, published_at) \
+                         VALUES (?, ?, ?, NULL, ?, ?, ?)",
+                    )
+                    .bind(person_id)
+                    .bind(rid)
+                    .bind(&status)
+                    .bind(file.display().to_string())
+                    .bind(&created_at)
+                    .bind(published_at)
+                    .execute(pool)
+                    .await?;
                 }
             }
             Some(("presentation", channel)) => {

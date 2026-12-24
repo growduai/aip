@@ -3,7 +3,7 @@
 use std::io::{Read as _, Write as _};
 use std::path::Path;
 
-use aip::app::{self, document, exchange, learning};
+use aip::app::{self, document, exchange, learning, persona};
 use aip::services::memory;
 
 async fn setup(ws: &Path) -> sqlx::SqlitePool {
@@ -200,4 +200,66 @@ async fn non_zip_input_rejected() {
     let err = exchange::import(&pool, ws.path(), &fake).await.unwrap_err();
     assert_eq!(err.code(), "E_USAGE");
     pool.close().await;
+}
+
+/// 迁移缺口回归（2026-12-24 真实导出发现）：persona 随包恢复 +
+/// 导入文档 blocks_hash 自愈（doc show 不再恐慌）。
+#[tokio::test]
+async fn export_import_restores_persona_and_doc_blocks() {
+    let ws = tempfile::tempdir().unwrap();
+    let pool = setup(ws.path()).await;
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+
+    // 发布一份人格契约
+    let rid = persona::edit(&pool, ws.path(), &pid, "# 契约\n\n测试人格。")
+        .await
+        .unwrap();
+    persona::publish(&pool, &pid, &rid).await.unwrap();
+    // 导入一份知识文档（也验证 draft 文档 blocks 重建）
+    let o = document::draft_create(
+        &pool,
+        ws.path(),
+        &pid,
+        "迁移文档",
+        "# 迁移文档\n\n正文内容。\n",
+    )
+    .await
+    .unwrap();
+
+    let out = ws.path().join("migrate.aip");
+    exchange::export(&pool, ws.path(), &pid, &out)
+        .await
+        .unwrap();
+
+    let ws2 = tempfile::tempdir().unwrap();
+    app::workspace::init(ws2.path(), false).await.unwrap();
+    let pool2 = app::open_workspace(ws2.path()).await.unwrap();
+    let (new_id, _) = exchange::import(&pool2, ws2.path(), &out).await.unwrap();
+
+    // persona 恢复：published 可读且内容一致
+    let exported = persona::export_published(&pool2, ws2.path(), &new_id)
+        .await
+        .unwrap();
+    assert!(exported.content.contains("测试人格"), "人格契约随包恢复");
+
+    // 文档 blocks_hash 自愈：doc show（走 doc_blocks）不再恐慌且块结构完整
+    let blocks = document::doc_blocks(&pool2, ws2.path(), &new_id, &o.document_id, None)
+        .await
+        .unwrap();
+    assert!(!blocks.is_empty(), "导入文档解析块可用");
+    assert!(
+        blocks.iter().any(|b| b.text.contains("正文内容")),
+        "文档正文可读"
+    );
+    let (bh,): (String,) = sqlx::query_as(
+        "SELECT blocks_hash FROM document_revisions WHERE person_id=? AND document_id=? AND revision=1",
+    )
+    .bind(&new_id)
+    .bind(&o.document_id)
+    .fetch_one(&pool2)
+    .await
+    .unwrap();
+    assert!(!bh.is_empty(), "blocks_hash 非空");
+    pool.close().await;
+    pool2.close().await;
 }
