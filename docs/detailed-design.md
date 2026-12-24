@@ -1250,6 +1250,7 @@ accept 后自动触发回归（§10）：
      "inputs": [{"document_ref": "...", "revision": 2}],
      "expected": {
        "must_contain_sections": ["决策", "行动项", "负责人"],
+       "must_not_contain": ["后续章节才登场的人物/事实（连续性否定断言，2026-12-24 增）"],
        "assertions": [
          {"type": "deterministic", "check": "citation_resolves"},
          {"type": "deterministic", "check": "input_unchanged"},

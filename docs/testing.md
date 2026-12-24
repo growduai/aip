@@ -103,6 +103,7 @@
 - Person A 的规则、记忆、技能和评测数据不能出现在 Person B 的上下文或导出包。
 - 迭代第 3 轮补充（vai docs/iteration.md §二）：上下文检索先过滤（Person / 审核状态 / 有效期 / 适用范围）再按相关性选择——超过检索上限时，与当前消息匹配的早期关键事实仍被召回（不被近期无关信息挤出）；`scope.project` 限定适用范围，指定项目只召回全局记忆与该项目记忆，命中记忆在上下文中标注适用范围；rule 类记忆同范围同条件不同行为判定为未解决冲突，上下文携带冲突标记并请求用户确认，另一范围的同形规则不误判，冲突解决（旧记忆 superseded）后标记消失；过期记忆不召回。
 - 迭代第 5 轮补充（vai docs/iteration.md §二/§五）：规则四分类派生（一次性要求 / 项目偏好 / 事实纠正 / 通用技能与偏好）各归其类且 pending 候选一律不进上下文；一次性要求在任务交付点（deliver 门通过 / accept）被消费置过期——后续检索不再出现，项目偏好不受影响，任务未完成不消费；run_suite 评测三项分记（marker_present / citations_parsed / evidence_support 显式 pending）并绑定分支与 Person commit；growth_compare 对基线与候选产物同 suite 对照产出 delta；接受、拒绝、回滚、复验四操作走通——回滚后新产物对照回到基线水平。
+- 连续性否定断言（2026-12-24，业务线评测准备）：suite `expected.must_not_contain`——禁用词出现在产物即失败（失败项注明「连续性违规」），`checks.must_not_violations` 计数入指标；用于「人物在第 N 章才登场/得知」类事实的确定性核对。
 
 ### 4.7 导出与导入
 

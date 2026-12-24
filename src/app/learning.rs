@@ -33,6 +33,9 @@ pub struct Case {
 pub struct Expectation {
     #[serde(default)]
     pub must_contain_sections: Vec<String>,
+    /// 否定断言（连续性检查）：产物文本不得出现的词（如后续章节才登场的人物/事实）
+    #[serde(default)]
+    pub must_not_contain: Vec<String>,
     #[serde(default)]
     pub require_citations: bool,
 }
@@ -135,12 +138,24 @@ pub async fn run_suite(
 
     let mut failures: Vec<String> = Vec::new();
     let mut failed_cases = 0usize;
+    let mut must_not_violations = 0usize;
     for c in &suite.cases {
         let mut case_failed = false;
         for section in &c.expected.must_contain_sections {
             if !text.contains(section.as_str()) {
                 failures.push(format!("{}：缺少必需章节「{}」", c.case_id, section));
                 case_failed = true;
+            }
+        }
+        // 否定断言（iteration §四 连续性检查）：禁用词出现即失败
+        for term in &c.expected.must_not_contain {
+            if text.contains(term.as_str()) {
+                failures.push(format!(
+                    "{}：出现禁用内容「{}」（连续性违规）",
+                    c.case_id, term
+                ));
+                case_failed = true;
+                must_not_violations += 1;
             }
         }
         if c.expected.require_citations {
@@ -205,6 +220,7 @@ pub async fn run_suite(
                 "marker_present": marker_present,
                 "citations_parsed": citations_parsed,
                 "citations_total": citations.len(),
+                "must_not_violations": must_not_violations,
                 "evidence_support": "pending",
             },
             "branch": branch,

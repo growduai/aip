@@ -464,3 +464,90 @@ async fn r5_branch_compare_accept_reject_rollback_reverify() {
     assert_eq!(reverify.verdict, "flat");
     pool.close().await;
 }
+
+/// 否定断言（iteration §四 连续性检查）：禁用词出现即失败并计入
+/// must_not_violations；干净产物通过。
+#[tokio::test]
+async fn r5c_must_not_contain_continuity_assertions() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = setup(dir.path()).await;
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    let p = dir
+        .path()
+        .join("people")
+        .join(&pid)
+        .join("evaluations")
+        .join("suite-continuity");
+    std::fs::create_dir_all(&p).unwrap();
+    std::fs::write(
+        p.join("suite.json"),
+        r#"{"suite_id":"suite-continuity","task_template":"按大纲写第 1 章","cases":[
+            {"case_id":"ch01","frozen":true,
+             "expected":{"must_contain_sections":["邮戳"],
+                         "must_not_contain":["苏棠","信山","137"],
+                         "require_citations":false}}]}"#,
+    )
+    .unwrap();
+
+    // 违规产物：提前出现后续章节的人物与事实
+    let bad = app::document::draft_create(
+        &pool,
+        dir.path(),
+        &pid,
+        "违规章",
+        "# 第一章\n\n邮戳交接。苏棠登场，翻开信山，137 封信。\n",
+    )
+    .await
+    .unwrap();
+    let report = learning::run_suite(
+        &pool,
+        dir.path(),
+        &pid,
+        "suite-continuity",
+        &bad.document_id,
+        "mock",
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.verdict, "failed");
+    assert_eq!(report.failed, 1);
+    assert!(
+        report.failures.iter().any(|f| f.contains("禁用内容")),
+        "失败项指明连续性违规：{:?}",
+        report.failures
+    );
+    let (metrics,): (String,) =
+        sqlx::query_as("SELECT metrics_json FROM evaluation_runs WHERE eval_run_id=?")
+            .bind(&report.eval_run_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let m: serde_json::Value = serde_json::from_str(&metrics).unwrap();
+    assert_eq!(
+        m["checks"]["must_not_violations"], 3,
+        "三个禁用词全部计违规"
+    );
+
+    // 干净产物：只含本章元素
+    let good = app::document::draft_create(
+        &pool,
+        dir.path(),
+        &pid,
+        "合规章",
+        "# 第一章\n\n邮戳交接，退包上门。\n",
+    )
+    .await
+    .unwrap();
+    let ok = learning::run_suite(
+        &pool,
+        dir.path(),
+        &pid,
+        "suite-continuity",
+        &good.document_id,
+        "mock",
+    )
+    .await
+    .unwrap();
+    assert_eq!(ok.verdict, "pass", "无禁用词即通过：{:?}", ok.failures);
+    pool.close().await;
+}
