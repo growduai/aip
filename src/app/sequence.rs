@@ -88,8 +88,8 @@ pub async fn export_master(
     if path.extension().and_then(|s| s.to_str()) != Some("md") {
         return Err(AipError::Usage("请指定 .md 文件".into()));
     }
-    let (item,bytes,expected):(String,Vec<u8>,String)=sqlx::query_as(
-        "SELECT r.item_id,r.draft,r.draft_sha256 FROM reviewed_drafts r JOIN tasks t ON t.task_id=r.task_id AND t.person_id=r.person_id WHERE r.task_id=? AND r.person_id=? AND t.state='Completed'")
+    let (collection,item,bytes,expected):(String,String,Vec<u8>,String)=sqlx::query_as(
+        "SELECT r.collection_id,r.item_id,r.draft,r.draft_sha256 FROM reviewed_drafts r JOIN tasks t ON t.task_id=r.task_id AND t.person_id=r.person_id WHERE r.task_id=? AND r.person_id=? AND t.state='Completed'")
         .bind(task).bind(person).fetch_optional(pool).await?
         .ok_or_else(||AipError::PolicyDenied("该人物没有此任务的已审快照".into()))?;
     if ids::sha256_hex(&bytes) != expected {
@@ -121,6 +121,6 @@ pub async fn export_master(
     tmp.as_file().sync_all()?;
     tmp.persist_noclobber(path).map_err(|e| e.error)?;
     Ok(
-        serde_json::json!({"task_id":task,"item_id":item,"draft_sha256":expected,"sha256":ids::sha256_hex(master.as_bytes()),"path":path}),
+        serde_json::json!({"task_id":task,"collection_id":collection,"item_id":item,"draft_sha256":expected,"sha256":ids::sha256_hex(master.as_bytes()),"path":path}),
     )
 }

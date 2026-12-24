@@ -116,4 +116,4 @@ aip --json task next --person "$PERSON" --queue queue.json
 
 ### 导出母稿
 
-审核通过后运行 `aip task export-master <任务编号> --person "$PERSON" --output "$DEST.md"`。目标目录须已存在。命令校验人物归属和已审快照摘要，只移除稿头中的草稿标记，保留正文与来源摘要。暂存文件后续改动不会进入母稿。已有文件不会被覆盖。加 `--json` 可获取篇目编号、审核快照和母稿的 SHA-256。导出不修改知识目录和进度。
+审核通过后运行 `aip task export-master <任务编号> --person "$PERSON" --output "$DEST.md"`。目标目录须已存在。命令校验人物归属和已审快照摘要，只移除稿头中的草稿标记，保留正文与来源摘要。暂存文件后续改动不会进入母稿。已有文件不会被覆盖。加 `--json` 可获取合集编号、篇目编号、审核快照和母稿的 SHA-256。导出不修改知识目录和进度。
