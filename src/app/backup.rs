@@ -28,7 +28,7 @@ pub struct ManifestFile {
 
 /// 备份清单文件名与目录结构常量。
 pub const MANIFEST_NAME: &str = "backup.json";
-const BACKUP_DIRS: &[&str] = &["config", "people", "objects"];
+const BACKUP_DIRS: &[&str] = &["config", "people", "objects", "staging/tasks"];
 
 /// 生成备份到 output_dir：aip.backup.sqlite + 文件树 + backup.json。
 pub async fn backup(
@@ -37,6 +37,16 @@ pub async fn backup(
     pool: &SqlitePool,
 ) -> Result<BackupManifest> {
     std::fs::create_dir_all(output_dir)?;
+    let output = output_dir.canonicalize()?;
+    for name in BACKUP_DIRS {
+        let source = ws_root.join(name);
+        if source.is_symlink()
+            || (source.exists() && output.starts_with(source.canonicalize()?))
+            || ws_root.join("staging").is_symlink()
+        {
+            return Err(AipError::Usage("备份源不能为符号链接或包含备份目标".into()));
+        }
+    }
     let staging = output_dir.join(format!("staging-{}", ids::new_id()));
     std::fs::create_dir_all(&staging)?;
 
@@ -57,10 +67,9 @@ pub async fn backup(
         copy_recursive(&src, &staging.join(src_rel), src_rel, &mut files)?;
         Ok(())
     };
-    copy_tree("config")?;
-    copy_tree("people")?;
-    copy_tree("objects")?;
-    // 迁移文件不入备份（程序自带）；staging/exports/backups 不递归（避免备份套备份）
+    for name in BACKUP_DIRS {
+        copy_tree(name)?;
+    }
 
     // 3. manifest（含 sqlite 本体）
     files.push(manifest_file(&staging, &staging, "aip.backup.sqlite")?);
@@ -109,6 +118,27 @@ pub async fn restore_prepare(
             manifest.schema_version
         )));
     }
+    let base = backup_dir.canonicalize()?;
+    let mut seen = std::collections::HashSet::new();
+    for f in &manifest.files {
+        let path = Path::new(&f.path);
+        if !seen.insert(path)
+            || !super::capability::safe_relative(&f.path)
+            || (f.path != "aip.backup.sqlite"
+                && !BACKUP_DIRS
+                    .iter()
+                    .any(|d| path.starts_with(d) && path != Path::new(d)))
+            || base
+                .join(path)
+                .canonicalize()
+                .is_ok_and(|p| !p.starts_with(&base))
+        {
+            return Err(AipError::PolicyDenied("备份文件路径无效".into()));
+        }
+    }
+    if !seen.contains(Path::new("aip.backup.sqlite")) || ws_root.join("staging").is_symlink() {
+        return Err(AipError::PolicyDenied("缺少数据库或暂存路径无效".into()));
+    }
     // 逐文件哈希校验（先于任何写入）
     for f in &manifest.files {
         let p = backup_dir.join(&f.path);
@@ -123,8 +153,25 @@ pub async fn restore_prepare(
             )));
         }
     }
+    // 隔离预览目录（校验后的完整副本）
+    let preview = ws_root.join(format!("staging/restore-{}", ids::new_id()));
+    std::fs::create_dir_all(preview.parent().unwrap())?;
+    for f in &manifest.files {
+        if f.path == MANIFEST_NAME {
+            continue;
+        }
+        let src = backup_dir.join(&f.path);
+        let dst = preview.join(&f.path);
+        if let Some(parent) = dst.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(&src, &dst)?;
+        if ids::sha256_hex(&std::fs::read(&dst)?) != f.sha256 {
+            return Err(AipError::PolicyDenied("复制期间备份内容变化".into()));
+        }
+    }
     // schema 兼容性：备份的 sqlite 版本不得高于当前程序迁移版本
-    let backup_db = backup_dir.join("aip.backup.sqlite");
+    let backup_db = preview.join("aip.backup.sqlite");
     let probe = crate::adapters::sqlite::connect(&backup_db, false).await?;
     let backup_schema = crate::adapters::sqlite::schema_version(&probe).await?;
     probe.close().await;
@@ -138,26 +185,6 @@ pub async fn restore_prepare(
         )));
     }
 
-    // 隔离预览目录（校验后的完整副本）
-    let preview = ws_root.join(format!("staging/restore-{}", ids::new_id()));
-    std::fs::create_dir_all(preview.parent().unwrap())?;
-    for f in &manifest.files {
-        if f.path == MANIFEST_NAME {
-            continue;
-        }
-        let src = backup_dir.join(&f.path);
-        let dst = preview.join(&f.path);
-        if let Some(parent) = dst.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        if let Err(e) = std::fs::rename(&src, &dst) {
-            return Err(AipError::Usage(format!(
-                "restore 移动失败 {} → {}：{e}",
-                src.display(),
-                dst.display()
-            )));
-        }
-    }
     Ok(preview)
 }
 
@@ -171,6 +198,9 @@ fn copy_recursive(
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
         let ft = entry.file_type()?;
+        if !ft.is_file() && !ft.is_dir() {
+            return Err(AipError::Usage("备份目录含链接或特殊文件".into()));
+        }
         let rel = format!(
             "{}/{}",
             rel_prefix.trim_end_matches('/'),
@@ -221,17 +251,21 @@ pub async fn restore_swap_in(pool: &SqlitePool, ws_root: &Path, preview: &Path) 
             let _ = std::fs::rename(ws_root.join(f), safety.join(f));
         }
     }
-    // 2. 预览内容就位（逐项 rename；目录已存在则先清空当前项）
+    // 2. 保留旧目录与数据库，便于回滚。
     let backup_db = preview.join("aip.backup.sqlite");
     std::fs::rename(&backup_db, &db)?;
     for d in BACKUP_DIRS {
         let src = preview.join(d);
         let dst = ws_root.join(d);
+        if dst.exists() {
+            let old = safety.join(d);
+            std::fs::create_dir_all(old.parent().unwrap())?;
+            std::fs::rename(&dst, old)?;
+        }
         if src.exists() {
-            if dst.exists() {
-                std::fs::remove_dir_all(&dst)?;
-            }
             std::fs::rename(&src, &dst)?;
+        } else {
+            std::fs::create_dir_all(&dst)?;
         }
     }
     let _ = sync_dir(ws_root);

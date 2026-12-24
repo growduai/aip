@@ -932,7 +932,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     }
                 }
                 let pool = crate::app::open_workspace(&root).await?;
-                let _guard2 = ws::acquire_writer_lock(&root)?;
+                // 预览阶段的工作区写锁仍然有效。
                 crate::app::backup::restore_swap_in(&pool, &root, &preview).await?;
                 pool.close().await;
                 if cli.json {

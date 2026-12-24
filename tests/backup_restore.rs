@@ -202,3 +202,67 @@ async fn schema_guard_refuses_newer_backup() {
 
 #[allow(unused)]
 fn _e(_: &AipError) {}
+
+#[tokio::test]
+async fn repeated_restore_preserves_backup_and_displaced_task_files() {
+    let ws = tempfile::tempdir().unwrap();
+    let root = ws.path();
+    let pool = setup(root).await;
+    let rel = "staging/tasks/course/step/out/script.md";
+    let script = root.join(rel);
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, "原稿").unwrap();
+    let out = tempfile::tempdir().unwrap();
+    backup::backup(root, out.path(), &pool).await.unwrap();
+    let dir = std::fs::read_dir(out.path())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let original = std::fs::read(dir.join("aip.backup.sqlite")).unwrap();
+    std::fs::write(&script, "新增内容").unwrap();
+    let preview = backup::restore_prepare(&pool, root, &dir).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&script).unwrap(), "新增内容");
+    backup::restore_swap_in(&pool, root, &preview)
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&script).unwrap(), "原稿");
+    assert!(std::fs::read_dir(root.join("backups"))
+        .unwrap()
+        .flatten()
+        .any(|e| std::fs::read_to_string(e.path().join(rel)).as_deref().ok() == Some("新增内容")));
+    let pool = app::open_workspace(root).await.unwrap();
+    let again = backup::restore_prepare(&pool, root, &dir).await.unwrap();
+    assert_eq!(std::fs::read_to_string(again.join(rel)).unwrap(), "原稿");
+    assert_eq!(
+        std::fs::read(dir.join("aip.backup.sqlite")).unwrap(),
+        original
+    );
+    pool.close().await;
+}
+
+#[tokio::test]
+async fn cli_reuses_one_verified_backup_twice() {
+    let ws = tempfile::tempdir().unwrap();
+    let pool = setup(ws.path()).await;
+    let out = tempfile::tempdir().unwrap();
+    backup::backup(ws.path(), out.path(), &pool).await.unwrap();
+    pool.close().await;
+    let dir = std::fs::read_dir(out.path())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    for _ in 0..2 {
+        let res = std::process::Command::new(env!("CARGO_BIN_EXE_aip"))
+            .arg("--workspace")
+            .arg(ws.path())
+            .args(["workspace", "restore", "--yes"])
+            .arg(&dir)
+            .output()
+            .unwrap();
+        assert!(res.status.success(), "{res:?}");
+    }
+}
