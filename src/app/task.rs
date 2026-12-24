@@ -347,6 +347,20 @@ async fn run_capability_step(
     };
     let capability = crate::app::capability::load(Path::new(&capability_root))?;
     crate::app::capability::ensure_authorized(pool, &capability).await?;
+    if capability_id == "aiv" && operation == "storyboard.plan" {
+        let parent = object
+            .get("script_task_id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| AipError::Usage("缺少 script_task_id".into()))?;
+        let recording =
+            super::recording::recording(pool, ws_root, &person_id, parent, None, None).await?;
+        let script = super::script_review::review(pool, ws_root, parent, None, None).await?;
+        if script["status"] != "accepted" || script["sha256"] != recording["script_sha256"] {
+            return Err(AipError::Conflict("口播与录音版本不匹配".into()));
+        }
+        object.insert("script".into(), script);
+        object.insert("recording".into(), recording);
+    }
     let task_dir = step_dir(ws_root, task_id, step_id)?;
     std::fs::create_dir_all(&task_dir)?;
     let invocation_id = ids::new_id();
