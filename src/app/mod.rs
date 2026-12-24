@@ -12,6 +12,7 @@ pub mod document;
 pub mod exchange;
 pub mod handoff;
 pub mod learning;
+pub mod legacy;
 pub mod media;
 pub mod model;
 pub mod person;

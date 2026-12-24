@@ -805,6 +805,19 @@ pub enum BranchCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum WorkspaceCmd {
+    /// 比对旧制作队列，--apply 仅保存历史证据
+    ImportHistory {
+        #[arg(long)]
+        person: String,
+        #[arg(long)]
+        progress: PathBuf,
+        #[arg(long)]
+        runs: PathBuf,
+        #[arg(long)]
+        queue: PathBuf,
+        #[arg(long)]
+        apply: bool,
+    },
     /// 初始化工作区（不联网、不建 Person、不索密钥）
     Init {
         #[arg(long, value_name = "DIR", help = "工作区目录（默认当前目录）")]
@@ -864,6 +877,33 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 let root = ws::resolve(cli.workspace.as_deref());
                 let out = crate::app::workspace::status(&root).await?;
                 workspace::print_status(&out, cli.json);
+                Ok(())
+            }
+            WorkspaceCmd::ImportHistory {
+                person,
+                progress,
+                runs,
+                queue,
+                apply,
+            } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let _guard = ws::acquire_writer_lock(&root)?;
+                let pool = crate::app::open_workspace(&root).await?;
+                let p = crate::app::person::resolve(&pool, &person).await?;
+                let result = crate::app::legacy::import(
+                    &pool,
+                    &p.person_id,
+                    &progress,
+                    &runs,
+                    &queue,
+                    apply,
+                )
+                .await?;
+                if cli.json {
+                    print_ok(result, true)
+                } else {
+                    println!("{}", serde_json::to_string_pretty(&result)?)
+                }
                 Ok(())
             }
             WorkspaceCmd::Preflight { legacy_config } => {

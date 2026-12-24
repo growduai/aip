@@ -153,3 +153,15 @@ aip task recording "$TASK" --person "$PERSON"
 停写后运行 `aip workspace backup`。备份包含数据库、config、people、objects 和 staging/tasks，可能含凭据、原稿、录音和视频。请将备份保存在受保护的位置。外部内容目录及导出文件需要单独备份。
 
 先在独立初始化的工作区执行 `aip workspace restore <备份目录>`。预览复制文件并校验摘要，保留原备份。确认后旧数据移入 backups/pre-restore-*。换入涉及多个目录，意外中断时应停止写入，保留安全目录并从完整备份重新恢复。旧备份未包含的任务文件无法自动补齐。
+
+## 旧制作历史核对
+
+在已备份的工作区副本上，按用户、内容实例、合集、档位和文档或视频分支分别执行。
+
+```sh
+aip workspace import-history --person "$PERSON" --progress "$PROGRESS_JSON" --runs "$RUNS_DIR" --queue "$QUEUE_JSON"
+```
+
+progress 指向单一分支的 JSON 文件，runs 是其各运行目录的父目录，queue 使用该合集完整有序队列。程序检查推进和回退链、运行清单摘要、成品校验值和对应版本最后一次审核。legacy_next 是按旧游标在所给队列中推算的下一篇，current_next 是当前人物的下一篇。两者都为空表示均已结束。
+
+核实 scope 和归属后，追加 `--apply` 将进度、运行记录、清单、审核历史以及队列快照保存到 legacy_history。重复写入同一快照不会增加行。不会复制成品本体、代签审核或修改当前进度。历史需保留在原位置，资料缺失或检查失败时不写入该批记录。
