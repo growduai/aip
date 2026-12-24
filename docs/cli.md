@@ -100,3 +100,16 @@ aip person import <file>
 ## MiniMax 对话绑定
 
 chat 优先采用显式 --model，其次采用当前数字人的 dialogue 绑定，未绑定则使用 mock。macOS 可将 --api-key 设为 keychain:MINIMAX_API_KEY，运行时按当前用户读取同名钥匙串条目，仅用于 https://api.minimaxi.com/v1 或 https://api.minimax.cn/v1。配置命令通用的明文提示在此模式下指引用名。可用 model test 检查连接，再在空白工作区绑定 dialogue，省略 --model 发起单轮测试。
+
+## 按合集审核草稿
+
+先从知识目录生成完整队列，保留这份文件供同一轮任务使用。
+
+```sh
+aik --knowledge "$KNOWLEDGE" --collection "$COLLECTION" --queue > queue.json
+aip --json task next --person "$PERSON" --queue queue.json
+```
+
+`data.next` 为待审篇目，全部完成后为 null。任务依次包含 aik 的 `document.propose`、review、deliver。在工具请求顶层设置 `document_queue`（queue.json 的完整数组）和 `item_id`（篇目 id）。队列留在本地调度器。顺序以首次接受时提供的数组为准，请使用完整输出，不加 --after。
+
+人工检查后执行 `aip task accept <任务编号>`。工作区在同一事务中保存已审草稿原始字节和摘要、更新任务状态和篇目进度。不同数字人各自计数。重复接受、跳篇或更换队列会失败。此操作保留原始草稿标记，尚未写入用户母稿目录。再次运行 task next 可查询下一篇。

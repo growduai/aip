@@ -369,6 +369,13 @@ pub enum DocumentWorkspaceCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum TaskCmd {
+    /// 从已审核的篇目之后续选
+    Next {
+        #[arg(long)]
+        person: String,
+        #[arg(long)]
+        queue: PathBuf,
+    },
     /// 将已声明的输入文件复制到待执行步骤
     Stage {
         id: String,
@@ -1231,12 +1238,27 @@ async fn dispatch(cli: Cli) -> Result<()> {
         Cmd::Task { command } => {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
-            let needs_lock = !matches!(command, TaskCmd::List { .. } | TaskCmd::Show { .. });
+            let needs_lock = !matches!(
+                command,
+                TaskCmd::Next { .. } | TaskCmd::List { .. } | TaskCmd::Show { .. }
+            );
             let res = (|| async {
                 if needs_lock {
                     ws::acquire_writer_lock(&root)?;
                 }
                 match command {
+                    TaskCmd::Next { person, queue } => {
+                        let p = crate::app::person::resolve(&pool, &person).await?;
+                        let rows = serde_json::from_slice(&std::fs::read(queue)?)?;
+                        let queue = crate::app::sequence::Queue::parse(&rows)?;
+                        let result = json!({"next":queue.next(&pool,&p.person_id).await?});
+                        if cli.json {
+                            print_ok(result, true)
+                        } else {
+                            println!("{result}")
+                        }
+                        Ok(())
+                    }
                     TaskCmd::Stage {
                         id,
                         step_id,

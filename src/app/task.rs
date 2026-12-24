@@ -85,6 +85,37 @@ pub async fn create_with_budget(
             )));
         }
     }
+    for (index, step) in steps.iter().enumerate() {
+        if step.kind != "tool" {
+            continue;
+        }
+        let Some(req) = step
+            .content
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        else {
+            continue;
+        };
+        if let Some(queue) = req.get("document_queue") {
+            super::sequence::Queue::parse(queue)?;
+            if index != 0
+                || step.name.as_deref() != Some("aik")
+                || req["operation"] != "document.propose"
+                || steps.len() != 3
+                || steps[1].kind != "review"
+                || steps[2].kind != "deliver"
+                || !queue
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| row["id"] == req["item_id"])
+            {
+                return Err(AipError::Usage(
+                    "顺序任务需要有效 item_id 和 aik document.propose、review、deliver 三步".into(),
+                ));
+            }
+        }
+    }
     let task_id = ids::new_id();
     let now = ids::now_iso();
     sqlx::query(
@@ -256,6 +287,8 @@ async fn run_capability_step(
     let object = request
         .as_object_mut()
         .ok_or_else(|| AipError::Usage("能力工具请求必须是 JSON 对象".into()))?;
+    // 合集队列只用于本地进度管理。
+    object.remove("document_queue");
     let operation = object
         .get("operation")
         .and_then(serde_json::Value::as_str)
@@ -815,7 +848,57 @@ pub async fn accept(pool: &SqlitePool, task_id: &str) -> Result<()> {
         )));
     }
     verify_outputs(pool, &person_id, task_id).await?;
-    set_state(pool, task_id, "Completed", None).await?;
+    let mut tx = pool.begin().await?;
+    let updated=sqlx::query("UPDATE tasks SET state='Completed',stop_reason=NULL,updated_at=? WHERE task_id=? AND state='ReviewRequired'")
+        .bind(ids::now_iso()).bind(task_id).execute(&mut *tx).await?;
+    if updated.rows_affected() != 1 {
+        return Err(AipError::Conflict("任务状态已变化".into()));
+    }
+    let first: Option<(String, String)> = sqlx::query_as(
+        "SELECT step_id,input_refs FROM task_steps WHERE task_id=? AND ordinal=0 AND kind='tool'",
+    )
+    .bind(task_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((step, raw)) = first {
+        let spec: StepSpec = serde_json::from_str(&raw)?;
+        let req: serde_json::Value =
+            serde_json::from_str(spec.content.as_deref().unwrap_or("")).unwrap_or_default();
+        if let Some(rows) = req.get("document_queue") {
+            let receipt:String=sqlx::query_scalar("SELECT response_json FROM capability_invocations WHERE task_id=? AND step_id=? AND state='completed' AND capability_id='aik' AND operation='document.propose'")
+                .bind(task_id).bind(&step).fetch_optional(&mut *tx).await?.ok_or_else(||AipError::Conflict("缺少草稿完成回执".into()))?;
+            let response: super::capability::CapabilityResponse = serde_json::from_str(&receipt)?;
+            let [artifact] = response.artifacts.as_slice() else {
+                return Err(AipError::Conflict("需要唯一草稿".into()));
+            };
+            if artifact.kind != "draft" {
+                return Err(AipError::Conflict("需要草稿产物".into()));
+            }
+            let options = pool.connect_options();
+            let root = options
+                .get_filename()
+                .parent()
+                .ok_or_else(|| AipError::Usage("无法定位工作区".into()))?;
+            let bytes = std::fs::read(step_dir(root, task_id, &step)?.join(&artifact.path))?;
+            if ids::sha256_hex(&bytes) != artifact.sha256 {
+                return Err(AipError::Conflict("草稿已变化".into()));
+            }
+            super::sequence::Queue::parse(rows)?
+                .record(
+                    &mut tx,
+                    &person_id,
+                    task_id,
+                    req["item_id"].as_str().unwrap_or_default(),
+                    &bytes,
+                )
+                .await?;
+            sqlx::query("UPDATE task_steps SET status='done' WHERE task_id=? AND kind='deliver'")
+                .bind(task_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    tx.commit().await?;
     // 审阅接受也是交付点：消费一次性要求（第 5 轮）
     crate::services::memory::consume_one_off(pool, &person_id).await?;
     Ok(())
