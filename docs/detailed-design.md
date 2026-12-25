@@ -395,6 +395,8 @@ Task（SQLite `tasks` / `task_steps`）字段：`task_id`、`person_id`、`title
 
 口播配音候选（migration 0025）：`narration_candidates` 的候选 ID 绑定 `task_id`、`script_reviews(task_id, revision)`、voice 绑定哈希、provider、media type、内容对象哈希、provider ref、`request_hash`、`pending/accepted/rejected`、时间和人工原因。`request_hash` 覆盖正文摘要、voice 绑定、provider override 和供应商配置指纹；同请求 pending 候选可复用。accept 委托 `script_recordings` 校验 WAV；reject/accept 均写 audit，不推进任务状态。
 
+统一制作记录（migration 0026）：`productions` 绑定 Person、来源名称/摘要、script/storyboard/render 任务、阶段指针 `script/narration/storyboard/render/review/exported` 和状态。记录不复制任务状态；status 实时读取任务。同一 Person 的相同来源摘要不允许同时有 active/paused 记录。export 只从完成 render 回执复制 kind=video 产物，且目标文件 create-new。
+
 任务状态机（modules.md §3.7 + Paused）：
 
 | 迁移 | 守卫 |

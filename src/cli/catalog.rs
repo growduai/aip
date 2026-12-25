@@ -98,6 +98,13 @@ const META: &[Meta] = &[
         approval: "L2：生成须显式授权，音频须人工确认",
     },
     Meta {
+        id: "production",
+        inputs: "person + UTF-8 来源文件；已配置且启用的 aiv",
+        outputs: "productions 行 + 任务/配音/分镜/成片对象与导出文件",
+        idempotency: "create=同一来源进行中记录唯一 / status,list,doctor=read-only / resume=断点推进 / export=create-new",
+        approval: "L2：脚本、配音候选和成片导出均有人工门",
+    },
+    Meta {
         id: "presentation",
         inputs: "person + channel + provider",
         outputs: "presentations 行（随 Person 提交版本化）",

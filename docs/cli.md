@@ -162,6 +162,19 @@ aip narration reject --person "$PERSON" --task "$TASK" "$CANDIDATE" --note "原�
 
 候选预览不改变任务。只有 accept 会写入口播录音：WAV 先核对格式、时长和摘要；MP3 等 audio 类型先由 FFmpeg 转成 16 位 PCM WAV。接受前会检查音色绑定没有变化。真实说话质量仍由用户试听后决定。
 
+## 统一制作记录
+
+`production` 不替代审稿、配音候选和成片复核，只把既有命令串成可恢复记录。
+
+```sh
+aip production create --person "$PERSON" --source "$SOURCE.md" --max-chars 20
+aip production status --person "$PERSON" "$PRODUCTION"
+aip production resume --person "$PERSON" "$PRODUCTION" --subtitle-chars 4
+aip production export --person "$PERSON" "$PRODUCTION" --output "$FINAL.mp4"
+```
+
+create 固定来源摘要并停在口播审稿门。resume 只推进到下一个人工门；配音候选仍在 `narration` 中试听和确认，resume 发现已确认录音后才创建分镜。再次 resume 创建渲染任务，完成后进入 review。export 复制成片且不覆盖已有文件。同一来源进行中的记录不能重复创建。
+
 ## 迁移前备份
 
 停写后运行 `aip workspace backup`。备份包含数据库、config、people、objects 和 staging/tasks，可能含凭据、原稿、录音和视频。请将备份保存在受保护的位置。外部内容目录及导出文件需要单独备份。

@@ -97,6 +97,11 @@ pub enum Cmd {
         #[command(subcommand)]
         command: NarrationCmd,
     },
+    /// 从资料到成片的统一制作记录
+    Production {
+        #[command(subcommand)]
+        command: ProductionCmd,
+    },
     /// 表现配置绑定（通道 → 供应商，随 Person 提交版本化）
     Presentation {
         #[command(subcommand)]
@@ -435,6 +440,52 @@ pub enum NarrationCmd {
         #[arg(long, value_name = "TASK")]
         task: String,
         candidate: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ProductionCmd {
+    /// 创建制作记录并执行口播草稿；ReviewRequired 时必须人工审稿
+    Create {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "FILE")]
+        source: PathBuf,
+        #[arg(long, value_name = "TITLE")]
+        title: Option<String>,
+        #[arg(long, value_name = "GOAL", default_value = "production")]
+        goal: String,
+        #[arg(long, value_name = "N", default_value_t = 20)]
+        max_chars: i64,
+    },
+    List {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+    },
+    Status {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        production: String,
+    },
+    /// 推进到下一个人工门；不会自动批准脚本、配音或成片
+    Resume {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        production: String,
+        #[arg(long, value_name = "N", default_value_t = 20)]
+        subtitle_chars: i64,
+    },
+    Doctor {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        production: String,
+    },
+    Export {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        production: String,
+        #[arg(long)]
+        output: PathBuf,
     },
 }
 
@@ -2077,6 +2128,72 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let _guard = ws::acquire_writer_lock(&root)?;
                     crate::app::narration::accept(&pool, &root, &p.person_id, &task, &candidate)
+                        .await?
+                }
+            };
+            pool.close().await;
+            if cli.json {
+                print_ok(result, true);
+            } else {
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            }
+            Ok(())
+        }
+        Cmd::Production { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let result = match command {
+                ProductionCmd::Create {
+                    person,
+                    source,
+                    title,
+                    goal,
+                    max_chars,
+                } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    crate::app::production::create(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &source,
+                        title.as_deref(),
+                        &goal,
+                        max_chars,
+                    )
+                    .await?
+                }
+                ProductionCmd::List { person } => {
+                    crate::app::production::list(&pool, &person).await?
+                }
+                ProductionCmd::Status { person, production } => {
+                    crate::app::production::status(&pool, &person, &production).await?
+                }
+                ProductionCmd::Resume {
+                    person,
+                    production,
+                    subtitle_chars,
+                } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    crate::app::production::resume(
+                        &pool,
+                        &root,
+                        &person,
+                        &production,
+                        subtitle_chars,
+                    )
+                    .await?
+                }
+                ProductionCmd::Doctor { person, production } => {
+                    crate::app::production::doctor(&pool, &person, &production).await?
+                }
+                ProductionCmd::Export {
+                    person,
+                    production,
+                    output,
+                } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    crate::app::production::export(&pool, &root, &person, &production, &output)
                         .await?
                 }
             };

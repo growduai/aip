@@ -199,6 +199,17 @@ aip asset remove <asset-id> --yes        # 只删登记，不删对象库内容
 
 ## 8. 人格契约
 
+### 7.4 统一制作记录
+
+已配置人物、文档来源和 aiv 后，可用 production 串联制作记录：
+
+```bash
+production=$(aip --json production create --person Alice --source lesson.md | jq -er .data.production_id)
+aip production status --person Alice "$production"
+```
+
+命令停在待审口播。审稿并确认配音候选后，`resume` 会创建分镜；再次 `resume` 创建渲染。成片完成并人工复核后，用 `export --output final.mp4` 导出，不会覆盖已有文件。production 记录人物隔离、来源摘要和任务绑定，但不会自动批准任何审稿、配音或发布。
+
 ```bash
 aip persona edit --person Alice --from persona.md        # 契约为任意非空 Markdown；编辑产生新 draft 修订
 aip persona publish --person Alice <revision-id>         # 发布（同一时刻仅一份 published）
