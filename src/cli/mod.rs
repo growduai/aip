@@ -8,7 +8,9 @@ pub mod learn;
 pub mod media;
 pub mod model;
 pub mod person;
+pub mod provider;
 pub mod task;
+pub mod wizard;
 pub mod workspace;
 
 async fn tree_of_commit(
@@ -45,6 +47,11 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Cmd {
+    /// 统一注册、查看和检查对话与媒体供应商
+    Provider {
+        #[command(subcommand)]
+        command: provider::Command,
+    },
     /// 工作区初始化、状态、备份
     Workspace {
         #[command(subcommand)]
@@ -576,7 +583,7 @@ pub enum PresentationCmd {
     Studio {
         person: String,
         #[command(subcommand)]
-        action: crate::app::studio::Action,
+        action: wizard::Command,
     },
     /// 检查当前已提交数字人的音色及品牌素材
     Identity { person: String },
@@ -1848,6 +1855,17 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 }
             }
         }
+        Cmd::Provider { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let value = provider::run(&pool, &root, command, cli.json).await?;
+            if cli.json {
+                print_ok(value, true)
+            } else {
+                println!("{}", serde_json::to_string_pretty(&value)?);
+            }
+            Ok(())
+        }
         Cmd::Media { command } => {
             let root = ws::resolve(cli.workspace.as_deref());
             match command {
@@ -2068,16 +2086,19 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 PresentationCmd::Studio { person, action } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
-                    let out = crate::app::studio::run(
+                    let out = wizard::run(
                         &pool,
                         &root,
                         &p.person_id,
                         &p.current_branch,
                         action,
+                        cli.json,
                     )
                     .await?;
                     if cli.json {
                         print_ok(out, true);
+                    } else if out["directory"].is_string() {
+                        wizard::print_report(&out);
                     } else {
                         println!("{}", serde_json::to_string_pretty(&out)?);
                     }

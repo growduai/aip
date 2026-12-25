@@ -175,3 +175,7 @@ progress 指向单一分支的 JSON 文件，runs 是其各运行目录的父目
 presentation studio 提供 status、generate、import、preview、confirm 和 save。presentation identity 核对当前提交，presentation import-aim 导入 AIM v3 实例。 参见[操作指南](studio.md)。
 
 candidates 列出历史候选，preview --candidate 导出指定版本，select 选回并取消本步及下游确认。
+
+## 配置中心与初始化向导
+
+provider add、list、capabilities、test 管理模型。presentation studio 的 init 支持 --templates、--voice-id 和 --from。doctor 离线检查准备情况。参阅[向导](studio.md)。

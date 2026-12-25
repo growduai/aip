@@ -147,3 +147,7 @@ CLI 对话是人使用数字人的主要入口；声音、图片和视频是同�
 普通 speak 优先使用已保存的 TTS 引擎与音色设置。视频任务核对人物提交和当前绑定，校验素材摘要后交给 AIV。 参见[操作指南](studio.md)。
 
 外部适配器从 input.params.references 数组接收 role、path、media_type、sha256。path 是临时文件路径，适配器需在生成调用返回前读取或上传。品牌为 UTF-8 文本，形象和 Logo 为 PNG。默认不传参考文件。
+
+## 配置中心与初始化向导
+
+init 只在输入 send 后生成，doctor 仅检查本地依赖和候选。provider test 的远端媒体探测不携带密钥，仅报告 HTTP 可达性。

@@ -1,8 +1,39 @@
 # 从空白人物创建数字人
 
-这是源码版的 CLI 流程。新用户不需要 AIM 示例、代码助手或聊天插件。先用 workspace init 和 person create 建立自己的工作区和人物。以下命令在工作区内运行，Teacher 是示例人物名。
+新用户不需要 AIM 示例、代码助手或聊天插件。先用 workspace init 和 person create 建立自己的工作区和人物。以下命令在工作区内运行，Teacher 是示例人物名。
 
-## 配置生成服务
+## 配置中心和初始化向导
+
+已有工作区和人物后，可以直接使用向导，无需手写 JSON。只有现成文件时跳过供应商注册，选择导入并将配置 ID 填为 local。
+
+```bash
+aip provider add
+aip provider list
+aip provider capabilities --channel image
+aip presentation studio Teacher init
+aip presentation studio Teacher doctor
+```
+
+**注册服务**　每个配置使用不同的 ID。品牌名使用对话配置。语音、图像和视频可以共用一个媒体配置，也可以分别注册。命令支持交互输入和以下参数形式。示例中的名称、服务地址和文件路径需替换为实际值。
+
+```bash
+aip provider add --id text --provider ollama --model "$CHAT_MODEL"
+aip provider add --id visual --provider studio --command "$ADAPTER" \
+  --endpoint "$ENDPOINT" --image "$IMAGE_MODEL" --video "$VIDEO_MODEL" \
+  --references portrait,brand,logo
+aip provider add --id speech --provider minimax --endpoint "$VOICE_ENDPOINT" \
+  --tts "$TTS_MODEL" --key-env VOICE_API_KEY
+```
+
+密钥提示处填写环境变量名。AIP 读取该变量的值并按原有工作区规则明文保存。列表只显示是否有凭据。请保护工作区和备份。--command 指向本机可信的外部程序绝对路径。--references 声明程序支持的素材，不会自动发送文件。
+
+**检查配置**　capabilities 按 chat、tts、image、video 展示已配置模型。provider test 后跟配置 ID。对话测试可能发起短请求并产生费用。内置远程媒体测试只对基础地址发送无凭据的 HTTP HEAD，收到 401 或 405 也说明地址可达。外部程序和 Piper 只检查本地依赖。使用 --json 时查看 data.ok 和 data.check 判断检查结论。doctor 不调用供应商，列出下一步、缺少的配方或生成配置、候选完整性及渲染工具缺项。
+
+**逐步制作**　向导依次处理音色、人物图、品牌、Logo、片头、片尾。输入 g 生成、i 导入、p 预览当前候选、q 暂停。生成前检查配方及参考素材，输入 send 才会调用服务。导入时填写本地路径。向导导出预览文件，打开核对后输入 yes 确认。最后输入提交说明保存人物，也可留空稍后保存。再次执行 init 从未完成步骤继续，已有候选可用 p 直接查看。
+
+**更换模型**　先用新 ID 注册配置，再运行 `aip presentation studio Teacher init --from voice`，把 voice 换成要调整的步骤。重新选择供应商并确认后续素材。保存前，原版本仍可使用。只需要生成配方时运行 `aip presentation studio Teacher init --templates --voice-id "$VOICE_ID"`。每个角色只有一个可用配置时会预填，多个配置时请在向导中选择。再次初始化不会覆盖已有配方。--json init 只准备模板，不进行交互。
+
+## 手动配置生成服务
 
 用 `aip media provider add --help` 配置语音、图片和视频供应商，支持现有内置适配器和外部进程协议。用 `aip model configure --help` 配置品牌文案用的对话模型。密钥只放在工作区供应商配置中。每个步骤有一份 JSON 文件，provider 引用配置 ID，model 选择模型。品牌步骤的 model 应与对应对话配置一致。
 

@@ -88,3 +88,7 @@ aip --workspace ~/aip capability invoke ./extensions/example ./tmp/task ./tmp/ta
 ## 数字人制作（源码版）
 
 从新人物开始，逐项生成和确认音色、人物图、品牌名、Logo、片头和片尾。 参见[操作指南](docs/studio.md)。
+
+## 配置中心与初始化向导
+
+工作区内运行 `aip provider add` 注册模型，再用 `aip presentation studio Teacher init` 开始六步向导。详见[制作手册](docs/studio.md)。

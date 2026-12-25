@@ -267,3 +267,7 @@ workspace/
 ## 数字人制作（源码版）
 
 app/studio 管理候选与确认，app/identity 校验人物提交并为 AIV 准备素材。供应商经现有媒体和对话适配器调用。 参见[操作指南](studio.md)。
+
+## 配置中心与初始化向导
+
+app/providers 汇总工作区配置及检查结果。cli/provider 负责注册交互，cli/wizard 编排现有 studio 动作，确认和保存仍由 studio 执行。

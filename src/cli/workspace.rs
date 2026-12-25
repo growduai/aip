@@ -14,7 +14,7 @@ pub fn print_init(out: &InitOutcome, json: bool) {
     if out.adopted {
         println!("（接管既有工作区，未覆盖任何数据）");
     }
-    println!("下一步：aip model configure 创建模型配置（尚不可用）；aip person create 创建数字人");
+    println!("下一步：aip person create 创建数字人，aip provider add 配置模型，aip presentation studio <人物> init 开始制作");
 }
 
 pub fn print_status(s: &WorkspaceStatus, json: bool) {

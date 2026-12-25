@@ -106,3 +106,7 @@ aip skill master 墨白 pg-kernel-explainer.<suffix> --eval <eval_run_id>
 | [详细设计](detailed-design.md) | 实现状态行 + D1–D17 决策 + 全部机制 |
 | [测试手册](testing.md) | 不变量、E2E 场景、指标口径 |
 | [核心架构](kernel.md) | 领域约束（最高优先级） |
+
+## 配置中心与初始化向导
+
+首次使用见[配置中心与六步向导](studio.md)。可在没有远端模型时导入已有文件。

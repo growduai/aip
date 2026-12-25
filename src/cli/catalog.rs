@@ -84,6 +84,13 @@ const META: &[Meta] = &[
         approval: "L0（api-key 明文存工作区配置，决策 D17）",
     },
     Meta {
+        id: "provider",
+        inputs: "工作区供应商及模型配置",
+        outputs: "脱敏列表、能力、检查结果",
+        idempotency: "add=once / list,capabilities,test=read-only",
+        approval: "L1；test 可能发送测试请求",
+    },
+    Meta {
         id: "presentation",
         inputs: "person + channel + provider",
         outputs: "presentations 行（随 Person 提交版本化）",

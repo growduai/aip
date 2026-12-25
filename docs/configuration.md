@@ -169,3 +169,7 @@ chat 优先采用显式 --model，其次采用当前数字人的 dialogue 绑定
 步骤配置只引用供应商 ID 和模型名。voice_id 标识音色，model 选择 TTS 引擎。密钥由工作区管理。 参见[操作指南](studio.md)。
 
 外部媒体供应商的 models.references 按模型名声明允许引用的素材角色，步骤文件的 references 选择其中的子集。见[配置示例](studio.md#让生成模型参考已确认的素材)。
+
+## 配置中心与初始化向导
+
+provider add 使用唯一 ID，--key-env 从环境变量读取密钥值并存入已有配置。对话配置仍在 SQLite，媒体配置仍在 config/models.json。分支配方位于 people 下，以 doctor 输出为准。

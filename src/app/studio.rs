@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const STEPS: [&str; 6] = ["voice", "portrait", "brand", "logo", "intro", "outro"];
+pub const STEPS: [&str; 6] = ["voice", "portrait", "brand", "logo", "intro", "outro"];
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Recipe {
@@ -242,7 +242,7 @@ fn settings(r: &Recipe) -> Value {
     }
     v
 }
-async fn read(root: &Path, c: &Value) -> Result<Vec<u8>> {
+pub(crate) async fn read(root: &Path, c: &Value) -> Result<Vec<u8>> {
     let h = c["hash"]
         .as_str()
         .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -442,4 +442,12 @@ pub async fn run(
     f.write_all(&serde_json::to_vec_pretty(&d)?)?;
     f.persist(path).map_err(|e| e.error)?;
     Ok(d)
+}
+
+pub async fn valid_candidate(root: &Path, steps: &Value, role: &str) -> bool {
+    steps[role]["confirmed"] == true
+        && verify_sources(steps, role).is_ok()
+        && read(root, &steps[role])
+            .await
+            .is_ok_and(|b| check(role, &b).is_ok())
 }
