@@ -24,6 +24,24 @@ pub async fn bind(
     channel: &str,
     binding: &Binding,
 ) -> Result<()> {
+    let mut value = serde_json::to_value(binding)?;
+    if channel == "video" {
+        let old:Option<String>=sqlx::query_scalar("SELECT binding FROM presentations WHERE person_id=? AND channel='video' AND revision_id='live'").bind(person_id).fetch_optional(pool).await?;
+        if let Some(old) = old {
+            if let Some(identity) = serde_json::from_str::<serde_json::Value>(&old)?.get("identity")
+            {
+                value["identity"] = identity.clone();
+            }
+        }
+    }
+    bind_value(pool, person_id, channel, &value).await
+}
+pub(super) async fn bind_value(
+    pool: &SqlitePool,
+    person_id: &str,
+    channel: &str,
+    binding: &serde_json::Value,
+) -> Result<()> {
     if !CHANNELS.contains(&channel) {
         return Err(AipError::Usage(format!(
             "未知通道 {channel}（支持：{}）",

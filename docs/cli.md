@@ -169,3 +169,9 @@ progress 指向单一分支的 JSON 文件，runs 是其各运行目录的父目
 ## 任务人物版本
 
 创建任务时固定当前人物分支的提交号。使用 `aip --json task show <id>` 查看 person_revision。旧任务和未提交过的人物保留 null。能力调用收到已固定的版本号，分镜与渲染任务须与口播任务的人物和提交号相同。录音仍按当前 voice 绑定单独校验。
+
+## 数字人制作（源码版）
+
+presentation studio 提供 status、generate、import、preview、confirm 和 save。presentation identity 核对当前提交，presentation import-aim 导入 AIM v3 实例。 参见[操作指南](studio.md)。
+
+candidates 列出历史候选，preview --candidate 导出指定版本，select 选回并取消本步及下游确认。

@@ -397,3 +397,11 @@ judge 校准（`model_judge` 启用时执行，首期延后，detailed-design D1
 ## MiniMax 对话绑定
 
 chat 优先采用显式 --model，其次采用当前数字人的 dialogue 绑定，未绑定则使用 mock。macOS 可将 --api-key 设为 keychain:MINIMAX_API_KEY，运行时按当前用户读取同名钥匙串条目，仅用于 https://api.minimaxi.com/v1 或 https://api.minimax.cn/v1。配置命令通用的明文提示在此模式下指引用名。可用 model test 检查连接，再在空白工作区绑定 dialogue，省略 --model 发起单轮测试。
+
+## 数字人制作（源码版）
+
+离线运行 mrep/test/check_studio.py，传入 aip 二进制和带静音轨的 MP4。覆盖供应商参数、候选失效、人物隔离和二次提交。真实质量需单独验收。 参见[操作指南](studio.md)。
+
+check_studio.py 同时验证历史预览不改草稿、选回后再次确认、跨人物拒绝和备份恢复后读取历史素材。
+
+check_studio.py 校验参考文件内容与摘要，拒绝重复引用、引用自身和引用音色，更换品牌后阻止确认过期 Logo。

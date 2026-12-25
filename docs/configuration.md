@@ -163,3 +163,9 @@ speak 的 --production 目录包含 manifest.json 与 model.json。核对 person
 ## MiniMax 对话绑定
 
 chat 优先采用显式 --model，其次采用当前数字人的 dialogue 绑定，未绑定则使用 mock。macOS 可将 --api-key 设为 keychain:MINIMAX_API_KEY，运行时按当前用户读取同名钥匙串条目，仅用于 https://api.minimaxi.com/v1 或 https://api.minimax.cn/v1。配置命令通用的明文提示在此模式下指引用名。可用 model test 检查连接，再在空白工作区绑定 dialogue，省略 --model 发起单轮测试。
+
+## 数字人制作（源码版）
+
+步骤配置只引用供应商 ID 和模型名。voice_id 标识音色，model 选择 TTS 引擎。密钥由工作区管理。 参见[操作指南](studio.md)。
+
+外部媒体供应商的 models.references 按模型名声明允许引用的素材角色，步骤文件的 references 选择其中的子集。见[配置示例](studio.md#让生成模型参考已确认的素材)。

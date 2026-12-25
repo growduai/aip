@@ -384,6 +384,23 @@ async fn run_capability_step(
         if script["status"] != "accepted" || script["sha256"] != recording["script_sha256"] {
             return Err(AipError::Conflict("口播与录音版本不匹配".into()));
         }
+        object.remove("identity");
+        if let Some(profile) = super::identity::stage(
+            pool,
+            ws_root,
+            &person_id,
+            person_revision.as_deref(),
+            &task_dir,
+            operation == "video.render",
+        )
+        .await?
+        {
+            let mut profile = profile;
+            if let Some(map) = profile.as_object_mut() {
+                map.remove("candidates");
+            }
+            object.insert("identity".into(), profile);
+        }
         if operation == "video.render" {
             use std::io::Write;
             let hash = recording["recording_sha256"]

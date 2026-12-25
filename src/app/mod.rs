@@ -1,5 +1,6 @@
 //! 用例编排层（detailed-design §2.1）：流程与顺序在这里，不在内核。
 
+pub mod identity;
 pub mod approval;
 pub mod asset;
 pub mod backup;
@@ -44,3 +45,5 @@ pub async fn open_workspace(root: &Path) -> Result<SqlitePool> {
     sqlite::migrate(&pool).await?;
     Ok(pool)
 }
+
+pub mod studio;

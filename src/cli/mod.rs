@@ -572,6 +572,21 @@ pub enum MediaCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum PresentationCmd {
+    /// 数字人逐项生成、预览、确认与版本保存
+    Studio {
+        person: String,
+        #[command(subcommand)]
+        action: crate::app::studio::Action,
+    },
+    /// 检查当前已提交数字人的音色及品牌素材
+    Identity { person: String },
+    /// 导入 AIM v3 品牌、音色参数、形象与片头片尾
+    ImportAim {
+        person: String,
+        model: std::path::PathBuf,
+        #[arg(long)]
+        logo: Option<std::path::PathBuf>,
+    },
     /// 显示当前绑定（dialogue/voice/image/video）
     Show { person: String },
     /// 绑定通道（voice/image/video → 媒体供应商；dialogue → 模型 profile）
@@ -2050,6 +2065,60 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
             match command {
+                PresentationCmd::Studio { person, action } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let out = crate::app::studio::run(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &p.current_branch,
+                        action,
+                    )
+                    .await?;
+                    if cli.json {
+                        print_ok(out, true);
+                    } else {
+                        println!("{}", serde_json::to_string_pretty(&out)?);
+                    }
+                    Ok(())
+                }
+                PresentationCmd::Identity { person } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let profile = crate::app::identity::current(&pool, &root, &p.person_id)
+                        .await?
+                        .ok_or_else(|| {
+                            crate::error::AipError::ConfigMissing("请导入数字人并提交".into())
+                        })?;
+                    if cli.json {
+                        print_ok(profile, true);
+                    } else {
+                        println!("{}", serde_json::to_string_pretty(&profile)?);
+                    }
+                    Ok(())
+                }
+                PresentationCmd::ImportAim {
+                    person,
+                    model,
+                    logo,
+                } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let profile = crate::app::identity::import(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &model,
+                        logo.as_deref(),
+                    )
+                    .await?;
+                    if cli.json {
+                        print_ok(profile, true);
+                    } else {
+                        println!("{}", serde_json::to_string_pretty(&profile)?);
+                    }
+                    Ok(())
+                }
                 PresentationCmd::Show { person } => {
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let bindings = crate::app::presentation::list(&pool, &p.person_id).await?;

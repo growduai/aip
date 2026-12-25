@@ -100,7 +100,7 @@ pub async fn store_generation(
     })
 }
 
-async fn download(provider_ref: &str) -> Result<Vec<u8>> {
+pub(super) async fn download(provider_ref: &str) -> Result<Vec<u8>> {
     // provider_ref 是下载 URL（url: 前缀为内部标记）
     let url = provider_ref.strip_prefix("url:").unwrap_or(provider_ref);
     let resp = reqwest::get(url).await.map_err(|e| {
@@ -128,7 +128,19 @@ pub async fn speak(
     let provider_id = resolve_provider(pool, person_id, "voice", provider_id).await?;
     let cfg = load_provider(ws_root, &provider_id)?;
     let adapter = crate::adapters::media::voice(&cfg)?;
+    let identity = if production.is_none() {
+        super::identity::current(pool, ws_root, person_id).await?
+    } else {
+        None
+    };
+    let pinned = identity.as_ref().and_then(|i| i["tts"].as_str());
+    if let (Some(expected), Some(actual)) = (pinned, voice_model.as_deref()) {
+        if expected != actual {
+            return Err(AipError::Conflict("语音模型与已提交配置不一致".into()));
+        }
+    }
     let model = voice_model
+        .or_else(|| pinned.map(str::to_owned))
         .or_else(|| crate::adapters::media::model_for(&cfg, "tts"))
         .ok_or_else(|| AipError::ConfigMissing(format!("供应商 {provider_id} 未配置 tts 模型")))?;
     let out = adapter
@@ -137,7 +149,15 @@ pub async fn speak(
             voice_model: model,
             params: match production {
                 Some(dir) => crate::app::handoff::voice_settings(pool, dir, person_id).await?,
-                None => serde_json::json!({}),
+                None => match identity {
+                    Some(profile) => {
+                        if profile["voice"]["provider"] != provider_id {
+                            return Err(AipError::Conflict("供应商与已提交音色不一致".into()));
+                        }
+                        serde_json::json!({"voice_setting":profile["settings"]})
+                    }
+                    None => serde_json::json!({}),
+                },
             },
             remote_allowed: true,
         })
@@ -169,6 +189,26 @@ pub async fn generate_image(
     prompt: &str,
     image_model: Option<String>,
 ) -> Result<GenerationOutcome> {
+    generate_image_with_params(
+        pool,
+        ws_root,
+        person_id,
+        provider_id,
+        prompt,
+        image_model,
+        serde_json::json!({}),
+    )
+    .await
+}
+pub(super) async fn generate_image_with_params(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    provider_id: Option<&str>,
+    prompt: &str,
+    image_model: Option<String>,
+    params: serde_json::Value,
+) -> Result<GenerationOutcome> {
     let provider_id = resolve_provider(pool, person_id, "image", provider_id).await?;
     let cfg = load_provider(ws_root, &provider_id)?;
     let adapter = crate::adapters::media::image(&cfg)?;
@@ -181,7 +221,7 @@ pub async fn generate_image(
         .generate(&crate::ports::media::ImageRequest {
             prompt: prompt.to_string(),
             image_model: model,
-            params: serde_json::json!({}),
+            params,
             remote_allowed: true,
         })
         .await
@@ -213,6 +253,26 @@ pub async fn submit_video(
     prompt: &str,
     video_model: Option<String>,
 ) -> Result<(String, String)> {
+    submit_video_with_params(
+        pool,
+        ws_root,
+        person_id,
+        provider_id,
+        prompt,
+        video_model,
+        serde_json::json!({}),
+    )
+    .await
+}
+pub(super) async fn submit_video_with_params(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    provider_id: Option<&str>,
+    prompt: &str,
+    video_model: Option<String>,
+    params: serde_json::Value,
+) -> Result<(String, String)> {
     let provider_id = resolve_provider(pool, person_id, "video", provider_id).await?;
     let cfg = load_provider(ws_root, &provider_id)?;
     let adapter = crate::adapters::media::video(&cfg)?;
@@ -225,7 +285,7 @@ pub async fn submit_video(
         .generate(&crate::ports::media::VideoRequest {
             prompt: prompt.to_string(),
             video_model: model,
-            params: serde_json::json!({}),
+            params,
             remote_allowed: true,
         })
         .await
@@ -301,7 +361,7 @@ async fn resolve_provider(
         })
 }
 
-fn media_err(e: crate::ports::media::MediaError) -> AipError {
+pub(super) fn media_err(e: crate::ports::media::MediaError) -> AipError {
     let code = crate::ports::media::error_code(&e);
     AipError::Media {
         code,
