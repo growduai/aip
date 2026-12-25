@@ -2,6 +2,8 @@
 
 新用户不需要 AIM 示例、代码助手或聊天插件。先用 workspace init 和 person create 建立自己的工作区和人物。以下命令在工作区内运行，Teacher 是示例人物名。
 
+第一次制作形象请看[人物形象训练实操](portrait.md)，从发布人格到两轮对照、确认和导出。
+
 ## 配置中心和初始化向导
 
 已有工作区和人物后，可以直接使用向导，无需手写 JSON。只有现成文件时跳过供应商注册，选择导入并将配置 ID 填为 local。
@@ -119,3 +121,20 @@ aip presentation studio Teacher confirm voice "$CANDIDATE"
 Logo 只能引用人物图、品牌名。片头和片尾还可引用 Logo。执行 generate 前核对授权范围，仍需显式指定 --allow-remote。模型未声明支持时会停止。文件导入不接受 references。
 
 候选的 sources 记录所引用的文件摘要。若上游文件变化，旧候选仍可预览，但无法通过确认或保存。可以重新生成，或选回原素材并依次确认。旧候选没有引用记录时仍走原有人工确认流程。
+
+## 导出同一版本的数字人
+
+先通过 persona edit 和 persona publish 发布人格，再按顺序确认 Studio 的样音、形象、品牌名、标识、片头和片尾。执行 studio save，取返回的 saved 提交号。已有 Studio 素材时可在发布人格后重新保存。
+
+```sh
+aip presentation bundle Teacher --commit "$COMMIT" --output Teacher.zip
+```
+
+命令只读取指定人物的提交。缺少已发布人格、候选未确认、对象损坏或目标已存在时停止。旧版 import-aim 只保存部分素材，需要用 Studio 补齐并保存。导出的 aip.presentation.v1 用于交付可查看的素材，不能替代工作区备份，也不声明兼容 AIM schema 3。
+
+- persona.md 保存已发布的全文。分享前检查其中是否含有私人信息。
+- model.json 记录人物和人格版本、品牌名、合成模型、音色参数和素材相对路径。
+- assets 下有 WAV 或 MP3 样音、两张 PNG 和两段 MP4。视频是品牌片头片尾。
+- manifest.json 记录提交、树摘要及其余各文件的 SHA-256。包中不复制供应商配置、候选提示词和对话历史。
+
+口播生成按提交的 TTS 模型和音色参数分开发送。只有 MiniMax 通道绑定时，使用供应商配置的 tts 模型和通道绑定的音色 ID。修改音色设置后请生成新候选。

@@ -10,7 +10,7 @@ CLI 是管理本地数字人工作区和自然语言对话的入口。目标命�
 ## 核心资源与命令
 
 ```text
-aip workspace init|status|preflight|rebuild-fts|backup|restore   # preflight 只读检查 v0.1.0 迁移绑定
+aip workspace init|status|preflight|rebuild-fts|backup|restore   # preflight 只读检查迁移绑定
 aip capability discover <dir>...              # 已实现：校验指定目录的 protocol v1 清单，不执行程序
 aip capability install <cap-dir>               # 已实现：登记到工作区，默认禁用
 aip capability list                            # 已实现：列出启用和授权状态
@@ -206,3 +206,17 @@ candidates 列出历史候选，preview --candidate 导出指定版本，select 
 ## 配置中心与初始化向导
 
 provider add、list、capabilities、test 管理模型。presentation studio 的 init 支持 --templates、--voice-id 和 --from。doctor 离线检查准备情况。参阅[向导](studio.md)。
+
+### 数字人素材包
+
+`aip presentation bundle PERSON --commit COMMIT --output FILE.zip` 从同一份 Studio 提交导出人格、样音、图片和品牌视频。详见[制作与导出](studio.md)。
+
+### 形象配方与离线比较
+
+```bash
+aip presentation studio Teacher portrait-recipe --brief look.txt --output a.json
+aip presentation studio Teacher portrait-recipe --from "$A" --feedback '耳朵四周留白' --output b.json
+aip presentation studio Teacher portrait-compare "$A" "$B" --output compare.html
+```
+
+A、B 是同一分支的 portrait 候选编号。首轮可选 --include-persona，写入已发布人格全文。--provider 和 --model 可覆盖本地默认值或继承值。两个命令都不调用服务、不切换候选、不覆盖文件。详见[形象实操](portrait.md)。

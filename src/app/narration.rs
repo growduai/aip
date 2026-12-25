@@ -69,6 +69,20 @@ async fn voice_binding(pool: &SqlitePool, person: &str) -> Result<super::present
         })
 }
 
+async fn voice_key(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    binding: &super::presentation::Binding,
+) -> Result<String> {
+    let profile = super::identity::current(pool, root, person).await?;
+    let key = match profile {
+        Some(p) => json!({"binding":binding,"tts":p["tts"],"settings":p["settings"]}),
+        None => return Ok(ids::sha256_hex(&serde_json::to_vec(binding)?)),
+    };
+    Ok(ids::sha256_hex(&serde_json::to_vec(&key)?))
+}
+
 fn candidate_json(candidate: &Candidate, script_sha256: &str, replayed: bool) -> Value {
     let mut value = serde_json::to_value(candidate).expect("serialize candidate");
     value["script_sha256"] = json!(script_sha256);
@@ -87,7 +101,7 @@ pub async fn generate(
 ) -> Result<Value> {
     let (revision, script_sha256, body) = accepted_script(pool, person, task).await?;
     let binding = voice_binding(pool, person).await?;
-    let voice_hash = ids::sha256_hex(&serde_json::to_vec(&binding)?);
+    let voice_hash = voice_key(pool, root, person, &binding).await?;
     let configured_provider =
         super::media::resolve_provider_id(pool, person, "voice", provider_id).await?;
     let provider_cfg = super::media::load_provider(root, &configured_provider)?;
@@ -102,6 +116,7 @@ pub async fn generate(
     let request = json!({
         "script_sha256": script_sha256,
         "voice": binding,
+        "voice_hash":voice_hash,
         "provider_override": provider_id,
         "provider_hash": provider_hash,
     });
@@ -124,7 +139,7 @@ pub async fn generate(
         person,
         provider_id,
         &body,
-        binding.model.clone(),
+        None,
         None,
         allow_remote,
     )
@@ -215,7 +230,7 @@ pub async fn list(
     task: &str,
     status: Option<&str>,
 ) -> Result<Value> {
-    let (_, _, script_sha256) = accepted_script(pool, person, task).await?;
+    let (_, script_sha256, _) = accepted_script(pool, person, task).await?;
     let sql = if status.is_some() {
         format!("{SELECT} WHERE task_id=? AND status=? ORDER BY created_at DESC")
     } else {
@@ -317,7 +332,7 @@ pub async fn accept(
         return Err(AipError::Conflict("候选已处理".into()));
     }
     let binding = voice_binding(pool, person).await?;
-    let current_voice = ids::sha256_hex(&serde_json::to_vec(&binding)?);
+    let current_voice = voice_key(pool, root, person, &binding).await?;
     if current_voice != row.voice_hash {
         return Err(AipError::Conflict("音色绑定已在生成后变化".into()));
     }

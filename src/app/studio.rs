@@ -33,37 +33,63 @@ struct Recipe {
 }
 #[derive(clap::Subcommand, Debug)]
 pub enum Action {
+    /// 查看当前分支的候选、确认状态与最近保存的版本
     Status,
+    /// 在本地编写首轮形象配方，或按反馈修订已有候选的文字配方
+    PortraitRecipe {
+        /// 首轮外观说明，UTF-8 文本
+        #[arg(long, required_unless_present = "from", conflicts_with = "from")]
+        brief: Option<PathBuf>,
+        /// 继承本人物的候选配方，不上传原图
+        #[arg(long, requires = "feedback")]
+        from: Option<String>,
+        /// 本轮只调整的细节
+        #[arg(long, requires = "from")]
+        feedback: Option<String>,
+        /// 把已发布人格全文写入首轮提示词，生成前请检查隐私
+        #[arg(long, requires = "brief")]
+        include_persona: bool,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// 导出两张人物图和提示词的离线 HTML 对照页，不改变候选
+    PortraitCompare {
+        left: String,
+        right: String,
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// 列出当前及历史候选和生成参数
-    Candidates {
-        role: String,
-    },
+    Candidates { role: String },
     /// 选回历史候选，等待重新确认
-    Select {
-        role: String,
-        candidate: String,
-    },
+    Select { role: String, candidate: String },
+    /// 按配方生成候选，调用供应商需要 --allow-remote
     Generate {
         role: String,
         recipe: PathBuf,
         #[arg(long)]
         allow_remote: bool,
     },
+    /// 导入本地文件与配方，不调用供应商
     Import {
         role: String,
         recipe: PathBuf,
         file: PathBuf,
     },
+    /// 导出当前或指定候选，不覆盖文件
     Preview {
         role: String,
         output: PathBuf,
         #[arg(long)]
         candidate: Option<String>,
     },
-    Confirm {
-        role: String,
-        candidate: String,
-    },
+    /// 按预览编号确认当前候选
+    Confirm { role: String, candidate: String },
+    /// 提交全部六个已确认步骤与当前人物改动
     Save {
         #[arg(short)]
         message: String,
@@ -309,6 +335,84 @@ pub async fn run(
     let mut history = d["history"].take();
     let steps = &mut d["steps"];
     match action {
+        Action::PortraitRecipe {
+            brief,
+            from,
+            feedback,
+            include_persona,
+            provider,
+            model,
+            output,
+        } => {
+            let mut r = if let Some(key) = from {
+                let c = find_candidate(&steps["portrait"], &history["portrait"], &key)?;
+                let mut r: Recipe = serde_json::from_value(c["recipe"].clone())?;
+                let change = feedback.as_deref().unwrap_or_default().trim();
+                if change.is_empty() {
+                    return Err(bad("请说明本轮要调整的细节"));
+                }
+                r.prompt.push_str(&format!(
+                    "\n本轮修订（冲突时以本轮为准，其余保持）：{change}"
+                ));
+                r
+            } else {
+                let text = std::fs::read_to_string(brief.ok_or_else(|| bad("请提供 --brief"))?)?;
+                if text.trim().is_empty() {
+                    return Err(bad("外观说明为空"));
+                }
+                let mut prompt = String::new();
+                if include_persona {
+                    let persona = super::persona::export_published(pool, root, id).await?;
+                    prompt.push_str(&format!("人格：{}\n", persona.content.trim()));
+                }
+                prompt.push_str(text.trim());
+                serde_json::from_value(
+                    json!({"provider":"local","model":"import","prompt":prompt}),
+                )?
+            };
+            if let Some(p) = provider {
+                r.provider = p
+            }
+            if let Some(m) = model {
+                r.model = m
+            }
+            if r.provider.trim().is_empty() || r.model.trim().is_empty() {
+                return Err(bad("供应商与模型不能为空"));
+            }
+            let recipe = json!({"provider":r.provider,"model":r.model,"prompt":r.prompt});
+            std::fs::File::create_new(&output)?.write_all(&serde_json::to_vec_pretty(&recipe)?)?;
+            return Ok(json!({"output":output,"provider":r.provider,"model":r.model}));
+        }
+        Action::PortraitCompare {
+            left,
+            right,
+            output,
+        } => {
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            if left == right {
+                return Err(bad("请选择两个不同的候选"));
+            }
+            let mut page = String::from(
+                r#"<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>人物形象对照</title><style>body{font:16px/1.6 system-ui;margin:4%;color:#17334e}main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3%}section{overflow-wrap:anywhere}img{width:100%;height:40vh;object-fit:contain;background:linear-gradient(90deg,#162333 50%,#f2f4fa 50%)}img+img{width:64px;height:64px}p{white-space:pre-wrap}</style><h1>人物形象对照</h1><main>"#,
+            );
+            for key in [&left, &right] {
+                let c = find_candidate(&steps["portrait"], &history["portrait"], key)?;
+                let bytes = read(root, c).await?;
+                check("portrait", &bytes)?;
+                let data = STANDARD.encode(bytes);
+                let escape = |s: &str| {
+                    s.replace('&', "&amp;")
+                        .replace('<', "&lt;")
+                        .replace('>', "&gt;")
+                };
+                let prompt = escape(c["recipe"]["prompt"].as_str().unwrap_or_default());
+                let label = escape(key);
+                page.push_str(&format!(r#"<section><b>{label}</b><img alt="原图" src="data:image/png;base64,{data}"><img alt="缩略图" src="data:image/png;base64,{data}"><p>{prompt}</p></section>"#));
+            }
+            page.push_str("</main></html>");
+            std::fs::File::create_new(&output)?.write_all(page.as_bytes())?;
+            return Ok(json!({"output":output,"left":left,"right":right}));
+        }
         Action::Candidates { role } => {
             role_index(&role)?;
             let mut candidates = vec![];

@@ -12,6 +12,7 @@ name = "aip"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.22"
 async-trait = "0.1"
 clap = { version = "4", features = ["derive"] }
 libc = "0.2"

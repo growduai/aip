@@ -171,6 +171,7 @@ pub async fn speak_with_permission(
             return Err(AipError::Conflict("语音模型与已提交配置不一致".into()));
         }
     }
+    let voice_model_is_default = voice_model.is_none();
     let model = voice_model
         .or_else(|| pinned.map(str::to_owned))
         .or_else(|| crate::adapters::media::model_for(&cfg, "tts"))
@@ -187,6 +188,14 @@ pub async fn speak_with_permission(
                             return Err(AipError::Conflict("供应商与已提交音色不一致".into()));
                         }
                         serde_json::json!({"voice_setting":profile["settings"]})
+                    }
+                    None if cfg.provider == "minimax" && voice_model_is_default => {
+                        let bound=super::presentation::list(pool,person_id).await?.into_iter()
+                            .find(|(k,b)|k=="voice" && b.provider==provider_id).and_then(|(_,b)|b.model);
+                        match bound {
+                            Some(id)=>serde_json::json!({"voice_setting":{"voice_id":id,"speed":1.0,"vol":1.0,"pitch":0}}),
+                            None=>serde_json::json!({}),
+                        }
                     }
                     None => serde_json::json!({}),
                 },

@@ -110,3 +110,5 @@ aip skill master 墨白 pg-kernel-explainer.<suffix> --eval <eval_run_id>
 ## 配置中心与初始化向导
 
 首次使用见[配置中心与六步向导](studio.md)。可在没有远端模型时导入已有文件。
+
+[人物形象训练实操](portrait.md)覆盖外观约束、两轮配方、离线对照、确认和打包。

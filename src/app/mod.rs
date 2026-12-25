@@ -11,6 +11,7 @@ pub mod doctor;
 pub mod document;
 pub mod exchange;
 pub mod handoff;
+pub mod bundle;
 pub mod identity;
 pub mod learning;
 pub mod legacy;

@@ -20,11 +20,11 @@
 | **Skill** | 数字人能做什么？ | 有明确输入输出、实现依赖和评估方法的具体能力；可学习、集成、组合和替换 |
 | **Learning & Export** | 如何成长并迁移？ | 记录学习证据与掌握状态；将数字人版本和依赖清单导出，在其他环境校验恢复 |
 
-领域模型见 [`docs/kernel.md`](docs/kernel.md)，产品需求与验收章程见 [`docs/product.md`](docs/product.md)，版本与多模态架构见 [`docs/modules.md`](docs/modules.md)，实现级详细设计（字段、schema、状态机、协议与验收细化）见 [`docs/detailed-design.md`](docs/detailed-design.md)，技术选型见 [`docs/select.md`](docs/select.md)，开源产品与组件调研见 [`docs/research-and-technology-selection.md`](docs/research-and-technology-selection.md)，运行时见 [`docs/runtime.md`](docs/runtime.md)，产品化差距见 [`docs/product-gap.md`](docs/product-gap.md)。配置、使用（v0.1.0 用户手册）与测试验收见[配置手册](docs/configuration.md)、[用户手册](docs/user-guide.md)与[测试手册](docs/testing.md)；命令设计见 [`docs/cli.md`](docs/cli.md)，各版本变更见 [`CHANGELOG.md`](CHANGELOG.md)。
+领域模型见 [`docs/kernel.md`](docs/kernel.md)，产品需求与验收章程见 [`docs/product.md`](docs/product.md)，版本与多模态架构见 [`docs/modules.md`](docs/modules.md)，实现级详细设计（字段、schema、状态机、协议与验收细化）见 [`docs/detailed-design.md`](docs/detailed-design.md)，技术选型见 [`docs/select.md`](docs/select.md)，开源产品与组件调研见 [`docs/research-and-technology-selection.md`](docs/research-and-technology-selection.md)，运行时见 [`docs/runtime.md`](docs/runtime.md)，产品化差距见 [`docs/product-gap.md`](docs/product-gap.md)。配置、使用与测试验收见[配置手册](docs/configuration.md)、[用户手册](docs/user-guide.md)与[测试手册](docs/testing.md)；命令设计见 [`docs/cli.md`](docs/cli.md)，各版本变更见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ## 实现状态
 
-**已有能力**包括对话运行时、文档工作区、审批、任务状态机与恢复、学习闭环、时间线 DAG、`.aip` 导入导出、可插拔媒体、人格契约、评测和备份恢复。Rust 核心迁移继续推进；当前新增 `workspace preflight` 只读迁移预检，M0/M1 验收进度见 mrep 的[开发计划](../../docs/010-v0.2.0开发计划.md)。
+**已有能力**包括对话运行时、文档工作区、审批、任务状态机与恢复、学习闭环、时间线 DAG、`.aip` 导入导出、可插拔媒体、人格契约、评测和备份恢复。操作见[制作与交付](docs/studio.md)和[人物形象训练](docs/portrait.md)。
 
 **真实联调**：GLM（glm-4.6）对话全链路 ✅（工具循环、带 span 引用的来源纪要）；MiniMax 四通道 ✅——对话（批量工具循环 + E2E-01）、语音（65KB MP3）、图片（160KB JPEG）、视频（两条 MP4 全流程）；**PostgreSQL 内核专家培养实测** ✅（学习增益可测量，原始数据见 reports/pg-kernel-training.md，全流程教程见 [docs/mowhite-walkthrough.md](docs/mowhite-walkthrough.md)）。
 

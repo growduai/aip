@@ -700,6 +700,14 @@ pub enum PresentationCmd {
         #[command(subcommand)]
         action: wizard::Command,
     },
+    /// 从指定提交导出已发布人格、样音、形象和品牌视频 ZIP
+    Bundle {
+        person: String,
+        #[arg(long)]
+        commit: String,
+        #[arg(long)]
+        output: std::path::PathBuf,
+    },
     /// 检查当前已提交数字人的音色及品牌素材
     Identity { person: String },
     /// 导入 AIM v3 品牌、音色参数、形象与片头片尾
@@ -2369,6 +2377,22 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         print_ok(out, true);
                     } else if out["directory"].is_string() {
                         wizard::print_report(&out);
+                    } else {
+                        println!("{}", serde_json::to_string_pretty(&out)?);
+                    }
+                    Ok(())
+                }
+                PresentationCmd::Bundle {
+                    person,
+                    commit,
+                    output,
+                } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let out =
+                        crate::app::bundle::export(&pool, &root, &p.person_id, &commit, &output)
+                            .await?;
+                    if cli.json {
+                        print_ok(out, true);
                     } else {
                         println!("{}", serde_json::to_string_pretty(&out)?);
                     }
