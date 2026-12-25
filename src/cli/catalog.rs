@@ -20,6 +20,13 @@ struct Meta {
 
 const META: &[Meta] = &[
     Meta {
+        id: "workshop",
+        inputs: "人物 model.json 或 Studio 素材包、本地素材、制作参数",
+        outputs: "检查报告、编辑模型、试读文本、声音分析、图片或品牌视频",
+        idempotency: "doctor,measure=read-only / unpack=once / render=overwrite",
+        approval: "本地制作按子命令写文件，联网生成须 --allow-remote",
+    },
+    Meta {
         id: "asset",
         inputs: "素材文件（--person 归属；--kind/--license/--notes）",
         outputs: "assets 行 + 对象库 objects/<hash>（登记事实，不含素材本体）",

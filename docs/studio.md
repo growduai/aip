@@ -4,6 +4,38 @@
 
 第一次制作形象请看[人物形象训练实操](portrait.md)，从发布人格到两轮对照、确认和导出。
 
+## 统一制作入口与模型配置
+
+以下命令适用于带 models、open、make、collect 的本地开发版。先用 `aip provider list` 和 `aip provider capabilities` 查看工作区已登记的服务。下面的 text、speech、art、movie 是配置 ID，换成你的实际值。音色 ID 来自语音服务。
+
+```bash
+aip presentation studio Teacher models --chat text --voice speech --voice-id v1 --image art --video movie
+aip presentation studio Teacher models
+aip presentation studio Teacher doctor
+aip presentation studio Teacher init
+```
+
+models 不带参数只查看。配置按人物和分支保存。对话用于品牌命名，语音用于样音与读音探针，图像用于主图和标识，视频用于片头和片尾。可以只改一个通道。更换模型会清空受影响配方的参考素材列表，切换语音服务时需重新指定音色。已确认版本保持原样。历史候选再生成沿用原配方。
+
+首次制作请先发布人格，在 init 中逐步制作或导入并确认六项素材，保存后取得提交 ID。将下方的 COMMIT 替换为该 ID。open 从同一版本建立编辑目录，重复打开保留已有修改。make 在该目录运行，需安装制作依赖。
+
+```bash
+aip presentation studio Teacher open --commit COMMIT
+aip presentation studio Teacher make character avatar
+aip presentation studio Teacher collect logo
+aip presentation studio Teacher preview logo ./new-logo.png
+```
+
+collect 支持 portrait、logo（头像）、intro 和 outro。它会读取编辑目录的当前文件，加入当前分支的候选区。先确认前置步骤，再预览并确认新候选。可用 status 查看候选 ID。确认后复核后续步骤并重新保存。
+
+下列示例可能将描述、图片或文本发送给所选服务并产生费用。每次调用均须单独授权。原型图生成前应检查 open 返回的 model.json 中的外观描述。
+
+```bash
+aip presentation studio Teacher make --allow-remote character source
+aip presentation studio Teacher make --allow-remote character generate
+aip presentation studio Teacher make --allow-remote voice check --word 行锁 --samples 1
+```
+
 ## 配置中心和初始化向导
 
 已有工作区和人物后，可以直接使用向导，无需手写 JSON。只有现成文件时跳过供应商注册，选择导入并将配置 ID 填为 local。
@@ -138,3 +170,7 @@ aip presentation bundle Teacher --commit "$COMMIT" --output Teacher.zip
 - manifest.json 记录提交、树摘要及其余各文件的 SHA-256。包中不复制供应商配置、候选提示词和对话历史。
 
 口播生成按提交的 TTS 模型和音色参数分开发送。只有 MiniMax 通道绑定时，使用供应商配置的 tts 模型和通道绑定的音色 ID。修改音色设置后请生成新候选。
+
+开发构建新增 [AIP 数字人素材制作](workshop.md)，可从 Studio ZIP 建立编辑模型，处理形象、声音和品牌片。
+
+开发版 Studio 支持 refine、measure 和 regenerate，见[本地加工与配方复用](workshop.md)。

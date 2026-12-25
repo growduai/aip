@@ -16,6 +16,34 @@ use std::{
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
+    /// 查看或统一设置当前分支的六步模型（参数为供应商 ID）
+    Models {
+        #[arg(long)]
+        voice: Option<String>,
+        #[arg(long)]
+        voice_id: Option<String>,
+        #[arg(long)]
+        image: Option<String>,
+        #[arg(long)]
+        chat: Option<String>,
+        #[arg(long)]
+        video: Option<String>,
+    },
+    /// 从已保存版本创建或重新打开独立制作目录
+    Open {
+        #[arg(long)]
+        commit: String,
+    },
+    /// 在已打开版本运行素材工具，参数顺序为 [--allow-remote] 组 动作 参数
+    Make {
+        #[arg(long)]
+        allow_remote: bool,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        args: Vec<String>,
+    },
+    /// 将制作结果加入候选区，支持 portrait、logo（头像）、intro、outro
+    Collect { role: String },
+
     /// 创建六步配方，交互制作或使用 --templates 仅准备文件
     Init {
         #[arg(long, conflicts_with = "interactive")]
@@ -94,6 +122,161 @@ pub async fn run(
         .join(format!("recipes-{}", ids::sha256_hex(branch.as_bytes())));
     let rows = providers::list(pool, root).await?;
     let mut state = apply(Action::Status).await?;
+    if matches!(
+        &cmd,
+        Command::Models { .. }
+            | Command::Open { .. }
+            | Command::Make { .. }
+            | Command::Collect { .. }
+    ) {
+        use crate::app::{bundle, workshop};
+        let mut recipes = json!({});
+        let mut summary = json!({});
+        let mut changed = false;
+        for (i, role) in STEPS.iter().copied().enumerate() {
+            let path = recipe(&dir, role);
+            let options = choices(&rows, role);
+            let mut r: Value = if path.try_exists()? {
+                serde_json::from_slice(&std::fs::read(&path)?)?
+            } else if state["steps"][role]["recipe"].is_object() {
+                state["steps"][role]["recipe"].clone()
+            } else {
+                default_recipe(
+                    i,
+                    if options.len() == 1 {
+                        Some(options[0])
+                    } else {
+                        None
+                    },
+                    None,
+                )
+            };
+            if !r.is_object() {
+                return Err(invalid("配方格式错误"));
+            }
+            if let Command::Models {
+                voice,
+                voice_id,
+                image,
+                chat,
+                video,
+            } = &cmd
+            {
+                let key = channel(role);
+                if let Some(selected) = match key {
+                    "tts" => voice,
+                    "image" => image,
+                    "chat" => chat,
+                    _ => video,
+                } {
+                    let row = options
+                        .iter()
+                        .find(|p| p["id"] == selected.as_str())
+                        .ok_or_else(|| invalid(&format!("{selected} 不支持 {key} 或配置异常")))?;
+                    if r["provider"] != row["id"] || r["model"] != row["models"][key] {
+                        r["references"] = json!([]);
+                        if role == "voice" {
+                            r["voice_id"] = json!("");
+                        }
+                    }
+                    r["provider"] = row["id"].clone();
+                    r["model"] = row["models"][key].clone();
+                    changed = true;
+                }
+                if role == "voice" {
+                    if let Some(v) = voice_id {
+                        if v.trim().is_empty() {
+                            return Err(invalid("音色不能为空"));
+                        }
+                        r["voice_id"] = json!(v);
+                        changed = true;
+                    }
+                }
+            }
+            summary[role] = json!({"provider":r["provider"],"model":r["model"]});
+            recipes[role] = r;
+        }
+        if let Command::Models { .. } = cmd {
+            if changed {
+                std::fs::create_dir_all(&dir)?;
+                for role in STEPS {
+                    store(&recipe(&dir, role), &recipes[role])?
+                }
+            }
+            return Ok(
+                json!({"steps":summary,"voice_id":recipes["voice"]["voice_id"],"updated":changed,"recipes":dir}),
+            );
+        }
+        let active = dir.join("active.json");
+        let revision = if let Command::Open { commit } = &cmd {
+            commit.clone()
+        } else {
+            if !active.is_file() {
+                return Err(invalid("请先用 open --commit 打开已保存版本"));
+            }
+            serde_json::from_slice::<String>(&std::fs::read(&active)?)?
+        };
+        let work = dir.join(ids::sha256_hex(revision.as_bytes()));
+        let folder = work.join("models/studio");
+        let model = folder.join("model.json");
+        if matches!(cmd, Command::Open { .. }) && !model.exists() {
+            let temp = tempfile::tempdir()?;
+            let archive = temp.path().join("studio.zip");
+            bundle::export(pool, root, id, &revision, &archive).await?;
+            std::fs::create_dir_all(&work)?;
+            workshop::make(
+                root,
+                &work,
+                None,
+                false,
+                &[
+                    "model".into(),
+                    "unpack".into(),
+                    archive.to_string_lossy().into_owned(),
+                    "--person".into(),
+                    "studio".into(),
+                ],
+                &recipes,
+            )?;
+        }
+        let project: Value = serde_json::from_slice(&std::fs::read(&model)?)?;
+        if project["aip"]["person_id"] != id || project["aip"]["person_revision"] != revision {
+            return Err(invalid("制作目录人物或版本不匹配"));
+        }
+        match cmd {
+            Command::Open { .. } => {
+                store(&active, &json!(revision))?;
+                return Ok(json!({"model":model,"commit":revision}));
+            }
+            Command::Make { args, allow_remote } => {
+                if args.first().is_some_and(|s| s == "model" || s == "run") {
+                    return Err(invalid("制作目录由 open 管理"));
+                }
+                return workshop::make(root, &work, Some(model), allow_remote, &args, &recipes);
+            }
+            Command::Collect { role } => {
+                let asset = match role.as_str() {
+                    "portrait" => "character/studio_character_2k_nobg.png",
+                    "logo" => "character/studio_avatar.png",
+                    "intro" => "brand/clips/studio_intro_3s_1080p.mp4",
+                    "outro" => "brand/clips/studio_outro_3s_1080p.mp4",
+                    _ => return Err(invalid("仅支持 portrait、logo、intro、outro")),
+                };
+                let file = folder.join("assets").join(asset);
+                if !file.is_file() {
+                    return Err(invalid("尚未生成对应素材"));
+                }
+                let temp = tempfile::tempdir()?;
+                let recipe = temp.path().join("recipe.json");
+                store(
+                    &recipe,
+                    &json!({"provider":"local","model":"import","prompt":format!("Studio {revision} / {asset}")}),
+                )?;
+                return apply(Action::Import { role, recipe, file }).await;
+            }
+            _ => unreachable!(),
+        }
+    }
     let mut paused = false;
     if let Command::Init {
         templates,
@@ -159,12 +342,76 @@ pub async fn run(
                         "本步尚无可用生成服务。可导入本地文件，或用 provider add 注册后继续。"
                     );
                 }
+                let current = state["steps"][role]["candidate"]
+                    .as_str()
+                    .map(str::to_owned);
+                if current.is_some() {
+                    println!("r 按当前候选配方重新生成");
+                    match role {
+                        "portrait" => println!("w 合成白底 / c 去铭牌（本地）"),
+                        "voice" => println!("m 测量当前样音（本地）"),
+                        _ => (),
+                    }
+                }
+                if role == "logo" {
+                    println!("a 从已确认主图裁切头像作为标识（本地）");
+                }
                 let mode = prompt("g 生成 / i 导入 / p 查看当前候选 / q 暂停", Some("q"))?;
                 if mode == "q" {
                     paused = true;
                     break;
                 }
-                if mode != "p" {
+                if mode == "m" && role == "voice" {
+                    let chars = prompt("实际口播字数", None)?
+                        .parse::<u32>()
+                        .map_err(|_| invalid("请输入字数"))?;
+                    let result = apply(Action::Measure {
+                        chars,
+                        candidate: current,
+                    })
+                    .await?;
+                    println!("{}", serde_json::to_string_pretty(&result)?);
+                } else if mode == "r" {
+                    let key = current.ok_or_else(|| invalid("还没有候选"))?;
+                    let feedback = if role == "voice" {
+                        None
+                    } else {
+                        Some(prompt("追加修改说明，可留空", None)?).filter(|x| !x.trim().is_empty())
+                    };
+                    println!(
+                        "将使用以下配方，可能计费。\n{}\n追加说明 {}",
+                        state["steps"][role]["recipe"],
+                        feedback.as_deref().unwrap_or("")
+                    );
+                    if prompt("输入 send 发起本次生成", None)? != "send" {
+                        paused = true;
+                        break;
+                    }
+                    state = apply(Action::Regenerate {
+                        role: role.into(),
+                        candidate: key,
+                        feedback,
+                        allow_remote: true,
+                    })
+                    .await?;
+                } else if (role == "portrait" && matches!(mode.as_str(), "w" | "c"))
+                    || (role == "logo" && mode == "a")
+                {
+                    let operation = match mode.as_str() {
+                        "a" => studio::Edit::Avatar,
+                        "w" => studio::Edit::White,
+                        _ => studio::Edit::ClearBadge,
+                    };
+                    let candidate = state["steps"]["portrait"]["candidate"]
+                        .as_str()
+                        .ok_or_else(|| invalid("缺少主图"))?
+                        .to_owned();
+                    state = apply(Action::Refine {
+                        operation,
+                        candidate,
+                    })
+                    .await?;
+                } else if mode != "p" {
                     if !matches!(mode.as_str(), "g" | "i") {
                         return Err(invalid("请输入 g、i、p 或 q"));
                     }
@@ -248,6 +495,9 @@ pub async fn run(
                         }
                     };
                     state = apply(action).await?;
+                }
+                if state["reused"]["role"] == role {
+                    println!("与当前候选相同，已保留原确认状态。");
                 }
                 let candidate = state["steps"][role]["candidate"]
                     .as_str()

@@ -46,6 +46,9 @@ pub struct Add {
     /// 外部图像和视频模型可用的参考素材，以逗号分隔
     #[arg(long)]
     references: Option<String>,
+    /// 外部图像适配器的扩展能力，逗号分隔 remove-background,describe
+    #[arg(long)]
+    image_ops: Option<String>,
     /// 从环境变量读取密钥，按工作区现有方式保存
     #[arg(long)]
     key_env: Option<String>,
@@ -94,7 +97,7 @@ pub async fn run(pool: &SqlitePool, root: &Path, cmd: Command, machine: bool) ->
                         continue;
                     }
                     let m = &row["models"][k];
-                    choices.push(json!({"id":row["id"],"channel":k,"model":m,"references":row["references"][m.as_str().unwrap_or("")],"issues":row["issues"]}));
+                    choices.push(json!({"id":row["id"],"channel":k,"model":m,"image_ops":row["image_ops"],"references":row["references"][m.as_str().unwrap_or("")],"issues":row["issues"]}));
                 }
             }
             Ok(json!(choices))
@@ -124,6 +127,7 @@ pub async fn run(pool: &SqlitePool, root: &Path, cmd: Command, machine: bool) ->
                     || a.video.is_some()
                     || a.command.is_some()
                     || a.references.is_some()
+                    || a.image_ops.is_some()
                 {
                     return Err(invalid("对话和媒体请分开注册"));
                 }
@@ -144,6 +148,20 @@ pub async fn run(pool: &SqlitePool, root: &Path, cmd: Command, machine: bool) ->
                 .await;
             }
             let mut models = json!({});
+            if let Some(ops) = a.image_ops {
+                let ops: Vec<_> = ops.split(',').map(str::trim).collect();
+                if a.command.is_none()
+                    || a.image.as_deref().is_none_or(|v| v.trim().is_empty())
+                    || ops
+                        .iter()
+                        .any(|v| !matches!(*v, "remove-background" | "describe"))
+                {
+                    return Err(invalid(
+                        "图像扩展需外部图像配置，支持 remove-background,describe",
+                    ));
+                }
+                models["image_ops"] = json!(ops);
+            }
             let refs = a
                 .references
                 .map(|s| {

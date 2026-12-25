@@ -1,5 +1,7 @@
 # aip
 
+[Apple Silicon 独立安装版](docs/standalone.md)随包提供 Python 与音视频依赖，解压后运行 install.command。
+
 一个用于定义、培养、集成能力并导出数字人的本地 CLI 框架。**对话是每个数字人的核心必需通道**（自然语言交互处理任务、学习成长，文档等产物带版本和来源）；**声音、图片、视频是可选扩展通道**，按需绑定。数字人的身份、人格、媒体资产、知识、记忆和私有技能沿版本时间线演进；用户可提交版本、创建分支、比较差异、合并或回滚，并导出迁移。
 
 ## 这是什么
@@ -92,3 +94,5 @@ aip --workspace ~/aip capability invoke ./extensions/example ./tmp/task ./tmp/ta
 ## 配置中心与初始化向导
 
 工作区内运行 `aip provider add` 注册模型，再用 `aip presentation studio Teacher init` 开始六步向导。详见[制作手册](docs/studio.md)。
+
+[数字人素材制作](docs/workshop.md)介绍开发构建中的 `aip workshop`、依赖及离线处理流程。

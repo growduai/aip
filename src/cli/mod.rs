@@ -11,6 +11,7 @@ pub mod person;
 pub mod provider;
 pub mod task;
 pub mod wizard;
+use crate::app::workshop;
 pub mod workspace;
 
 async fn tree_of_commit(
@@ -47,6 +48,22 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Cmd {
+    /// 制作数字人素材。运行 aip workshop help 查看命令表
+    #[command(disable_help_flag = true)]
+    Workshop {
+        #[arg(long)]
+        image_provider: Option<String>,
+        #[arg(long)]
+        voice_provider: Option<String>,
+        /// 指定 models/<人物>/model.json
+        #[arg(long)]
+        model: Option<std::path::PathBuf>,
+        /// 允许本次调用外部素材生成服务
+        #[arg(long)]
+        allow_remote: bool,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// 统一注册、查看和检查对话与媒体供应商
     Provider {
         #[command(subcommand)]
@@ -998,6 +1015,25 @@ pub enum WorkspaceCmd {
 
 pub async fn run() -> i32 {
     let cli = Cli::parse();
+    if let Cmd::Workshop {
+        image_provider,
+        voice_provider,
+        model,
+        allow_remote,
+        args,
+    } = cli.command
+    {
+        return workshop::run(
+            &ws::resolve(cli.workspace.as_deref()),
+            model,
+            allow_remote,
+            args,
+            cli.json,
+            image_provider,
+            voice_provider,
+        )
+        .await;
+    }
     let json = cli.json;
     match dispatch(cli).await {
         Ok(()) => 0,
@@ -1010,6 +1046,7 @@ pub async fn run() -> i32 {
 
 async fn dispatch(cli: Cli) -> Result<()> {
     match cli.command {
+        Cmd::Workshop { .. } => unreachable!("handled before workspace dispatch"),
         Cmd::Workspace { command: ws_cmd } => match ws_cmd {
             WorkspaceCmd::Init { path, adopt } => {
                 let explicit = path.as_deref().or(cli.workspace.as_deref());

@@ -1,5 +1,7 @@
 # aip CLI 设计
 
+开发版支持[统一制作入口与模型配置](workshop.md)。用 `aip presentation studio Teacher models` 查看当前分支的模型，open 打开已保存版本，make 制作素材，collect 回写候选。
+
 | 项目 | 说明 |
 |---|---|
 | 文档地位 | CLI 交互设计；不是已实现能力清单。已实现子集见 [detailed-design.md](detailed-design.md) 头部（M0：workspace/person/model/chat） |
@@ -220,3 +222,7 @@ aip presentation studio Teacher portrait-compare "$A" "$B" --output compare.html
 ```
 
 A、B 是同一分支的 portrait 候选编号。首轮可选 --include-persona，写入已发布人格全文。--provider 和 --model 可覆盖本地默认值或继承值。两个命令都不调用服务、不切换候选、不覆盖文件。详见[形象实操](portrait.md)。
+
+开发构建新增 [AIP 数字人素材制作](workshop.md)，可从 Studio ZIP 建立编辑模型，处理形象、声音和品牌片。
+
+开发版 Studio 支持 refine、measure 和 regenerate，见[本地加工与配方复用](workshop.md)。

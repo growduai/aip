@@ -52,3 +52,5 @@ pub async fn open_workspace(root: &Path) -> Result<SqlitePool> {
 pub mod studio;
 
 pub mod providers;
+
+pub mod workshop;

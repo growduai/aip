@@ -411,3 +411,5 @@ check_studio.py 校验参考文件内容与摘要，拒绝重复引用、引用�
 ## 配置中心与初始化向导
 
 test/check_provider_wizard.py 使用隔离工作区检查注册与脱敏、六步向导、取消发送、恢复预览和供应商切换，输入为 aip 路径与含音轨的测试视频。
+
+运行 `python3 tests/workshop.py /absolute/path/to/aip` 检查隔离目录中的命令、授权、人物归属、素材校验、头像和试读稿。依赖见[制作说明](workshop.md)。

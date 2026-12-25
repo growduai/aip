@@ -105,7 +105,7 @@ pub async fn list(pool: &SqlitePool, root: &Path) -> Result<Vec<Value>> {
         if models == json!({}) {
             issues.push("未配置生成模型")
         }
-        out.push(json!({"id":c.id,"kind":"media","provider":c.provider,"models":models,"external":external,"references":c.models["references"],"credential":c.api_key.is_some(),"issues":issues}));
+        out.push(json!({"id":c.id,"kind":"media","provider":c.provider,"models":models,"external":external,"image_ops":c.models["image_ops"],"references":c.models["references"],"credential":c.api_key.is_some(),"issues":issues}));
     }
     Ok(out)
 }

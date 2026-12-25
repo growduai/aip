@@ -1,5 +1,7 @@
 # aip 产品手册
 
+开发版支持[统一制作入口与模型配置](workshop.md)。用 `aip presentation studio Teacher models` 查看当前分支的模型，open 打开已保存版本，make 制作素材，collect 回写候选。
+
 > 本手册面向评估者与使用者，概述产品能力、通道矩阵、培养流程、质量证据与已知边界。操作细节见[用户手册](user-guide.md)，命令全集见 [CLI 设计](cli.md)，实现细节见[详细设计](detailed-design.md)。
 
 ## 1. 产品是什么
@@ -112,3 +114,7 @@ aip skill master 墨白 pg-kernel-explainer.<suffix> --eval <eval_run_id>
 首次使用见[配置中心与六步向导](studio.md)。可在没有远端模型时导入已有文件。
 
 [人物形象训练实操](portrait.md)覆盖外观约束、两轮配方、离线对照、确认和打包。
+
+开发构建新增 [AIP 数字人素材制作](workshop.md)，可从 Studio ZIP 建立编辑模型，处理形象、声音和品牌片。
+
+开发版 Studio 支持 refine、measure 和 regenerate，见[本地加工与配方复用](workshop.md)。

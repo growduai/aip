@@ -31,8 +31,38 @@ struct Recipe {
     #[serde(default)]
     emotion: Option<String>,
 }
+#[derive(clap::ValueEnum, Debug, Clone, Copy)]
+pub enum Edit {
+    White,
+    ClearBadge,
+    Avatar,
+}
+
 #[derive(clap::Subcommand, Debug)]
 pub enum Action {
+    /// 本地加工主图，白底和去铭牌生成主图候选，头像生成标识候选
+    Refine {
+        operation: Edit,
+        /// 当前主图候选编号，防止加工过时的图片
+        #[arg(long)]
+        candidate: String,
+    },
+    /// 分析本人物的试音，不改变草稿和已提交设置
+    Measure {
+        #[arg(long)]
+        chars: u32,
+        #[arg(long)]
+        candidate: Option<String>,
+    },
+    /// 使用当前候选的供应商和模型重新生成，可追加提示词
+    Regenerate {
+        role: String,
+        candidate: String,
+        #[arg(long)]
+        feedback: Option<String>,
+        #[arg(long)]
+        allow_remote: bool,
+    },
     /// 查看当前分支的候选、确认状态与最近保存的版本
     Status,
     /// 在本地编写首轮形象配方，或按反馈修订已有候选的文字配方
@@ -335,6 +365,108 @@ pub async fn run(
     let mut history = d["history"].take();
     let steps = &mut d["steps"];
     match action {
+        Action::Measure { chars, candidate } => {
+            if chars == 0 {
+                return Err(bad("字数必须为正数"));
+            }
+            let voice = match candidate {
+                Some(key) => find_candidate(&steps["voice"], &history["voice"], &key)?,
+                None => &steps["voice"],
+            };
+            let bytes = read(root, voice).await?;
+            check("voice", &bytes)?;
+            let temp = tempfile::tempdir()?;
+            let path = temp.path();
+            std::fs::write(path.join("model.json"), b"{}")?;
+            let file = if bytes.starts_with(b"RIFF") {
+                "voice.wav"
+            } else {
+                "voice.mp3"
+            };
+            std::fs::write(path.join(file), bytes)?;
+            let data = super::workshop::local(
+                path,
+                &[
+                    "voice",
+                    "measure",
+                    "--path",
+                    file,
+                    "--chars",
+                    &chars.to_string(),
+                    "--json",
+                ],
+            )?;
+            let mut profile: Value = serde_json::from_slice(&data)?;
+            if let Some(obj) = profile.as_object_mut() {
+                obj.remove("path");
+            }
+            return Ok(
+                json!({"person":id,"candidate":voice["candidate"],"hash":voice["hash"],"measurement":profile}),
+            );
+        }
+        Action::Refine {
+            operation,
+            candidate,
+        } => {
+            let source = &steps["portrait"];
+            if source["candidate"] != candidate {
+                return Err(bad("主图候选已变化，请重新预览"));
+            }
+            let (role, op, file) = match operation {
+                Edit::White => ("portrait", "white", "person_character_2k.png"),
+                Edit::ClearBadge => (
+                    "portrait",
+                    "clear-badge",
+                    "person_character_2k_nobg_nobadge.png",
+                ),
+                Edit::Avatar => ("logo", "avatar", "person_avatar.png"),
+            };
+            let index = role_index(role)?;
+            for prior in &STEPS[..index] {
+                if !valid_candidate(root, steps, prior).await {
+                    return Err(bad(&format!("请先确认 {prior}")));
+                }
+            }
+            let input = read(root, source).await?;
+            check("portrait", &input)?;
+            let work = tempfile::tempdir()?;
+            let dir = work.path().join("person");
+            let images = dir.join("assets/character");
+            std::fs::create_dir_all(&images)?;
+            let portrait = "assets/character/person_character_2k_nobg.png";
+            std::fs::write(dir.join(portrait), input)?;
+            let voice: Recipe = serde_json::from_value(steps["voice"]["recipe"].clone())?;
+            let model = json!({"schema":3,"person":"person","voice":settings(&voice),"assets":{"mascot":portrait,"avatar":"assets/character/person_avatar.png"}});
+            std::fs::write(dir.join("model.json"), serde_json::to_vec(&model)?)?;
+            super::workshop::local(&dir, &["character", op])?;
+            let bytes = std::fs::read(images.join(file))
+                .map_err(|_| bad("没有产出新图片，请检查是否存在可识别的铭牌"))?;
+            check(role, &bytes)?;
+            let hash = ids::sha256_hex(&bytes);
+            if steps[role]["hash"] == hash
+                && verify_sources(steps, role).is_ok()
+                && read(root, &steps[role]).await.is_ok()
+            {
+                let current = steps[role]["candidate"].clone();
+                d["history"] = history;
+                d["reused"] = json!({"role":role,"candidate":current});
+                return Ok(d);
+            }
+            objects::put_object(root, pool, &bytes, "image/png", "studio").await?;
+            let recipe = if role == "logo" {
+                json!({"provider":"local","model":"avatar","prompt":"从已确认主图裁切头像"})
+            } else {
+                source["recipe"].clone()
+            };
+            let sources = if role == "logo" {
+                json!({"portrait":source["hash"]})
+            } else {
+                json!({})
+            };
+            let next = json!({"candidate":ids::new_id(),"recipe":recipe,"hash":hash,"imported":false,"sources":sources,
+                "processing":{"operation":op,"source_candidate":candidate,"source_hash":source["hash"]}});
+            replace_candidate(steps, &mut history, role, index, next)?;
+        }
         Action::PortraitRecipe {
             brief,
             from,
@@ -495,13 +627,46 @@ pub async fn run(
             d["saved"] = json!(commit);
         }
         other => {
+            let mut parent = None;
             let (role, recipe, file) = match other {
-                Action::Import { role, recipe, file } => (role, recipe, Some(file)),
+                Action::Regenerate {
+                    role,
+                    candidate,
+                    feedback,
+                    allow_remote: true,
+                } => {
+                    role_index(&role)?;
+                    if steps[&role]["candidate"] != candidate {
+                        return Err(bad("候选已更新，请重新预览"));
+                    }
+                    let mut r: Recipe = serde_json::from_value(steps[&role]["recipe"].clone())?;
+                    if r.provider == "local" {
+                        return Err(bad("本地配方没有生成服务，请使用 init --from 选择供应商"));
+                    }
+                    if let Some(change) = feedback {
+                        if role == "voice" {
+                            return Err(bad(
+                                "语音提示词是口播正文，修改声音请使用 init --from voice",
+                            ));
+                        }
+                        if change.trim().is_empty() {
+                            return Err(bad("反馈不能为空"));
+                        }
+                        r.prompt.push_str(&format!("\n本轮修订：{}", change.trim()));
+                    }
+                    parent = Some(candidate);
+                    (role, r, None)
+                }
+                Action::Import { role, recipe, file } => (
+                    role,
+                    serde_json::from_slice(&std::fs::read(recipe)?)?,
+                    Some(file),
+                ),
                 Action::Generate {
                     role,
                     recipe,
                     allow_remote: true,
-                } => (role, recipe, None),
+                } => (role, serde_json::from_slice(&std::fs::read(recipe)?)?, None),
                 _ => {
                     return Err(bad(
                         "生成会向所选供应商发送提示词，请显式指定 --allow-remote",
@@ -514,7 +679,7 @@ pub async fn run(
                     return Err(bad(&format!("请先确认 {prior}")));
                 }
             }
-            let r: Recipe = serde_json::from_slice(&std::fs::read(recipe)?)?;
+            let r: Recipe = recipe;
             if [&r.provider, &r.model, &r.prompt]
                 .iter()
                 .any(|s| s.trim().is_empty())
@@ -536,7 +701,10 @@ pub async fn run(
             let hash =
                 objects::put_object(root, pool, &bytes, "application/octet-stream", "studio")
                     .await?;
-            let next = json!({"candidate":ids::new_id(),"recipe":r,"hash":hash,"imported":imported,"sources":sources});
+            let mut next = json!({"candidate":ids::new_id(),"recipe":r,"hash":hash,"imported":imported,"sources":sources});
+            if let Some(key) = parent {
+                next["regenerated_from"] = json!(key);
+            }
             replace_candidate(steps, &mut history, &role, index, next)?;
         }
     }

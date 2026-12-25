@@ -28,7 +28,7 @@ pub fn is_external(cfg: &MediaProviderConfig) -> bool {
 
 // ---------- 信封交换 ----------
 
-async fn invoke(
+pub(crate) async fn invoke(
     cfg: &MediaProviderConfig,
     capability: &str,
     input: Value,
@@ -132,7 +132,7 @@ fn map_external_error(code: &str, message: &str) -> MediaError {
 }
 
 /// data → MediaObjectRef：读 media_path 入内存，哈希 aip 侧算。
-fn media_ref_from(data: &Value, fallback_ref: &str) -> Result<MediaObjectRef, MediaError> {
+pub(crate) fn media_ref_from(data: &Value, fallback_ref: &str) -> Result<MediaObjectRef, MediaError> {
     let path = data["media_path"]
         .as_str()
         .ok_or_else(|| MediaError::GenerationValidationFailed("data 缺 media_path".into()))?;
