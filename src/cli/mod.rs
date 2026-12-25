@@ -92,6 +92,11 @@ pub enum Cmd {
         #[command(subcommand)]
         command: MediaCmd,
     },
+    /// 已审口播的配音候选：生成、预览、确认或拒绝
+    Narration {
+        #[command(subcommand)]
+        command: NarrationCmd,
+    },
     /// 表现配置绑定（通道 → 供应商，随 Person 提交版本化）
     Presentation {
         #[command(subcommand)]
@@ -372,6 +377,65 @@ pub enum DocumentWorkspaceCmd {
     List,
     /// 撤销授权
     Revoke { grant_id: String },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum NarrationCmd {
+    /// 从已确认口播生成一个配音候选；相同请求自动复用未处理候选
+    Generate {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "TASK")]
+        task: String,
+        #[arg(long, value_name = "ID", help = "缺省用 presentation 绑定")]
+        provider: Option<String>,
+        #[arg(long, help = "显式授权调用配置的 TTS 服务")]
+        allow_remote: bool,
+        #[arg(long, help = "复用被拒绝后重新发起生成")]
+        force: bool,
+    },
+    List {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "TASK")]
+        task: String,
+        #[arg(long, value_name = "STATUS", help = "pending|accepted|rejected")]
+        status: Option<String>,
+    },
+    Show {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "TASK")]
+        task: String,
+        candidate: String,
+    },
+    /// 导出候选音频供人工试听
+    Preview {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "TASK")]
+        task: String,
+        candidate: String,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    Reject {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "TASK")]
+        task: String,
+        candidate: String,
+        #[arg(long, value_name = "NOTE")]
+        note: String,
+    },
+    /// 接受候选并写入任务录音；MP3 等音频会转换成 16 位 PCM WAV
+    Accept {
+        #[arg(long, value_name = "PERSON")]
+        person: String,
+        #[arg(long, value_name = "TASK")]
+        task: String,
+        candidate: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1934,6 +1998,95 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     Ok(())
                 }
             }
+        }
+        Cmd::Narration { command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let result = match command {
+                NarrationCmd::Generate {
+                    person,
+                    task,
+                    provider,
+                    allow_remote,
+                    force,
+                } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    crate::app::narration::generate(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &task,
+                        provider.as_deref(),
+                        allow_remote,
+                        force,
+                    )
+                    .await?
+                }
+                NarrationCmd::List {
+                    person,
+                    task,
+                    status,
+                } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    crate::app::narration::list(&pool, &p.person_id, &task, status.as_deref())
+                        .await?
+                }
+                NarrationCmd::Show {
+                    person,
+                    task,
+                    candidate,
+                } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    crate::app::narration::show(&pool, &p.person_id, &task, &candidate).await?
+                }
+                NarrationCmd::Preview {
+                    person,
+                    task,
+                    candidate,
+                    output,
+                } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    crate::app::narration::preview(
+                        &pool,
+                        &root,
+                        &p.person_id,
+                        &task,
+                        &candidate,
+                        &output,
+                    )
+                    .await?
+                }
+                NarrationCmd::Reject {
+                    person,
+                    task,
+                    candidate,
+                    note,
+                } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    crate::app::narration::reject(&pool, &p.person_id, &task, &candidate, &note)
+                        .await?
+                }
+                NarrationCmd::Accept {
+                    person,
+                    task,
+                    candidate,
+                } => {
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    crate::app::narration::accept(&pool, &root, &p.person_id, &task, &candidate)
+                        .await?
+                }
+            };
+            pool.close().await;
+            if cli.json {
+                print_ok(result, true);
+            } else {
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            }
+            Ok(())
         }
         Cmd::Speak {
             person,

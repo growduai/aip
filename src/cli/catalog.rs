@@ -91,6 +91,13 @@ const META: &[Meta] = &[
         approval: "L1；test 可能发送测试请求",
     },
     Meta {
+        id: "narration",
+        inputs: "person + task + 已审口播；外部 TTS 调用须 allow_remote",
+        outputs: "narration_candidates + 对象库音频；accept 后写入 script_recordings",
+        idempotency: "generate=复用同请求 pending 候选，force=once / list,show,preview=read-only / reject,accept=once",
+        approval: "L2：生成须显式授权，音频须人工确认",
+    },
+    Meta {
         id: "presentation",
         inputs: "person + channel + provider",
         outputs: "presentations 行（随 Person 提交版本化）",

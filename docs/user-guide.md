@@ -172,6 +172,19 @@ aip video-poll Alice <task_id>   # 超时/中断后恢复等待已提交的视�
 
 每次生成都创建带来源的新产物，不覆盖身份源素材。
 
+### 7.2a 已审口播的配音候选
+
+口播任务完成且 voice 通道已绑定后，可以让产品生成配音候选。外部或远程 TTS 必须加 `--allow-remote`。相同正文、音色和供应商的 pending 候选会复用，避免重复调用；拒绝候选后可用 `--force` 重新发起。
+
+```bash
+candidate=$(aip --json narration generate --person Alice --task "$TASK" --allow-remote | jq -er .data.candidate_id)
+aip narration preview --person Alice --task "$TASK" "$candidate" --output take-01.wav
+# 试听并核对内容后，accept 或 reject。
+aip narration accept --person Alice --task "$TASK" "$candidate"
+```
+
+accept 后 `task recording` 会读取同一版本录音。MP3 等 audio 类型会在接受时转换成 16 位 PCM WAV；转换依赖本机 FFmpeg。
+
 ### 7.3 绑定通道与登记素材
 
 ```bash

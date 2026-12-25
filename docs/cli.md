@@ -148,6 +148,20 @@ aip task recording "$TASK" --person "$PERSON"
 
 支持单声道或双声道 16 位 PCM WAV。文件按摘要保存，当前人物、口播修订与音色绑定必须匹配。切换音色后需重新导入，切回原配置可重新读取原录音。相同配置下不同文件不会覆盖已有录音。命令校验格式、时长和文件完整性，实际说话人和朗读内容由用户核对。
 
+## 配音候选
+
+已确认口播后，也可以直接用配置的 voice 通道生成候选。生成必须加 `--allow-remote`；相同正文、音色绑定和供应商的未处理候选会自动复用，不重复计费。`--force` 用于拒绝后重新发起一次调用。
+
+```sh
+aip narration generate --person "$PERSON" --task "$TASK" --allow-remote
+aip narration list --person "$PERSON" --task "$TASK"
+aip narration preview --person "$PERSON" --task "$TASK" "$CANDIDATE" --output "$WAV"
+aip narration accept --person "$PERSON" --task "$TASK" "$CANDIDATE"
+aip narration reject --person "$PERSON" --task "$TASK" "$CANDIDATE" --note "原因"
+```
+
+候选预览不改变任务。只有 accept 会写入口播录音：WAV 先核对格式、时长和摘要；MP3 等 audio 类型先由 FFmpeg 转成 16 位 PCM WAV。接受前会检查音色绑定没有变化。真实说话质量仍由用户试听后决定。
+
 ## 迁移前备份
 
 停写后运行 `aip workspace backup`。备份包含数据库、config、people、objects 和 staging/tasks，可能含凭据、原稿、录音和视频。请将备份保存在受保护的位置。外部内容目录及导出文件需要单独备份。

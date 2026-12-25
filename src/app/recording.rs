@@ -12,6 +12,10 @@ fn invalid() -> AipError {
     AipError::Usage("需要非空的 16 位 PCM WAV 录音".into())
 }
 
+pub fn validate_wav(data: &[u8]) -> Result<i64> {
+    duration_ms(data)
+}
+
 fn duration_ms(data: &[u8]) -> Result<i64> {
     fn word(b: &[u8]) -> u32 {
         u32::from(u16::from_le_bytes([b[0], b[1]]))

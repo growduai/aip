@@ -393,6 +393,8 @@ LearningActivity（SQLite `learning_activities` + `learning_evidence`，证据�
 
 Task（SQLite `tasks` / `task_steps`）字段：`task_id`、`person_id`、`title`、`goal`、`auto_level`（A0–A4）、`input_refs`（固定文档 revision、知识批次）、`plan_hash`、`budget`（JSON：最大步数/时长/工具调用数）、`error_class`、`stop_reason`、时间戳。步骤：`step_id`、`kind`（`clarify`/`plan`/`tool`/`draft`/`review`/`deliver`）、`status`、`idempotency_key`、`input_refs`、`output_refs`。
 
+口播配音候选（migration 0025）：`narration_candidates` 的候选 ID 绑定 `task_id`、`script_reviews(task_id, revision)`、voice 绑定哈希、provider、media type、内容对象哈希、provider ref、`request_hash`、`pending/accepted/rejected`、时间和人工原因。`request_hash` 覆盖正文摘要、voice 绑定、provider override 和供应商配置指纹；同请求 pending 候选可复用。accept 委托 `script_recordings` 校验 WAV；reject/accept 均写 audit，不推进任务状态。
+
 任务状态机（modules.md §3.7 + Paused）：
 
 | 迁移 | 守卫 |

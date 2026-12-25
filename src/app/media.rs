@@ -125,6 +125,38 @@ pub async fn speak(
     voice_model: Option<String>,
     production: Option<&Path>,
 ) -> Result<GenerationOutcome> {
+    speak_with_permission(
+        pool,
+        ws_root,
+        person_id,
+        provider_id,
+        text,
+        voice_model,
+        production,
+        true,
+    )
+    .await
+}
+
+pub(crate) async fn resolve_provider_id(
+    pool: &SqlitePool,
+    person_id: &str,
+    channel: &str,
+    provider_id: Option<&str>,
+) -> Result<String> {
+    resolve_provider(pool, person_id, channel, provider_id).await
+}
+
+pub async fn speak_with_permission(
+    pool: &SqlitePool,
+    ws_root: &Path,
+    person_id: &str,
+    provider_id: Option<&str>,
+    text: &str,
+    voice_model: Option<String>,
+    production: Option<&Path>,
+    allow_remote: bool,
+) -> Result<GenerationOutcome> {
     let provider_id = resolve_provider(pool, person_id, "voice", provider_id).await?;
     let cfg = load_provider(ws_root, &provider_id)?;
     let adapter = crate::adapters::media::voice(&cfg)?;
@@ -159,7 +191,7 @@ pub async fn speak(
                     None => serde_json::json!({}),
                 },
             },
-            remote_allowed: true,
+            remote_allowed: allow_remote,
         })
         .await
         .map_err(media_err)?;
