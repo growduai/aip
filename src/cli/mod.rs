@@ -250,6 +250,8 @@ pub enum CapabilityCmd {
     Install { directory: PathBuf },
     /// 列出已安装能力及授权状态
     List,
+    /// 列出已登记的操作及本工作区是否可用
+    Operations,
     /// 从工作区卸载能力并清除授权记录
     Uninstall { id: String },
     /// 启用已安装能力
@@ -3175,6 +3177,39 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         "能力已登记（默认禁用）：{} {}",
                         capability.manifest.id, capability.manifest.version
                     );
+                }
+                Ok(())
+            }
+            CapabilityCmd::Operations => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                let items = crate::app::operations::overview(&pool).await?;
+                pool.close().await;
+                if cli.json {
+                    print_ok(serde_json::to_value(items)?, true);
+                } else {
+                    for item in items {
+                        println!(
+                            "{} {} {}{}{}",
+                            item["capability"],
+                            item["operation"],
+                            if item["ready"] == serde_json::json!(true) {
+                                "ready"
+                            } else {
+                                "unavailable"
+                            },
+                            if item["external"] == serde_json::json!("publish") {
+                                " external=publish"
+                            } else {
+                                ""
+                            },
+                            if item["review"] == serde_json::json!(true) {
+                                " review"
+                            } else {
+                                ""
+                            },
+                        );
+                    }
                 }
                 Ok(())
             }

@@ -1,5 +1,6 @@
 //! 用例编排层（detailed-design §2.1）：流程与顺序在这里，不在内核。
 
+pub mod adapt;
 pub mod approval;
 pub mod asset;
 pub mod backup;
@@ -18,6 +19,7 @@ pub mod legacy;
 pub mod media;
 pub mod model;
 pub mod narration;
+pub mod operations;
 pub mod person;
 pub mod persona;
 pub mod preflight;

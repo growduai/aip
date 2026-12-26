@@ -361,6 +361,13 @@ async fn run_capability_step(
     };
     let capability = crate::app::capability::load(Path::new(&capability_root))?;
     crate::app::capability::ensure_authorized(pool, &capability).await?;
+    // 发布类操作没有确认摘要不得执行（framework.md §5：缺少明确授权时停止）。
+    if let Some(spec) = crate::app::operations::find(capability_id, &operation) {
+        let options = object.get("options").cloned().unwrap_or_default();
+        if let Some(message) = crate::app::operations::confirmation_error(spec, &options) {
+            return Err(AipError::Usage(message));
+        }
+    }
     let task_dir = step_dir(ws_root, task_id, step_id)?;
     std::fs::create_dir_all(&task_dir)?;
     if capability_id == "aiv" && matches!(operation.as_str(), "storyboard.plan" | "video.render") {
@@ -560,6 +567,19 @@ async fn recover_completed_capability_step(
         .execute(pool)
         .await?;
     Ok(true)
+}
+
+/// 已登记产物的绝对路径：只接受能力响应里声明的相对路径，且必须位于该步骤目录内。
+pub fn artifact_path(root: &Path, task: &str, step: &str, rel: &str) -> Result<std::path::PathBuf> {
+    let dir = step_dir(root, task, step)?;
+    if !super::capability::safe_relative(rel) {
+        return Err(AipError::Usage("产物路径无效".into()));
+    }
+    let file = dir.join(rel).canonicalize()?;
+    if !file.starts_with(&dir) || !file.is_file() {
+        return Err(AipError::Usage("产物不存在或越出步骤目录".into()));
+    }
+    Ok(file)
 }
 
 pub(super) fn step_dir(root: &Path, task: &str, step: &str) -> Result<std::path::PathBuf> {
