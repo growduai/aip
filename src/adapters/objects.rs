@@ -80,6 +80,10 @@ pub async fn read_object(root: &Path, hash: &str) -> Result<Vec<u8>> {
 }
 
 fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    // Windows 不允许对目录句柄 FlushFileBuffers；rename 的持久化由文件自身的 sync_all 保证。
+    if cfg!(windows) {
+        return Ok(());
+    }
     std::fs::File::open(dir)?.sync_all()
 }
 

@@ -22,8 +22,7 @@ fn write_legacy(root: &Path, workspace: &Path, person: &str, revision: &str) -> 
     let config = root.join("workspace.toml");
     fs::write(
         &config,
-        format!(
-            r#"
+        r#"
 [content]
 id="education"
 root="course"
@@ -35,8 +34,7 @@ identity="identity.json"
 [workflow]
 task="task.toml"
 progress="progress.toml"
-"#
-        ),
+"#,
     )
     .unwrap();
     let _ = workspace;
@@ -83,6 +81,8 @@ async fn preflight_accepts_nested_progress_and_never_changes_legacy_files() {
         .as_ref()
         .unwrap()
         .to_string()
+        .replace("\\\\", "/")
+        .replace('\\', "/")
         .contains("course/docs"));
     let after = fs::read_dir(dir.path())
         .unwrap()

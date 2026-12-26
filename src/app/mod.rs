@@ -3,6 +3,7 @@
 pub mod approval;
 pub mod asset;
 pub mod backup;
+pub mod bundle;
 pub mod capability;
 pub mod chat;
 pub mod compose;
@@ -11,7 +12,6 @@ pub mod doctor;
 pub mod document;
 pub mod exchange;
 pub mod handoff;
-pub mod bundle;
 pub mod identity;
 pub mod learning;
 pub mod legacy;

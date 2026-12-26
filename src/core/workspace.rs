@@ -44,11 +44,14 @@ pub fn acquire_writer_lock(root: &Path) -> crate::error::Result<WorkspaceGuard> 
             return Err(busy_error(&path));
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        return Err(crate::error::AipError::Busy(
-            "windows 写锁随跨平台里程碑接入".into(),
-        ));
+        if let Err(e) = try_lock_exclusive(&file) {
+            if e.kind() == std::io::ErrorKind::WouldBlock {
+                return Err(busy_error(&path));
+            }
+            return Err(e.into());
+        }
     }
     file.set_len(0)?;
     writeln!(
@@ -62,6 +65,60 @@ pub fn acquire_writer_lock(root: &Path) -> crate::error::Result<WorkspaceGuard> 
         _file: file,
         root: root.to_path_buf(),
     })
+}
+
+/// Windows 使用 LockFileEx 独占锁，锁随句柄关闭/进程退出自动释放，语义与 flock 一致。
+#[cfg(windows)]
+fn try_lock_exclusive(file: &std::fs::File) -> std::io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    #[repr(C)]
+    #[derive(Default)]
+    struct Overlapped {
+        internal: usize,
+        internal_high: usize,
+        offset: u32,
+        offset_high: u32,
+        event: usize,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LockFileEx(
+            handle: *mut core::ffi::c_void,
+            flags: u32,
+            reserved: u32,
+            low: u32,
+            high: u32,
+            overlapped: *mut Overlapped,
+        ) -> i32;
+    }
+    const LOCKFILE_EXCLUSIVE_LOCK: u32 = 2;
+    const LOCKFILE_FAIL_IMMEDIATELY: u32 = 1;
+    const ERROR_LOCK_VIOLATION: u32 = 33;
+    let mut overlapped = Overlapped::default();
+    // 锁住 1 字节即可表达“唯一写者”，不依赖文件当前长度。
+    let ok = unsafe {
+        LockFileEx(
+            file.as_raw_handle() as *mut _,
+            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+            0,
+            1,
+            0,
+            &mut overlapped,
+        )
+    };
+    if ok != 0 {
+        return Ok(());
+    }
+    let code = std::io::Error::last_os_error()
+        .raw_os_error()
+        .unwrap_or_default() as u32;
+    if code == ERROR_LOCK_VIOLATION {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::WouldBlock,
+            "workspace is locked by another writer",
+        ));
+    }
+    Err(std::io::Error::last_os_error())
 }
 
 pub fn db_path(root: &Path) -> PathBuf {
@@ -104,5 +161,24 @@ mod tests {
         // 不污染真实环境变量：直接测显式参数分支
         let p = resolve(Some(Path::new("/tmp/x")));
         assert_eq!(p, PathBuf::from("/tmp/x"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_writer_lock_is_exclusive_and_released() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root).unwrap();
+        let guard = acquire_writer_lock(root).unwrap();
+        let err = match acquire_writer_lock(root) {
+            Err(e) => e,
+            Ok(g) => {
+                drop(g);
+                panic!("second lock should fail")
+            }
+        };
+        assert_eq!(err.code(), "E_BUSY");
+        drop(guard);
+        assert!(acquire_writer_lock(root).is_ok());
     }
 }

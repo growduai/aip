@@ -1504,10 +1504,13 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 command,
                 TaskCmd::Next { .. } | TaskCmd::List { .. } | TaskCmd::Show { .. }
             );
-            let res = (|| async {
-                if needs_lock {
-                    ws::acquire_writer_lock(&root)?;
-                }
+            // 写锁在任务执行期间一直持有，守卫随作用域结束释放。
+            let _guard = if needs_lock {
+                Some(ws::acquire_writer_lock(&root)?)
+            } else {
+                None
+            };
+            let res = async {
                 match command {
                     TaskCmd::ExportMaster { id, person, output } => {
                         let p = crate::app::person::resolve(&pool, &person).await?;
@@ -1720,7 +1723,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         Ok(())
                     }
                 }
-            })();
+            };
             let res = res.await;
             pool.close().await;
             res

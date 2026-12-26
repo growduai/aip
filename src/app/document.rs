@@ -183,11 +183,11 @@ async fn find_grant(pool: &SqlitePool, real: &Path) -> Result<Grant> {
         .await?
         .into_iter()
         .filter(|g| g.status == "active");
-    let s = real.display().to_string();
     let mut best: Option<Grant> = None;
     for g in grants {
-        let root = g.root_path.trim_end_matches('/');
-        if (s == g.root_path || s.starts_with(&format!("{root}/")))
+        // 按路径分量比较，兼容 Windows 的反斜杠分隔符。
+        let root = Path::new(&g.root_path);
+        if (real == root || real.starts_with(root))
             && best
                 .as_ref()
                 .is_none_or(|b| g.root_path.len() > b.root_path.len())

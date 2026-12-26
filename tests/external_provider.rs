@@ -1,3 +1,5 @@
+#![cfg(unix)]
+// 可执行位语义仅 Unix 具备，Windows 上不适用。
 //! 外部媒体供应商适配器（vai aip.md §四.1 契约）：
 //! 用一个 shell 脚本扮演外部 provider，验证进程 + 文件信封、
 //! 错误映射、视频异步（generate → task_id → poll → media）。

@@ -1,3 +1,5 @@
+#![cfg(unix)]
+// 可执行位语义仅 Unix 具备，Windows 上不适用。
 //! Piper 本地 TTS 的子进程协议测试（决策 D7 修订；离线可验）：
 //! 用假 piper 脚本验证协议——`<bin> --model <onnx> --output_file <out>` + stdin 文本。
 //! 真机联调（真实 piper 二进制与 .onnx 模型）仍属运维事项；协议本身在此钉死。

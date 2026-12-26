@@ -163,6 +163,8 @@ async fn revoke_blocks_further_imports() {
     pool.close().await;
 }
 
+// Windows 默认无创建符号链接权限，仅 Unix 运行。
+#[cfg(unix)]
 #[tokio::test]
 async fn symlink_escape_rejected_on_import() {
     let ws = tempfile::tempdir().unwrap();

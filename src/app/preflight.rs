@@ -149,6 +149,12 @@ fn resolve_paths(config_dir: &Path, groups: &mut BTreeMap<String, BTreeMap<Strin
                 } else {
                     config_dir.to_path_buf()
                 };
+                // 旧配置里的相对路径以配置文件所在目录为基准，而不是当前工作目录。
+                let base = if base.is_absolute() {
+                    base
+                } else {
+                    config_dir.join(base)
+                };
                 let resolved = base
                     .join(raw)
                     .canonicalize()
@@ -351,7 +357,6 @@ pub async fn preflight(root: &Path, legacy_config: Option<&Path>) -> Result<Pref
                 }
             }
         }
-        let mut groups = groups;
         let config_dir = path.parent().unwrap_or(Path::new("."));
         resolve_paths(config_dir, &mut groups);
         let mut summary = Map::new();
@@ -608,7 +613,7 @@ async fn finalize(
     _task_path: Option<&Path>,
     legacy: Option<Value>,
     _identity: Option<Value>,
-    checks: &mut Vec<PreflightCheck>,
+    checks: &mut [PreflightCheck],
     pool: &Option<SqlitePool>,
 ) -> Result<PreflightReport> {
     let mut tasks = Vec::new();
@@ -636,7 +641,7 @@ async fn finalize(
         ready,
         legacy_config: legacy_config.map(|p| p.display().to_string()),
         identity: identity_path.map(|p| p.display().to_string()),
-        checks: checks.clone(),
+        checks: checks.to_vec(),
         legacy,
         tasks,
     })
