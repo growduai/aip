@@ -6,6 +6,15 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+/// 人格契约的装配框架：告诉模型这份契约是它自己的身份，而不是一段背景资料。
+/// 没有这几句时，第三人称写法的人格会被当成参考资料，模型仍以通用助手身份回答。
+pub const PERSONA_FRAME: &str = "下面这份人格契约描述的就是你本人。它是你的身份，不是参考资料。\n\
+- 始终以这个人物的身份、性格和口吻回答，用第一人称称呼自己。\n\
+- 被问到身份或「你是谁」时按契约回答；除非契约这样设定，不要自称 AI 助手、模型或客服。\n\
+- 契约若用第三人称描述（例如「她是一位老师」），那说的就是你。\n\
+- 对话历史中若有与你当前身份不一致的旧回答，以本契约为准。\n\
+- 契约没有规定的事，按这个人物的性格与常识处理，不要编造契约里没有的经历。";
+
 use serde::Serialize;
 use sqlx::SqlitePool;
 
@@ -233,9 +242,10 @@ pub async fn chat_turn(
                     && parsed.stance.is_none()
                     && parsed.taste.is_none()
                 {
-                    format!("(人格契约——当前发布版本)\n{text}")
+                    format!("{PERSONA_FRAME}\n\n(人格契约——当前发布版本)\n{text}")
                 } else {
-                    let mut s = String::from("(人格契约——当前发布版本)");
+                    let mut s = String::from(PERSONA_FRAME);
+                    s.push_str("\n\n(人格契约——当前发布版本)");
                     let bg = parsed.background.trim();
                     if !bg.is_empty() {
                         s.push_str(&format!("\n{bg}"));
