@@ -1,0 +1,122 @@
+//! 分发前检查：从一份已审核交付物创建 `aiu publish.check` 任务。
+//! 只读，不产生外部影响；`publish.submit` 仍需账号授权链路，不在本用例范围内。
+use std::path::Path;
+
+use serde_json::json;
+
+use crate::error::{AipError, Result};
+
+pub struct CheckRequest<'a> {
+    pub source_task: &'a str,
+    pub source_step: &'a str,
+    pub artifact_index: usize,
+    pub platform: &'a str,
+    pub account: &'a str,
+    pub visibility: &'a str,
+    pub title: Option<&'a str>,
+}
+
+fn text<'a>(value: &'a str, max: usize, what: &str) -> Result<&'a str> {
+    let v = value.trim();
+    if v.is_empty() || v.chars().count() > max || v.contains('\0') {
+        return Err(AipError::Usage(format!("{what}不能为空且不超过 {max} 字")));
+    }
+    Ok(v)
+}
+
+/// 返回 (检查任务 ID, 运行后状态, 发布意图 ID)。来源任务必须已完成审核，交付物按登记摘要复核。
+pub async fn create_check_task(
+    pool: &sqlx::SqlitePool,
+    root: &Path,
+    person: &str,
+    req: CheckRequest<'_>,
+) -> Result<(String, String, String)> {
+    let p = super::person::resolve(pool, person).await?;
+    let source = super::task::show(pool, req.source_task).await?;
+    if source.person_id != p.person_id {
+        return Err(AipError::Usage("交付物不属于当前人物".into()));
+    }
+    if source.state != "Completed" {
+        return Err(AipError::Usage(format!(
+            "只有审核通过（Completed）的交付物才能进入分发检查，当前 {}",
+            source.state
+        )));
+    }
+    let step = source
+        .steps
+        .iter()
+        .find(|s| s.step_id == req.source_step)
+        .ok_or_else(|| AipError::Usage("来源步骤不存在".into()))?;
+    let artifact = step.output_refs["artifacts"]
+        .as_array()
+        .and_then(|a| a.get(req.artifact_index))
+        .ok_or_else(|| AipError::Usage("来源产物不存在".into()))?;
+    let kind = artifact["kind"].as_str().unwrap_or_default();
+    if !matches!(kind, "article_bundle" | "video") {
+        return Err(AipError::Usage(format!(
+            "产物类型 {kind} 不能分发，需要 article_bundle 或 video"
+        )));
+    }
+    let rel = artifact["path"].as_str().unwrap_or_default();
+    let sha = artifact["sha256"].as_str().unwrap_or_default();
+    let file = super::task::artifact_path(root, req.source_task, req.source_step, rel)?;
+    if crate::ids::sha256_hex(&std::fs::read(&file)?) != sha.to_ascii_lowercase() {
+        return Err(AipError::Conflict(
+            "交付物已变化，请回到来源任务核对".into(),
+        ));
+    }
+    let platform = text(req.platform, 40, "平台")?;
+    let account = text(req.account, 120, "账号引用")?;
+    if !matches!(req.visibility, "public" | "private" | "unlisted") {
+        return Err(AipError::Usage(
+            "可见范围只支持 public、private、unlisted".into(),
+        ));
+    }
+    let name = format!(
+        "in/{}",
+        rel.rsplit('/')
+            .next()
+            .filter(|n| !n.is_empty())
+            .unwrap_or("deliverable")
+    );
+    let intent_id = crate::ids::new_id();
+    let mut options = json!({
+        "platform": platform,
+        "account": account,
+        "visibility": req.visibility,
+        "confirmation": {"intent_id": intent_id, "idempotency_key": format!("{sha}:{platform}")},
+    });
+    if let Some(t) = req.title.map(str::trim).filter(|t| !t.is_empty()) {
+        options["title"] = json!(text(t, 200, "标题")?);
+    }
+    let request = json!({
+        "protocol": 1,
+        "capability": "aiu",
+        "operation": "publish.check",
+        "inputs": [{"kind": kind, "path": name, "sha256": sha}],
+        "options": options,
+        "output_dir": "out",
+    });
+    let steps = vec![super::task::StepSpec {
+        kind: "tool".into(),
+        name: Some("aiu".into()),
+        content: Some(request.to_string()),
+    }];
+    let task_id = super::task::create(
+        pool,
+        &p.person_id,
+        &format!("分发检查 · {}", source.title),
+        &format!("对 {platform} 的分发条件做只读检查，不提交不发布"),
+        &steps,
+    )
+    .await?;
+    let info = super::task::show(pool, &task_id).await?;
+    let step = info
+        .steps
+        .first()
+        .map(|s| s.step_id.clone())
+        .ok_or_else(|| AipError::Usage("任务缺少步骤".into()))?;
+    super::task::stage(pool, root, &task_id, &step, &name, &file).await?;
+    let state = super::task::run(pool, root, &task_id).await?;
+    Ok((task_id, state, intent_id))
+}

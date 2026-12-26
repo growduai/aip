@@ -25,6 +25,7 @@ pub mod persona;
 pub mod preflight;
 pub mod presentation;
 pub mod production;
+pub mod publish;
 pub mod recording;
 pub mod script_review;
 pub mod sequence;
