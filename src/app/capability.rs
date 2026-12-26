@@ -390,6 +390,80 @@ pub async fn list(pool: &sqlx::SqlitePool) -> Result<Vec<CapabilityStatus>> {
     Ok(result)
 }
 
+/// 能力管理界面的只读报告：单个能力异常不中断整体，缺失项写进 issues。
+#[derive(Debug, Serialize)]
+pub struct CapabilityReport {
+    pub id: String,
+    pub version: String,
+    pub root: String,
+    pub enabled: bool,
+    pub operations: Vec<String>,
+    pub entry: Option<String>,
+    pub permissions: Vec<String>,
+    pub granted: Vec<String>,
+    /// 非空时表示当前不能调用，例如目录被移动、清单被修改或平台不匹配。
+    pub issues: Vec<String>,
+}
+
+pub async fn report(pool: &sqlx::SqlitePool) -> Result<Vec<CapabilityReport>> {
+    let rows: Vec<(String, String, String, i64, String)> = sqlx::query_as(
+        "SELECT capability_id, version, root_path, enabled, manifest_sha256 FROM capability_installations ORDER BY capability_id",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut result = Vec::new();
+    for (id, version, root, enabled, expected) in rows {
+        let granted: Vec<(String,)> = sqlx::query_as(
+            "SELECT permission FROM capability_grants WHERE capability_id=? ORDER BY permission",
+        )
+        .bind(&id)
+        .fetch_all(pool)
+        .await?;
+        let granted: Vec<String> = granted.into_iter().map(|(p,)| p).collect();
+        let mut item = CapabilityReport {
+            id,
+            version,
+            root,
+            enabled: enabled != 0,
+            operations: vec![],
+            entry: None,
+            permissions: vec![],
+            granted: granted.clone(),
+            issues: vec![],
+        };
+        match load(Path::new(&item.root)) {
+            Ok(c) => {
+                item.operations = c.manifest.operations.clone();
+                item.entry = Some(c.manifest.entry.clone());
+                item.permissions = c.manifest.permissions.clone();
+                if c.manifest.version != item.version {
+                    item.issues
+                        .push("清单版本与安装记录不一致，请卸载后重新安装".into());
+                }
+                match digest_file(&c.manifest_path) {
+                    Ok(actual) if !actual.eq_ignore_ascii_case(&expected) => item
+                        .issues
+                        .push("capability.toml 已修改，请卸载后重新安装".into()),
+                    Ok(_) => {}
+                    Err(_) => item.issues.push("无法读取清单摘要".into()),
+                }
+                if granted.iter().any(|g| !item.permissions.contains(g)) {
+                    item.issues
+                        .push("已授权限超出当前清单，请撤销后重新授权".into());
+                }
+            }
+            Err(e) => {
+                let text = e.to_string();
+                let text = text
+                    .trim_start_matches("用法错误：")
+                    .trim_start_matches("能力协议错误：");
+                item.issues.push(format!("能力目录不可用：{text}"));
+            }
+        }
+        result.push(item);
+    }
+    Ok(result)
+}
 pub async fn ensure_authorized(
     pool: &sqlx::SqlitePool,
     capability: &InstalledCapability,
