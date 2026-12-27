@@ -826,6 +826,11 @@ fn digest_file(path: &Path) -> Result<String> {
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 
+/// 清单摘要用于任务步骤追溯；执行前仍须通过 ensure_authorized 重新核对安装记录。
+pub fn manifest_sha256(capability: &InstalledCapability) -> Result<String> {
+    digest_file(&capability.manifest_path)
+}
+
 fn is_sha256(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }

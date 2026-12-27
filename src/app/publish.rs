@@ -1,5 +1,5 @@
-//! 分发前检查：从一份已审核交付物创建 `aiu publish.check` 任务。
-//! 只读，不产生外部影响；`publish.submit` 仍需账号授权链路，不在本用例范围内。
+//! 从已审核交付物创建发布预检或公众号草稿任务。
+//! 草稿提交有外部影响但不会群发；公开发布与状态恢复尚未在 AIP 应用层实现。
 use std::path::Path;
 
 use serde_json::json;
@@ -238,4 +238,86 @@ pub async fn create_submit_task(
     super::task::stage(pool, root, &task_id, &step, &cover_name, req.cover).await?;
     let state = super::task::run(pool, root, &task_id).await?;
     Ok((task_id, state, intent_id))
+}
+
+pub struct StatusRequest<'a> {
+    pub source_task: &'a str,
+    pub source_step: &'a str,
+    pub artifact_index: usize,
+}
+
+/// 从已完成任务的公众号回执创建只读草稿状态查询。
+pub async fn create_status_task(
+    pool: &sqlx::SqlitePool,
+    root: &Path,
+    person: &str,
+    req: StatusRequest<'_>,
+) -> Result<(String, String)> {
+    let p = super::person::resolve(pool, person).await?;
+    let source = super::task::show(pool, req.source_task).await?;
+    if source.person_id != p.person_id || source.state != "Completed" {
+        return Err(AipError::Usage(
+            "只能查询当前人物已完成任务中的发布回执".into(),
+        ));
+    }
+    let step = source
+        .steps
+        .iter()
+        .find(|s| s.step_id == req.source_step)
+        .ok_or_else(|| AipError::Usage("来源步骤不存在".into()))?;
+    let artifact = step.output_refs["artifacts"]
+        .as_array()
+        .and_then(|a| a.get(req.artifact_index))
+        .ok_or_else(|| AipError::Usage("来源回执不存在".into()))?;
+    if artifact["kind"] != "publish_receipt" {
+        return Err(AipError::Usage("来源产物不是发布回执".into()));
+    }
+    let rel = artifact["path"].as_str().unwrap_or_default();
+    let sha = artifact["sha256"].as_str().unwrap_or_default();
+    let file = super::task::artifact_path(root, req.source_task, req.source_step, rel)?;
+    let bytes = std::fs::read(&file)?;
+    if crate::ids::sha256_hex(&bytes) != sha.to_ascii_lowercase() {
+        return Err(AipError::Conflict("发布回执已变化，请刷新来源任务".into()));
+    }
+    let receipt: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_| AipError::Usage("发布回执格式无效".into()))?;
+    if receipt["platform"] != "wechat"
+        || !matches!(receipt["state"].as_str(), Some("draft_created" | "draft"))
+    {
+        return Err(AipError::Usage("当前只支持查询公众号草稿回执".into()));
+    }
+    let account = text(
+        receipt["account"].as_str().unwrap_or_default(),
+        64,
+        "账号引用",
+    )?;
+    let media_id = text(
+        receipt["media_id"].as_str().unwrap_or_default(),
+        160,
+        "media_id",
+    )?;
+    super::accounts::credentials(root, "wechat", account)?;
+    let request = json!({
+        "protocol": 1, "capability": "aiu", "operation": "publish.status",
+        "inputs": [], "options": {"platform":"wechat", "account":account, "media_id":media_id},
+        "output_dir":"out"
+    });
+    let steps = vec![super::task::StepSpec {
+        kind: "tool".into(),
+        name: Some("aiu".into()),
+        content: Some(request.to_string()),
+    }];
+    let task_id = super::task::create(
+        pool,
+        &p.person_id,
+        &format!(
+            "公众号草稿状态 · {}",
+            receipt["title"].as_str().unwrap_or(media_id)
+        ),
+        "只读查询公众号草稿状态，不发布、不修改草稿",
+        &steps,
+    )
+    .await?;
+    let state = super::task::run(pool, root, &task_id).await?;
+    Ok((task_id, state))
 }

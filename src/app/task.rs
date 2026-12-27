@@ -524,7 +524,10 @@ async fn run_capability_step(
         "request_id": response.request_id,
         "artifacts": response.artifacts,
     });
-    let input_version = serde_json::json!({"person_id": person_id, "person_revision":person_revision,"capability_version": capability.manifest.version, "request_sha256": request_hash});
+    let input_version = serde_json::json!({"person_id": person_id, "person_revision":person_revision,
+        "capability_id": capability_id, "capability_version": capability.manifest.version,
+        "manifest_sha256": crate::app::capability::manifest_sha256(&capability)?,
+        "request_sha256": request_hash});
     let verify = serde_json::json!({"checks":[{"check":"response_request_id","ok":true},{"check":"artifact_paths_and_hashes","ok":true}]});
     sqlx::query("UPDATE task_steps SET status='done', output_refs=?, input_version=?, verify_result=? WHERE task_id=? AND step_id=?")
         .bind(refs.to_string())
