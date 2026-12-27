@@ -413,7 +413,7 @@ Task（SQLite `tasks` / `task_steps`）字段：`task_id`、`person_id`、`title
 | ReviewRequired → Running | 用户要求修改，新步骤循环 |
 | Running → Failed | 步骤失败且无补偿路径 |
 | Running → NeedsHuman | 步骤中断结果未知；或 `tool` 步骤待人工执行（不占位放行） |
-| NeedsHuman → Paused | 人工核实后 `aip task resolve` 回填：`--confirm`（步骤记 `done`，附真实输出引用）或 `--reset`（核实副作用未落地，步骤回 `pending` 允许重试） |
+| NeedsHuman → Paused | 人工核实后回填（CLI `aip task resolve` 或 AIF 任务详情「补填证据 / 允许重试」）：`--confirm`（步骤记 `done`，附真实输出引用）或 `--reset`（核实副作用未落地，步骤回 `pending` 允许重试） |
 
 tool 步骤语义（M2）：不驱动模型工具循环。缺少 `name` 或 `content` 不是含 `operation` 的 JSON 对象 的旧式 `tool` 步骤进入 `NeedsHuman`，由人在对话中完成调用后经 `task resolve --confirm` 回填真实 `output_refs`；提供名称和含 `operation` 的 JSON 请求时以 `name` 选择已安装能力，`content` 提供 JSON 请求，aip 注入任务、Person 和 request ID 后调用。迁移 0019 将调用回执与 task/step 绑定；先写 `running` 回执，成功后保存完整响应为 `completed`，然后标记步骤 `done`。恢复时可从完成回执补齐步骤而不重跑。超时结果未知进入 `NeedsHuman`；人工确认副作用未发生后可 reset，若已有完成回执则禁止 reset 重放，只能确认其结果。交付门（`deliver` 步骤与 `task accept`）先校验全部 `done` 步骤 `output_refs` 引用的 `document_id` 存在且属于本 Person；引用无效报 `E_DOCUMENT_MISSING` 并指明步骤与文档。
 
