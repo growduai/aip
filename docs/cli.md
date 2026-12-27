@@ -21,6 +21,22 @@ aip capability enable|disable <id>
 aip capability grant <id> <permission>
 aip capability revoke <id> <permission>
 aip capability invoke <cap-dir> <task-dir> <request.json> [--timeout <secs>] # 已实现：一次 JSON 子进程调用
+
+能力清单 `capability.toml` 可带 `[meta]` 供能力管理界面展示（不影响安装与调用）：
+
+```toml
+[meta]
+name = "AIV 口播与视频"          # 显示名
+summary = "一句话介绍"
+description = """Markdown 详细说明"""  # 做什么、输入输出、在哪里用、外部影响、已知限制
+homepage = "https://…"
+[meta.operations]
+script.propose = "由文档生成口播候选稿"
+[meta.permissions]
+input.read = "读取宿主准备的输入文件"
+```
+
+没有写的操作 / 权限说明由 AIP 按通用项补齐（`article.adapt`、`publish.*`、`input.read` 等）；能力根目录的 `README.md` 也会被读取（前 32k 字符）供页面展开查看。
 aip person create|list|show|edit|export|import|history|commit|branch|checkout|diff|merge|revert|tag
 aip persona edit|publish|show|export         # 已实现（edit 产生 draft，publish 单一 published；export 导出正本给外部程序）
 aip asset add|list|show|remove               # 已实现（身份素材登记：同 (person, 哈希) 幂等；素材本体入对象库）

@@ -25,6 +25,27 @@ pub struct CapabilityManifest {
     pub permissions: Vec<String>,
     #[serde(default)]
     pub sha256: Option<String>,
+    /// 可选的自述信息，供能力管理界面展示；不影响安装与调用。
+    #[serde(default)]
+    pub meta: Option<CapabilityMeta>,
+}
+
+/// 清单 `[meta]`：能力方对自己的一句介绍与逐项说明。
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct CapabilityMeta {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub summary: Option<String>,
+    /// Markdown 详细说明。
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub homepage: Option<String>,
+    #[serde(default)]
+    pub operations: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub permissions: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -408,7 +429,23 @@ pub struct CapabilityReport {
     pub granted: Vec<String>,
     /// 非空时表示当前不能调用，例如目录被移动、清单被修改或平台不匹配。
     pub issues: Vec<String>,
+    /// 清单 `[meta]` 里的显示名，没有则为空。
+    pub name: Option<String>,
+    /// 清单自述，没有则为空字符串。
+    pub summary: String,
+    /// 清单的 Markdown 详细说明，没有则为空字符串。
+    pub description: String,
+    pub homepage: Option<String>,
+    /// 能力根目录 README.md 的前 64 KiB，没有则为空。
+    pub readme: Option<String>,
+    /// 操作与权限的说明：优先清单 `[meta]`，其次 AIP 对通用操作 / 权限的说明。
+    pub operation_docs: std::collections::BTreeMap<String, String>,
+    pub permission_docs: std::collections::BTreeMap<String, String>,
+    /// 已加载该能力的人物（display_name）。
+    pub loaded_by: Vec<String>,
 }
+
+const MAX_README: usize = 64 * 1024;
 
 pub async fn report(pool: &sqlx::SqlitePool) -> Result<Vec<CapabilityReport>> {
     let rows: Vec<(String, String, String, i64, String)> = sqlx::query_as(
@@ -435,12 +472,65 @@ pub async fn report(pool: &sqlx::SqlitePool) -> Result<Vec<CapabilityReport>> {
             permissions: vec![],
             granted: granted.clone(),
             issues: vec![],
+            name: None,
+            summary: String::new(),
+            description: String::new(),
+            homepage: None,
+            readme: None,
+            operation_docs: std::collections::BTreeMap::new(),
+            permission_docs: std::collections::BTreeMap::new(),
+            loaded_by: vec![],
         };
+        let names: Vec<(String,)> = sqlx::query_as(
+            "SELECT p.display_name FROM person_capabilities pc JOIN people p ON p.person_id=pc.person_id WHERE pc.capability_id=? AND pc.enabled=1 AND p.lifecycle_state='active' ORDER BY p.display_name",
+        )
+        .bind(&item.id)
+        .fetch_all(pool)
+        .await?;
+        item.loaded_by = names.into_iter().map(|(n,)| n).collect();
         match load(Path::new(&item.root)) {
             Ok(c) => {
                 item.operations = c.manifest.operations.clone();
                 item.entry = Some(c.manifest.entry.clone());
                 item.permissions = c.manifest.permissions.clone();
+                if let Some(meta) = &c.manifest.meta {
+                    item.name = meta.name.clone().filter(|s| !s.trim().is_empty());
+                    item.summary = meta.summary.clone().unwrap_or_default();
+                    item.description = meta.description.clone().unwrap_or_default();
+                    item.homepage = meta.homepage.clone().filter(|s| !s.trim().is_empty());
+                    for op in &item.operations {
+                        if let Some(d) = meta.operations.get(op).filter(|d| !d.trim().is_empty()) {
+                            item.operation_docs.insert(op.clone(), d.clone());
+                        }
+                    }
+                    for p in &item.permissions {
+                        if let Some(d) = meta.permissions.get(p).filter(|d| !d.trim().is_empty()) {
+                            item.permission_docs.insert(p.clone(), d.clone());
+                        }
+                    }
+                }
+                for op in &item.operations {
+                    if let Some(d) = super::catalog::operation_hint(op) {
+                        item.operation_docs
+                            .entry(op.clone())
+                            .or_insert_with(|| d.to_string());
+                    }
+                }
+                for p in &item.permissions {
+                    if let Some(d) = super::catalog::permission_hint(p) {
+                        item.permission_docs
+                            .entry(p.clone())
+                            .or_insert_with(|| d.to_string());
+                    }
+                }
+                if let Ok(body) = std::fs::read_to_string(c.root.join("README.md")) {
+                    let mut text: String = body.chars().take(32_000).collect();
+                    if text.chars().count() == 32_000 {
+                        text.push('…');
+                    }
+                    item.readme = Some(text);
+                }
+                let _ = MAX_README;
                 if c.manifest.version != item.version {
                     item.issues
                         .push("清单版本与安装记录不一致，请卸载后重新安装".into());
@@ -480,12 +570,14 @@ pub struct PersonCapability {
     pub enabled: bool,
     pub issues: Vec<String>,
     pub loaded: bool,
-    pub title: Option<&'static str>,
-    pub description: Option<&'static str>,
+    pub title: Option<String>,
+    pub description: Option<String>,
     pub core: bool,
     pub external: bool,
     /// 可用于该人物：已加载、已启用、无缺失项。
     pub ready: bool,
+    /// 详细说明（Markdown）：内置能力来自目录，外部能力来自清单 `[meta]`。
+    pub details: String,
 }
 
 /// 新能力安装后为所有已有人物建立「未加载」的绑定行，由用户显式加载。
@@ -612,10 +704,11 @@ pub async fn person_report(
         granted: vec![],
         enabled: true,
         issues: vec![],
-        title: Some(b.title),
-        description: Some(b.description),
+        title: Some(b.title.to_string()),
+        description: Some(b.description.to_string()),
         core: b.core,
         external: false,
+        details: b.details.to_string(),
     });
     let external = global.into_iter().map(|c| PersonCapability {
         ready: is_loaded(&loaded, &c.id) && c.enabled && c.issues.is_empty(),
@@ -627,10 +720,23 @@ pub async fn person_report(
         granted: c.granted,
         enabled: c.enabled,
         issues: c.issues,
-        title: None,
-        description: None,
+        title: c.name.clone(),
+        description: Some(if c.summary.is_empty() {
+            c.operation_docs
+                .values()
+                .next()
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            c.summary.clone()
+        }),
         core: false,
         external: true,
+        details: if c.description.is_empty() {
+            c.readme.clone().unwrap_or_default()
+        } else {
+            c.description.clone()
+        },
     });
     Ok(builtin.chain(external).collect())
 }
