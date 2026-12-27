@@ -272,6 +272,26 @@ pub enum CapabilityCmd {
         #[command(subcommand)]
         command: PersonCapabilityCmd,
     },
+    /// 打印能力协议 v1 说明（Markdown）
+    Protocol,
+    /// 按规格生成能力脚手架目录：清单、入口、示例、自测脚本、README
+    Scaffold {
+        #[arg(value_name = "OUT_DIR")]
+        out_dir: PathBuf,
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        summary: Option<String>,
+        #[arg(long, value_name = "LANG", default_value = "python")]
+        language: String,
+        /// 操作名=一句话说明，可重复；第一个操作会带示例实现
+        #[arg(long = "operation", value_name = "OP=DESC", required = true)]
+        operations: Vec<String>,
+        #[arg(long = "permission", value_name = "PERM")]
+        permissions: Vec<String>,
+    },
     /// 对单个已发现能力执行一次协议 v1 请求
     Invoke {
         #[arg(value_name = "CAPABILITY_DIR")]
@@ -3188,6 +3208,75 @@ async fn dispatch(cli: Cli) -> Result<()> {
             Ok(())
         }
         Cmd::Capability { command } => match command {
+            CapabilityCmd::Protocol => {
+                println!("{}", crate::app::capability_kit::PROTOCOL_GUIDE);
+                Ok(())
+            }
+            CapabilityCmd::Scaffold {
+                out_dir,
+                id,
+                name,
+                summary,
+                language,
+                operations,
+                permissions,
+            } => {
+                use std::collections::BTreeMap;
+                let mut ops = BTreeMap::new();
+                for item in &operations {
+                    let (op, desc) = item
+                        .split_once('=')
+                        .ok_or_else(|| AipError::Usage("操作格式为 op=说明".into()))?;
+                    ops.insert(op.trim().to_string(), desc.trim().to_string());
+                }
+                let spec = crate::app::capability_kit::ScaffoldSpec {
+                    id,
+                    name,
+                    summary: summary.unwrap_or_default(),
+                    description: String::new(),
+                    language,
+                    operations: ops,
+                    permissions,
+                };
+                let kit = crate::app::capability_kit::scaffold(&spec)?;
+                let root = out_dir.join(&kit.id);
+                if root.exists() {
+                    return Err(AipError::Usage(format!("目录已存在：{}", root.display())));
+                }
+                for (rel, body) in &kit.files {
+                    let path = root.join(rel);
+                    if !path.starts_with(&root) {
+                        return Err(AipError::Usage("脚手架路径越界".into()));
+                    }
+                    std::fs::create_dir_all(path.parent().expect("parent"))?;
+                    std::fs::write(&path, body)?;
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(
+                        root.join(format!("bin/{}.py", kit.id)),
+                        std::fs::Permissions::from_mode(0o755),
+                    );
+                    let _ = std::fs::set_permissions(
+                        root.join(format!("bin/{}.mjs", kit.id)),
+                        std::fs::Permissions::from_mode(0o755),
+                    );
+                }
+                println!(
+                    "已生成 {}（{} 个文件）。进入目录执行 {} 自测，通过后打包安装。",
+                    root.display(),
+                    kit.files.len(),
+                    kit.selftest
+                );
+                if cli.json {
+                    print_ok(
+                        serde_json::json!({"directory": root, "files": kit.files.keys().collect::<Vec<_>>()}),
+                        false,
+                    );
+                }
+                Ok(())
+            }
             CapabilityCmd::Discover { directories } => {
                 let found = crate::app::capability::discover(&directories)?;
                 let items: Vec<_> = found

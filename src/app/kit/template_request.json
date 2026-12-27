@@ -1,0 +1,9 @@
+{
+  "protocol": 1,
+  "capability": "{{ID}}",
+  "operation": "{{OP}}",
+  "request_id": "example-0001",
+  "output_dir": "out",
+  "inputs": [{ "path": "in/sample.md", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" }],
+  "options": {}
+}

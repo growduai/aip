@@ -972,3 +972,102 @@ pub async fn ensure_person_feature(
             ))
         })
 }
+
+/// 能力市场条目：已知能力 + 工作区已安装但不在目录里的能力（自制 / 第三方）。
+#[derive(Debug, Serialize)]
+pub struct MarketItem {
+    pub id: String,
+    pub name: String,
+    pub summary: String,
+    pub description: String,
+    pub provider: String,
+    pub source_hint: String,
+    pub installed: bool,
+    pub enabled: bool,
+    /// 工作区能否调用：已安装、已启用、已全部授权、无缺失项。
+    pub ready: bool,
+    pub operations: Vec<String>,
+    /// 在 AIP 登记过的操作（有专门界面 / 编排入口）。
+    pub registered: Vec<String>,
+    pub issues: Vec<String>,
+    pub loaded_by: Vec<String>,
+}
+
+pub async fn market(pool: &sqlx::SqlitePool) -> Result<Vec<MarketItem>> {
+    let installed = report(pool).await?;
+    let mut items: Vec<MarketItem> = Vec::new();
+    for m in super::catalog::MARKET {
+        let c = installed.iter().find(|c| c.id == m.id);
+        let name = c
+            .and_then(|c| c.name.clone())
+            .unwrap_or_else(|| m.name.to_string());
+        let summary = c
+            .filter(|c| !c.summary.is_empty())
+            .map(|c| c.summary.clone())
+            .unwrap_or_else(|| m.summary.to_string());
+        let description = c
+            .filter(|c| !c.description.is_empty())
+            .map(|c| c.description.clone())
+            .unwrap_or_else(|| m.description.to_string());
+        items.push(MarketItem {
+            id: m.id.to_string(),
+            name,
+            summary,
+            description,
+            provider: m.provider.to_string(),
+            source_hint: m.source_hint.to_string(),
+            installed: c.is_some(),
+            enabled: c.map(|c| c.enabled).unwrap_or(false),
+            ready: c.is_some_and(|c| {
+                c.enabled
+                    && c.issues.is_empty()
+                    && c.permissions.iter().all(|p| c.granted.contains(p))
+            }),
+            operations: c.map(|c| c.operations.clone()).unwrap_or_default(),
+            registered: super::operations::REGISTRY
+                .iter()
+                .filter(|s| s.capability == m.id)
+                .map(|s| s.operation.to_string())
+                .collect(),
+            issues: c.map(|c| c.issues.clone()).unwrap_or_default(),
+            loaded_by: c.map(|c| c.loaded_by.clone()).unwrap_or_default(),
+        });
+    }
+    for c in installed {
+        if super::catalog::market_find(&c.id).is_some() {
+            continue;
+        }
+        let first_doc = c
+            .operation_docs
+            .values()
+            .next()
+            .cloned()
+            .unwrap_or_default();
+        items.push(MarketItem {
+            name: c.name.clone().unwrap_or_else(|| c.id.clone()),
+            summary: if c.summary.is_empty() {
+                first_doc
+            } else {
+                c.summary.clone()
+            },
+            description: c.description.clone(),
+            provider: "自制或第三方".to_string(),
+            source_hint: c.root.clone(),
+            ready: c.enabled
+                && c.issues.is_empty()
+                && c.permissions.iter().all(|p| c.granted.contains(p)),
+            operations: c.operations.clone(),
+            registered: super::operations::REGISTRY
+                .iter()
+                .filter(|s| s.capability == c.id)
+                .map(|s| s.operation.to_string())
+                .collect(),
+            issues: c.issues.clone(),
+            loaded_by: c.loaded_by.clone(),
+            installed: true,
+            enabled: c.enabled,
+            id: c.id,
+        });
+    }
+    Ok(items)
+}

@@ -21,6 +21,14 @@ aip capability enable|disable <id>
 aip capability grant <id> <permission>
 aip capability revoke <id> <permission>
 aip capability invoke <cap-dir> <task-dir> <request.json> [--timeout <secs>] # 已实现：一次 JSON 子进程调用
+aip capability protocol                       # 打印能力协议 v1 说明（Markdown）
+aip capability scaffold <out-dir> --id <id> --name <名称> --operation <op=说明>... [--language python|node] [--summary] [--permission <perm>]...
+aip capability protocol                       # 打印能力协议 v1 说明（Markdown）
+aip capability scaffold <out-dir> --id <id> --name <名称> --operation <op=说明>... [--language python|node] [--summary] [--permission <perm>]...
+
+脚手架生成 `capability.toml`、`bin/<id>.py`（或 `.mjs`，Windows 另有 `.cmd` 入口）、`examples/`、`test/selftest.*`、`README.md` 与 `SPEC.md`；第一个操作带可运行示例。在目录里执行自测，通过后 `aip capability install <目录>`。
+
+脚手架生成 `capability.toml`、`bin/<id>.py`（或 `.mjs`，Windows 另有 `.cmd` 入口）、`examples/`、`test/selftest.*`、`README.md` 与 `SPEC.md`；第一个操作带可运行示例。在目录里执行自测，通过后 `aip capability install <目录>`。
 
 能力清单 `capability.toml` 可带 `[meta]` 供能力管理界面展示（不影响安装与调用）：
 
@@ -31,9 +39,9 @@ summary = "一句话介绍"
 description = """Markdown 详细说明"""  # 做什么、输入输出、在哪里用、外部影响、已知限制
 homepage = "https://…"
 [meta.operations]
-script.propose = "由文档生成口播候选稿"
+"script.propose" = "由文档生成口播候选稿"
 [meta.permissions]
-input.read = "读取宿主准备的输入文件"
+"input.read" = "读取宿主准备的输入文件"
 ```
 
 没有写的操作 / 权限说明由 AIP 按通用项补齐（`article.adapt`、`publish.*`、`input.read` 等）；能力根目录的 `README.md` 也会被读取（前 32k 字符）供页面展开查看。

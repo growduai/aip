@@ -189,3 +189,56 @@ pub fn operation_hint(op: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
+
+/// 能力市场条目：已知能力的介绍。是否已安装在运行时与工作区合并。
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct MarketEntry {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub summary: &'static str,
+    /// Markdown 详细说明，与各仓库清单 `[meta]` 保持一致。
+    pub description: &'static str,
+    /// 提供方：AIP 系列或第三方。
+    pub provider: &'static str,
+    /// 本地安装时通常从哪里拿：目录名提示。
+    pub source_hint: &'static str,
+}
+
+pub const MARKET: &[MarketEntry] = &[
+    MarketEntry {
+        id: "aid",
+        name: "AID 图文适配",
+        summary: "把文章适配成平台图文包：正文、配图与封面，先在本地排版预览，不满意可退回。",
+        description: "### 做什么\n读取一篇文章，按目标平台（当前微信公众号）的标题、正文、图片规则重排，生成图文包与可预览的排版结果。\n\n### 输入与输出\n- `article.adapt`：一份 document 与可选配图 → `article_bundle` 与 `preview`。缺图或标题超限时指出需修订处，无外部写入。\n\n### 在哪里用\nAIF「制作」页的图文任务；产物可进入「分发前检查」「创建公众号草稿」。\n\n### 外部影响\n无。",
+        provider: "AIP 系列",
+        source_hint: "aid 仓库根目录（含 capability.toml 与 bin/）",
+    },
+    MarketEntry {
+        id: "aiu",
+        name: "AIU 分发",
+        summary: "把已审核的图文或视频发到平台：先只读预检，再经确认提交一次，可按回执查询状态。",
+        description: "### 做什么\n对接内容平台发布接口。当前实现微信公众号：上传图文包为草稿并返回 `media_id`，不群发。\n\n### 操作\n- `publish.check`：只读预检。\n- `publish.submit`：经确认提交一次，返回回执。\n- `publish.status`：按回执查询草稿状态。\n\n### 外部影响\n`publish.submit` 会在平台创建草稿并上传封面临时素材；不群发、不删除。结果未知时转人工核实，不自动重发。\n\n### 账号\n凭据由 CLI `aip capability account set wechat <引用> --appid <appid>` 登记到工作区 `config/accounts.json`。",
+        provider: "AIP 系列",
+        source_hint: "aiu 仓库根目录",
+    },
+    MarketEntry {
+        id: "aik",
+        name: "AIK 知识处理",
+        summary: "解析文档并产出结构化候选稿，供人物审核后作为知识使用。",
+        description: "### 做什么\n对较复杂的文档做解析与结构化，产出 `document.propose` 候选稿。\n\n### 输入与输出\n一份 document → 结构化候选稿，等待审核。\n\n### 外部影响\n无。",
+        provider: "AIP 系列",
+        source_hint: "aik 仓库根目录",
+    },
+    MarketEntry {
+        id: "aiv",
+        name: "AIV 口播与视频",
+        summary: "从文档生成口播稿、按录音规划分镜并渲染成片。",
+        description: "### 做什么\n- `script.propose`：文档 → 口播候选稿，任务详情审核。\n- `storyboard.plan`：已接受的口播稿 + 同稿录音 → 分镜。\n- `video.render`：录音、人物素材、片头片尾 → 成片。\n\n### 在哪里用\nAIF「制作记录」。\n\n### 前置条件\n渲染需要 Python 环境可用的 Pillow 与 fontTools。\n\n### 外部影响\n无。",
+        provider: "AIP 系列",
+        source_hint: "aiv 仓库根目录",
+    },
+];
+
+pub fn market_find(id: &str) -> Option<&'static MarketEntry> {
+    MARKET.iter().find(|m| m.id == id)
+}
