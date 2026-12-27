@@ -262,6 +262,9 @@ pub enum CapabilityCmd {
     Grant { id: String, permission: String },
     /// 撤销一项已授予权限
     Revoke { id: String, permission: String },
+    /// 管理平台账号凭据（明文保存在工作区 config/accounts.json）
+    #[command(subcommand)]
+    Account(AccountCmd),
     /// 对单个已发现能力执行一次协议 v1 请求
     Invoke {
         #[arg(value_name = "CAPABILITY_DIR")]
@@ -272,6 +275,33 @@ pub enum CapabilityCmd {
         request: PathBuf,
         #[arg(long, default_value_t = 120)]
         timeout: u64,
+        /// 为账号类操作注入平台账号凭据（按 options.platform 解析，格式 platform:id）
+        #[arg(long, value_name = "PLATFORM:ID")]
+        account: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AccountCmd {
+    /// 列出已配置账号（不含 secret）
+    List,
+    /// 新增或覆盖账号；secret 从标准输入读取，不出现在命令行
+    Set {
+        #[arg(value_name = "PLATFORM")]
+        platform: String,
+        #[arg(value_name = "ID")]
+        id: String,
+        #[arg(long, value_name = "APPID")]
+        appid: String,
+        #[arg(long, value_name = "NOTE")]
+        note: Option<String>,
+    },
+    /// 删除账号
+    Remove {
+        #[arg(value_name = "PLATFORM")]
+        platform: String,
+        #[arg(value_name = "ID")]
+        id: String,
     },
 }
 
@@ -3180,6 +3210,52 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 }
                 Ok(())
             }
+            CapabilityCmd::Account(cmd) => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                match cmd {
+                    AccountCmd::List => {
+                        let items = crate::app::accounts::list(&root)?;
+                        if cli.json {
+                            print_ok(serde_json::to_value(items)?, true);
+                        } else if items.is_empty() {
+                            println!("尚未配置账号。先运行 aip capability account set wechat <id> --appid <appid>");
+                        } else {
+                            for i in items {
+                                println!(
+                                    "{} {} appid={} {}",
+                                    i["platform"],
+                                    i["id"],
+                                    i["appid"],
+                                    i["note"].as_str().unwrap_or("")
+                                );
+                            }
+                        }
+                    }
+                    AccountCmd::Set {
+                        platform,
+                        id,
+                        appid,
+                        note,
+                    } => {
+                        let mut secret = String::new();
+                        std::io::stdin().read_line(&mut secret)?;
+                        crate::app::accounts::set(
+                            &root,
+                            &platform,
+                            &id,
+                            &appid,
+                            secret.trim(),
+                            note.as_deref().unwrap_or(""),
+                        )?;
+                        println!("已保存 {platform} 账号 {id}（secret 明文保存在工作区 config/accounts.json，请保护该目录及备份）");
+                    }
+                    AccountCmd::Remove { platform, id } => {
+                        crate::app::accounts::remove(&root, &platform, &id)?;
+                        println!("已删除 {platform} 账号 {id}");
+                    }
+                }
+                Ok(())
+            }
             CapabilityCmd::Operations => {
                 let root = ws::resolve(cli.workspace.as_deref());
                 let pool = crate::app::open_workspace(&root).await?;
@@ -3305,6 +3381,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 task_dir,
                 request,
                 timeout,
+                account,
             } => {
                 let root = ws::resolve(cli.workspace.as_deref());
                 let pool = crate::app::open_workspace(&root).await?;
@@ -3316,12 +3393,23 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     .and_then(serde_json::Value::as_str)
                     .ok_or_else(|| AipError::Usage("能力请求缺少 operation".into()))?
                     .to_string();
+                let env = match account.as_deref() {
+                    None => None,
+                    Some(spec) => {
+                        let (platform, id) = spec
+                            .split_once(':')
+                            .ok_or_else(|| AipError::Usage("账号格式为 platform:id".into()))?;
+                        let credentials = crate::app::accounts::credentials(&root, platform, id)?;
+                        Some(crate::app::accounts::env_for(platform, id, &credentials))
+                    }
+                };
                 let response = crate::app::capability::invoke(
                     &capability,
                     &operation,
                     &task_dir,
                     request,
                     timeout,
+                    env.as_ref().map(|(n, v)| (n.as_str(), v.as_str())),
                 )
                 .await?;
                 pool.close().await;

@@ -75,24 +75,30 @@ async fn invocation_roundtrip_validates_request_and_artifact_hash() {
         "output_dir": "out",
         "options": {}
     });
-    let response: CapabilityResponse =
-        capability::invoke(&installed, "document.propose", &task, request.clone(), 5)
-            .await
-            .unwrap();
+    let response: CapabilityResponse = capability::invoke(
+        &installed,
+        "document.propose",
+        &task,
+        request.clone(),
+        5,
+        None,
+    )
+    .await
+    .unwrap();
     assert!(response.ok);
     assert_eq!(response.artifacts.len(), 1);
 
     let mut changed = request;
     changed["inputs"][0]["sha256"] = json!(sha(b"different"));
     assert!(
-        capability::invoke(&installed, "document.propose", &task, changed, 5)
+        capability::invoke(&installed, "document.propose", &task, changed, 5, None)
             .await
             .unwrap_err()
             .to_string()
             .contains("INPUT_CHANGED")
     );
     assert!(
-        capability::invoke(&installed, "document.unknown", &task, json!({}), 5)
+        capability::invoke(&installed, "document.unknown", &task, json!({}), 5, None)
             .await
             .unwrap_err()
             .to_string()

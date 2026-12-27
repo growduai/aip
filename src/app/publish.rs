@@ -120,3 +120,122 @@ pub async fn create_check_task(
     let state = super::task::run(pool, root, &task_id).await?;
     Ok((task_id, state, intent_id))
 }
+
+pub struct SubmitRequest<'a> {
+    pub source_task: &'a str,
+    pub source_step: &'a str,
+    pub artifact_index: usize,
+    pub account: &'a str,
+    pub title: Option<&'a str>,
+    /// 公众号草稿需要封面；宿主把用户选择的图片路径传入，按摘要暂存。
+    pub cover: &'a Path,
+}
+
+/// 从已审核的 article_bundle 创建 `aiu publish.submit`（公众号草稿）任务。
+/// 凭据由任务引擎在调用时从 config/accounts.json 读取并经环境变量注入，这里只校验账号已配置。
+pub async fn create_submit_task(
+    pool: &sqlx::SqlitePool,
+    root: &Path,
+    person: &str,
+    req: SubmitRequest<'_>,
+) -> Result<(String, String, String)> {
+    let p = super::person::resolve(pool, person).await?;
+    let source = super::task::show(pool, req.source_task).await?;
+    if source.person_id != p.person_id {
+        return Err(AipError::Usage("交付物不属于当前人物".into()));
+    }
+    if source.state != "Completed" {
+        return Err(AipError::Usage(format!(
+            "只有审核通过（Completed）的交付物才能提交，当前 {}",
+            source.state
+        )));
+    }
+    let step = source
+        .steps
+        .iter()
+        .find(|s| s.step_id == req.source_step)
+        .ok_or_else(|| AipError::Usage("来源步骤不存在".into()))?;
+    let artifact = step.output_refs["artifacts"]
+        .as_array()
+        .and_then(|a| a.get(req.artifact_index))
+        .ok_or_else(|| AipError::Usage("来源产物不存在".into()))?;
+    if artifact["kind"] != "article_bundle" {
+        return Err(AipError::Usage("公众号草稿需要 article_bundle 产物".into()));
+    }
+    let rel = artifact["path"].as_str().unwrap_or_default();
+    let sha = artifact["sha256"].as_str().unwrap_or_default();
+    let file = super::task::artifact_path(root, req.source_task, req.source_step, rel)?;
+    if crate::ids::sha256_hex(&std::fs::read(&file)?) != sha.to_ascii_lowercase() {
+        return Err(AipError::Conflict(
+            "交付物已变化，请回到来源任务核对".into(),
+        ));
+    }
+    let account = text(req.account, 64, "账号引用")?;
+    super::accounts::credentials(root, "wechat", account)?;
+    if !req.cover.is_file() {
+        return Err(AipError::Usage("封面文件不存在".into()));
+    }
+    let cover_bytes = std::fs::read(req.cover)?;
+    let ext = req
+        .cover
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg"))
+        .ok_or_else(|| AipError::Usage("封面只支持 png、jpg".into()))?;
+    if cover_bytes.is_empty() || cover_bytes.len() > 2 * 1024 * 1024 {
+        return Err(AipError::Usage("封面不超过 2 MiB".into()));
+    }
+    let intent_id = crate::ids::new_id();
+    let mut options = serde_json::json!({
+        "platform": "wechat",
+        "account": account,
+        "visibility": "private",
+        "confirmation": {"intent_id": intent_id, "idempotency_key": format!("{sha}:{account}")},
+    });
+    if let Some(t) = req.title.map(str::trim).filter(|t| !t.is_empty()) {
+        options["title"] = serde_json::json!(text(t, 64, "标题")?);
+    }
+    let bundle_name = format!(
+        "in/{}",
+        rel.rsplit('/')
+            .next()
+            .filter(|n| !n.is_empty())
+            .unwrap_or("article_bundle.zip")
+    );
+    let cover_name = format!("in/cover.{ext}");
+    let request = serde_json::json!({
+        "protocol": 1,
+        "capability": "aiu",
+        "operation": "publish.submit",
+        "inputs": [
+            {"kind": "article_bundle", "path": bundle_name, "sha256": sha},
+            {"kind": "cover", "path": cover_name, "sha256": crate::ids::sha256_hex(&cover_bytes)}
+        ],
+        "options": options,
+        "output_dir": "out",
+    });
+    let steps = vec![super::task::StepSpec {
+        kind: "tool".into(),
+        name: Some("aiu".into()),
+        content: Some(request.to_string()),
+    }];
+    let task_id = super::task::create(
+        pool,
+        &p.person_id,
+        &format!("公众号草稿 · {}", source.title),
+        "把已审核的图文包创建为公众号草稿，不群发",
+        &steps,
+    )
+    .await?;
+    let info = super::task::show(pool, &task_id).await?;
+    let step = info
+        .steps
+        .first()
+        .map(|s| s.step_id.clone())
+        .ok_or_else(|| AipError::Usage("任务缺少步骤".into()))?;
+    super::task::stage(pool, root, &task_id, &step, &bundle_name, &file).await?;
+    super::task::stage(pool, root, &task_id, &step, &cover_name, req.cover).await?;
+    let state = super::task::run(pool, root, &task_id).await?;
+    Ok((task_id, state, intent_id))
+}

@@ -18,6 +18,9 @@ pub struct OperationSpec {
     pub external: &'static str,
     /// 完成后是否需要人工审核。
     pub review: bool,
+    /// 需要宿主注入平台账号凭据（经环境变量，不进请求）。
+    #[serde(default)]
+    pub account: bool,
 }
 
 pub const REGISTRY: &[OperationSpec] = &[
@@ -30,6 +33,7 @@ pub const REGISTRY: &[OperationSpec] = &[
         platforms: &["wechat"],
         external: "none",
         review: true,
+        account: false,
     },
     OperationSpec {
         capability: "aiu",
@@ -40,26 +44,29 @@ pub const REGISTRY: &[OperationSpec] = &[
         platforms: &[],
         external: "none",
         review: false,
+        account: false,
     },
     OperationSpec {
         capability: "aiu",
         operation: "publish.submit",
         title: "提交发布",
-        description: "向一个平台的一个账号提交一份已审核交付物，需要明确的发布确认。",
-        input_kinds: &["article_bundle|video"],
-        platforms: &[],
+        description: "向一个平台的一个账号提交一份已审核交付物并创建草稿，不群发。目前只支持公众号，需要封面图。",
+        input_kinds: &["article_bundle", "cover"],
+        platforms: &["wechat"],
         external: "publish",
         review: true,
+        account: true,
     },
     OperationSpec {
         capability: "aiu",
         operation: "publish.status",
         title: "查询发布状态",
-        description: "按发布意图 ID 查询状态，不重发。",
+        description: "按发布意图 ID 查询草稿状态，不重发。目前只支持公众号。",
         input_kinds: &[],
-        platforms: &[],
+        platforms: &["wechat"],
         external: "none",
         review: false,
+        account: true,
     },
 ];
 
@@ -106,6 +113,7 @@ pub async fn overview(pool: &sqlx::SqlitePool) -> Result<Vec<serde_json::Value>>
                 "platforms": spec.platforms,
                 "external": spec.external,
                 "review": spec.review,
+                "account": spec.account,
                 "installed": installed.is_some(),
                 "ready": installed.is_some_and(|c| c.enabled && c.issues.is_empty()),
             })

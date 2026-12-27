@@ -519,6 +519,7 @@ pub async fn invoke(
     task_dir: &Path,
     mut request: Value,
     timeout_secs: u64,
+    extra_env: Option<(&str, &str)>,
 ) -> Result<CapabilityResponse> {
     if !capability
         .manifest
@@ -563,8 +564,12 @@ pub async fn invoke(
     validate_inputs(&task_root, object.get("inputs"))?;
 
     let payload = serde_json::to_vec(&request)?;
-    let mut child = tokio::process::Command::new(&capability.entry_path)
-        .current_dir(&task_root)
+    let mut command = tokio::process::Command::new(&capability.entry_path);
+    command.current_dir(&task_root);
+    if let Some((name, value)) = extra_env {
+        command.env(name, value);
+    }
+    let mut child = command
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())

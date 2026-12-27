@@ -362,10 +362,21 @@ async fn run_capability_step(
     let capability = crate::app::capability::load(Path::new(&capability_root))?;
     crate::app::capability::ensure_authorized(pool, &capability).await?;
     // 发布类操作没有确认摘要不得执行（framework.md §5：缺少明确授权时停止）。
+    let mut account_env: Option<(String, String)> = None;
     if let Some(spec) = crate::app::operations::find(capability_id, &operation) {
         let options = object.get("options").cloned().unwrap_or_default();
         if let Some(message) = crate::app::operations::confirmation_error(spec, &options) {
             return Err(AipError::Usage(message));
+        }
+        if spec.account {
+            let account = options["account"].as_str().unwrap_or_default();
+            let platform = options["platform"].as_str().unwrap_or_default();
+            let credentials = crate::app::accounts::credentials(ws_root, platform, account)?;
+            account_env = Some(crate::app::accounts::env_for(
+                platform,
+                account,
+                &credentials,
+            ));
         }
     }
     let task_dir = step_dir(ws_root, task_id, step_id)?;
@@ -459,6 +470,7 @@ async fn run_capability_step(
         &task_dir,
         request,
         timeout_secs,
+        account_env.as_ref().map(|(n, v)| (n.as_str(), v.as_str())),
     )
     .await
     {
