@@ -49,6 +49,7 @@ pub async fn export(
     person_id: &str,
     output: &Path,
 ) -> Result<Manifest> {
+    super::capability::ensure_person_feature(pool, person_id, "aip.bundle").await?;
     let (display_name, branch): (String, String) =
         sqlx::query_as("SELECT display_name, current_branch FROM people WHERE person_id=?")
             .bind(person_id)

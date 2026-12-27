@@ -210,6 +210,7 @@ pub async fn install(pool: &sqlx::SqlitePool, capability: &InstalledCapability) 
     .bind(&now)
     .execute(pool)
     .await?;
+    bind_new_capability(pool, &capability.manifest.id).await?;
     crate::services::audit::record(
         pool,
         None,
@@ -258,6 +259,10 @@ pub async fn uninstall(pool: &sqlx::SqlitePool, id: &str) -> Result<()> {
     if result.rows_affected() == 0 {
         return Err(AipError::ConfigMissing(format!("能力未安装：{id}")));
     }
+    sqlx::query("DELETE FROM person_capabilities WHERE capability_id=?")
+        .bind(id)
+        .execute(pool)
+        .await?;
     crate::services::audit::record(
         pool,
         None,
@@ -464,6 +469,172 @@ pub async fn report(pool: &sqlx::SqlitePool) -> Result<Vec<CapabilityReport>> {
     }
     Ok(result)
 }
+/// 人物视角的能力状态：工作区层面的安装、启用、授权和缺失项，加上该人物是否加载。
+#[derive(Debug, Serialize)]
+pub struct PersonCapability {
+    pub id: String,
+    pub version: String,
+    pub operations: Vec<String>,
+    pub permissions: Vec<String>,
+    pub granted: Vec<String>,
+    pub enabled: bool,
+    pub issues: Vec<String>,
+    pub loaded: bool,
+    pub title: Option<&'static str>,
+    pub description: Option<&'static str>,
+    pub core: bool,
+    pub external: bool,
+    /// 可用于该人物：已加载、已启用、无缺失项。
+    pub ready: bool,
+}
+
+/// 新能力安装后为所有已有人物建立「未加载」的绑定行，由用户显式加载。
+pub async fn bind_new_capability(pool: &sqlx::SqlitePool, capability_id: &str) -> Result<()> {
+    let now = crate::ids::now_iso();
+    sqlx::query(
+        "INSERT OR IGNORE INTO person_capabilities (person_id, capability_id, enabled, updated_at)          SELECT person_id, ?, 0, ? FROM people WHERE lifecycle_state='active'",
+    )
+    .bind(capability_id)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// 新人物：内置能力默认全部加载（保持开箱即用），外部已安装能力默认不加载，由用户选择。
+pub async fn bind_new_person(pool: &sqlx::SqlitePool, person_id: &str) -> Result<()> {
+    let now = crate::ids::now_iso();
+    for b in super::catalog::BUILTINS {
+        sqlx::query(
+            "INSERT OR IGNORE INTO person_capabilities (person_id, capability_id, enabled, updated_at) VALUES (?, ?, 1, ?)",
+        )
+        .bind(person_id)
+        .bind(b.id)
+        .bind(&now)
+        .execute(pool)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT OR IGNORE INTO person_capabilities (person_id, capability_id, enabled, updated_at)          SELECT ?, capability_id, 0, ? FROM capability_installations",
+    )
+    .bind(person_id)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn set_person(
+    pool: &sqlx::SqlitePool,
+    person_id: &str,
+    capability_id: &str,
+    enabled: bool,
+) -> Result<()> {
+    if super::catalog::find(capability_id).is_some_and(|b| b.core) && !enabled {
+        return Err(AipError::PolicyDenied(format!(
+            "{capability_id} 是数字人的基本能力，不能卸下"
+        )));
+    }
+    let installed: Option<(i64,)> =
+        sqlx::query_as("SELECT enabled FROM capability_installations WHERE capability_id=?")
+            .bind(capability_id)
+            .fetch_optional(pool)
+            .await?;
+    if installed.is_none() && super::catalog::find(capability_id).is_none() {
+        return Err(AipError::ConfigMissing(format!(
+            "能力未安装：{capability_id}"
+        )));
+    }
+    let global = installed.map(|(g,)| g).unwrap_or(1);
+    if enabled && global == 0 {
+        return Err(AipError::PolicyDenied(format!(
+            "能力 {capability_id} 在工作区未启用，先在能力管理里启用"
+        )));
+    }
+    let result = sqlx::query(
+        "UPDATE person_capabilities SET enabled=?, updated_at=? WHERE person_id=? AND capability_id=?",
+    )
+    .bind(enabled)
+    .bind(crate::ids::now_iso())
+    .bind(person_id)
+    .bind(capability_id)
+    .execute(pool)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(AipError::Usage(format!(
+            "能力 {capability_id} 没有登记到该人物，请刷新后重试"
+        )));
+    }
+    Ok(())
+}
+
+/// 任务执行前的门：能力必须已加载给该人物。
+pub async fn ensure_person_loaded(
+    pool: &sqlx::SqlitePool,
+    person_id: &str,
+    capability_id: &str,
+) -> Result<()> {
+    let row: Option<(i64,)> = sqlx::query_as(
+        "SELECT enabled FROM person_capabilities WHERE person_id=? AND capability_id=?",
+    )
+    .bind(person_id)
+    .bind(capability_id)
+    .fetch_optional(pool)
+    .await?;
+    match row {
+        Some((1,)) => Ok(()),
+        _ => Err(AipError::PolicyDenied(format!(
+            "能力 {capability_id} 未加载到该人物，请在人物的「能力」页加载"
+        ))),
+    }
+}
+
+pub async fn person_report(
+    pool: &sqlx::SqlitePool,
+    person_id: &str,
+) -> Result<Vec<PersonCapability>> {
+    let global = report(pool).await?;
+    let loaded: Vec<(String, i64)> =
+        sqlx::query_as("SELECT capability_id, enabled FROM person_capabilities WHERE person_id=?")
+            .bind(person_id)
+            .fetch_all(pool)
+            .await?;
+    fn is_loaded(loaded: &[(String, i64)], id: &str) -> bool {
+        loaded.iter().any(|(x, e)| x == id && *e == 1)
+    }
+    let builtin = super::catalog::BUILTINS.iter().map(|b| PersonCapability {
+        ready: is_loaded(&loaded, b.id),
+        loaded: is_loaded(&loaded, b.id),
+        id: b.id.to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        operations: vec![],
+        permissions: vec![],
+        granted: vec![],
+        enabled: true,
+        issues: vec![],
+        title: Some(b.title),
+        description: Some(b.description),
+        core: b.core,
+        external: false,
+    });
+    let external = global.into_iter().map(|c| PersonCapability {
+        ready: is_loaded(&loaded, &c.id) && c.enabled && c.issues.is_empty(),
+        loaded: is_loaded(&loaded, &c.id),
+        id: c.id,
+        version: c.version,
+        operations: c.operations,
+        permissions: c.permissions,
+        granted: c.granted,
+        enabled: c.enabled,
+        issues: c.issues,
+        title: None,
+        description: None,
+        core: false,
+        external: true,
+    });
+    Ok(builtin.chain(external).collect())
+}
+
 pub async fn ensure_authorized(
     pool: &sqlx::SqlitePool,
     capability: &InstalledCapability,
@@ -671,4 +842,22 @@ fn valid_operation(value: &str) -> bool {
         && value
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'_')
+}
+
+/// 内置能力的使用门：人物未加载时拒绝。
+pub async fn ensure_person_feature(
+    pool: &sqlx::SqlitePool,
+    person_id: &str,
+    feature: &str,
+) -> Result<()> {
+    ensure_person_loaded(pool, person_id, feature)
+        .await
+        .map_err(|_| {
+            let title = super::catalog::find(feature)
+                .map(|b| b.title)
+                .unwrap_or(feature);
+            AipError::PolicyDenied(format!(
+                "该人物未加载「{title}」能力，请在人物的「能力」页加载"
+            ))
+        })
 }

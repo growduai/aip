@@ -210,6 +210,7 @@ pub async fn import(
     person_id: &str,
     file_path: &Path,
 ) -> Result<ImportOutcome> {
+    super::capability::ensure_person_feature(pool, person_id, "aip.document").await?;
     let real = std::fs::canonicalize(file_path)
         .map_err(|_| AipError::PathEscaped(file_path.display().to_string()))?;
     let grant = find_grant(pool, &real).await?;

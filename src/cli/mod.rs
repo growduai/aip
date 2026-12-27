@@ -265,6 +265,13 @@ pub enum CapabilityCmd {
     /// 管理平台账号凭据（明文保存在工作区 config/accounts.json）
     #[command(subcommand)]
     Account(AccountCmd),
+    /// 查看或设置某个数字人加载的能力
+    Person {
+        #[arg(value_name = "PERSON")]
+        person: String,
+        #[command(subcommand)]
+        command: PersonCapabilityCmd,
+    },
     /// 对单个已发现能力执行一次协议 v1 请求
     Invoke {
         #[arg(value_name = "CAPABILITY_DIR")]
@@ -278,6 +285,22 @@ pub enum CapabilityCmd {
         /// 为账号类操作注入平台账号凭据（按 options.platform 解析，格式 platform:id）
         #[arg(long, value_name = "PLATFORM:ID")]
         account: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum PersonCapabilityCmd {
+    /// 列出该人物可加载的能力及当前状态
+    List,
+    /// 把能力加载给该人物
+    Load {
+        #[arg(value_name = "CAPABILITY")]
+        id: String,
+    },
+    /// 从该人物卸下能力
+    Unload {
+        #[arg(value_name = "CAPABILITY")]
+        id: String,
     },
 }
 
@@ -3207,6 +3230,40 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         "能力已登记（默认禁用）：{} {}",
                         capability.manifest.id, capability.manifest.version
                     );
+                }
+                Ok(())
+            }
+            CapabilityCmd::Person { person, command } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                let p = crate::app::person::resolve(&pool, &person).await?;
+                match command {
+                    PersonCapabilityCmd::List => {
+                        let items =
+                            crate::app::capability::person_report(&pool, &p.person_id).await?;
+                        pool.close().await;
+                        if cli.json {
+                            print_ok(serde_json::to_value(items)?, true);
+                        } else {
+                            println!("{} · {}", p.display_name, p.person_id);
+                            for i in items {
+                                println!(
+                                    "{} {} loaded={} ready={} operations={:?}",
+                                    i.id, i.version, i.loaded, i.ready, i.operations
+                                );
+                            }
+                        }
+                    }
+                    PersonCapabilityCmd::Load { id } => {
+                        crate::app::capability::set_person(&pool, &p.person_id, &id, true).await?;
+                        pool.close().await;
+                        println!("已把 {} 加载给 {}", id, p.display_name);
+                    }
+                    PersonCapabilityCmd::Unload { id } => {
+                        crate::app::capability::set_person(&pool, &p.person_id, &id, false).await?;
+                        pool.close().await;
+                        println!("已从 {} 卸下 {}", p.display_name, id);
+                    }
                 }
                 Ok(())
             }

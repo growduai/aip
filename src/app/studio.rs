@@ -362,6 +362,7 @@ pub async fn run(
     if matches!(action, Action::Status) {
         return Ok(d);
     }
+    super::capability::ensure_person_feature(pool, id, "aip.studio").await?;
     let mut history = d["history"].take();
     let steps = &mut d["steps"];
     match action {

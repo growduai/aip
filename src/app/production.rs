@@ -69,6 +69,7 @@ pub async fn create(
     goal: &str,
     max_chars: i64,
 ) -> Result<Value> {
+    super::capability::ensure_person_feature(pool, person, "aip.production").await?;
     ensure_aiv(pool).await?;
     let p = super::person::resolve(pool, person).await?;
     if source.is_symlink() || !source.is_file() {

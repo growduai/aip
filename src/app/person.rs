@@ -53,6 +53,7 @@ pub async fn create(
         serde_json::json!({"person_id": p.person_id, "display_name": p.display_name}),
     )
     .await?;
+    super::capability::bind_new_person(pool, &p.person_id).await?;
     Ok(p)
 }
 

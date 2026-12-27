@@ -7,6 +7,7 @@ pub mod asset;
 pub mod backup;
 pub mod bundle;
 pub mod capability;
+pub mod catalog;
 pub mod chat;
 pub mod compose;
 pub mod conversation;

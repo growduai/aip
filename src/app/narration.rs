@@ -99,6 +99,7 @@ pub async fn generate(
     allow_remote: bool,
     force: bool,
 ) -> Result<Value> {
+    super::capability::ensure_person_feature(pool, person, "aip.narration").await?;
     let (revision, script_sha256, body) = accepted_script(pool, person, task).await?;
     let binding = voice_binding(pool, person).await?;
     let voice_hash = voice_key(pool, root, person, &binding).await?;

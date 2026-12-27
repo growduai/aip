@@ -58,6 +58,7 @@ pub async fn start(
     goal: &str,
     skill_name: Option<&str>,
 ) -> Result<(String, Option<String>)> {
+    super::capability::ensure_person_feature(pool, person_id, "aip.learning").await?;
     let activity_id = ids::new_id();
     let now = ids::now_iso();
     sqlx::query(

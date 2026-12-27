@@ -361,6 +361,11 @@ async fn run_capability_step(
     };
     let capability = crate::app::capability::load(Path::new(&capability_root))?;
     crate::app::capability::ensure_authorized(pool, &capability).await?;
+    let (step_person,): (String,) = sqlx::query_as("SELECT person_id FROM tasks WHERE task_id=?")
+        .bind(task_id)
+        .fetch_one(pool)
+        .await?;
+    crate::app::capability::ensure_person_loaded(pool, &step_person, capability_id).await?;
     // 发布类操作没有确认摘要不得执行（framework.md §5：缺少明确授权时停止）。
     let mut account_env: Option<(String, String)> = None;
     if let Some(spec) = crate::app::operations::find(capability_id, &operation) {
