@@ -1,5 +1,5 @@
 //! 内置能力目录：AIP 自带、随主程序分发的能力。与外部安装的能力一样按人物选择加载。
-//! `core` 的两项（对话、人格）是数字人的基本定义，不能卸下。
+//! `core` 的三项（对话、人格、编程）是数字人的基本定义，不能卸下。
 //! `details` 是能力管理界面展开后的详细说明（Markdown）。
 use serde::Serialize;
 
@@ -14,6 +14,13 @@ pub struct Builtin {
 }
 
 pub const BUILTINS: &[Builtin] = &[
+    Builtin {
+        id: "aip.code",
+        title: "编程",
+        description: "在对话中编写、检索和修改当前人物的项目代码。",
+        details: "### 使用方式\n在对话中说「在 demo 项目写一个 Python 计算器及单元测试，并检查语法」。文件保存在当前人物的 code 目录。语法检查需要本机安装 Python 3，不执行脚本或测试。",
+        core: true,
+    },
     Builtin {
         id: "aip.chat",
         title: "对话",
@@ -33,13 +40,13 @@ AIF「对话」页、CLI `aip chat`。对话不依赖素材完成度，新人物
     Builtin {
         id: "aip.persona",
         title: "人格",
-        description: "编辑和发布人格设定，形成人物提交。",
+        description: "编辑、发布、比较和恢复人格修订。",
         details: "\
 ### 做什么
-定义人物是谁：身份、性格、说话方式、价值观、知识与边界。编辑产生草稿，发布后形成一个人物提交（commit），后续声音、图像、视频和任务都挂在某个提交上。
+定义人物是谁：身份、性格、说话方式、价值观、知识与边界。编辑产生草稿，发布后对话立即生效，保存人物版本后用于按版本交付。
 ### 输入与输出
 - 输入：人格文本（Markdown）。
-- 输出：`persona` 提交；AIF 人物页显示当前版本与历史。
+- 输出：人格修订；AIF 人物页显示当前版本与历史。
 ### 在哪里用
 AIF 创建数字人的第一步、「人格」页、CLI `aip persona edit/publish`。这是数字人的基本能力，不能卸下。
 ### 相关能力

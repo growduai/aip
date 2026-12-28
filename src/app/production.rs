@@ -49,15 +49,9 @@ async fn touch(pool: &SqlitePool, production: &str, stage: &str, status: &str) -
     Ok(())
 }
 
-async fn ensure_aiv(pool: &SqlitePool) -> Result<()> {
-    let row: Option<(i64,)> =
-        sqlx::query_as("SELECT enabled FROM capability_installations WHERE capability_id='aiv'")
-            .fetch_optional(pool)
-            .await?;
-    if row.as_ref().map(|(e,)| *e == 1) != Some(true) {
-        return Err(AipError::ConfigMissing("先安装并启用 aiv 能力".into()));
-    }
-    Ok(())
+/// 按操作解析已启用的能力。宿主不写死能力 ID，谁提供该操作就用谁。
+async fn provider(pool: &SqlitePool, operation: &str) -> Result<String> {
+    Ok(super::capability::ensure_provider(pool, operation).await?.0)
 }
 
 pub async fn create(
@@ -70,7 +64,7 @@ pub async fn create(
     max_chars: i64,
 ) -> Result<Value> {
     super::capability::ensure_person_feature(pool, person, "aip.production").await?;
-    ensure_aiv(pool).await?;
+    let capability_id = provider(pool, "script.propose").await?;
     let p = super::person::resolve(pool, person).await?;
     if source.is_symlink() || !source.is_file() {
         return Err(AipError::Usage("制作来源必须是普通文件".into()));
@@ -106,7 +100,7 @@ pub async fn create(
     let steps = [
         super::task::StepSpec {
             kind: "tool".into(),
-            name: Some("aiv".into()),
+            name: Some(capability_id.clone()),
             content: Some(request.to_string()),
         },
         super::task::StepSpec {
@@ -191,10 +185,11 @@ async fn downstream(
         "output_dir":"out",
         "options":{"subtitle_chars":subtitle_chars},
     });
+    let capability_id = provider(pool, operation).await?;
     let steps = [
         super::task::StepSpec {
             kind: "tool".into(),
-            name: Some("aiv".into()),
+            name: Some(capability_id),
             content: Some(request.to_string()),
         },
         super::task::StepSpec {
@@ -264,6 +259,7 @@ pub async fn resume(
     subtitle_chars: i64,
 ) -> Result<Value> {
     let p = load(pool, person, production).await?;
+    super::capability::ensure_person_feature(pool, &p.person_id, "aip.production").await?;
     if p.status == "completed" {
         return Err(AipError::Conflict("制作已完成".into()));
     }
@@ -376,7 +372,7 @@ pub async fn status(pool: &SqlitePool, person: &str, production: &str) -> Result
 
 pub async fn doctor(pool: &SqlitePool, person: &str, production: &str) -> Result<Value> {
     let p = load(pool, person, production).await?;
-    let aiv = ensure_aiv(pool).await;
+    let script_provider = provider(pool, "script.propose").await;
     let script = super::task::show(pool, &p.script_task_id).await?;
     let recording = super::recording::recording(
         pool,
@@ -393,7 +389,7 @@ pub async fn doctor(pool: &SqlitePool, person: &str, production: &str) -> Result
     Ok(json!({
         "production_id":p.production_id,
         "stage":p.stage,
-        "aiv":match &aiv { Ok(_) => json!({"ok":true}), Err(e) => json!({"ok":false,"error":e.to_string()}) },
+        "provider":match &script_provider { Ok(id) => json!({"ok":true,"capability":id}), Err(e) => json!({"ok":false,"error":e.to_string()}) },
         "script_state":script.state,
         "recording":match recording { Ok(v) => json!({"ok":true,"sha256":v["recording_sha256"]}), Err(e) => json!({"ok":false,"error":e.to_string()}) },
     }))
@@ -419,7 +415,7 @@ pub async fn export(
         return Err(AipError::Conflict("渲染任务未完成".into()));
     }
     let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT step_id,response_json FROM capability_invocations WHERE task_id=? AND state='completed' AND capability_id='aiv' AND operation='video.render'",
+        "SELECT step_id,response_json FROM capability_invocations WHERE task_id=? AND state='completed' AND operation='video.render'",
     )
     .bind(task_id)
     .fetch_all(pool)

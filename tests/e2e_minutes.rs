@@ -225,3 +225,133 @@ async fn e2e03_no_path_overwrites_source_file() {
     );
     pool.close().await;
 }
+
+#[tokio::test]
+async fn coding_chat_is_person_scoped() {
+    use aip::services::tools::{execute, ToolCtx};
+    use serde_json::json;
+    let ws = tempfile::tempdir().unwrap();
+    app::workspace::init(ws.path(), false).await.unwrap();
+    let pool = app::open_workspace(ws.path()).await.unwrap();
+    for name in ["Alice", "Bob"] {
+        app::person::create(&pool, &ws.path().join("people"), name, "")
+            .await
+            .unwrap();
+    }
+    let people = app::person::list(&pool).await.unwrap();
+    let pid = &people[0].person_id;
+    let a = ToolCtx {
+        pool: &pool,
+        ws_root: ws.path(),
+        person_id: pid,
+    };
+    let b = ToolCtx {
+        person_id: &people[1].person_id,
+        ..a
+    };
+    let file = json!({"project":"demo","path":"src/main.py"});
+    let mut edit = file.clone();
+    edit["content"] = json!("raise Exception('never run')");
+    let adapter: Arc<dyn ChatModel> = Arc::new(Scripted {
+        script: vec![
+            json!({"tool":"code.list","params":{}}).to_string(),
+            json!({"tool":"code.write","params":edit}).to_string(),
+            "完成".into(),
+        ],
+        idx: 0.into(),
+    });
+    let conv = conversation::create(&pool, pid, "scripted", &chat::m0_policy_hash())
+        .await
+        .unwrap();
+    chat::chat_turn(
+        ws.path(),
+        &pool,
+        &adapter,
+        "code",
+        &conv,
+        "写一个示例",
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    let original = execute("code.read", &file, &a).await.unwrap().result;
+    assert_eq!(original["content"], edit["content"]);
+    assert!(execute("code.read", &file, &b).await.is_err());
+    assert!(execute("code.write", &edit, &a).await.is_err());
+    edit["content"] = json!("def broken(");
+    execute("code.write", &edit, &b).await.unwrap();
+    assert_eq!(
+        execute(
+            "code.search",
+            &json!({"project":"demo","query":"never"}),
+            &b
+        )
+        .await
+        .unwrap()
+        .result["items"],
+        json!([])
+    );
+    assert_eq!(
+        execute(
+            "code.search",
+            &json!({"project":"demo","query":"never"}),
+            &a
+        )
+        .await
+        .unwrap()
+        .result["items"][0]["line"],
+        1
+    );
+    if std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok()
+    {
+        for (ctx, ok) in [(&a, true), (&b, false)] {
+            assert_eq!(
+                execute("code.check", &file, ctx).await.unwrap().result["syntax_ok"],
+                ok
+            );
+        }
+    }
+    edit["sha256"] = original["sha256"].clone();
+    execute("code.write", &edit, &a).await.unwrap();
+    assert!(execute("code.write", &edit, &a).await.is_err());
+    for path in ["../escape", "/tmp/file", ".git/config", "src/../../escape"] {
+        assert!(execute(
+            "code.write",
+            &json!({"project":"demo","path":path,"content":"x"}),
+            &a
+        )
+        .await
+        .is_err());
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(
+            ws.path(),
+            ws.path().join("people").join(pid).join("code/demo/link"),
+        )
+        .unwrap();
+        assert!(execute(
+            "code.write",
+            &json!({"project":"demo","path":"link/test","content":"x"}),
+            &a
+        )
+        .await
+        .is_err());
+    }
+    assert!(app::capability::set_person(&pool, pid, "aip.code", false)
+        .await
+        .is_err());
+    // Simulate a damaged binding and verify access fails closed.
+    sqlx::query(
+        "UPDATE person_capabilities SET enabled=0 WHERE person_id=? AND capability_id='aip.code'",
+    )
+    .bind(pid)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(execute("code.read", &file, &a).await.is_err());
+    assert!(execute("code.read", &file, &b).await.is_ok());
+}

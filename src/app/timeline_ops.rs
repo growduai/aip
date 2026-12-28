@@ -17,6 +17,37 @@ pub async fn restore_tree(
     use std::collections::HashSet;
     let keep: HashSet<&str> = entries.iter().map(|e| e.path.as_str()).collect();
 
+    // Validate all persona objects before changing the live tree.
+    let mut revisions = Vec::new();
+    let mut live = false;
+    for e in entries {
+        let Some(rid) = e.path.strip_prefix("persona/") else {
+            continue;
+        };
+        if rid.is_empty()
+            || !rid
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+        {
+            return Err(AipError::Usage("无效人格修订 ID".into()));
+        }
+        let status = e.meta["status"].as_str().unwrap_or("draft");
+        if status == "published" && std::mem::replace(&mut live, true) {
+            return Err(AipError::Conflict("快照包含多个生效人格".into()));
+        }
+        let bytes = crate::adapters::objects::read_object(ws_root, &e.hash).await?;
+        let dir = ws_root.join("people").join(person_id).join("persona");
+        std::fs::create_dir_all(&dir)?;
+        let file = dir.join(format!("{rid}.md"));
+        if file.exists() {
+            if std::fs::read(&file)? != bytes {
+                return Err(AipError::Conflict("人格文件与快照内容不一致".into()));
+            }
+        } else {
+            std::fs::write(&file, bytes)?
+        }
+        revisions.push((rid, status, file, e));
+    }
     // knowledge：树外删除，树内恢复（原文对象重解析 → chunks + FTS）
     let ks: Vec<(String,)> =
         sqlx::query_as("SELECT source_id FROM knowledge_sources WHERE person_id=?")
@@ -78,21 +109,6 @@ pub async fn restore_tree(
             sqlx::query("DELETE FROM skills WHERE person_id=? AND skill_id=?")
                 .bind(person_id)
                 .bind(&s)
-                .execute(pool)
-                .await?;
-        }
-    }
-    // persona：树外删除（契约行；文件保留不碍事）
-    let personas: Vec<(String,)> =
-        sqlx::query_as("SELECT revision_id FROM persona_revisions WHERE person_id=?")
-            .bind(person_id)
-            .fetch_all(pool)
-            .await?;
-    for (r,) in personas {
-        if !keep.contains(&format!("persona/{r}").as_str()) {
-            sqlx::query("DELETE FROM persona_revisions WHERE person_id=? AND revision_id=?")
-                .bind(person_id)
-                .bind(&r)
                 .execute(pool)
                 .await?;
         }
@@ -209,54 +225,6 @@ pub async fn restore_tree(
                     .execute(pool).await?;
                 }
             }
-            Some(("persona", rid)) => {
-                // 人格契约恢复：写契约文件 + persona_revisions 行（幂等）
-                let bytes = crate::adapters::objects::read_object(ws_root, &e.hash).await?;
-                let content = String::from_utf8_lossy(&bytes).to_string();
-                let dir = ws_root.join("people").join(person_id).join("persona");
-                std::fs::create_dir_all(&dir)?;
-                let file = dir.join(format!("{rid}.md"));
-                if !file.exists() {
-                    std::fs::write(&file, &content)?;
-                }
-                let exists: Option<(String,)> = sqlx::query_as(
-                    "SELECT revision_id FROM persona_revisions WHERE person_id=? AND revision_id=?",
-                )
-                .bind(person_id)
-                .bind(rid)
-                .fetch_optional(pool)
-                .await?;
-                if exists.is_none() {
-                    let status = e.meta["status"].as_str().unwrap_or("draft").to_string();
-                    let created_at = e.meta["created_at"]
-                        .as_str()
-                        .map(|s| s.to_string())
-                        .unwrap_or_else(ids::now_iso);
-                    let published_at = e.meta["published_at"].as_str().map(|s| s.to_string());
-                    // 同时刻仅一份 published：先降级旧的，再按快照状态落行
-                    if status == "published" {
-                        sqlx::query(
-                            "UPDATE persona_revisions SET status='draft', published_at=NULL \
-                             WHERE person_id=? AND status='published'",
-                        )
-                        .bind(person_id)
-                        .execute(pool)
-                        .await?;
-                    }
-                    sqlx::query(
-                        "INSERT INTO persona_revisions (person_id, revision_id, status, parent_revision_id, file_path, created_at, published_at) \
-                         VALUES (?, ?, ?, NULL, ?, ?, ?)",
-                    )
-                    .bind(person_id)
-                    .bind(rid)
-                    .bind(&status)
-                    .bind(file.display().to_string())
-                    .bind(&created_at)
-                    .bind(published_at)
-                    .execute(pool)
-                    .await?;
-                }
-            }
             Some(("presentation", channel)) => {
                 let binding = e.meta.to_string();
                 let now = ids::now_iso();
@@ -295,6 +263,18 @@ pub async fn restore_tree(
             _ => {}
         }
     }
+    let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM persona_revisions WHERE person_id=?")
+        .bind(person_id)
+        .execute(&mut *tx)
+        .await?;
+    for (rid, status, file, e) in revisions {
+        sqlx::query("INSERT INTO persona_revisions(person_id,revision_id,status,file_path,created_at,published_at) VALUES (?,?,?,?,?,?)")
+        .bind(person_id).bind(rid).bind(status).bind(file.display().to_string())
+        .bind(e.meta["created_at"].as_str().map(str::to_owned).unwrap_or_else(ids::now_iso))
+        .bind(e.meta["published_at"].as_str()).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 

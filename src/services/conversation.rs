@@ -38,6 +38,7 @@ pub async fn create(
     privacy_snapshot_hash: &str,
 ) -> Result<Conversation> {
     let now = ids::now_iso();
+    crate::app::person::ensure_active(pool, person_id).await?;
     let conv = Conversation {
         conversation_id: ids::new_id(),
         person_id: person_id.to_string(),

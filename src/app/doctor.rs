@@ -61,6 +61,16 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, person: Option<&str>) -> Res
         None => people.clone(),
     };
     for (pid, _name) in &targets {
+        let p = super::person::get(pool, pid).await?;
+        let path = crate::core::person::projection_path(&ws_root.join("people"), pid);
+        let actual = std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+        out.push(Check {
+            check:"person_projection".into(),
+            ok:actual==Some(crate::core::person::projection(&p)),
+            detail:serde_json::json!({"person_id":pid,"repair":format!("aip person repair {pid}")}),
+        });
         let published: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM persona_revisions WHERE person_id=? AND status='published'",
         )

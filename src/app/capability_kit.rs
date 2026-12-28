@@ -232,9 +232,7 @@ pub fn scaffold(spec: &ScaffoldSpec) -> Result<Scaffold> {
     );
     files.insert(
         "examples/response-ok.json".into(),
-        format!(
-            "{{\n  \"protocol\": 1,\n  \"request_id\": \"example-0001\",\n  \"ok\": true,\n  \"artifacts\": [{{ \"kind\": \"document\", \"path\": \"out/result.json\", \"sha256\": \"<文件内容的 sha256>\" }}]\n}}\n"
-        ),
+        "{\n  \"protocol\": 1,\n  \"request_id\": \"example-0001\",\n  \"ok\": true,\n  \"artifacts\": [{ \"kind\": \"document\", \"path\": \"out/result.json\", \"sha256\": \"<文件内容的 sha256>\" }]\n}\n".to_string(),
     );
     files.insert(
         "examples/response-fail.json".into(),
@@ -291,7 +289,12 @@ mod tests {
             permissions: vec!["input.read".into(), "output.write".into()],
         })
         .unwrap();
-        assert_eq!(s.files.len(), 9, "{:?}", s.files.keys());
+        assert_eq!(
+            s.files.len(),
+            8 + usize::from(cfg!(windows)),
+            "{:?}",
+            s.files.keys()
+        );
         let manifest = &s.files["capability.toml"];
         assert!(manifest.contains("id = \"demo-cap\""));
         assert!(manifest.contains("[meta.operations]"));

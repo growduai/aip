@@ -6,8 +6,8 @@ use sqlx::SqlitePool;
 use crate::error::Result;
 use crate::ids;
 
-pub async fn record(
-    pool: &SqlitePool,
+pub async fn record<'e>(
+    pool: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
     trace_id: Option<&str>,
     person_id: Option<&str>,
     actor: &str,

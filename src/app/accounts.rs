@@ -1,5 +1,6 @@
 //! 平台账号凭据：明文保存在工作区 `config/accounts.json`，与模型密钥同一策略。
 //! 凭据只通过环境变量注入能力进程，不进入任务目录、请求 JSON、回执和日志。
+//! 平台集合与账号格式规则由能力清单声明，宿主不内置平台知识。
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -7,7 +8,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AipError, Result};
 
-pub const PLATFORMS: &[&str] = &["wechat"];
 pub const ENV_NAME: &str = "AIP_ACCOUNT";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,11 +45,15 @@ fn valid_id(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
 }
+/// 平台标识：小写字母、数字、-、_。允许哪些平台由能力清单声明。
 fn valid_platform(p: &str) -> bool {
-    PLATFORMS.contains(&p)
+    !p.is_empty()
+        && p.len() <= 40
+        && p.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
 }
 
-/// 写入或覆盖一个账号。appid 对公众号是 wx 开头的 18 位，secret 只做长度与字符检查。
+/// 写入或覆盖一个账号。平台特有格式由能力声明校验，这里只做通用检查。
 pub fn set(
     root: &Path,
     platform: &str,
@@ -65,12 +69,8 @@ pub fn set(
     }
     let appid = appid.trim();
     let secret = secret.trim();
-    if platform == "wechat"
-        && !(appid.len() == 18
-            && appid.starts_with("wx")
-            && appid[2..].bytes().all(|b| b.is_ascii_hexdigit()))
-    {
-        return Err(AipError::Usage("公众号 appid 应为 wx 开头的 18 位".into()));
+    if appid.is_empty() || appid.len() > 256 || appid.contains('\0') {
+        return Err(AipError::Usage("appid 无效".into()));
     }
     if secret.is_empty()
         || secret.len() > 128
@@ -158,7 +158,8 @@ mod tests {
     #[test]
     fn set_list_credentials_and_remove() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(set(dir.path(), "wechat", "main", "bad", "s", "").is_err());
+        assert!(set(dir.path(), "wechat", "main", "", "s", "").is_err());
+        assert!(set(dir.path(), "WeChat", "main", "wx1", "s", "").is_err());
         set(
             dir.path(),
             "wechat",

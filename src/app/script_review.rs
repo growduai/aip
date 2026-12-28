@@ -24,7 +24,7 @@ pub(super) async fn ensure_snapshot(
     task: &str,
 ) -> Result<bool> {
     let row:Option<(String,String,Option<String>)>=sqlx::query_as(
-        "SELECT s.step_id,s.input_refs,i.response_json FROM task_steps s LEFT JOIN capability_invocations i ON s.task_id=i.task_id AND s.step_id=i.step_id AND i.state='completed' AND i.capability_id='aiv' AND i.operation='script.propose' WHERE s.task_id=? AND s.ordinal=0 AND s.kind='tool'")
+        "SELECT s.step_id,s.input_refs,i.response_json FROM task_steps s LEFT JOIN capability_invocations i ON s.task_id=i.task_id AND s.step_id=i.step_id AND i.state='completed' WHERE s.task_id=? AND s.ordinal=0 AND s.kind='tool'")
         .bind(task).fetch_optional(&mut *conn).await?;
     let Some((step, raw, receipt)) = row else {
         return Ok(false);
@@ -32,20 +32,43 @@ pub(super) async fn ensure_snapshot(
     let spec: super::task::StepSpec = serde_json::from_str(&raw)?;
     let req: Value =
         serde_json::from_str(spec.content.as_deref().unwrap_or("")).unwrap_or_default();
-    if spec.name.as_deref() != Some("aiv") || req["operation"] != "script.propose" {
-        return Ok(false);
-    }
+    // 审核对象由能力清单声明：只有声明了人工审核的操作才进入审核快照。
+    let capability_id = spec.name.clone().unwrap_or_default();
+    let operation = req["operation"].as_str().unwrap_or_default().to_string();
+    let declaration = match super::capability::installed_by_id(conn, &capability_id).await? {
+        Some(installed) => installed.manifest.operation_specs.get(&operation).cloned(),
+        None => None,
+    };
+    // 审核快照的产物类型由能力清单声明；未声明的历史清单按旧规则只认 script 产物。
+    let review_artifact = match &declaration {
+        Some(declaration) => match declaration.review_artifact.clone() {
+            Some(kind) => Some(kind),
+            None => return Ok(false),
+        },
+        None => {
+            // 未声明 operation_specs 的历史清单：只有口播提案进入审核快照。
+            if operation != "script.propose" {
+                return Ok(false);
+            }
+            Some("script".to_string())
+        }
+    };
     let dir = super::task::step_dir(root, task, &step)?;
     super::capability::validate_inputs(&dir, req.get("inputs"))?;
     let source = req["inputs"][0]["sha256"].as_str().ok_or_else(conflict)?;
     let response: super::capability::CapabilityResponse =
         serde_json::from_str(&receipt.ok_or_else(conflict)?)?;
-    let [script] = response.artifacts.as_slice() else {
+    let matched: Vec<&super::capability::Artifact> = response
+        .artifacts
+        .iter()
+        .filter(|a| match &review_artifact {
+            Some(kind) => &a.kind == kind,
+            None => true,
+        })
+        .collect();
+    let [script] = matched.as_slice() else {
         return Err(conflict());
     };
-    if script.kind != "script" {
-        return Err(conflict());
-    }
     super::capability::validate_artifact(&dir, &dir, script)?;
     let body = std::fs::read_to_string(dir.join(&script.path))?;
     if body.trim().is_empty() || ids::sha256_hex(body.as_bytes()) != script.sha256 {

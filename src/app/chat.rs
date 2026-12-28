@@ -179,6 +179,7 @@ pub async fn chat_turn(
     input: &str,
     sink: &mut (dyn FnMut(String) + Send),
 ) -> Result<TurnOutput> {
+    super::capability::ensure_person_feature(pool, &conv.person_id, "aip.chat").await?;
     let run_id = ids::new_id();
     let trace_id = ids::new_id();
     let started = ids::now_iso();
@@ -278,9 +279,18 @@ pub async fn chat_turn(
         // §6.2 段 5：已审核记忆——先过滤（Person/审核/有效期/适用范围）再按
         // 相关性选择（detailed-design §3.6 第 3 轮）；未审核候选绝不进入上下文
         // （INV-04）；适用范围标注 + 同级冲突未解决时请求确认（runtime.md §5）
-        let memories =
+        let memories = if super::capability::is_loaded_for_person(
+            pool,
+            &conv.person_id,
+            "aip.memory",
+        )
+        .await?
+        {
             crate::services::memory::select_for_context(pool, &conv.person_id, None, input, 10)
-                .await?;
+                .await?
+        } else {
+            Vec::new()
+        };
         if !memories.is_empty() {
             let body = memories
                 .iter()

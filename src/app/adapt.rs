@@ -76,13 +76,12 @@ pub async fn create_article_task(
     title: Option<&str>,
     inputs: &[ArticleInput<'_>],
 ) -> Result<(String, String)> {
-    let spec = operations::find("aid", "article.adapt")
-        .ok_or_else(|| AipError::Usage("未登记的操作 aid article.adapt".into()))?;
-    if !spec.platforms.contains(&platform) {
-        return Err(AipError::Usage(format!(
-            "不支持的平台 {platform}（支持：{}）",
-            spec.platforms.join("、")
-        )));
+    let (capability_id, _) = super::capability::ensure_provider(pool, "article.adapt").await?;
+    let spec = operations::spec(pool, &capability_id, "article.adapt")
+        .await?
+        .ok_or_else(|| AipError::Usage("能力未登记 article.adapt 操作".into()))?;
+    if let Some(message) = operations::platform_error(&spec, platform) {
+        return Err(AipError::PolicyDenied(message));
     }
     let p = super::person::resolve(pool, person).await?;
     let files = relative_names(inputs)?;
@@ -105,7 +104,7 @@ pub async fn create_article_task(
     }
     let request = json!({
         "protocol": 1,
-        "capability": "aid",
+        "capability": capability_id,
         "operation": "article.adapt",
         "inputs": declared,
         "options": options,
@@ -114,7 +113,7 @@ pub async fn create_article_task(
     let steps = vec![
         super::task::StepSpec {
             kind: "tool".into(),
-            name: Some("aid".into()),
+            name: Some(capability_id.clone()),
             content: Some(request.to_string()),
         },
         super::task::StepSpec {

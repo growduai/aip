@@ -165,13 +165,41 @@ async fn task_runs_capability_step_once_and_holds_review_gate() {
         .unwrap();
     let cap_dir = fixture(temp.path(), "lesson", 1);
     let installed = capability::load(&cap_dir).unwrap();
+    aip::app::person::update(
+        &pool,
+        &workspace.join("people"),
+        &person.person_id,
+        None,
+        None,
+        Some("archived"),
+    )
+    .await
+    .unwrap();
     capability::install(&pool, &installed).await.unwrap();
+    aip::app::person::update(
+        &pool,
+        &workspace.join("people"),
+        &person.person_id,
+        None,
+        None,
+        Some("active"),
+    )
+    .await
+    .unwrap();
     for permission in &installed.manifest.permissions {
         capability::grant(&pool, &installed, permission, "test-user")
             .await
             .unwrap();
     }
     capability::set_enabled(&pool, "lesson", true)
+        .await
+        .unwrap();
+    assert!(
+        capability::ensure_person_loaded(&pool, &person.person_id, "lesson")
+            .await
+            .is_err()
+    );
+    capability::set_person(&pool, &person.person_id, "lesson", true)
         .await
         .unwrap();
     let request = json!({
@@ -301,6 +329,14 @@ async fn cli_stops_before_unauthorized_execution_and_after_unknown_outcomes() {
     capability::set_enabled(&pool, "lesson", true)
         .await
         .unwrap();
+    assert!(
+        capability::ensure_person_loaded(&pool, &person.person_id, "lesson")
+            .await
+            .is_err()
+    );
+    capability::set_person(&pool, &person.person_id, "lesson", true)
+        .await
+        .unwrap();
     let command = || {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_aip"));
         cmd.arg("--workspace").arg(&ws).args(["--json", "task"]);
@@ -386,4 +422,172 @@ async fn cli_stops_before_unauthorized_execution_and_after_unknown_outcomes() {
         .success());
     assert_eq!(fs::read_to_string(calls).unwrap(), "started\n");
     pool.close().await;
+}
+
+#[tokio::test]
+async fn dependency_graph_is_checked_for_each_person_and_each_invocation() {
+    let temp = tempfile::tempdir().unwrap();
+    let ws = temp.path().join("ws");
+    aip::app::workspace::init(&ws, false).await.unwrap();
+    let pool = aip::app::open_workspace(&ws).await.unwrap();
+    let a = aip::app::person::create(&pool, &ws.join("people"), "A", "")
+        .await
+        .unwrap()
+        .person_id;
+    let b = aip::app::person::create(&pool, &ws.join("people"), "B", "")
+        .await
+        .unwrap()
+        .person_id;
+    for (name, deps) in [
+        ("base", ""),
+        ("mid", "base='^0.2'"),
+        ("top", "mid='=0.2.0'"),
+        ("bad", "base='>=1.0'"),
+        ("cycle", "loop='*'"),
+        ("loop", "cycle='*'"),
+        ("missing", "unknown='*'"),
+        ("invalid", "base='oops'"),
+        ("selfref", "selfref='*'"),
+    ] {
+        let dir = fixture(temp.path(), name, 1);
+        let file = dir.join("capability.toml");
+        let body = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(file, format!("{body}\n[dependencies]\n{deps}\n")).unwrap();
+        if matches!(name, "invalid" | "selfref") {
+            assert!(capability::load(&dir).is_err());
+            continue;
+        }
+        let cap = capability::load(&dir).unwrap();
+        capability::install(&pool, &cap).await.unwrap();
+        capability::set_enabled(&pool, name, true).await.unwrap();
+        for permission in &cap.manifest.permissions {
+            capability::grant(&pool, &cap, permission, "test")
+                .await
+                .unwrap();
+        }
+    }
+    for (id, reason) in [
+        ("bad", ">=1.0"),
+        ("cycle", "循环依赖"),
+        ("missing", "未安装"),
+    ] {
+        let cap = capability::load(&temp.path().join(id)).unwrap();
+        let err = capability::ensure_authorized(&pool, &cap)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains(reason), "{err}");
+    }
+    for id in ["base", "mid", "top"] {
+        capability::set_person(&pool, &a, id, true).await.unwrap();
+    }
+    assert!(capability::set_person(&pool, &b, "top", true)
+        .await
+        .is_err());
+    capability::ensure_person_loaded(&pool, &a, "top")
+        .await
+        .unwrap();
+    capability::set_person(&pool, &a, "base", false)
+        .await
+        .unwrap();
+    assert!(capability::ensure_person_loaded(&pool, &a, "top")
+        .await
+        .is_err());
+    let report = capability::person_report(&pool, &a).await.unwrap();
+    let top = report.iter().find(|c| c.id == "top").unwrap();
+    assert!(top.loaded && !top.ready && top.issues.join("").contains("base"));
+    capability::set_person(&pool, &a, "base", true)
+        .await
+        .unwrap();
+    capability::set_enabled(&pool, "base", false).await.unwrap();
+    let cap = capability::load(&temp.path().join("top")).unwrap();
+    assert!(capability::ensure_authorized(&pool, &cap).await.is_err());
+    capability::set_person(&pool, &a, "top", false)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn third_party_chat_proposal_requires_user_run_and_review() {
+    use aip::{
+        app::{person, task},
+        services::tools::{execute, ToolCtx},
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let ws = temp.path().join("workspace");
+    aip::app::workspace::init(&ws, false).await.unwrap();
+    let pool = aip::app::open_workspace(&ws).await.unwrap();
+    let a = person::create(&pool, &ws.join("people"), "A", "")
+        .await
+        .unwrap();
+    let b = person::create(&pool, &ws.join("people"), "B", "")
+        .await
+        .unwrap();
+    let ctx = ToolCtx {
+        pool: &pool,
+        person_id: &a.person_id,
+        ws_root: &ws,
+    };
+    let other = ToolCtx {
+        person_id: &b.person_id,
+        ..ctx
+    };
+    let dir = fixture(temp.path(), "proofreader", 1);
+    let path = dir.join("capability.toml");
+    let body = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("document.propose", "text.proof");
+    std::fs::write(
+        path,
+        format!("{body}\n[chat_operations]\n\"text.proof\"='校对'\n"),
+    )
+    .unwrap();
+    let cap = capability::load(&dir).unwrap();
+    capability::install(&pool, &cap).await.unwrap();
+    capability::set_enabled(&pool, "proofreader", true)
+        .await
+        .unwrap();
+    capability::set_person(&pool, &a.person_id, "proofreader", true)
+        .await
+        .unwrap();
+    let params = json!({"capability":"proofreader","operation":"text.proof","text":"test"});
+    assert!(execute("capability.propose", &params, &ctx).await.is_err());
+    for p in &cap.manifest.permissions {
+        capability::grant(&pool, &cap, p, "user").await.unwrap()
+    }
+    assert_eq!(
+        execute("capability.list", &json!({}), &ctx)
+            .await
+            .unwrap()
+            .result["operations"][0]["operation"],
+        "text.proof"
+    );
+    assert!(execute("capability.propose", &params, &other)
+        .await
+        .is_err());
+    let r = execute("capability.propose", &params, &ctx).await.unwrap();
+    let tid = r.result["task_id"].as_str().unwrap();
+    assert_eq!(task::show(&pool, tid).await.unwrap().state, "Planned");
+    assert!(!ws.join("staging/tasks").join(tid).exists());
+    assert_eq!(task::run(&pool, &ws, tid).await.unwrap(), "ReviewRequired");
+    task::accept(&pool, tid).await.unwrap();
+    assert_eq!(task::show(&pool, tid).await.unwrap().state, "Completed");
+    let r = execute("capability.propose", &params, &ctx).await.unwrap();
+    std::fs::write(&cap.entry_path, "#!/bin/sh\nexit 0\n").unwrap();
+    let tid = r.result["task_id"].as_str().unwrap();
+    assert_eq!(task::run(&pool, &ws, tid).await.unwrap(), "Failed");
+    assert!(task::show(&pool, tid)
+        .await
+        .unwrap()
+        .stop_reason
+        .unwrap()
+        .contains("已变化"));
+    capability::uninstall(&pool, "proofreader").await.unwrap();
+    assert_eq!(
+        execute("capability.list", &json!({}), &ctx)
+            .await
+            .unwrap()
+            .result["operations"],
+        json!([])
+    );
 }

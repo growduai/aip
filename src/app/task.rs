@@ -67,6 +67,7 @@ pub async fn create_with_budget(
     steps: &[StepSpec],
     budget_json: serde_json::Value,
 ) -> Result<String> {
+    super::person::ensure_active(pool, person_id).await?;
     if steps.is_empty() {
         return Err(AipError::Usage("任务至少需要一个步骤".into()));
     }
@@ -86,48 +87,8 @@ pub async fn create_with_budget(
             )));
         }
     }
-    for (index, step) in steps.iter().enumerate() {
-        if step.kind != "tool" {
-            continue;
-        }
-        let Some(req) = step
-            .content
-            .as_deref()
-            .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
-        else {
-            continue;
-        };
-        if step.name.as_deref() == Some("aiv")
-            && req["operation"] == "script.propose"
-            && (index != 0
-                || steps.len() != 3
-                || steps[1].kind != "review"
-                || steps[2].kind != "deliver")
-        {
-            return Err(AipError::Usage(
-                "口播草稿必须单独执行，步骤为 script.propose、review、deliver".into(),
-            ));
-        }
-        if let Some(queue) = req.get("document_queue") {
-            super::sequence::Queue::parse(queue)?;
-            if index != 0
-                || step.name.as_deref() != Some("aik")
-                || req["operation"] != "document.propose"
-                || steps.len() != 3
-                || steps[1].kind != "review"
-                || steps[2].kind != "deliver"
-                || !queue
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|row| row["id"] == req["item_id"])
-            {
-                return Err(AipError::Usage(
-                    "顺序任务需要有效 item_id 和 aik document.propose、review、deliver 三步".into(),
-                ));
-            }
-        }
-    }
+    super::legacy_workflows::validate(steps)?;
+    let mut tx = pool.begin().await?;
     let task_id = ids::new_id();
     let now = ids::now_iso();
     sqlx::query(
@@ -142,7 +103,7 @@ pub async fn create_with_budget(
     .bind(&now)
     .bind(&now)
     .bind(person_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
     for (i, s) in steps.iter().enumerate() {
         sqlx::query(
@@ -156,11 +117,11 @@ pub async fn create_with_budget(
         // 幂等键 = 任务内序号 + 类型 + 内容摘要；重放据此识别重复副作用
         .bind(ids::sha256_hex(format!("{task_id}:{i}:{}", s.content.as_deref().unwrap_or("")).as_bytes()))
         .bind(serde_json::json!({"kind": s.kind, "name": s.name, "content": s.content}).to_string())
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
     }
     crate::services::audit::record(
-        pool,
+        &mut *tx,
         None,
         Some(person_id),
         "user",
@@ -168,6 +129,7 @@ pub async fn create_with_budget(
         serde_json::json!({"task_id": task_id, "title": title}),
     )
     .await?;
+    tx.commit().await?;
     Ok(task_id)
 }
 
@@ -361,17 +323,23 @@ async fn run_capability_step(
     };
     let capability = crate::app::capability::load(Path::new(&capability_root))?;
     crate::app::capability::ensure_authorized(pool, &capability).await?;
-    let (step_person,): (String,) = sqlx::query_as("SELECT person_id FROM tasks WHERE task_id=?")
-        .bind(task_id)
-        .fetch_one(pool)
-        .await?;
-    crate::app::capability::ensure_person_loaded(pool, &step_person, capability_id).await?;
+    crate::app::capability::ensure_person_loaded(pool, &person_id, capability_id).await?;
+    if let Some(pin) = object.remove("_proposal_pin") {
+        super::extension_tasks::verify(&capability, &operation, &pin)?;
+    }
     // 发布类操作没有确认摘要不得执行（framework.md §5：缺少明确授权时停止）。
     let mut account_env: Option<(String, String)> = None;
-    if let Some(spec) = crate::app::operations::find(capability_id, &operation) {
+    if let Some(spec) = crate::app::operations::spec(pool, capability_id, &operation).await? {
         let options = object.get("options").cloned().unwrap_or_default();
-        if let Some(message) = crate::app::operations::confirmation_error(spec, &options) {
+        if let Some(message) = crate::app::operations::confirmation_error(&spec, &options) {
             return Err(AipError::Usage(message));
+        }
+        let platform = options
+            .get("platform")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        if let Some(message) = crate::app::operations::platform_error(&spec, platform) {
+            return Err(AipError::PolicyDenied(message));
         }
         if spec.account {
             let account = options["account"].as_str().unwrap_or_default();
@@ -386,67 +354,16 @@ async fn run_capability_step(
     }
     let task_dir = step_dir(ws_root, task_id, step_id)?;
     std::fs::create_dir_all(&task_dir)?;
-    if capability_id == "aiv" && matches!(operation.as_str(), "storyboard.plan" | "video.render") {
-        let parent = object
-            .get("script_task_id")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| AipError::Usage("缺少 script_task_id".into()))?;
-        let parent_revision: Option<String> =
-            sqlx::query_scalar("SELECT person_revision FROM tasks WHERE task_id=? AND person_id=?")
-                .bind(parent)
-                .bind(&person_id)
-                .fetch_optional(pool)
-                .await?
-                .ok_or_else(|| AipError::PolicyDenied("找不到当前人物的口播任务".into()))?;
-        if parent_revision != person_revision {
-            return Err(AipError::Conflict("口播和视频任务的人物版本不一致".into()));
-        }
-        let recording =
-            super::recording::recording(pool, ws_root, &person_id, parent, None, None).await?;
-        let script = super::script_review::review(pool, ws_root, parent, None, None).await?;
-        if script["status"] != "accepted" || script["sha256"] != recording["script_sha256"] {
-            return Err(AipError::Conflict("口播与录音版本不匹配".into()));
-        }
-        object.remove("identity");
-        if let Some(profile) = super::identity::stage(
-            pool,
-            ws_root,
-            &person_id,
-            person_revision.as_deref(),
-            &task_dir,
-            operation == "video.render",
-        )
-        .await?
-        {
-            let mut profile = profile;
-            if let Some(map) = profile.as_object_mut() {
-                map.remove("candidates");
-            }
-            object.insert("identity".into(), profile);
-        }
-        if operation == "video.render" {
-            use std::io::Write;
-            let hash = recording["recording_sha256"]
-                .as_str()
-                .ok_or_else(|| AipError::Conflict("缺少录音摘要".into()))?;
-            let bytes = crate::adapters::objects::read_object(ws_root, hash).await?;
-            let path = task_dir.join("recording.wav");
-            if path.is_symlink() {
-                return Err(AipError::PolicyDenied("录音路径不能为符号链接".into()));
-            }
-            if !path.exists() {
-                let mut tmp = tempfile::NamedTempFile::new_in(&task_dir)?;
-                tmp.write_all(&bytes)?;
-                tmp.persist_noclobber(path).map_err(|e| e.error)?;
-            }
-            object.insert(
-                "inputs".into(),
-                serde_json::json!([{"kind":"recording","path":"recording.wav","sha256":hash}]),
-            );
-        }
-        object.insert("script".into(), script);
-        object.insert("recording".into(), recording);
-    }
+    super::legacy_workflows::prepare(
+        pool,
+        ws_root,
+        &operation,
+        &person_id,
+        person_revision.as_deref(),
+        &task_dir,
+        object,
+    )
+    .await?;
     let invocation_id = ids::new_id();
     let request_id = ids::new_id();
     object.insert("request_id".into(), serde_json::json!(request_id));
@@ -713,6 +630,7 @@ async fn verify_outputs(pool: &SqlitePool, person_id: &str, task_id: &str) -> Re
 /// resume 继续时预算重新计；缺省 `{}` 不限制（向后兼容）。
 pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<String> {
     let (state, person_id) = load_state(pool, task_id).await?;
+    super::person::ensure_active(pool, &person_id).await?;
     if !matches!(state.as_str(), "Planned" | "Paused" | "Running") {
         return Err(AipError::Usage(format!("任务状态 {state} 不可运行")));
     }
@@ -987,60 +905,7 @@ pub async fn accept_checked(
     if updated.rows_affected() != 1 {
         return Err(AipError::Conflict("任务状态已变化".into()));
     }
-    let options = pool.connect_options();
-    let root = options
-        .get_filename()
-        .parent()
-        .ok_or_else(|| AipError::Usage("无法定位工作区".into()))?;
-    if super::script_review::ensure_snapshot(&mut tx, root, task_id).await? {
-        super::script_review::accept(&mut tx, task_id, script_hash).await?;
-    } else if script_hash.is_some() {
-        return Err(AipError::Usage("非口播任务".into()));
-    }
-    let first: Option<(String, String)> = sqlx::query_as(
-        "SELECT step_id,input_refs FROM task_steps WHERE task_id=? AND ordinal=0 AND kind='tool'",
-    )
-    .bind(task_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    if let Some((step, raw)) = first {
-        let spec: StepSpec = serde_json::from_str(&raw)?;
-        let req: serde_json::Value =
-            serde_json::from_str(spec.content.as_deref().unwrap_or("")).unwrap_or_default();
-        if let Some(rows) = req.get("document_queue") {
-            let receipt:String=sqlx::query_scalar("SELECT response_json FROM capability_invocations WHERE task_id=? AND step_id=? AND state='completed' AND capability_id='aik' AND operation='document.propose'")
-                .bind(task_id).bind(&step).fetch_optional(&mut *tx).await?.ok_or_else(||AipError::Conflict("缺少草稿完成回执".into()))?;
-            let response: super::capability::CapabilityResponse = serde_json::from_str(&receipt)?;
-            let [artifact] = response.artifacts.as_slice() else {
-                return Err(AipError::Conflict("需要唯一草稿".into()));
-            };
-            if artifact.kind != "draft" {
-                return Err(AipError::Conflict("需要草稿产物".into()));
-            }
-            let options = pool.connect_options();
-            let root = options
-                .get_filename()
-                .parent()
-                .ok_or_else(|| AipError::Usage("无法定位工作区".into()))?;
-            let bytes = std::fs::read(step_dir(root, task_id, &step)?.join(&artifact.path))?;
-            if ids::sha256_hex(&bytes) != artifact.sha256 {
-                return Err(AipError::Conflict("草稿已变化".into()));
-            }
-            super::sequence::Queue::parse(rows)?
-                .record(
-                    &mut tx,
-                    &person_id,
-                    task_id,
-                    req["item_id"].as_str().unwrap_or_default(),
-                    &bytes,
-                )
-                .await?;
-            sqlx::query("UPDATE task_steps SET status='done' WHERE task_id=? AND kind='deliver'")
-                .bind(task_id)
-                .execute(&mut *tx)
-                .await?;
-        }
-    }
+    super::legacy_workflows::accept(pool, &mut tx, &person_id, task_id, script_hash).await?;
     tx.commit().await?;
     // 审阅接受也是交付点：消费一次性要求（第 5 轮）
     crate::services::memory::consume_one_off(pool, &person_id).await?;

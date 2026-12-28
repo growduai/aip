@@ -1,5 +1,5 @@
-//! 从已审核交付物创建发布预检或公众号草稿任务。
-//! 草稿提交有外部影响但不会群发；公开发布与状态恢复尚未在 AIP 应用层实现。
+//! 从已审核交付物创建发布预检或草稿任务。
+//! 平台与能力由清单声明决定，宿主不内置平台名；草稿提交有外部影响但不会群发。
 use std::path::Path;
 
 use serde_json::json;
@@ -79,6 +79,13 @@ pub async fn create_check_task(
             .filter(|n| !n.is_empty())
             .unwrap_or("deliverable")
     );
+    let (capability_id, _) = super::capability::ensure_provider(pool, "publish.check").await?;
+    let spec = super::operations::spec(pool, &capability_id, "publish.check").await?;
+    if let Some(spec) = &spec {
+        if let Some(message) = super::operations::platform_error(spec, platform) {
+            return Err(AipError::PolicyDenied(message));
+        }
+    }
     let intent_id = crate::ids::new_id();
     let mut options = json!({
         "platform": platform,
@@ -91,7 +98,7 @@ pub async fn create_check_task(
     }
     let request = json!({
         "protocol": 1,
-        "capability": "aiu",
+        "capability": capability_id,
         "operation": "publish.check",
         "inputs": [{"kind": kind, "path": name, "sha256": sha}],
         "options": options,
@@ -99,7 +106,7 @@ pub async fn create_check_task(
     });
     let steps = vec![super::task::StepSpec {
         kind: "tool".into(),
-        name: Some("aiu".into()),
+        name: Some(capability_id.clone()),
         content: Some(request.to_string()),
     }];
     let task_id = super::task::create(
@@ -127,11 +134,11 @@ pub struct SubmitRequest<'a> {
     pub artifact_index: usize,
     pub account: &'a str,
     pub title: Option<&'a str>,
-    /// 公众号草稿需要封面；宿主把用户选择的图片路径传入，按摘要暂存。
+    /// 草稿需要封面；宿主把用户选择的图片路径传入，按摘要暂存。
     pub cover: &'a Path,
 }
 
-/// 从已审核的 article_bundle 创建 `aiu publish.submit`（公众号草稿）任务。
+/// 从已审核的 article_bundle 创建 `publish.submit` 草稿任务。
 /// 凭据由任务引擎在调用时从 config/accounts.json 读取并经环境变量注入，这里只校验账号已配置。
 pub async fn create_submit_task(
     pool: &sqlx::SqlitePool,
@@ -160,7 +167,7 @@ pub async fn create_submit_task(
         .and_then(|a| a.get(req.artifact_index))
         .ok_or_else(|| AipError::Usage("来源产物不存在".into()))?;
     if artifact["kind"] != "article_bundle" {
-        return Err(AipError::Usage("公众号草稿需要 article_bundle 产物".into()));
+        return Err(AipError::Usage("草稿提交需要 article_bundle 产物".into()));
     }
     let rel = artifact["path"].as_str().unwrap_or_default();
     let sha = artifact["sha256"].as_str().unwrap_or_default();
@@ -170,8 +177,19 @@ pub async fn create_submit_task(
             "交付物已变化，请回到来源任务核对".into(),
         ));
     }
+    let (capability_id, _) = super::capability::ensure_provider(pool, "publish.submit").await?;
+    let spec = super::operations::spec(pool, &capability_id, "publish.submit").await?;
+    let platform = match &spec {
+        Some(spec) if spec.platforms.len() == 1 => spec.platforms[0].clone(),
+        Some(_) => {
+            return Err(AipError::Usage(
+                "该发布操作支持多个平台，请在确认时指定平台".into(),
+            ))
+        }
+        None => return Err(AipError::ConfigMissing("发布操作缺少平台声明".into())),
+    };
     let account = text(req.account, 64, "账号引用")?;
-    super::accounts::credentials(root, "wechat", account)?;
+    super::accounts::credentials(root, &platform, account)?;
     if !req.cover.is_file() {
         return Err(AipError::Usage("封面文件不存在".into()));
     }
@@ -188,7 +206,7 @@ pub async fn create_submit_task(
     }
     let intent_id = crate::ids::new_id();
     let mut options = serde_json::json!({
-        "platform": "wechat",
+        "platform": platform,
         "account": account,
         "visibility": "private",
         "confirmation": {"intent_id": intent_id, "idempotency_key": format!("{sha}:{account}")},
@@ -206,7 +224,7 @@ pub async fn create_submit_task(
     let cover_name = format!("in/cover.{ext}");
     let request = serde_json::json!({
         "protocol": 1,
-        "capability": "aiu",
+        "capability": capability_id,
         "operation": "publish.submit",
         "inputs": [
             {"kind": "article_bundle", "path": bundle_name, "sha256": sha},
@@ -217,14 +235,14 @@ pub async fn create_submit_task(
     });
     let steps = vec![super::task::StepSpec {
         kind: "tool".into(),
-        name: Some("aiu".into()),
+        name: Some(capability_id.clone()),
         content: Some(request.to_string()),
     }];
     let task_id = super::task::create(
         pool,
         &p.person_id,
-        &format!("公众号草稿 · {}", source.title),
-        "把已审核的图文包创建为公众号草稿，不群发",
+        &format!("{platform} 草稿 · {}", source.title),
+        &format!("把已审核的图文包创建为 {platform} 草稿，不群发"),
         &steps,
     )
     .await?;
@@ -246,7 +264,7 @@ pub struct StatusRequest<'a> {
     pub artifact_index: usize,
 }
 
-/// 从已完成任务的公众号回执创建只读草稿状态查询。
+/// 从已完成任务的发布回执创建只读草稿状态查询。
 pub async fn create_status_task(
     pool: &sqlx::SqlitePool,
     root: &Path,
@@ -281,10 +299,21 @@ pub async fn create_status_task(
     }
     let receipt: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| AipError::Usage("发布回执格式无效".into()))?;
-    if receipt["platform"] != "wechat"
-        || !matches!(receipt["state"].as_str(), Some("draft_created" | "draft"))
-    {
-        return Err(AipError::Usage("当前只支持查询公众号草稿回执".into()));
+    let (capability_id, _) = super::capability::ensure_provider(pool, "publish.status").await?;
+    let spec = super::operations::spec(pool, &capability_id, "publish.status").await?;
+    let platform = receipt["platform"].as_str().unwrap_or_default();
+    if platform.is_empty() {
+        return Err(AipError::Usage("发布回执缺少平台".into()));
+    }
+    if let Some(spec) = &spec {
+        if let Some(message) = super::operations::platform_error(spec, platform) {
+            return Err(AipError::PolicyDenied(message));
+        }
+    }
+    if !matches!(receipt["state"].as_str(), Some("draft_created" | "draft")) {
+        return Err(AipError::Usage(
+            "回执状态不是草稿，不能按草稿状态查询".into(),
+        ));
     }
     let account = text(
         receipt["account"].as_str().unwrap_or_default(),
@@ -296,25 +325,25 @@ pub async fn create_status_task(
         160,
         "media_id",
     )?;
-    super::accounts::credentials(root, "wechat", account)?;
+    super::accounts::credentials(root, platform, account)?;
     let request = json!({
-        "protocol": 1, "capability": "aiu", "operation": "publish.status",
-        "inputs": [], "options": {"platform":"wechat", "account":account, "media_id":media_id},
+        "protocol": 1, "capability": capability_id, "operation": "publish.status",
+        "inputs": [], "options": {"platform":platform, "account":account, "media_id":media_id},
         "output_dir":"out"
     });
     let steps = vec![super::task::StepSpec {
         kind: "tool".into(),
-        name: Some("aiu".into()),
+        name: Some(capability_id.clone()),
         content: Some(request.to_string()),
     }];
     let task_id = super::task::create(
         pool,
         &p.person_id,
         &format!(
-            "公众号草稿状态 · {}",
+            "{platform} 草稿状态 · {}",
             receipt["title"].as_str().unwrap_or(media_id)
         ),
-        "只读查询公众号草稿状态，不发布、不修改草稿",
+        &format!("只读查询 {platform} 草稿状态，不发布、不修改草稿"),
         &steps,
     )
     .await?;

@@ -852,6 +852,14 @@ pub enum MediaProviderCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum PersonaCmd {
+    Diff {
+        person: String,
+        revision_id: String,
+    },
+    Restore {
+        person: String,
+        revision_id: String,
+    },
     /// 显示当前发布契约与修订历史
     Show {
         #[arg(long, value_name = "PERSON")]
@@ -940,6 +948,18 @@ pub enum ConversationCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum PersonCmd {
+    /// 修改基本信息或状态，恢复使用 active
+    Update {
+        person: String,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        bio: Option<String>,
+        #[arg(long,value_parser=["active","paused","archived"])]
+        state: Option<String>,
+    },
+    /// 从数据库重建人物资料文件
+    Repair { person: String },
     /// 创建数字人（交互输入，或 --name/--bio 非交互）
     Create {
         #[arg(long, value_name = "NAME")]
@@ -2658,6 +2678,14 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let root = ws::resolve(cli.workspace.as_deref());
             let pool = crate::app::open_workspace(&root).await?;
             let (person, command) = match command {
+                PersonaCmd::Diff {
+                    person,
+                    revision_id,
+                } => (person, PersonaAction::Diff(revision_id)),
+                PersonaCmd::Restore {
+                    person,
+                    revision_id,
+                } => (person, PersonaAction::Restore(revision_id)),
                 PersonaCmd::Show { person } => (person, PersonaAction::Show),
                 PersonaCmd::Edit { person, from } => (person, PersonaAction::Edit { from }),
                 PersonaCmd::Publish {
@@ -2666,8 +2694,9 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 } => (person, PersonaAction::Publish { revision_id }),
                 PersonaCmd::Export { person, output } => (person, PersonaAction::Export { output }),
             };
-            #[derive(clap::Subcommand)]
             enum PersonaAction {
+                Diff(String),
+                Restore(String),
                 Show,
                 Edit { from: String },
                 Publish { revision_id: String },
@@ -2676,7 +2705,30 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let pool = pool;
             let p = crate::app::person::resolve(&pool, &person).await?;
             let res = match command {
+                PersonaAction::Diff(rid) => {
+                    let diff =
+                        crate::app::persona::compare(&pool, &root, &p.person_id, &rid).await?;
+                    if cli.json {
+                        print_ok(json!({"diff":diff}), true)
+                    } else {
+                        println!("{diff}")
+                    }
+                    Ok(())
+                }
+                PersonaAction::Restore(rid) => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let new =
+                        crate::app::persona::restore(&pool, &root, &p.person_id, &rid).await?;
+                    if cli.json {
+                        print_ok(json!({"revision_id":new}), true)
+                    } else {
+                        println!("已恢复为新修订 {new}，请保存人物版本")
+                    }
+                    Ok(())
+                }
                 PersonaAction::Show => {
+                    let snapshot_matches =
+                        crate::app::persona::snapshot_matches(&pool, &root, &p.person_id).await?;
                     let revisions = crate::app::persona::list(&pool, &p.person_id).await?;
                     let published =
                         crate::app::persona::published_content(&pool, &root, &p.person_id).await?;
@@ -2684,12 +2736,15 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     if cli.json {
                         print_ok(
                             json!({
-                                "published": published,
+                                "published": published,"snapshot_matches":snapshot_matches,
                                 "revisions": revisions.iter().map(|r| serde_json::to_value(r).expect("serialize")).collect::<Vec<_>>(),
                             }),
                             true,
                         );
                     } else {
+                        if !snapshot_matches {
+                            println!("当前人格与分支快照不同，请保存人物版本")
+                        }
                         match published {
                             Some(text) => println!("当前发布契约：\n{text}"),
                             None => println!("（尚无发布契约；aip persona edit）"),
@@ -2883,6 +2938,33 @@ async fn dispatch(cli: Cli) -> Result<()> {
             let pool = crate::app::open_workspace(&root).await?;
             let people_root = root.join("people");
             let res = match command {
+                PersonCmd::Update {
+                    person,
+                    name,
+                    bio,
+                    state,
+                } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    let p = crate::app::person::update(
+                        &pool,
+                        &people_root,
+                        &p.person_id,
+                        name.as_deref(),
+                        bio.as_deref(),
+                        state.as_deref(),
+                    )
+                    .await?;
+                    person::print_show(&p, cli.json);
+                    Ok(())
+                }
+                PersonCmd::Repair { person } => {
+                    let _guard = ws::acquire_writer_lock(&root)?;
+                    let p = crate::app::person::resolve(&pool, &person).await?;
+                    crate::app::person::write_projection(&people_root, &p)?;
+                    person::print_show(&p, cli.json);
+                    Ok(())
+                }
                 PersonCmd::Create { name, bio } => {
                     let (name, bio) = person::prompt_name_bio(name, bio)?;
                     let _guard = ws::acquire_writer_lock(&root)?;
@@ -3385,6 +3467,39 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     } => {
                         let mut secret = String::new();
                         std::io::stdin().read_line(&mut secret)?;
+                        // 平台集合与账号格式由能力清单声明，宿主不内置平台规则。
+                        {
+                            let pool = crate::app::open_workspace(&root).await?;
+                            let platforms = crate::app::operations::platforms(&pool).await?;
+                            if !platforms.is_empty() && !platforms.iter().any(|p| p == &platform) {
+                                pool.close().await;
+                                return Err(crate::error::AipError::Usage(format!(
+                                    "当前已安装能力不支持平台 {platform}（支持：{}）",
+                                    platforms.join("、")
+                                )));
+                            }
+                            if let Some((prefix, length)) =
+                                crate::app::operations::account_rule(&pool, &platform).await?
+                            {
+                                if let Some(prefix) = &prefix {
+                                    if !appid.trim().starts_with(prefix.as_str()) {
+                                        pool.close().await;
+                                        return Err(crate::error::AipError::Usage(format!(
+                                            "appid 应以 {prefix} 开头"
+                                        )));
+                                    }
+                                }
+                                if let Some(length) = length {
+                                    if appid.trim().chars().count() != length {
+                                        pool.close().await;
+                                        return Err(crate::error::AipError::Usage(format!(
+                                            "appid 应为 {length} 位"
+                                        )));
+                                    }
+                                }
+                            }
+                            pool.close().await;
+                        }
                         crate::app::accounts::set(
                             &root,
                             &platform,

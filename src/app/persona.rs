@@ -34,6 +34,7 @@ pub async fn edit(
     person_id: &str,
     content: &str,
 ) -> Result<String> {
+    super::person::ensure_active(pool, person_id).await?;
     if content.trim().is_empty() {
         return Err(AipError::Usage("人格契约不能为空".into()));
     }
@@ -67,25 +68,32 @@ pub async fn edit(
 
 /// 发布：draft/proposed → published；同时刻仅一份 published（旧发布保持历史只读）。
 pub async fn publish(pool: &SqlitePool, person_id: &str, revision_id: &str) -> Result<()> {
+    super::person::ensure_active(pool, person_id).await?;
+    let mut tx = pool.begin().await?;
     let (status, path): (String, String) = sqlx::query_as(
         "SELECT status, file_path FROM persona_revisions WHERE person_id=? AND revision_id=?",
     )
     .bind(person_id)
     .bind(revision_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AipError::Usage(format!("人格修订不存在：{revision_id}")))?;
-    let _ = status;
-    if !Path::new(&path).exists() {
-        return Err(AipError::Usage(format!("修订文件丢失：{path}")));
+    if status == "published" {
+        return Ok(());
+    }
+    if status == "archived" {
+        return Err(AipError::Usage("历史人格请通过恢复创建新修订".into()));
+    }
+    if std::fs::read_to_string(&path)?.trim().is_empty() {
+        return Err(AipError::Usage(format!("修订内容为空：{path}")));
     }
     let now = ids::now_iso();
     // 旧 published 降级为历史（保留行），新行置 published
     sqlx::query(
-        "UPDATE persona_revisions SET status='draft', published_at=NULL WHERE person_id=? AND status='published'",
+        "UPDATE persona_revisions SET status='archived' WHERE person_id=? AND status='published'",
     )
     .bind(person_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
     sqlx::query(
         "UPDATE persona_revisions SET status='published', published_at=? WHERE person_id=? AND revision_id=?",
@@ -93,10 +101,10 @@ pub async fn publish(pool: &SqlitePool, person_id: &str, revision_id: &str) -> R
     .bind(&now)
     .bind(person_id)
     .bind(revision_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
     crate::services::audit::record(
-        pool,
+        &mut *tx,
         None,
         Some(person_id),
         "user",
@@ -104,6 +112,7 @@ pub async fn publish(pool: &SqlitePool, person_id: &str, revision_id: &str) -> R
         serde_json::json!({ "revision_id": revision_id }),
     )
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -287,4 +296,61 @@ pub fn parse_assets(content: &str) -> ParsedPersona {
         stance,
         taste,
     }
+}
+
+/// Compare a historical revision with the current published contract.
+pub async fn compare(pool: &SqlitePool, root: &Path, id: &str, rid: &str) -> Result<String> {
+    let old = historical(pool, root, id, rid).await?;
+    let current = published_content(pool, root, id).await?.unwrap_or_default();
+    Ok(similar::TextDiff::from_lines(&current, &old)
+        .unified_diff()
+        .header("当前人格", "所选人格")
+        .to_string())
+}
+
+async fn historical(pool: &SqlitePool, root: &Path, id: &str, rid: &str) -> Result<String> {
+    if !list(pool, id)
+        .await?
+        .iter()
+        .any(|r| r.revision_id == rid && r.status == "archived")
+    {
+        return Err(AipError::Usage("该人物没有此历史人格".into()));
+    }
+    read_file(root, id, rid)
+}
+
+pub async fn restore(pool: &SqlitePool, root: &Path, id: &str, rid: &str) -> Result<String> {
+    let old = historical(pool, root, id, rid).await?;
+    let new = edit(pool, root, id, &old).await?;
+    publish(pool, id, &new).await?;
+    Ok(new)
+}
+
+pub async fn snapshot_matches(pool: &SqlitePool, root: &Path, id: &str) -> Result<bool> {
+    use crate::core::timeline;
+    let person = super::person::get(pool, id).await?;
+    let live = list(pool, id)
+        .await?
+        .into_iter()
+        .find(|r| r.status == "published");
+    let Some(head) = timeline::head(pool, id, &person.current_branch).await? else {
+        return Ok(live.is_none());
+    };
+    let commit = timeline::log(pool, &head, 1)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(|| AipError::Usage("当前分支缺少快照".into()))?;
+    let entries = timeline::tree_entries(pool, root, &commit.tree_hash).await?;
+    let saved = entries
+        .iter()
+        .find(|e| e.path.starts_with("persona/") && e.meta["status"] == "published");
+    Ok(match (live, saved) {
+        (None, None) => true,
+        (Some(r), Some(e)) => {
+            e.path == format!("persona/{}", r.revision_id)
+                && e.hash == ids::sha256_hex(read_file(root, id, &r.revision_id)?.as_bytes())
+        }
+        _ => false,
+    })
 }
