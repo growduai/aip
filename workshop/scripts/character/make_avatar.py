@@ -25,13 +25,13 @@ from pathlib import Path
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))          # aim 仓根
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths as aim_paths  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1]))          # aip 仓根
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths as workshop_paths  # noqa: E402
 
 _MODEL = model_mod.load()
 SLUG = _MODEL.person
-CHAR_DIR = aim_paths.character_dir(SLUG)
+CHAR_DIR = workshop_paths.character_dir(SLUG)
 
 #: 头像的默认边长（落版上是个直径一百多像素的圆，512 足够）。
 DEFAULT_SIZE = 512

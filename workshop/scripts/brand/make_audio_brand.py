@@ -32,13 +32,13 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))          # aim 仓根
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths as aim_paths  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1]))          # aip 仓根
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths as workshop_paths  # noqa: E402
 
 _MODEL = model_mod.load()
 SLUG = _MODEL.person
-BRAND = aim_paths.brand_dir(SLUG)
+BRAND = workshop_paths.brand_dir(SLUG)
 AUDIO = BRAND / "audio"
 
 # **配乐台账不在本仓**，所以这里不写死路径：指哪一份由使用者给
@@ -49,7 +49,7 @@ MUSIC_ROOT = LIBRARY.parent.parent if LIBRARY else None
 
 # 窗口文件默认是已入库的那份（跟着这个人）；环境变量只是给测试与临时实验用。
 WINDOWS = Path(os.environ.get("BRAND_WINDOWS_PATH")
-               or aim_paths.model_dir(SLUG) / "brand_windows.json")
+               or workshop_paths.model_dir(SLUG) / "brand_windows.json")
 
 DURATION = 2.833          # 与 render_brand.py 的帧数一致
 VOICE_GAIN = 1.0

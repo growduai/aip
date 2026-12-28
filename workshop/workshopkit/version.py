@@ -4,7 +4,7 @@
 涨版本时必有一头忘了改。文件是数据，读取器各归各层——和
 `rules/model-schema.json` 一个道理，只是那个跨仓、这个只在本仓。
 
-`aim --version` 打印它；`scripts/doctor.py` 的 JSON 报告也带上它，
+`aip --version` 打印它；`scripts/doctor.py` 的 JSON 报告也带上它，
 让下游一眼看出**这份报告是哪一版工具出的**。
 """
 from __future__ import annotations

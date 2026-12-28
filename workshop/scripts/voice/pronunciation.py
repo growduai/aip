@@ -37,14 +37,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from aimkit import model as model_mod  # noqa: E402
+from workshopkit import model as model_mod  # noqa: E402
 
 
 def _rules_from_model() -> dict[str, str]:
     """从 `model.json` 读替换表。
 
     **读不到不是错误**——音色还没定标时，多音字表就是空的。
-    （契约坏了由 `aimkit.model.load` 自己报错；这里只取表。）
+    （契约坏了由 `workshopkit.model.load` 自己报错；这里只取表。）
     """
     try:
         return dict(model_mod.load().voice.get("pronunciation") or {})

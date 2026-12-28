@@ -48,19 +48,19 @@ import numpy as np
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))          # aim 仓根
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths as aim_paths  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1]))          # aip 仓根
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths as workshop_paths  # noqa: E402
 
-CHARACTER_SCRIPTS = aim_paths.SCRIPTS_DIR / "character"
+CHARACTER_SCRIPTS = workshop_paths.SCRIPTS_DIR / "character"
 sys.path.insert(0, str(CHARACTER_SCRIPTS))
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from aimkit.provider import call, download, upload  # noqa: E402
+from workshopkit.provider import call, download, upload  # noqa: E402
 
 _MODEL = model_mod.load()
-BRAND = aim_paths.brand_dir(_MODEL.person)
-ASSETS = aim_paths.brand_assets_dir(_MODEL.person)
+BRAND = workshop_paths.brand_dir(_MODEL.person)
+ASSETS = workshop_paths.brand_assets_dir(_MODEL.person)
 
 # 生成参数。4K 是为了在 draw_cover 的推近镜头下不糊：
 # 画布 1920×1080，推到 1.07 倍时实际取样约 2054×1160。

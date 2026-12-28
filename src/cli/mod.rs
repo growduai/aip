@@ -802,8 +802,8 @@ pub enum PresentationCmd {
     },
     /// 检查当前已提交数字人的音色及品牌素材
     Identity { person: String },
-    /// 导入 AIM v3 品牌、音色参数、形象与片头片尾
-    ImportAim {
+    /// 导入 AIP v3 品牌、音色参数、形象与片头片尾
+    ImportModel {
         person: String,
         model: std::path::PathBuf,
         #[arg(long)]
@@ -2527,7 +2527,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     }
                     Ok(())
                 }
-                PresentationCmd::ImportAim {
+                PresentationCmd::ImportModel {
                     person,
                     model,
                     logo,

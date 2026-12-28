@@ -15,7 +15,7 @@
 | `look_spec.headset` | prompt 里不写耳麦 |
 | `brand.colors` | 品牌片底板退回**框架的中性色**（墨色 / 白） |
 
-**颜色一律是 `#RRGGBB`**（形状由 `aimkit.model.validate` 把关）。
+**颜色一律是 `#RRGGBB`**（形状由 `workshopkit.model.validate` 把关）。
 """
 from __future__ import annotations
 

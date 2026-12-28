@@ -2,7 +2,7 @@ import argparse
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from aimkit import model
+from workshopkit import model
 from pronunciation import apply_substitutions
 
 parser = argparse.ArgumentParser(description="按人物读音表生成试读文本，保留原稿")

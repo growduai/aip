@@ -1,6 +1,6 @@
 """字体解析——**精简版**。
 
-aim 只需要四件事：
+aip 只需要四件事：
 
 1. 定下**哪个字体族名**；
 2. 把 ctx 的字体设好（并且**关掉 hinting**）；
@@ -49,7 +49,7 @@ BUNDLED_PATHS = (
 INSTALL_HINT = (
     "装一套中文字体：\n"
     "  内置字体（推荐：两台机器用同一份，跨机版式一致）：\n"
-    "    cd aim && python3 scripts/install_font.py\n"
+    "    cd aip && python3 scripts/install_font.py\n"
     "  Debian/Ubuntu: sudo apt-get install -y fonts-noto-cjk\n"
     "  Fedora/RHEL:  sudo dnf install google-noto-sans-cjk-fonts\n"
     "  Arch:         sudo pacman -S noto-fonts-cjk\n"
@@ -188,7 +188,7 @@ def select_font(ctx, family: str | None = None, *, bold: bool = False) -> None:
     """把 ctx 的字体设成**要画/要量的那一个**，并且**关掉 hinting**。
 
     **所有地方都必须走这个函数**——直接调 `ctx.select_font_face` 的地方
-    一律视为 bug（aim 的测试守着这条）。
+    一律视为 bug（aip 的测试守着这条）。
     """
     cairo = _cairo()
 

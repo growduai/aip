@@ -7,14 +7,14 @@ macro_rules! resources {
     }
 }
 const RESOURCES: &[(&str, &[u8])] = resources![
-    "aimkit/__init__.py",
-    "aimkit/cli.py",
-    "aimkit/fonts.py",
-    "aimkit/look.py",
-    "aimkit/model.py",
-    "aimkit/paths.py",
-    "aimkit/run.py",
-    "aimkit/version.py",
+    "workshopkit/__init__.py",
+    "workshopkit/cli.py",
+    "workshopkit/fonts.py",
+    "workshopkit/look.py",
+    "workshopkit/model.py",
+    "workshopkit/paths.py",
+    "workshopkit/run.py",
+    "workshopkit/version.py",
     "assets/fonts/AIVMonoCJKSC-Regular.otf",
     "assets/fonts/AIVSansCJKSC-Bold.otf",
     "assets/fonts/AIVSansCJKSC-Regular.otf",
@@ -28,7 +28,7 @@ const RESOURCES: &[(&str, &[u8])] = resources![
     "scripts/brand/render_brand.py",
     "scripts/build_assets.py",
     "scripts/build_model.py",
-    "aimkit/provider.py",
+    "workshopkit/provider.py",
     "scripts/character/_persona.py",
     "scripts/character/add_glasses.py",
     "scripts/character/clear_badge.py",
@@ -321,7 +321,7 @@ fn prepare(model: Option<PathBuf>, remote: bool) -> io::Result<(tempfile::TempDi
     for key in ["IMAGE", "TTS", "ROOT", "BIN", "VOICE_SETTINGS"] {
         cmd.env_remove(format!("AIP_WORKSHOP_{key}"));
     }
-    cmd.env_remove("AIM_MODEL")
+    cmd.env_remove("AIP_MODEL")
         .env_remove("AIP_MODELS_DIR")
         .env("AIP_WORKSHOP_REMOTE", if remote { "yes" } else { "no" })
         .env("PYTHONDONTWRITEBYTECODE", "1");
@@ -334,7 +334,7 @@ fn prepare(model: Option<PathBuf>, remote: bool) -> io::Result<(tempfile::TempDi
             .parent()
             .and_then(|d| d.parent())
             .ok_or_else(|| io::Error::other("模型目录无效"))?;
-        cmd.env("AIM_MODEL", &path).env("AIP_MODELS_DIR", parent);
+        cmd.env("AIP_MODEL", &path).env("AIP_MODELS_DIR", parent);
     }
     cmd.arg(tmp.path().join("entry.py"));
     Ok((tmp, cmd))

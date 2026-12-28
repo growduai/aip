@@ -34,16 +34,16 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))          # aim 仓根
-from aimkit import look as look_spec  # noqa: E402  形象规格唯一来源
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths as aim_paths  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1]))          # aip 仓根
+from workshopkit import look as look_spec  # noqa: E402  形象规格唯一来源
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths as workshop_paths  # noqa: E402
 
-CHARACTER_SCRIPTS = aim_paths.SCRIPTS_DIR / "character"
+CHARACTER_SCRIPTS = workshop_paths.SCRIPTS_DIR / "character"
 sys.path.insert(0, str(CHARACTER_SCRIPTS))
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from aimkit.provider import call, download, upload          # noqa: E402
+from workshopkit.provider import call, download, upload          # noqa: E402
 from add_glasses import cleanup_glasses           # noqa: E402
 from stamp_badge import stamp_badge                # noqa: E402
 
@@ -52,9 +52,9 @@ SLUG = _MODEL.person
 LOOK = _MODEL.look or "3D 卡通风格的拟人化角色"
 HAS_GLASSES = look_spec.has_glasses(_MODEL)
 
-CHARACTER = aim_paths.character_dir(SLUG) / f"{SLUG}_character_2k.png"
-BRAND = aim_paths.brand_dir(SLUG)
-ASSETS = aim_paths.brand_assets_dir(SLUG)
+CHARACTER = workshop_paths.character_dir(SLUG) / f"{SLUG}_character_2k.png"
+BRAND = workshop_paths.brand_dir(SLUG)
+ASSETS = workshop_paths.brand_assets_dir(SLUG)
 
 # 角色设定：**逐条来自模型**。
 #

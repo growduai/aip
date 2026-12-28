@@ -45,8 +45,8 @@ fi
 
 fn ext_cfg(command: &std::path::Path) -> MediaProviderConfig {
     MediaProviderConfig {
-        id: "aim-assets".into(),
-        provider: "aim".into(),
+        id: "aip-assets".into(),
+        provider: "aip".into(),
         endpoint: String::new(),
         api_key: None,
         models: json!({}),

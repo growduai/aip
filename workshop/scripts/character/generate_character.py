@@ -26,15 +26,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from aimkit.provider import call, download, upload  # noqa: E402  同目录脚本
+from workshopkit.provider import call, download, upload  # noqa: E402  同目录脚本
 from _persona import persona_prompt  # noqa: E402  人格气质唯一来源
 from stamp_badge import stamp_badge  # noqa: E402  同目录脚本
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))          # aim 仓根
-from aimkit import look as look_spec  # noqa: E402  形象规格唯一来源
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths as aim_paths  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1]))          # aip 仓根
+from workshopkit import look as look_spec  # noqa: E402  形象规格唯一来源
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths as workshop_paths  # noqa: E402
 
 _MODEL = model_mod.load()
 SLUG = _MODEL.person
@@ -53,9 +53,9 @@ GLASSES_COLOR = look_spec.glasses_color(_MODEL)
 GLASSES_STYLE = look_spec.glasses_style(_MODEL)
 HAS_GLASSES = look_spec.has_glasses(_MODEL)
 
-CHAR_DIR = aim_paths.character_dir(SLUG)
-# 这个人的素材根（`aim/models/<slug>/assets/`）
-PERSON_ROOT = aim_paths.person_assets_dir(SLUG)
+CHAR_DIR = workshop_paths.character_dir(SLUG)
+# 这个人的素材根（`aip/models/<slug>/assets/`）
+PERSON_ROOT = workshop_paths.person_assets_dir(SLUG)
 
 # 形象原型参考图：使用者的素材，路径写在模型里。**没配 = 不跑这个脚本。**
 SOURCE_IMAGE = _MODEL.asset("source")

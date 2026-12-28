@@ -33,10 +33,10 @@ import sys
 import time
 from pathlib import Path
 
-AIM_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(AIM_ROOT))
+WORKSHOP_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(WORKSHOP_ROOT))
 
-from aimkit import fonts  # noqa: E402
+from workshopkit import fonts  # noqa: E402
 
 #: 要装进 OS 字体目录的内置字体文件（正文的两个字重 + 等宽那一面）。
 FONT_SOURCES = fonts.BUNDLED_PATHS
@@ -63,7 +63,7 @@ def install() -> int:
     if missing:
         for path in missing:
             print(f"内置字体不在仓库里：{path}")
-        print("ask 维护者重新拷贝一份字体子集到 aim/assets/fonts/")
+        print("ask 维护者重新拷贝一份字体子集到 aip/assets/fonts/")
         return 1
 
     directory = target_dir()

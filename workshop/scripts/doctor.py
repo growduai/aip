@@ -51,14 +51,14 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-AIM_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(AIM_ROOT))
+WORKSHOP_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(WORKSHOP_ROOT))
 
-from aimkit import fonts  # noqa: E402
-from aimkit import look as look_spec  # noqa: E402
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths as aim_paths  # noqa: E402
-from aimkit import version as version_mod  # noqa: E402
+from workshopkit import fonts  # noqa: E402
+from workshopkit import look as look_spec  # noqa: E402
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths as workshop_paths  # noqa: E402
+from workshopkit import version as version_mod  # noqa: E402
 
 OK = "  ok  "
 MISS = "  --  "
@@ -74,15 +74,15 @@ MISS = "  --  "
 #: 它们归「形象规格」那组判（判据一样：空即缺），而那两条本来就挡着
 #: 退出码（既有口径，本轮不动）。一处事实只报一次。
 SOFT_FIELDS: tuple[tuple[str, tuple[str, ...], str], ...] = (
-    ("aim.doctor.identity.name", ("identity", "name"), "站名"),
-    ("aim.doctor.identity.role", ("identity", "role"), "角色"),
-    ("aim.doctor.identity.positioning", ("identity", "positioning"), "定位"),
-    ("aim.doctor.identity.audience", ("identity", "audience"), "受众"),
-    ("aim.doctor.look.description", ("look",), "外观描述"),
-    ("aim.doctor.persona.text", ("persona",), "人格"),
-    ("aim.doctor.brand.token", ("brand", "token"), "品牌词"),
-    ("aim.doctor.brand.tagline", ("brand", "tagline"), "标语"),
-    ("aim.doctor.brand.site", ("brand", "site"), "落版"),
+    ("aip.doctor.identity.name", ("identity", "name"), "站名"),
+    ("aip.doctor.identity.role", ("identity", "role"), "角色"),
+    ("aip.doctor.identity.positioning", ("identity", "positioning"), "定位"),
+    ("aip.doctor.identity.audience", ("identity", "audience"), "受众"),
+    ("aip.doctor.look.description", ("look",), "外观描述"),
+    ("aip.doctor.persona.text", ("persona",), "人格"),
+    ("aip.doctor.brand.token", ("brand", "token"), "品牌词"),
+    ("aip.doctor.brand.tagline", ("brand", "tagline"), "标语"),
+    ("aip.doctor.brand.site", ("brand", "site"), "落版"),
 )
 
 
@@ -151,7 +151,7 @@ def _check_assets(model: model_mod.Model) -> list[Result]:
     results: list[Result] = []
     if not model.assets:
         results.append(Result(
-            rule_id="aim.doctor.assets.declared",
+            rule_id="aip.doctor.assets.declared",
             severity="error",
             status="fail",
             evidence=f"assets 段一个素材都没声明（{model.base}）",
@@ -164,7 +164,7 @@ def _check_assets(model: model_mod.Model) -> list[Result]:
         path = model.asset(key)
         if path is None:
             results.append(Result(
-                rule_id=f"aim.doctor.assets.{key}",
+                rule_id=f"aip.doctor.assets.{key}",
                 severity="error",
                 status="fail",
                 evidence=f"assets.{key} 没写路径",
@@ -173,7 +173,7 @@ def _check_assets(model: model_mod.Model) -> list[Result]:
             ))
         elif path.exists():
             results.append(Result(
-                rule_id=f"aim.doctor.assets.{key}",
+                rule_id=f"aip.doctor.assets.{key}",
                 severity="error",
                 status="pass",
                 evidence=f"assets.{key} → {path}（在）",
@@ -182,7 +182,7 @@ def _check_assets(model: model_mod.Model) -> list[Result]:
             ))
         else:
             results.append(Result(
-                rule_id=f"aim.doctor.assets.{key}",
+                rule_id=f"aip.doctor.assets.{key}",
                 severity="error",
                 status="fail",
                 evidence=f"assets.{key} → {path}（不在）",
@@ -201,7 +201,7 @@ def _check_brand(model: model_mod.Model) -> list[Result]:
         label = f"{kind}.{name}"
         if path is None:
             results.append(Result(
-                rule_id=f"aim.doctor.brand.{kind}.{name}",
+                rule_id=f"aip.doctor.brand.{kind}.{name}",
                 severity="error",
                 status="fail",
                 evidence=f"brand.{label} 没声明",
@@ -210,7 +210,7 @@ def _check_brand(model: model_mod.Model) -> list[Result]:
             ))
         elif path.exists():
             results.append(Result(
-                rule_id=f"aim.doctor.brand.{kind}.{name}",
+                rule_id=f"aip.doctor.brand.{kind}.{name}",
                 severity="error",
                 status="pass",
                 evidence=f"brand.{label} → {path}（在）",
@@ -219,7 +219,7 @@ def _check_brand(model: model_mod.Model) -> list[Result]:
             ))
         else:
             results.append(Result(
-                rule_id=f"aim.doctor.brand.{kind}.{name}",
+                rule_id=f"aip.doctor.brand.{kind}.{name}",
                 severity="error",
                 status="fail",
                 evidence=f"brand.{label} → {path}（不在）",
@@ -229,7 +229,7 @@ def _check_brand(model: model_mod.Model) -> list[Result]:
     windows = model.brand_file("windows")
     if windows is None:
         results.append(Result(
-            rule_id="aim.doctor.brand.windows",
+            rule_id="aip.doctor.brand.windows",
             severity="error",
             status="fail",
             evidence="brand.windows 没声明",
@@ -238,7 +238,7 @@ def _check_brand(model: model_mod.Model) -> list[Result]:
         ))
     elif windows.exists():
         results.append(Result(
-            rule_id="aim.doctor.brand.windows",
+            rule_id="aip.doctor.brand.windows",
             severity="error",
             status="pass",
             evidence=f"brand.windows → {windows}（在）",
@@ -247,7 +247,7 @@ def _check_brand(model: model_mod.Model) -> list[Result]:
         ))
     else:
         results.append(Result(
-            rule_id="aim.doctor.brand.windows",
+            rule_id="aip.doctor.brand.windows",
             severity="error",
             status="fail",
             evidence=f"brand.windows → {windows}（不在）",
@@ -264,7 +264,7 @@ def _check_look(model: model_mod.Model) -> list[Result]:
     color = look_spec.glasses_color(model)
     if style or color:
         results.append(Result(
-            rule_id="aim.doctor.look.glasses",
+            rule_id="aip.doctor.look.glasses",
             severity="warning",
             status="pass",
             evidence=f"look_spec.glasses：{style or '（没写款式）'} / "
@@ -274,7 +274,7 @@ def _check_look(model: model_mod.Model) -> list[Result]:
         ))
     else:
         results.append(Result(
-            rule_id="aim.doctor.look.glasses",
+            rule_id="aip.doctor.look.glasses",
             severity="warning",
             status="pass",
             evidence="look_spec.glasses 没声明 → 这个人不戴眼镜（加眼镜流程会跳过）",
@@ -290,7 +290,7 @@ def _check_look(model: model_mod.Model) -> list[Result]:
             ("耳麦", look_spec.headset(model), "headset")):
         if value:
             results.append(Result(
-                rule_id=f"aim.doctor.look.{key}",
+                rule_id=f"aip.doctor.look.{key}",
                 severity="error",
                 status="pass",
                 evidence=f"look_spec.{key}：{value}",
@@ -299,7 +299,7 @@ def _check_look(model: model_mod.Model) -> list[Result]:
             ))
         else:
             results.append(Result(
-                rule_id=f"aim.doctor.look.{key}",
+                rule_id=f"aip.doctor.look.{key}",
                 severity="error",
                 status="fail",
                 evidence=f"look_spec.{key} 还没定",
@@ -316,7 +316,7 @@ def _check_backgrounds(model: model_mod.Model) -> list[Result]:
         prompt = model.background_prompt(which)
         if prompt:
             results.append(Result(
-                rule_id=f"aim.doctor.brand.backgrounds.{which}",
+                rule_id=f"aip.doctor.brand.backgrounds.{which}",
                 severity="error",
                 status="pass",
                 evidence=f"brand.backgrounds.{which}：prompt 已定（{len(prompt)} 字）",
@@ -325,7 +325,7 @@ def _check_backgrounds(model: model_mod.Model) -> list[Result]:
             ))
         else:
             results.append(Result(
-                rule_id=f"aim.doctor.brand.backgrounds.{which}",
+                rule_id=f"aip.doctor.brand.backgrounds.{which}",
                 severity="error",
                 status="fail",
                 evidence=f"brand.backgrounds.{which} 没写 prompt",
@@ -342,7 +342,7 @@ def _check_colours(model: model_mod.Model) -> list[Result]:
         value = model.brand_colour(which)
         if value:
             results.append(Result(
-                rule_id=f"aim.doctor.brand.colors.{which}",
+                rule_id=f"aip.doctor.brand.colors.{which}",
                 severity="error",
                 status="pass",
                 evidence=f"brand.colors.{which}：{value}",
@@ -351,7 +351,7 @@ def _check_colours(model: model_mod.Model) -> list[Result]:
             ))
         else:
             results.append(Result(
-                rule_id=f"aim.doctor.brand.colors.{which}",
+                rule_id=f"aip.doctor.brand.colors.{which}",
                 severity="error",
                 status="fail",
                 evidence=f"brand.colors.{which} 还没定",
@@ -366,7 +366,7 @@ def _check_fonts() -> list[Result]:
     family = fonts.font_family()
     if fonts.family_resolves(family):
         return [Result(
-            rule_id="aim.doctor.font.family",
+            rule_id="aip.doctor.font.family",
             severity="error",
             status="pass",
             evidence=f"字体族：{family}（装了）",
@@ -374,7 +374,7 @@ def _check_fonts() -> list[Result]:
             line=f"{OK}字体族：{family}",
         )]
     return [Result(
-        rule_id="aim.doctor.font.family",
+        rule_id="aip.doctor.font.family",
         severity="error",
         status="fail",
         evidence=f"字体族 {family} 没装",
@@ -397,7 +397,7 @@ def _check_voice(model: model_mod.Model) -> list[Result]:
     slow, fast = model_mod.SPEED_RANGE
     return [
         Result(
-            rule_id="aim.doctor.voice.voice_id",
+            rule_id="aip.doctor.voice.voice_id",
             severity="warning",
             status="pass" if str(voice.get("voice_id", "")).strip() else "fail",
             evidence=f"voice.voice_id：{voice.get('voice_id') or '（空）'}",
@@ -405,7 +405,7 @@ def _check_voice(model: model_mod.Model) -> list[Result]:
             else "在 model.json 的 voice.voice_id 里写下音色 id",
         ),
         Result(
-            rule_id="aim.doctor.voice.pitch",
+            rule_id="aip.doctor.voice.pitch",
             severity="warning",
             status="pass" if pitch is not None else "unknown",
             evidence=f"voice.pitch：{pitch if pitch is not None else '（还没定）'}"
@@ -414,7 +414,7 @@ def _check_voice(model: model_mod.Model) -> list[Result]:
             else "在 model.json 的 voice.pitch 里写下音高（半音）",
         ),
         Result(
-            rule_id="aim.doctor.voice.speed",
+            rule_id="aip.doctor.voice.speed",
             severity="warning",
             status="pass" if speed is not None else "unknown",
             evidence=f"voice.speed：{speed if speed is not None else '（还没定）'}"
@@ -434,12 +434,12 @@ def _check_person(model: model_mod.Model) -> Result:
     """
     base = model.base
     try:
-        in_layout = base.resolve().parent == aim_paths.MODELS_DIR.resolve()
+        in_layout = base.resolve().parent == workshop_paths.MODELS_DIR.resolve()
     except OSError:
         in_layout = False
     if not in_layout:
         return Result(
-            rule_id="aim.doctor.contract.person",
+            rule_id="aip.doctor.contract.person",
             severity="warning",
             status="unknown",
             evidence=f"契约不在本仓布局里（{base}）——「person = 目录名」"
@@ -448,14 +448,14 @@ def _check_person(model: model_mod.Model) -> Result:
         )
     if model.person == base.name:
         return Result(
-            rule_id="aim.doctor.contract.person",
+            rule_id="aip.doctor.contract.person",
             severity="warning",
             status="pass",
             evidence=f"person={model.person}，目录名也是 {base.name}——一致",
             remediation="",
         )
     return Result(
-        rule_id="aim.doctor.contract.person",
+        rule_id="aip.doctor.contract.person",
         severity="warning",
         status="fail",
         evidence=f"person={model.person}，目录名是 {base.name}——不一致",
@@ -541,7 +541,7 @@ def _render_json(report: Report, exit_code: int) -> str:
         statuses[result.status] = statuses.get(result.status, 0) + 1
     payload = {
         "tool": "aip workshop doctor",
-        "aim_version": version_mod.version(),
+        "workshop_version": version_mod.version(),
         "person": report.person,
         "model": report.model_path,
         "schema": report.schema,
@@ -576,7 +576,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.format == "json":
             payload = {
                 "tool": "aip workshop doctor",
-                "aim_version": version_mod.version(),
+                "workshop_version": version_mod.version(),
                 "person": None,
                 "model": args.model,
                 "schema": None,
@@ -585,7 +585,7 @@ def main(argv: list[str] | None = None) -> int:
                                                    "unknown": 0},
                             "blocking": 1},
                 "results": [{
-                    "rule_id": "aim.doctor.contract.unreadable",
+                    "rule_id": "aip.doctor.contract.unreadable",
                     "severity": "error",
                     "status": "fail",
                     "evidence": str(exc),

@@ -33,15 +33,15 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from stamp_badge import NEAR_WHITE, find_badge, vest_mask  # noqa: E402
 
-sys.path.insert(0, str(HERE.parents[1]))          # aim 仓根
-from aimkit import look as look_spec  # noqa: E402
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths as aim_paths  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1]))          # aip 仓根
+from workshopkit import look as look_spec  # noqa: E402
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths as workshop_paths  # noqa: E402
 
 # 角色文件名前缀与衣服色都从模型读——脚本里不写死。
 _MODEL = model_mod.load()
 SLUG = _MODEL.person
-CHAR_DIR = aim_paths.character_dir(SLUG)
+CHAR_DIR = workshop_paths.character_dir(SLUG)
 #: 衣服主色。**没声明** = 这个人没有「马甲」这回事 → 走通用路径。
 VEST_RGB = look_spec.vest_rgb(_MODEL)
 

@@ -1,6 +1,6 @@
 # 从空白人物创建数字人
 
-新用户不需要 AIM 示例、代码助手或聊天插件。先用 workspace init 和 person create 建立自己的工作区和人物。以下命令在工作区内运行，Teacher 是示例人物名。
+新用户不需要 AIP 示例、代码助手或聊天插件。先用 workspace init 和 person create 建立自己的工作区和人物。以下命令在工作区内运行，Teacher 是示例人物名。
 
 第一次制作形象请看[人物形象训练实操](portrait.md)，从发布人格到两轮对照、确认和导出。
 
@@ -120,9 +120,9 @@ aip person history Teacher
 
 后续调整使用相同流程。草稿按人物和分支隔离，保存前继续使用当前提交。保存会更新 voice、image、video 绑定。普通 speak 使用已选语音引擎和音色参数。AIV 的分镜与视频任务需要与已审口播使用同一人物提交。录音仍需按任务接口导入，片头片尾会增加总时长。更换人物版本后不能把新形象直接套到旧任务。
 
-## 已有 AIM 实例
+## 已有 AIP 实例
 
-仅用于迁移已定稿的素材。先配置 voice 绑定的 model 为模型内的 voice_id，并配置 video 通道。执行 `aip presentation import-aim Teacher model.json --logo logo.png`，再执行 person commit。AIM v3 内已有 assets.logo 时可省略 --logo。导入读取 assets.mascot、品牌名、音色设置和片头片尾，不复制整个 AIM 项目，也不会自动建立六步调优草稿。
+仅用于迁移已定稿的素材。先配置 voice 绑定的 model 为模型内的 voice_id，并配置 video 通道。执行 `aip presentation import-model Teacher model.json --logo logo.png`，再执行 person commit。AIP v3 内已有 assets.logo 时可省略 --logo。导入读取 assets.mascot、品牌名、音色设置和片头片尾，不复制整个 AIP 项目，也不会自动建立六步调优草稿。
 
 ## 比较和选回候选
 
@@ -162,7 +162,7 @@ Logo 只能引用人物图、品牌名。片头和片尾还可引用 Logo。执�
 aip presentation bundle Teacher --commit "$COMMIT" --output Teacher.zip
 ```
 
-命令只读取指定人物的提交。缺少已发布人格、候选未确认、对象损坏或目标已存在时停止。旧版 import-aim 只保存部分素材，需要用 Studio 补齐并保存。导出的 aip.presentation.v1 用于交付可查看的素材，不能替代工作区备份，也不声明兼容 AIM schema 3。
+命令只读取指定人物的提交。缺少已发布人格、候选未确认、对象损坏或目标已存在时停止。旧版 import-model 只保存部分素材，需要用 Studio 补齐并保存。导出的 aip.presentation.v1 用于交付可查看的素材，不能替代工作区备份，也不声明兼容 AIP schema 3。
 
 - persona.md 保存已发布的全文。分享前检查其中是否含有私人信息。
 - model.json 记录人物和人格版本、品牌名、合成模型、音色参数和素材相对路径。

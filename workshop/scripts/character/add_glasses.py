@@ -38,22 +38,22 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from aimkit.provider import call, download, upload  # noqa: E402
+from workshopkit.provider import call, download, upload  # noqa: E402
 from stamp_badge import stamp_badge        # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))          # aim 仓根
-from aimkit import look as look_spec  # noqa: E402
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths as aim_paths  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1]))          # aip 仓根
+from workshopkit import look as look_spec  # noqa: E402
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths as workshop_paths  # noqa: E402
 
 _MODEL = model_mod.load()
 SLUG = _MODEL.person
 LOOK = _MODEL.look or "3D 卡通风格的拟人化角色"
 
-# 这个人的素材根（`aim/models/<slug>/assets/`）与中间产物目录。
-PERSON_ROOT = aim_paths.person_assets_dir(SLUG)
-STAGING = aim_paths.model_dir(SLUG) / "_staging"
+# 这个人的素材根（`aip/models/<slug>/assets/`）与中间产物目录。
+PERSON_ROOT = workshop_paths.person_assets_dir(SLUG)
+STAGING = workshop_paths.model_dir(SLUG) / "_staging"
 
 # 眼镜规格：**这个人的事实**，从 `model.json` 的 `look_spec.glasses` 读。
 #

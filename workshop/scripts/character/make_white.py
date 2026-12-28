@@ -29,13 +29,13 @@ from pathlib import Path
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))          # aim 仓根
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths as aim_paths  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1]))          # aip 仓根
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths as workshop_paths  # noqa: E402
 
 # 角色文件名前缀从模型读（`person`）——脚本里不写死。
 SLUG = model_mod.load().person
-CHAR_DIR = aim_paths.character_dir(SLUG)
+CHAR_DIR = workshop_paths.character_dir(SLUG)
 
 # 输入：透明底主形象（入库的那份）。输出：白底主形象。
 SOURCE_NAME = f"{SLUG}_character_2k_nobg.png"

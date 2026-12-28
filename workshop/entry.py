@@ -1,3 +1,3 @@
-from aimkit.cli import main
+from workshopkit.cli import main
 
 raise SystemExit(main())

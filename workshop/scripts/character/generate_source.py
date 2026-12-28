@@ -34,13 +34,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from aimkit.provider import call, download  # noqa: E402  同目录脚本
+from workshopkit.provider import call, download  # noqa: E402  同目录脚本
 from _persona import persona_prompt  # noqa: E402  人格气质唯一来源
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))          # aim 仓根
-from aimkit import look as look_spec  # noqa: E402  形象规格唯一来源
-from aimkit import model as model_mod  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1]))          # aip 仓根
+from workshopkit import look as look_spec  # noqa: E402  形象规格唯一来源
+from workshopkit import model as model_mod  # noqa: E402
 
 _MODEL = model_mod.load()
 SLUG = _MODEL.person

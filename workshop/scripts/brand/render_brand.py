@@ -48,11 +48,11 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))          # aim 仓根
-from aimkit import fonts  # noqa: E402
-from aimkit import look as look_spec  # noqa: E402
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths as aim_paths  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1]))          # aip 仓根
+from workshopkit import fonts  # noqa: E402
+from workshopkit import look as look_spec  # noqa: E402
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths as workshop_paths  # noqa: E402
 
 # 品牌词、站点地址、角色文件名：全部从 `model.json` 读。
 # 脚本里不写死——换一个人只改模型，不改代码。
@@ -62,8 +62,8 @@ BRAND_TOKEN = _MODEL.brand.get("token", "")
 BRAND_SITE = _MODEL.brand.get("site", "")
 SLUG = _MODEL.person
 
-BRAND = aim_paths.brand_dir(SLUG)
-ASSETS = aim_paths.brand_assets_dir(SLUG)
+BRAND = workshop_paths.brand_dir(SLUG)
+ASSETS = workshop_paths.brand_assets_dir(SLUG)
 CLIPS = BRAND / "clips"
 
 W, H = 1920, 1080
@@ -401,7 +401,7 @@ def stamp_badge(char_path: Path) -> None:
     **盖不上就报错**：片头片尾是从这张图渲出来的，胸口没有品牌词的片子
     就是没有品牌的片子——不能一声不吭地渲一部出来。
     """
-    script = aim_paths.SCRIPTS_DIR / "character" / "stamp_badge.py"
+    script = workshop_paths.SCRIPTS_DIR / "character" / "stamp_badge.py"
     if not script.exists():
         raise RuntimeError(f"找不到铭牌盖章脚本 {script}")
     # 不用 check=True：那会抛一个看不出所以然的 CalledProcessError。

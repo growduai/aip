@@ -34,8 +34,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths as aim_paths  # noqa: E402
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths as workshop_paths  # noqa: E402
 
 ANALYSIS_SR = 16000
 FRAME = 400          # 25 ms
@@ -161,7 +161,7 @@ def _synthesize(text: str, out: Path) -> None:
         "emotion": voice.get("emotion", "neutral"),
         "output_file": out.name,
     }
-    from aimkit.provider import request
+    from workshopkit.provider import request
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(request("voice.generate", args))
 
@@ -172,14 +172,14 @@ def probe_word(word: str, samples: int = 5, workdir: Path | None = None) -> dict
     这个 TTS 每次合成都带随机性，所以必须多样本：
     实测「行锁」5/5 是 xíng、「航锁」5/5 是 háng。
 
-    **探针目录从 `aimkit.paths` 拿**（`models/<slug>/assets/voice/_probe/`）：
+    **探针目录从 `workshopkit.paths` 拿**（`models/<slug>/assets/voice/_probe/`）：
     路径只有一个出处。以前这里写死 `/tmp/pron-probe`——全机共享，
     两个人的探针撞在一起，也没人知道上次的残留是哪来的；
     放在 `assets/` 底下还顺带**不入库**（`assets/` 整个在 `.gitignore` 里）。
     """
     if not word or "/" in word or "\\" in word:
         raise ValueError("探针词不能包含路径分隔符")
-    workdir = workdir or aim_paths.voice_probe_dir(model_mod.load().person)
+    workdir = workdir or workshop_paths.voice_probe_dir(model_mod.load().person)
     offsets, verdicts = [], []
     for k in range(samples):
         p = workdir / f"{word}_{k}.mp3"

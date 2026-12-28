@@ -21,7 +21,7 @@
 
 ## 两条不该在这里重写的东西
 
-- **不重写各生成脚本**。子进程调、退出码原样传回——理由跟 `aimkit/cli.py` 一样：
+- **不重写各生成脚本**。子进程调、退出码原样传回——理由跟 `workshopkit/cli.py` 一样：
   脚本在 **import 时**就把模型读进模块里，一个进程里 import 几个脚本会撞上
   `sys.modules` 里缓存的旧模块——测出来的是上一个人，而那正是要抓的错。
 - **不碰 `doctor`**。它写死了「只报告，不改——`--fix` 不该存在」。
@@ -35,12 +35,12 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-AIM_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(AIM_ROOT))
+WORKSHOP_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(WORKSHOP_ROOT))
 
-from aimkit import fonts  # noqa: E402
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths as aim_paths  # noqa: E402
+from workshopkit import fonts  # noqa: E402
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths as workshop_paths  # noqa: E402
 
 #: 验「这张图带不带品牌词」用的脚本（相对仓根）。
 BADGE_CHECK_SCRIPT = "scripts/character/stamp_badge.py"
@@ -96,7 +96,7 @@ class Step:
 #: **盖章是幂等的**——实测盖两次字节完全一样（`tests/test_stamp_badge.py`
 #: 的 `test_stamp_is_idempotent` 也盯着这条）。
 #:
-#: **链上没有 `brand fix-plates`**：它修的是**底板 PNG**，而底板在 aim 与 aiv
+#: **链上没有 `brand fix-plates`**：它修的是**底板 PNG**，而底板在 aip 与 aiv
 #: 两条线上都没有生产者——`render_brand.py` 直接画帧出 mp4，没有底板那一层。
 #: 一条没有生产者的消费步骤，跑起来只会说「找不到底板」然后退 0，
 #: 链照样报成功。那条命令与脚本已经摘掉（见 `docs/本地素材回路.md` §3.4）。
@@ -135,7 +135,7 @@ def _model_for(person: str | None) -> model_mod.Model:
     **不猜**：仓里有好几个人时，`model_mod.load()` 会报错列出候选。
     """
     if person:
-        path = aim_paths.model_path(person)
+        path = workshop_paths.model_path(person)
         if not path.is_file():
             raise SystemExit(f"没有这个人的模型：{path}")
         return model_mod.load(path)
@@ -152,7 +152,7 @@ def _under(slug: str, relative: str) -> Path:
     以前这里基准是 `models/<slug>/`，**少了一层**——于是「产出齐全就跳过」
     永远不成立，每跑一次链都把耗额度的步骤重做一遍，白烧额度。
     """
-    return aim_paths.person_assets_dir(slug) / relative.format(slug=slug)
+    return workshop_paths.person_assets_dir(slug) / relative.format(slug=slug)
 
 
 def _outputs_present(step: Step, slug: str) -> bool:
@@ -168,12 +168,12 @@ def _badge_ok(paths: list[Path], env: dict) -> bool:
 
     **子进程，不 import**：脚本在 import 时就把模型读进模块里，
     同一个进程里 import 几个脚本会撞 `sys.modules` 里缓存的旧模块
-    （理由跟 `aimkit/cli.py` 一样）。
+    （理由跟 `workshopkit/cli.py` 一样）。
 
     素材在**不等于**合格：模型有的时候不画胸口那块白色铭牌，
     那种图渲出来的片子没有品牌词。所以这一步得重做。
     """
-    cmd = [sys.executable, str(AIM_ROOT / BADGE_CHECK_SCRIPT), "--check",
+    cmd = [sys.executable, str(WORKSHOP_ROOT / BADGE_CHECK_SCRIPT), "--check",
            *[str(p) for p in paths]]
     proc = subprocess.run(cmd, cwd=Path.cwd(), env=env,
                           capture_output=True, text=True)
@@ -212,7 +212,7 @@ def _library_missing(library: str | None) -> str:
 
 def _run(step: Step, env: dict, extra: list[str]) -> int:
     """跑一步。**参数原样转交，退出码原样传回。**"""
-    cmd = [sys.executable, str(AIM_ROOT / step.script), *extra]
+    cmd = [sys.executable, str(WORKSHOP_ROOT / step.script), *extra]
     print(f"\n=== {step.name} ===")
     proc = subprocess.run(cmd, cwd=Path.cwd(), env=env)
     return proc.returncode
@@ -316,7 +316,7 @@ def main(argv: list[str] | None = None) -> int:
         steps = STEPS[index:]
 
     print()
-    print(f"素材目录：{aim_paths.person_assets_dir(slug)}（**不入库**）")
+    print(f"素材目录：{workshop_paths.person_assets_dir(slug)}（**不入库**）")
     print(f"要跑 {len(steps)} 步。")
 
     for step in steps:

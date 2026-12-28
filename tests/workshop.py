@@ -1,4 +1,4 @@
-"""Run with python3 tests/workshop.py /absolute/path/to/aip. No AIM checkout."""
+"""Run with python3 tests/workshop.py /absolute/path/to/aip. No AIP checkout."""
 import hashlib
 import json
 import os
@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     def run(*args, fail=False):
         p = subprocess.run([binary, "workshop", *args], cwd=root, timeout=40,
-                           capture_output=True, text=True, env=dict(os.environ, AIM_MODEL="/missing/model.json"))
+                           capture_output=True, text=True, env=dict(os.environ, AIP_MODEL="/missing/model.json"))
         assert bool(p.returncode) == fail, (args, p.stderr, p.stdout)
         return p.stderr if fail else p.stdout
 

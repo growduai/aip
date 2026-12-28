@@ -25,7 +25,7 @@ const TOP_LEVEL_KEYS: &[&str] = &[
 
 const GROUP_KEYS: &[(&str, &[&str])] = &[
     ("digital_person", &["cli"]),
-    ("repos", &["aip", "aik", "aim", "aid", "aiv", "aiu"]),
+    ("repos", &["aip", "aik", "aid", "aiv", "aiu"]),
     (
         "content",
         &["id", "root", "docs", "knowledge", "adapter", "site_base"],
@@ -39,7 +39,7 @@ const GROUP_KEYS: &[(&str, &[&str])] = &[
 
 const PATH_KEYS: &[(&str, &[&str])] = &[
     ("digital_person", &["cli"]),
-    ("repos", &["aip", "aik", "aim", "aid", "aiv", "aiu"]),
+    ("repos", &["aip", "aik", "aid", "aiv", "aiu"]),
     ("content", &["root", "docs", "knowledge"]),
     ("user", &["identity"]),
     ("outputs", &["root"]),

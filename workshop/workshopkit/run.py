@@ -1,8 +1,8 @@
-"""`aim run` —— 统一运行信封（`engine.run/1`）。
+"""`aip run` —— 统一运行信封（`engine.run/1`）。
 
 把「跑一条能力」从**散的命令行参数**升级成**一份机器可读的请求与结果**：
 
-    aim run --request req.json --result result.json
+    aip run --request req.json --result result.json
 
 **为什么要有它**：调用方要按产物信封追产物——每次引擎调用都得说清
 「输入是什么、产出了什么、状态如何」。散的命令行说不清这些：
@@ -16,7 +16,7 @@
 - `schema` / `engine` / `capability`：哪版信封、哪个引擎、哪条能力；
 - `inputs`：`[{"name": …, "path": …}]`——输入产物引用，路径是**绝对路径**
   （调用方管着自己的文件放哪儿）；
-- `params`：能力的参数表——v1 里 aim 的能力不收参数，
+- `params`：能力的参数表——v1 里 aip 的能力不收参数，
   给了不认的键当场拒绝（严一点，免得拼错参数还装作跑成了）；
 - `task`：`{"id": …, "step": …}`——任务关联，引擎**只回显不解释**。
 
@@ -34,14 +34,14 @@
   打在 stdout，把「契约读不了」打在 stderr，调用方两样都要；
 - `task`：回显请求里的那份。
 
-## aim 的码是它自己那份
+## aip 的码是它自己那份
 
 `doctor` 的退出码不是契约层那套：`0` 齐、`1` 缺素材（渲染会降级，
 **不算错**——体检的结论就是「缺什么」，报出来正是它的本职）、
 `2` 契约读不了。信封的映射：
 
 - `0` / `1` → `ok`：**跑完了**。缺不缺东西看 `exit_code` 与 `report`，
-  调用方按 aim 体检自己的口径读码；
+  调用方按 aip 体检自己的口径读码；
 - `2` → `precondition`：契约读不了——东西没准备好，改好再来；
 - 其余 → `failed`。
 
@@ -72,7 +72,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import cli
-from .paths import AIM_ROOT
+from .paths import WORKSHOP_ROOT
 
 REQUEST_SCHEMA = "engine.run/1"
 RESULT_SCHEMA = "engine.result/1"
@@ -129,7 +129,7 @@ def _输入路径(请求: dict, 名字: str) -> Path:
 
 def _拼体检argv(请求: dict, 声明: cli.Command) -> list[str]:
     """体检：目录声明的第一个输入 → 位置参数（doctor 与直调同形）。"""
-    return ["python3", str(AIM_ROOT / "scripts/doctor.py"), str(_输入路径(请求, 声明.inputs[0]))]
+    return ["python3", str(WORKSHOP_ROOT / "scripts/doctor.py"), str(_输入路径(请求, 声明.inputs[0]))]
 
 
 #: run 能力。**只登敢让机器一条请求就跑的**：doctor 只读、不耗额度。
@@ -154,8 +154,8 @@ def _读请求(路径: Path) -> dict:
         raise 信封错误(
             f"schema 要是 {REQUEST_SCHEMA!r}，来了 {请求.get('schema')!r}"
         )
-    if 请求.get("engine") != "aim":
-        raise 信封错误(f"engine 要是 'aim'，来了 {请求.get('engine')!r}")
+    if 请求.get("engine") != "aip":
+        raise 信封错误(f"engine 要是 'aip'，来了 {请求.get('engine')!r}")
     已知键 = {"schema", "engine", "capability", "inputs", "params", "task"}
     多余 = sorted(set(请求) - 已知键)
     if 多余:
@@ -167,7 +167,7 @@ def _读请求(路径: Path) -> dict:
     if not isinstance(params, dict):
         raise 信封错误("params 要是一个键值映射")
     if params:
-        raise 信封错误(f"这一版信封里 aim 的能力不收参数，来了：{sorted(params)}")
+        raise 信封错误(f"这一版信封里 aip 的能力不收参数，来了：{sorted(params)}")
     task = 请求.get("task")
     if task is not None and not isinstance(task, dict):
         raise 信封错误("task 要是一个键值映射（引擎只回显不解释）")
@@ -175,7 +175,7 @@ def _读请求(路径: Path) -> dict:
 
 
 def _状态(退出码: int) -> str:
-    """退出码 → 契约层那四个词。**aim 的码是它自己那份**（见模块 docstring）。"""
+    """退出码 → 契约层那四个词。**aip 的码是它自己那份**（见模块 docstring）。"""
     if 退出码 in (0, 1):
         # 0 齐、1 缺素材——体检都算「跑完了」；缺不缺看码与 report。
         return "ok"
@@ -194,7 +194,7 @@ def execute(request路径: str, result路径: str) -> int:
     """跑一次运行信封。返回值就是这条命令的退出码。"""
     结果: dict = {
         "schema": RESULT_SCHEMA,
-        "engine": "aim",
+        "engine": "aip",
         "capability": "",
         "status": "usage",
         "exit_code": 1,

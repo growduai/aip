@@ -43,14 +43,14 @@ from PIL import Image
 from scipy import ndimage
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))          # aim 仓根
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths as aim_paths  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1]))          # aip 仓根
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths as workshop_paths  # noqa: E402
 
 # 字体族名统一由字体解析器给（默认是仓库内置的 `AIV Sans CJK SC`；
 # 没装内置字体时才退到系统字体）
-from aimkit import fonts  # noqa: E402
-from aimkit import look as look_spec  # noqa: E402
+from workshopkit import fonts  # noqa: E402
+from workshopkit import look as look_spec  # noqa: E402
 
 
 
@@ -58,8 +58,8 @@ from aimkit import look as look_spec  # noqa: E402
 _MODEL = model_mod.load()
 TEXT = _MODEL.brand.get("token", "")
 SLUG = _MODEL.person
-CHAR_DIR = aim_paths.character_dir(SLUG)
-BRAND_ASSETS = aim_paths.brand_assets_dir(SLUG)
+CHAR_DIR = workshop_paths.character_dir(SLUG)
+BRAND_ASSETS = workshop_paths.brand_assets_dir(SLUG)
 # 铭牌上的字色：**这个人的事实**（`look_spec.badge_text_color`），
 # 没声明就用默认的深色——白牌上的字要看得清。
 TEXT_COLOR = look_spec.badge_text_rgb(_MODEL)

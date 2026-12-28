@@ -12,7 +12,7 @@
 ## 相对路径的基准
 
 `model.json` 里的相对路径**一律相对 `model.json` 所在目录**
-（= `aim/models/<slug>/`）。这样下游不需要知道 aim 仓库根在哪：
+（= `aip/models/<slug>/`）。这样下游不需要知道 aip 仓库根在哪：
 基准就是 `Path(model_path).parent`。
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ from pathlib import Path
 from . import paths
 
 #: 环境变量：指向 `model.json`（CI 与换人时用）。
-MODEL_ENV = "AIM_MODEL"
+MODEL_ENV = "AIP_MODEL"
 
 
 class ModelError(Exception):
@@ -210,7 +210,7 @@ def validate(data: object) -> list[str]:
     elif schema > SCHEMA_VERSION:
         problems.append(
             f"`schema` 是 {schema}，比本仓认识的 {SCHEMA_VERSION} 新——"
-            "升级 aim 再说"
+            "升级 aip 再说"
         )
     elif schema < SCHEMA_VERSION:
         problems.append(
@@ -361,7 +361,7 @@ def _model_candidates() -> list[Path]:
 def model_file(path: str | Path | None = None) -> Path:
     """定下「是哪一份模型」。
 
-    取值顺序：**传参 > 环境变量 `AIM_MODEL` > 仓里唯一的那个人**。
+    取值顺序：**传参 > 环境变量 `AIP_MODEL` > 仓里唯一的那个人**。
 
     **仓里有好几个人时绝不猜。** 猜错就是拿别人的事实去生成这个人的
     素材与片子——那是**静默的错误**，比报错难查得多。

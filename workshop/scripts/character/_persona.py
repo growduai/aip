@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from aimkit import model as model_mod  # noqa: E402
+from workshopkit import model as model_mod  # noqa: E402
 
 
 def persona_prompt() -> str:

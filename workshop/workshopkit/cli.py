@@ -1,9 +1,9 @@
-"""`aim` —— **命令行入口**。
+"""`aip` —— **命令行入口**。
 
 **为什么要有它。** 交付形式是「一个仓 + 一组命令行脚本」——
 但**散着的脚本不是 CLI**：别的工具、别的 agent 没法稳定地调它们
 （路径要自己拼、参数要自己查、退出码得自己认）。
-一个入口给**一个名字**：`aim <阶段> <动作> [参数…]`。
+一个入口给**一个名字**：`aip <阶段> <动作> [参数…]`。
 
 ## 实现只有一份
 
@@ -28,7 +28,7 @@ from dataclasses import dataclass
 
 from . import paths
 
-AIM_ROOT = paths.AIM_ROOT
+WORKSHOP_ROOT = paths.WORKSHOP_ROOT
 
 
 #: 幂等词表——「重跑一次会怎样」。下游的恢复流程按它决定能不能自动重试：
@@ -61,7 +61,7 @@ class Command:
     script: str        # 相对仓根的脚本路径
     label: str         # 中文短名（能力目录的 `name` 字段用它）
     summary: str       # 一句话：它是干什么的
-    run: bool = False  # 接不接受运行信封（`aim run`，§engine.run/1）
+    run: bool = False  # 接不接受运行信封（`aip run`，§engine.run/1）
     # 信封请求里**必给**的输入名（按名字认输入，位置无关）。留空表是给
     # 不接受信封的能力——它们的输入是 argv 与 `--help`，不冒充信封的
     # 名字（没接信封还写输入名，等于替一个不存在的请求说话）。
@@ -79,7 +79,7 @@ class Command:
 #: `run: True` 的只有 `doctor`：只读、不耗额度，敢让机器一条请求就跑。
 #: 生成类（消耗生成额度）、素材类（写文件）一律 False——
 #: 「不接受」要说在明面上，别让下游对着目录猜。
-#: 契约四格与信封是同一份事实：`inputs` 的名字就是 `aim run` 按名字认的
+#: 契约四格与信封是同一份事实：`inputs` 的名字就是 `aip run` 按名字认的
 #: 那个（`run.py` 不另抄）；审批与幂等按各脚本**真实的行为**标——
 #: 耗额度的是 `quota` 加 `once`，本地写文件的是 `overwrite`，只读的 `read-only`。
 COMMANDS: tuple[Command, ...] = (
@@ -217,10 +217,10 @@ def _capabilities() -> list[dict]:
       它自己解析的解释器（与 aiv `adapter.command` 同一个约定）；
     - `cwd`：相对**仓根**的运行目录（脚本的路径参数都以仓根为基准）；
     - `command`：AIP 安装后可调用的命令前缀；
-    - `run`：接不接受运行信封（`aim run`，engine.run/1）——`True` 的
+    - `run`：接不接受运行信封（`aip run`，engine.run/1）——`True` 的
       只读、不耗额度；`False` 的不在适配表里，信封当场拒绝。
       **缺省 False**：新命令先说「不收」，敢收的逐条放开；
-    - `inputs`：信封请求里**必给**的输入名——`aim run` 按名字认输入，
+    - `inputs`：信封请求里**必给**的输入名——`aip run` 按名字认输入，
       名单就是从这张表取的（`run.py` 不另抄一份）；
     - `outputs`：成功时交出的产物（名字与形态）——doctor 只出报告
       （结果里的 `report`），没有产物可声明；
@@ -263,7 +263,7 @@ def _capabilities_usage() -> str:
 
 
 def capabilities(args: list[str]) -> int:
-    """`aim capabilities`：把命令表交给机器。只读表，不跑任何脚本。"""
+    """`aip capabilities`：把命令表交给机器。只读表，不跑任何脚本。"""
     if "--help" in args:
         print(_capabilities_usage())
         return 0
@@ -292,7 +292,7 @@ def capabilities(args: list[str]) -> int:
 
 
 def run_command(args: list[str]) -> int:
-    """`aim run`：统一运行信封（实现与形状在 `aimkit/run.py`）。"""
+    """`aip run`：统一运行信封（实现与形状在 `workshopkit/run.py`）。"""
     from . import run as run_mod  # 门面按需加载：不跑 run 不 import 它
 
     if "--help" in args:
@@ -335,19 +335,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     # `capabilities` 与 `run` 是门面自己的事，不派发给脚本——
-    # 前者读的就是上面的命令表；后者按引擎的适配表跑（aimkit/run.py），
+    # 前者读的就是上面的命令表；后者按引擎的适配表跑（workshopkit/run.py），
     # 都进子进程反而绕一圈。
     if argv[0] == "capabilities":
         return capabilities(argv[1:])
     if argv[0] == "run":
         return run_command(argv[1:])
 
-    # `aim <组>` —— 列出这一组的动作
+    # `aip <组>` —— 列出这一组的动作
     if len(argv) == 1 and argv[0] in GROUPS:
         print(_group_usage(argv[0]))
         return 0
 
-    # `aim <组> <动作>` —— 找到一个命令
+    # `aip <组> <动作>` —— 找到一个命令
     if len(argv) >= 2 and argv[0] in GROUPS:
         command = 找能力(f"{argv[0]} {argv[1]}")
         if command is None:
@@ -371,7 +371,7 @@ def main(argv: list[str] | None = None) -> int:
     if needs_network and os.environ.get("AIP_WORKSHOP_REMOTE") != "yes" and rest not in (["--help"], ["-h"]):
         print("生成可能消耗额度，需在 workshop 后指定 --allow-remote", file=sys.stderr)
         return 2
-    script = AIM_ROOT / command.script
+    script = WORKSHOP_ROOT / command.script
     if not script.is_file():
         print(f"脚本不在：{script}", file=sys.stderr)
         return 2

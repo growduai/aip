@@ -1,4 +1,4 @@
-//! Import the delivery subset of an AIM v3 model. Never follow paths outside its directory.
+//! Import the delivery subset of an AIP v3 model. Never follow paths outside its directory.
 use crate::{
     adapters::objects,
     error::{AipError, Result},
@@ -34,7 +34,7 @@ pub async fn import(
         .to_owned();
     let v: Value = serde_json::from_slice(&std::fs::read(file)?)?;
     if v["schema"] != 3 {
-        return Err(AipError::Usage("需要 AIM schema 3".into()));
+        return Err(AipError::Usage("需要 AIP schema 3".into()));
     }
     let name = required(&v, "/brand/name")?;
     let voice = required(&v, "/voice/voice_id")?;

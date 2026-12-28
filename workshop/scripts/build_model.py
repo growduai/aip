@@ -8,7 +8,7 @@
 
 1. **归一化**：补齐可空字段的空壳（`identity` 的五项、`voice` 的四段……），
    统一 `schema` 与 `person`。
-2. **校验**：形状对不对（`aimkit.model.validate`）。
+2. **校验**：形状对不对（`workshopkit.model.validate`）。
 3. **写出**：**校验通过才写**。
 
 ## 它不做什么
@@ -36,11 +36,11 @@ import json
 import sys
 from pathlib import Path
 
-AIM_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(AIM_ROOT))
+WORKSHOP_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(WORKSHOP_ROOT))
 
-from aimkit import model as model_mod  # noqa: E402
-from aimkit import paths  # noqa: E402
+from workshopkit import model as model_mod  # noqa: E402
+from workshopkit import paths  # noqa: E402
 
 #: 可空字段的空壳。**值一律是空**——脚本不发明身份。
 EMPTY_IDENTITY = {
@@ -166,12 +166,16 @@ def main(argv: list[str] | None = None) -> int:
         profile = json.loads(path.read_text(encoding="utf-8"))
         args.person = profile["person"]
         out = (path.parent / profile["model"]).resolve()
-        if out == path or not args.person:
+        if out == path or not args.person or not out.is_relative_to(path.parent):
             parser.error("人物或模型路径无效")
         if out.is_file() and load_source(out).get("person") != args.person:
             parser.error("目标模型属于其他人物")
     else:
         out = Path(args.out) if args.out else paths.model_path(args.person)
+        if out.exists() and args.source and load_source(out).get("person") not in (None, args.person):
+            parser.error("目标模型属于其他人物")
+    if not args.person or args.person in (".", "..") or "/" in args.person or "\\" in args.person:
+        parser.error("人物标识无效")
     source = Path(args.source) if args.source else out
 
     raw = load_source(source)
