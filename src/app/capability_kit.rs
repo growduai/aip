@@ -164,6 +164,11 @@ pub fn scaffold(spec: &ScaffoldSpec) -> Result<Scaffold> {
             manifest.push_str(&format!("{} = {}\n", toml_str(p), toml_str(hint)));
         }
     }
+    // 仅示例入口已实现，避免将待实现的分支加入自动编排。
+    manifest.push_str(&format!(
+        "\n[operation_specs.{}]\ntitle = {}\nexternal = \"none\"\ninput_kinds = [\"document\"]\n\n[pipelines.example]\nstages = [{{ id = \"sample\", operation = {}, artifact = \"document\" }}]\n",
+        toml_str(first_op),toml_str(&spec.operations[first_op]),toml_str(first_op)
+    ));
     files.insert("capability.toml".into(), manifest);
 
     // 入口脚本：第一个操作是已实现的示例，其余操作给出待实现的分发分支。
