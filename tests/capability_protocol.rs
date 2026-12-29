@@ -591,3 +591,49 @@ async fn third_party_chat_proposal_requires_user_run_and_review() {
         json!([])
     );
 }
+
+#[test]
+fn manifest_pipeline_declares_stage_order_and_rejects_unknown_operations() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("extensions");
+    std::fs::create_dir_all(&dir).unwrap();
+    let cap = fixture(&dir, "lesson", 1);
+    let manifest = cap.join("capability.toml");
+    let body = std::fs::read_to_string(&manifest).unwrap();
+
+    // 合法的流水线声明要装得上，阶段顺序与人工门按清单读出。
+    std::fs::write(
+        &manifest,
+        format!(
+            "{body}\n[pipelines.\"doc-flow\"]\nstages = [\n  {{ id = \"propose\", operation = \"document.propose\", review = true }},\n]\n"
+        ),
+    )
+    .unwrap();
+    let installed = capability::load(&cap).unwrap();
+    let pipeline = &installed.manifest.pipelines["doc-flow"];
+    assert_eq!(pipeline.stages.len(), 1);
+    assert_eq!(pipeline.stages[0].id, "propose");
+    assert!(pipeline.stages[0].review);
+
+    // 阶段引用未声明的操作要拒绝：宿主不为能力方猜流程。
+    std::fs::write(
+        &manifest,
+        format!(
+            "{body}\n[pipelines.\"doc-flow\"]\nstages = [\n  {{ id = \"propose\", operation = \"document.unknown\" }},\n]\n"
+        ),
+    )
+    .unwrap();
+    let err = capability::load(&cap).unwrap_err().to_string();
+    assert!(err.contains("未声明的操作"), "{err}");
+
+    // 阶段名非法要拒绝。
+    std::fs::write(
+        &manifest,
+        format!(
+            "{body}\n[pipelines.\"doc-flow\"]\nstages = [\n  {{ id = \"Propose\", operation = \"document.propose\" }},\n]\n"
+        ),
+    )
+    .unwrap();
+    let err = capability::load(&cap).unwrap_err().to_string();
+    assert!(err.contains("阶段名"), "{err}");
+}

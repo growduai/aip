@@ -81,7 +81,10 @@ async fn resume_reports_why_the_task_failed() {
     );
     assert_eq!(blocked["failed_step"]["status"], "failed");
     assert!(
-        value["next_action"].as_str().unwrap_or_default().contains("修因"),
+        value["next_action"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("修因"),
         "要给出去哪一步的下一步动作"
     );
 }
