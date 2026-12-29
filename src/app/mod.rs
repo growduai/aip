@@ -67,3 +67,5 @@ pub mod studio;
 pub mod providers;
 
 pub mod workshop;
+
+pub mod file_task;

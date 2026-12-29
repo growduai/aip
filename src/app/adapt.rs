@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::error::{AipError, Result};
 
-use super::operations;
+use super::file_task;
 
 pub enum ArticleInput<'a> {
     Document(&'a Path),
@@ -63,11 +63,7 @@ pub(crate) fn relative_names<'a>(
     Ok(out)
 }
 
-fn sha256(path: &Path) -> Result<String> {
-    Ok(crate::ids::sha256_hex(&std::fs::read(path)?))
-}
-
-/// 创建并运行图文任务：`aid article.adapt` 加一个审核步骤。返回任务 ID 与运行后的状态。
+/// 图文表单只负责文档和图片布局，任务编排由通用文件入口负责。
 pub async fn create_article_task(
     pool: &sqlx::SqlitePool,
     root: &Path,
@@ -76,25 +72,9 @@ pub async fn create_article_task(
     title: Option<&str>,
     inputs: &[ArticleInput<'_>],
 ) -> Result<(String, String)> {
-    let p = super::person::resolve(pool, person).await?;
-    let (capability_id, _) =
-        super::capability::require_provider(pool, Some(&p.person_id), "article.adapt").await?;
-    let spec = operations::spec(pool, &capability_id, "article.adapt")
-        .await?
-        .ok_or_else(|| AipError::Usage("能力未登记 article.adapt 操作".into()))?;
-    if let Some(message) = operations::platform_error(&spec, platform) {
-        return Err(AipError::PolicyDenied(message));
-    }
     let files = relative_names(inputs)?;
     if files.len() > 21 {
         return Err(AipError::Usage("图片最多 20 张".into()));
-    }
-    let mut declared = vec![];
-    let mut staging = vec![];
-    for (name, path, kind) in &files {
-        let digest = sha256(path)?;
-        declared.push(json!({"kind": kind, "path": name, "sha256": digest}));
-        staging.push((name.clone(), *path));
     }
     let mut options = json!({"platform": platform});
     if let Some(t) = title.map(str::trim).filter(|t| !t.is_empty()) {
@@ -103,49 +83,9 @@ pub async fn create_article_task(
         }
         options["title"] = json!(t);
     }
-    let request = json!({
-        "protocol": 1,
-        "capability": capability_id,
-        "operation": "article.adapt",
-        "inputs": declared,
-        "options": options,
-        "output_dir": "out",
-    });
-    let steps = vec![
-        super::task::StepSpec {
-            kind: "tool".into(),
-            name: Some(capability_id.clone()),
-            content: Some(request.to_string()),
-        },
-        super::task::StepSpec {
-            kind: "review".into(),
-            name: None,
-            content: None,
-        },
-    ];
-    let display_title = options["title"]
-        .as_str()
-        .map(str::to_string)
-        .unwrap_or_else(|| "图文适配".to_string());
-    let task_id = super::task::create(
-        pool,
-        &p.person_id,
-        &display_title,
-        &format!("把文档适配为 {platform} 图文包，等待人工审核"),
-        &steps,
-    )
-    .await?;
-    let info = super::task::show(pool, &task_id).await?;
-    let step = info
-        .steps
-        .first()
-        .map(|s| s.step_id.clone())
-        .ok_or_else(|| AipError::Usage("任务缺少步骤".into()))?;
-    for (name, path) in staging {
-        super::task::stage(pool, root, &task_id, &step, &name, path).await?;
-    }
-    let state = super::task::run(pool, root, &task_id).await?;
-    Ok((task_id, state))
+    let mut files = files;
+    files.sort_by_key(|(_, _, kind)| *kind != "document");
+    file_task::run(pool, root, person, "article.adapt", options, &files, true).await
 }
 
 #[cfg(test)]
