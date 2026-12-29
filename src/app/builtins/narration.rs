@@ -35,6 +35,7 @@ async fn accepted_script(
     person: &str,
     task: &str,
 ) -> Result<(i64, String, String)> {
+    super::require_voice(pool, person).await?;
     let row: Option<(i64, String, String)> = sqlx::query_as(
         "SELECT r.revision,r.artifact_sha256,r.body FROM reviews r JOIN tasks t ON t.task_id=r.task_id \
          WHERE t.task_id=? AND t.person_id=? AND t.state='Completed' AND r.status='accepted'",
@@ -51,8 +52,11 @@ async fn accepted_script(
     Ok((revision, hash, body))
 }
 
-async fn voice_binding(pool: &SqlitePool, person: &str) -> Result<super::presentation::Binding> {
-    super::presentation::list(pool, person)
+async fn voice_binding(
+    pool: &SqlitePool,
+    person: &str,
+) -> Result<crate::app::presentation::Binding> {
+    crate::app::presentation::list(pool, person)
         .await?
         .into_iter()
         .find(|(channel, _binding)| channel == "voice")
@@ -73,9 +77,9 @@ async fn voice_key(
     pool: &SqlitePool,
     root: &Path,
     person: &str,
-    binding: &super::presentation::Binding,
+    binding: &crate::app::presentation::Binding,
 ) -> Result<String> {
-    let profile = super::identity::current(pool, root, person).await?;
+    let profile = crate::app::identity::current(pool, root, person).await?;
     let key = match profile {
         Some(p) => json!({"binding":binding,"tts":p["tts"],"settings":p["settings"]}),
         None => return Ok(ids::sha256_hex(&serde_json::to_vec(binding)?)),
@@ -99,13 +103,12 @@ pub async fn generate(
     allow_remote: bool,
     force: bool,
 ) -> Result<Value> {
-    super::capability::ensure_person_feature(pool, person, "aip.narration").await?;
     let (revision, script_sha256, body) = accepted_script(pool, person, task).await?;
     let binding = voice_binding(pool, person).await?;
     let voice_hash = voice_key(pool, root, person, &binding).await?;
     let configured_provider =
-        super::media::resolve_provider_id(pool, person, "voice", provider_id).await?;
-    let provider_cfg = super::media::load_provider(root, &configured_provider)?;
+        crate::app::media::resolve_provider_id(pool, person, "voice", provider_id).await?;
+    let provider_cfg = crate::app::media::load_provider(root, &configured_provider)?;
     let provider_fingerprint = json!({
         "provider": provider_cfg.provider,
         "endpoint": provider_cfg.endpoint,
@@ -134,7 +137,7 @@ pub async fn generate(
             return Ok(candidate_json(&candidate, &script_sha256, true));
         }
     }
-    let generation = super::media::speak_with_permission(
+    let generation = crate::app::media::speak_with_permission(
         pool,
         root,
         person,
@@ -203,16 +206,7 @@ async fn load(
     task: &str,
     candidate: &str,
 ) -> Result<(Candidate, String, String)> {
-    let row: Option<(i64, String, String)> = sqlx::query_as(
-        "SELECT r.revision,r.artifact_sha256,r.body FROM reviews r JOIN tasks t ON t.task_id=r.task_id \
-         WHERE t.task_id=? AND t.person_id=? AND t.state='Completed' AND r.status='accepted'",
-    )
-    .bind(task)
-    .bind(person)
-    .fetch_optional(pool)
-    .await?;
-    let (revision, script_sha256, _) =
-        row.ok_or_else(|| AipError::PolicyDenied("该人物没有此任务的已审口播".into()))?;
+    let (revision, script_sha256, _) = accepted_script(pool, person, task).await?;
     let candidate = sqlx::query_as::<_, Candidate>(&format!(
         "{SELECT} WHERE candidate_id=? AND task_id=? AND revision=?"
     ))
@@ -341,7 +335,7 @@ pub async fn accept(
     let recording_dir = tempfile::tempdir()?;
     let source = recording_dir.path().join("candidate-audio");
     std::fs::write(&source, &bytes)?;
-    let wav = if super::recording::validate_wav(&bytes).is_ok() {
+    let wav = if crate::app::recording::validate_wav(&bytes).is_ok() {
         source
     } else {
         let output = recording_dir.path().join("candidate.wav");
@@ -364,9 +358,15 @@ pub async fn accept(
         }
         output
     };
-    let recording =
-        super::recording::recording(pool, root, person, task, Some(&wav), Some(&script_sha256))
-            .await?;
+    let recording = crate::app::recording::recording(
+        pool,
+        root,
+        person,
+        task,
+        Some(&wav),
+        Some(&script_sha256),
+    )
+    .await?;
     let updated = sqlx::query(
         "UPDATE narration_candidates SET status='accepted',decided_at=? WHERE candidate_id=? AND status='pending'",
     )

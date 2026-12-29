@@ -1,5 +1,5 @@
 //! Per-person candidates. A draft never changes live bindings.
-use super::{media, presentation};
+use crate::app::{media, presentation};
 use crate::{
     adapters::objects,
     error::{AipError, Result},
@@ -220,7 +220,7 @@ async fn generate(
 ) -> Result<Vec<u8>> {
     let out = match role {
         "brand" => {
-            let profile = super::model::get(pool, &r.provider).await?;
+            let profile = crate::app::model::get(pool, &r.provider).await?;
             if profile.model != r.model {
                 return Err(bad("品牌模型与配置不符"));
             }
@@ -362,7 +362,7 @@ pub async fn run(
     if matches!(action, Action::Status) {
         return Ok(d);
     }
-    super::capability::ensure_person_feature(pool, id, "aip.studio").await?;
+    crate::app::capability::ensure_person_feature(pool, id, "aip.studio").await?;
     let mut history = d["history"].take();
     let steps = &mut d["steps"];
     match action {
@@ -385,7 +385,7 @@ pub async fn run(
                 "voice.mp3"
             };
             std::fs::write(path.join(file), bytes)?;
-            let data = super::workshop::local(
+            let data = crate::app::workshop::local(
                 path,
                 &[
                     "voice",
@@ -439,7 +439,7 @@ pub async fn run(
             let voice: Recipe = serde_json::from_value(steps["voice"]["recipe"].clone())?;
             let model = json!({"schema":3,"person":"person","voice":settings(&voice),"assets":{"mascot":portrait,"avatar":"assets/character/person_avatar.png"}});
             std::fs::write(dir.join("model.json"), serde_json::to_vec(&model)?)?;
-            super::workshop::local(&dir, &["character", op])?;
+            crate::app::workshop::local(&dir, &["character", op])?;
             let bytes = std::fs::read(images.join(file))
                 .map_err(|_| bad("没有产出新图片，请检查是否存在可识别的铭牌"))?;
             check(role, &bytes)?;
@@ -495,7 +495,7 @@ pub async fn run(
                 }
                 let mut prompt = String::new();
                 if include_persona {
-                    let persona = super::persona::export_published(pool, root, id).await?;
+                    let persona = crate::app::persona::export_published(pool, root, id).await?;
                     prompt.push_str(&format!("人格：{}\n", persona.content.trim()));
                 }
                 prompt.push_str(text.trim());

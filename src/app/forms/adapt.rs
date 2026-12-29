@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::error::{AipError, Result};
 
-use super::file_task;
+use crate::app::file_task;
 
 pub enum ArticleInput<'a> {
     Document(&'a Path),

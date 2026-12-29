@@ -1,7 +1,7 @@
 //! 用例编排层（detailed-design §2.1）：流程与顺序在这里，不在内核。
 
 pub mod accounts;
-pub mod adapt;
+pub use forms::adapt;
 pub mod approval;
 pub mod asset;
 pub mod backup;
@@ -26,7 +26,7 @@ pub mod legacy;
 mod legacy_workflows;
 pub mod media;
 pub mod model;
-pub mod narration;
+pub use builtins::narration;
 pub mod operations;
 pub mod person;
 pub mod persona;
@@ -34,8 +34,8 @@ pub mod pipeline;
 pub mod preflight;
 pub mod presentation;
 pub mod production;
-pub mod publish;
-pub mod recording;
+pub use builtins::recording;
+pub use forms::publish;
 pub mod script_review;
 pub mod sequence;
 pub mod stage_context;
@@ -62,10 +62,14 @@ pub async fn open_workspace(root: &Path) -> Result<SqlitePool> {
     Ok(pool)
 }
 
-pub mod studio;
+pub use builtins::studio;
 
 pub mod providers;
 
 pub mod workshop;
 
 pub mod file_task;
+
+mod builtins;
+
+mod forms;

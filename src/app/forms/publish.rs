@@ -31,8 +31,8 @@ pub async fn create_check_task(
     person: &str,
     req: CheckRequest<'_>,
 ) -> Result<(String, String, String)> {
-    let p = super::person::resolve(pool, person).await?;
-    let source = super::task::show(pool, req.source_task).await?;
+    let p = crate::app::person::resolve(pool, person).await?;
+    let source = crate::app::task::show(pool, req.source_task).await?;
     if source.person_id != p.person_id {
         return Err(AipError::Usage("交付物不属于当前人物".into()));
     }
@@ -59,7 +59,7 @@ pub async fn create_check_task(
     }
     let rel = artifact["path"].as_str().unwrap_or_default();
     let sha = artifact["sha256"].as_str().unwrap_or_default();
-    let file = super::task::artifact_path(root, req.source_task, req.source_step, rel)?;
+    let file = crate::app::task::artifact_path(root, req.source_task, req.source_step, rel)?;
     if crate::ids::sha256_hex(&std::fs::read(&file)?) != sha.to_ascii_lowercase() {
         return Err(AipError::Conflict(
             "交付物已变化，请回到来源任务核对".into(),
@@ -80,11 +80,11 @@ pub async fn create_check_task(
             .unwrap_or("deliverable")
     );
     let (capability_id, _) =
-        super::capability::require_provider(pool, Some(&p.person_id), "publish.check").await?;
-    let spec = super::operations::spec(pool, &capability_id, "publish.check")
+        crate::app::capability::require_provider(pool, Some(&p.person_id), "publish.check").await?;
+    let spec = crate::app::operations::spec(pool, &capability_id, "publish.check")
         .await?
         .ok_or_else(|| AipError::ConfigMissing("发布能力没有声明 publish.check 操作".into()))?;
-    if let Some(message) = super::operations::platform_error(&spec, platform) {
+    if let Some(message) = crate::app::operations::platform_error(&spec, platform) {
         return Err(AipError::PolicyDenied(message));
     }
     let mut options = json!({
@@ -95,7 +95,7 @@ pub async fn create_check_task(
     if let Some(t) = req.title.map(str::trim).filter(|t| !t.is_empty()) {
         options["title"] = json!(text(t, 200, "标题")?);
     }
-    let intent_id = super::intent::attach(&spec, &p.person_id, &[sha], &mut options)?;
+    let intent_id = crate::app::intent::attach(&spec, &p.person_id, &[sha], &mut options)?;
     let request = json!({
         "protocol": 1,
         "capability": capability_id,
@@ -104,12 +104,12 @@ pub async fn create_check_task(
         "options": options,
         "output_dir": "out",
     });
-    let steps = vec![super::task::StepSpec {
+    let steps = vec![crate::app::task::StepSpec {
         kind: "tool".into(),
         name: Some(capability_id.clone()),
         content: Some(request.to_string()),
     }];
-    let task_id = super::task::create(
+    let task_id = crate::app::task::create(
         pool,
         &p.person_id,
         &format!("分发检查 · {}", source.title),
@@ -117,14 +117,14 @@ pub async fn create_check_task(
         &steps,
     )
     .await?;
-    let info = super::task::show(pool, &task_id).await?;
+    let info = crate::app::task::show(pool, &task_id).await?;
     let step = info
         .steps
         .first()
         .map(|s| s.step_id.clone())
         .ok_or_else(|| AipError::Usage("任务缺少步骤".into()))?;
-    super::task::stage(pool, root, &task_id, &step, &name, &file).await?;
-    let state = super::task::run(pool, root, &task_id).await?;
+    crate::app::task::stage(pool, root, &task_id, &step, &name, &file).await?;
+    let state = crate::app::task::run(pool, root, &task_id).await?;
     Ok((task_id, state, intent_id))
 }
 
@@ -146,8 +146,8 @@ pub async fn create_submit_task(
     person: &str,
     req: SubmitRequest<'_>,
 ) -> Result<(String, String, String)> {
-    let p = super::person::resolve(pool, person).await?;
-    let source = super::task::show(pool, req.source_task).await?;
+    let p = crate::app::person::resolve(pool, person).await?;
+    let source = crate::app::task::show(pool, req.source_task).await?;
     if source.person_id != p.person_id {
         return Err(AipError::Usage("交付物不属于当前人物".into()));
     }
@@ -171,15 +171,16 @@ pub async fn create_submit_task(
     }
     let rel = artifact["path"].as_str().unwrap_or_default();
     let sha = artifact["sha256"].as_str().unwrap_or_default();
-    let file = super::task::artifact_path(root, req.source_task, req.source_step, rel)?;
+    let file = crate::app::task::artifact_path(root, req.source_task, req.source_step, rel)?;
     if crate::ids::sha256_hex(&std::fs::read(&file)?) != sha.to_ascii_lowercase() {
         return Err(AipError::Conflict(
             "交付物已变化，请回到来源任务核对".into(),
         ));
     }
     let (capability_id, _) =
-        super::capability::require_provider(pool, Some(&p.person_id), "publish.submit").await?;
-    let spec = super::operations::spec(pool, &capability_id, "publish.submit")
+        crate::app::capability::require_provider(pool, Some(&p.person_id), "publish.submit")
+            .await?;
+    let spec = crate::app::operations::spec(pool, &capability_id, "publish.submit")
         .await?
         .ok_or_else(|| AipError::ConfigMissing("发布能力没有声明 publish.submit 操作".into()))?;
     let platform = match &spec {
@@ -191,7 +192,7 @@ pub async fn create_submit_task(
         }
     };
     let account = text(req.account, 64, "账号引用")?;
-    super::accounts::credentials(root, &platform, account)?;
+    crate::app::accounts::credentials(root, &platform, account)?;
     if !req.cover.is_file() {
         return Err(AipError::Usage("封面文件不存在".into()));
     }
@@ -221,7 +222,7 @@ pub async fn create_submit_task(
     }
     let cover_digest = crate::ids::sha256_hex(&cover_bytes);
     let intent_id =
-        super::intent::attach(&spec, &p.person_id, &[sha, &cover_digest], &mut options)?;
+        crate::app::intent::attach(&spec, &p.person_id, &[sha, &cover_digest], &mut options)?;
     let bundle_name = format!(
         "in/{}",
         rel.rsplit('/')
@@ -241,12 +242,12 @@ pub async fn create_submit_task(
         "options": options,
         "output_dir": "out",
     });
-    let steps = vec![super::task::StepSpec {
+    let steps = vec![crate::app::task::StepSpec {
         kind: "tool".into(),
         name: Some(capability_id.clone()),
         content: Some(request.to_string()),
     }];
-    let task_id = super::task::create(
+    let task_id = crate::app::task::create(
         pool,
         &p.person_id,
         &format!("{platform} 草稿 · {}", source.title),
@@ -254,15 +255,15 @@ pub async fn create_submit_task(
         &steps,
     )
     .await?;
-    let info = super::task::show(pool, &task_id).await?;
+    let info = crate::app::task::show(pool, &task_id).await?;
     let step = info
         .steps
         .first()
         .map(|s| s.step_id.clone())
         .ok_or_else(|| AipError::Usage("任务缺少步骤".into()))?;
-    super::task::stage(pool, root, &task_id, &step, &bundle_name, &file).await?;
-    super::task::stage(pool, root, &task_id, &step, &cover_name, req.cover).await?;
-    let state = super::task::run(pool, root, &task_id).await?;
+    crate::app::task::stage(pool, root, &task_id, &step, &bundle_name, &file).await?;
+    crate::app::task::stage(pool, root, &task_id, &step, &cover_name, req.cover).await?;
+    let state = crate::app::task::run(pool, root, &task_id).await?;
     Ok((task_id, state, intent_id))
 }
 
@@ -279,8 +280,8 @@ pub async fn create_status_task(
     person: &str,
     req: StatusRequest<'_>,
 ) -> Result<(String, String)> {
-    let p = super::person::resolve(pool, person).await?;
-    let source = super::task::show(pool, req.source_task).await?;
+    let p = crate::app::person::resolve(pool, person).await?;
+    let source = crate::app::task::show(pool, req.source_task).await?;
     if source.person_id != p.person_id || source.state != "Completed" {
         return Err(AipError::Usage(
             "只能查询当前人物已完成任务中的发布回执".into(),
@@ -300,7 +301,7 @@ pub async fn create_status_task(
     }
     let rel = artifact["path"].as_str().unwrap_or_default();
     let sha = artifact["sha256"].as_str().unwrap_or_default();
-    let file = super::task::artifact_path(root, req.source_task, req.source_step, rel)?;
+    let file = crate::app::task::artifact_path(root, req.source_task, req.source_step, rel)?;
     let bytes = std::fs::read(&file)?;
     if crate::ids::sha256_hex(&bytes) != sha.to_ascii_lowercase() {
         return Err(AipError::Conflict("发布回执已变化，请刷新来源任务".into()));
@@ -308,8 +309,9 @@ pub async fn create_status_task(
     let receipt: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| AipError::Usage("发布回执格式无效".into()))?;
     let (capability_id, _) =
-        super::capability::require_provider(pool, Some(&p.person_id), "publish.status").await?;
-    let spec = super::operations::spec(pool, &capability_id, "publish.status")
+        crate::app::capability::require_provider(pool, Some(&p.person_id), "publish.status")
+            .await?;
+    let spec = crate::app::operations::spec(pool, &capability_id, "publish.status")
         .await?
         .ok_or_else(|| AipError::ConfigMissing("发布能力没有声明 publish.status 操作".into()))?;
     let platform = receipt["platform"].as_str().unwrap_or_default();
@@ -317,7 +319,7 @@ pub async fn create_status_task(
         return Err(AipError::Usage("发布回执缺少平台".into()));
     }
     {
-        if let Some(message) = super::operations::platform_error(&spec, platform) {
+        if let Some(message) = crate::app::operations::platform_error(&spec, platform) {
             return Err(AipError::PolicyDenied(message));
         }
     }
@@ -336,18 +338,18 @@ pub async fn create_status_task(
         160,
         "media_id",
     )?;
-    super::accounts::credentials(root, platform, account)?;
+    crate::app::accounts::credentials(root, platform, account)?;
     let request = json!({
         "protocol": 1, "capability": capability_id, "operation": "publish.status",
         "inputs": [], "options": {"platform":platform, "account":account, "media_id":media_id},
         "output_dir":"out"
     });
-    let steps = vec![super::task::StepSpec {
+    let steps = vec![crate::app::task::StepSpec {
         kind: "tool".into(),
         name: Some(capability_id.clone()),
         content: Some(request.to_string()),
     }];
-    let task_id = super::task::create(
+    let task_id = crate::app::task::create(
         pool,
         &p.person_id,
         &format!(
@@ -358,6 +360,6 @@ pub async fn create_status_task(
         &steps,
     )
     .await?;
-    let state = super::task::run(pool, root, &task_id).await?;
+    let state = crate::app::task::run(pool, root, &task_id).await?;
     Ok((task_id, state))
 }

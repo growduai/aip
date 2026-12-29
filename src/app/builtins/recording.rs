@@ -78,6 +78,7 @@ pub async fn recording(
     input: Option<&Path>,
     expected: Option<&str>,
 ) -> Result<Value> {
+    super::require_voice(pool, person).await?;
     let (revision,script,body):(i64,String,String)=sqlx::query_as(
         "SELECT r.revision,r.artifact_sha256,r.body FROM reviews r JOIN tasks t ON t.task_id=r.task_id WHERE t.task_id=? AND t.person_id=? AND t.state='Completed' AND r.status='accepted'")
         .bind(task).bind(person).fetch_optional(pool).await?.ok_or_else(||AipError::PolicyDenied("该人物没有此任务的已审口播".into()))?;
@@ -86,7 +87,7 @@ pub async fn recording(
     {
         return Err(AipError::Conflict("口播摘要不匹配".into()));
     }
-    let binding = super::presentation::list(pool, person)
+    let binding = crate::app::presentation::list(pool, person)
         .await?
         .into_iter()
         .find(|(c, _)| c == "voice")
