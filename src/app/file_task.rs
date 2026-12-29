@@ -70,18 +70,7 @@ pub async fn run(
         inputs.push(json!({"kind":kind,"path":name,"sha256":digest}));
     }
     let request = json!({"protocol":1,"capability":id,"operation":operation,"inputs":inputs,"options":options,"output_dir":"out"});
-    let mut steps = vec![task::StepSpec {
-        kind: "tool".into(),
-        name: Some(id),
-        content: Some(request.to_string()),
-    }];
-    if spec.review || require_review {
-        steps.push(task::StepSpec {
-            kind: "review".into(),
-            name: None,
-            content: None,
-        });
-    }
+    let steps = super::operations::task_steps(&spec, &request, require_review);
     let title = options["title"].as_str().unwrap_or(&spec.title);
     let tid = task::create(pool, &pid, title, &spec.title, &steps).await?;
     let info = task::show(pool, &tid).await?;

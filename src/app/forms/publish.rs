@@ -104,11 +104,7 @@ pub async fn create_check_task(
         "options": options,
         "output_dir": "out",
     });
-    let steps = vec![crate::app::task::StepSpec {
-        kind: "tool".into(),
-        name: Some(capability_id.clone()),
-        content: Some(request.to_string()),
-    }];
+    let steps = crate::app::operations::task_steps(&spec, &request, false);
     let task_id = crate::app::task::create(
         pool,
         &p.person_id,
@@ -242,11 +238,7 @@ pub async fn create_submit_task(
         "options": options,
         "output_dir": "out",
     });
-    let steps = vec![crate::app::task::StepSpec {
-        kind: "tool".into(),
-        name: Some(capability_id.clone()),
-        content: Some(request.to_string()),
-    }];
+    let steps = crate::app::operations::task_steps(&spec, &request, false);
     let task_id = crate::app::task::create(
         pool,
         &p.person_id,
@@ -344,11 +336,7 @@ pub async fn create_status_task(
         "inputs": [], "options": {"platform":platform, "account":account, "media_id":media_id},
         "output_dir":"out"
     });
-    let steps = vec![crate::app::task::StepSpec {
-        kind: "tool".into(),
-        name: Some(capability_id.clone()),
-        content: Some(request.to_string()),
-    }];
+    let steps = crate::app::operations::task_steps(&spec, &request, false);
     let task_id = crate::app::task::create(
         pool,
         &p.person_id,

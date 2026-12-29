@@ -174,6 +174,33 @@ pub async fn overview(pool: &sqlx::SqlitePool) -> Result<Vec<serde_json::Value>>
         .collect())
 }
 
+/// 人工审核的契约是工具、审核、交付三步，调用方只能加强审核。
+pub fn task_steps(
+    spec: &OperationSpec,
+    request: &serde_json::Value,
+    require_review: bool,
+) -> Vec<super::task::StepSpec> {
+    use super::task::StepSpec;
+    let mut steps = vec![StepSpec {
+        kind: "tool".into(),
+        name: Some(spec.capability.clone()),
+        content: Some(request.to_string()),
+    }];
+    if spec.review || require_review {
+        steps.push(StepSpec {
+            kind: "review".into(),
+            name: None,
+            content: None,
+        });
+    }
+    steps.push(StepSpec {
+        kind: "deliver".into(),
+        name: None,
+        content: None,
+    });
+    steps
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

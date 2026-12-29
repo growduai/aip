@@ -637,3 +637,124 @@ fn manifest_pipeline_declares_stage_order_and_rejects_unknown_operations() {
     let err = capability::load(&cap).unwrap_err().to_string();
     assert!(err.contains("阶段名"), "{err}");
 }
+
+#[tokio::test]
+async fn external_submission_key_is_unique_across_tasks() {
+    use aip::app::{
+        self,
+        task::{self, StepSpec},
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let ws = temp.path().join("ws");
+    app::workspace::init(&ws, false).await.unwrap();
+    let pool = app::open_workspace(&ws).await.unwrap();
+    let pid = app::person::create(&pool, &ws.join("people"), "Alice", "demo")
+        .await
+        .unwrap()
+        .person_id;
+    let dir = fixture(temp.path(), "demo", 1);
+    let path = dir.join("capability.toml");
+    let mut body = std::fs::read_to_string(&path).unwrap();
+    body.push_str(
+        r#"
+[operation_specs."document.propose"]
+external="publish"
+"#,
+    );
+    std::fs::write(path, body).unwrap();
+    let cap = capability::load(&dir).unwrap();
+    capability::install(&pool, &cap).await.unwrap();
+    for perm in &cap.manifest.permissions {
+        capability::grant(&pool, &cap, perm, "tester")
+            .await
+            .unwrap();
+    }
+    capability::set_enabled(&pool, "demo", true).await.unwrap();
+    capability::set_person(&pool, &pid, "demo", true)
+        .await
+        .unwrap();
+    for intent in ["first", "second"] {
+        let request = json!({"protocol":1,"operation":"document.propose","inputs":[],"output_dir":"out","options":{"confirmation":{"intent_id":intent,"idempotency_key":"same"}}});
+        let tid = task::create(
+            &pool,
+            &pid,
+            intent,
+            "test",
+            &[
+                StepSpec {
+                    kind: "tool".into(),
+                    name: Some("demo".into()),
+                    content: Some(request.to_string()),
+                },
+                StepSpec {
+                    kind: "deliver".into(),
+                    name: None,
+                    content: None,
+                },
+            ],
+        )
+        .await
+        .unwrap();
+        let state = task::run(&pool, &ws, &tid).await.unwrap();
+        if intent == "first" {
+            assert_eq!(state, "Completed");
+        } else {
+            assert_eq!(state, "Failed");
+        }
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM capability_invocations WHERE effect_key IS NOT NULL"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn real_article_form_holds_review_when_aid_is_available() {
+    use aip::app::{self, adapt};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../aid");
+    if !dir.join("capability.toml").exists() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let ws = temp.path().join("ws");
+    app::workspace::init(&ws, false).await.unwrap();
+    let pool = app::open_workspace(&ws).await.unwrap();
+    let pid = app::person::create(&pool, &ws.join("people"), "Alice", "demo")
+        .await
+        .unwrap()
+        .person_id;
+    let cap = capability::load(&dir).unwrap();
+    capability::install(&pool, &cap).await.unwrap();
+    for perm in &cap.manifest.permissions {
+        capability::grant(&pool, &cap, perm, "tester")
+            .await
+            .unwrap();
+    }
+    capability::set_enabled(&pool, "aid", true).await.unwrap();
+    capability::set_person(&pool, &pid, "aid", true)
+        .await
+        .unwrap();
+    let doc = temp.path().join("source.md");
+    std::fs::write(&doc, "# 示例文章\n\n正文。").unwrap();
+    let (tid, state) = adapt::create_article_task(
+        &pool,
+        &ws,
+        &pid,
+        "wechat",
+        Some("测试"),
+        &[adapt::ArticleInput::Document(&doc)],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        state,
+        "ReviewRequired",
+        "{:?}",
+        app::task::show(&pool, &tid).await.unwrap().stop_reason
+    );
+}
