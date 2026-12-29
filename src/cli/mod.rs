@@ -252,6 +252,11 @@ pub enum CapabilityCmd {
     List,
     /// 列出已登记的操作及本工作区是否可用
     Operations,
+    /// 列出可用流水线，可按数字人过滤
+    Pipelines {
+        #[arg(long)]
+        person: Option<String>,
+    },
     /// 从工作区卸载能力并清除授权记录
     Uninstall { id: String },
     /// 启用已安装能力
@@ -547,7 +552,7 @@ pub enum ProductionCmd {
         title: Option<String>,
         #[arg(long, value_name = "GOAL", default_value = "production")]
         goal: String,
-        /// 流水线名：能力清单声明的流水线；不填且只有一条时用它
+        /// 流水线名称或 能力ID:流水线名，当前人物仅有一个可用选项时可省略
         #[arg(long, value_name = "PIPELINE")]
         pipeline: Option<String>,
         #[arg(long, value_name = "N", default_value_t = 20)]
@@ -3528,6 +3533,24 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     AccountCmd::Remove { platform, id } => {
                         crate::app::accounts::remove(&root, &platform, &id)?;
                         println!("已删除 {platform} 账号 {id}");
+                    }
+                }
+                Ok(())
+            }
+            CapabilityCmd::Pipelines { person } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                let pid = match person {
+                    Some(name) => Some(crate::app::person::resolve(&pool, &name).await?.person_id),
+                    None => None,
+                };
+                let flows = crate::app::pipeline::available(&pool, pid.as_deref()).await?;
+                let selectors: Vec<_> = flows.iter().map(|p| p.selector()).collect();
+                if cli.json {
+                    print_ok(serde_json::to_value(selectors)?, true);
+                } else {
+                    for name in selectors {
+                        println!("{name}");
                     }
                 }
                 Ok(())

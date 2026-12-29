@@ -24,6 +24,7 @@ pub struct Production {
     pub pipeline: Option<String>,
     /// 提供方能力 ID：由能力声明。
     pub capability: Option<String>,
+    pub provider_manifest_sha256: Option<String>,
     /// 当前阶段 id：由能力声明。
     pub stage: Option<String>,
     pub status: String,
@@ -44,7 +45,7 @@ pub struct StageRecord {
     pub state: String,
 }
 
-const SELECT: &str = "SELECT production_id,person_id,title,source_name,source_sha256,pipeline,capability,stage,status,options,created_at,updated_at FROM productions";
+const SELECT: &str = "SELECT production_id,person_id,title,source_name,source_sha256,pipeline,capability,provider_manifest_sha256,stage,status,options,created_at,updated_at FROM productions";
 
 async fn load(pool: &SqlitePool, person: &str, production: &str) -> Result<Production> {
     let person_id = super::person::resolve(pool, person).await?.person_id;
@@ -102,34 +103,58 @@ async fn set_stage(
     Ok(())
 }
 
-/// 记录对应的流水线。
-///
-/// 旧记录没记流水线名——按它留下的阶段 id 反查：哪条声明的流水线包含这些阶段，
-/// 它就是哪条。查不到就是声明不可用（能力没装或清单改了），直接说，不猜。
+async fn fingerprint(pool: &SqlitePool, id: &str) -> Result<String> {
+    Ok(sqlx::query_scalar(
+        "SELECT manifest_sha256 FROM capability_installations WHERE capability_id=?",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await?)
+}
+
+/// 旧记录只在证据一致时恢复。列表、详情和诊断不改写历史。
 async fn pipeline_of(pool: &SqlitePool, p: &Production) -> Result<super::pipeline::Pipeline> {
-    if let Some(name) = &p.pipeline {
-        let pipeline = super::pipeline::resolve(pool, name).await?;
-        return Ok(pipeline);
+    let rows = stages(pool, &p.production_id).await?;
+    let mut candidates = super::pipeline::available(pool, Some(&p.person_id)).await?;
+    let history: Vec<(String, Option<String>)> = if p.provider_manifest_sha256.is_none() {
+        sqlx::query_as("SELECT DISTINCT i.capability_id,json_extract(t.input_version,'$.manifest_sha256') FROM production_stages s JOIN capability_invocations i ON i.task_id=s.task_id JOIN task_steps t ON t.task_id=i.task_id AND t.step_id=i.step_id WHERE s.production_id=?")
+            .bind(&p.production_id).fetch_all(pool).await?
+    } else {
+        Vec::new()
+    };
+    candidates.retain(|flow| {
+        p.pipeline.as_ref().is_none_or(|n| n == &flow.name)
+            && p.capability
+                .as_ref()
+                .is_none_or(|id| id == &flow.capability)
+            && history.iter().all(|(id, _)| id == &flow.capability)
+            && rows.iter().all(|row| {
+                flow.stage(&row.stage_id).is_some_and(|stage| {
+                    stage.ordinal as i64 == row.ordinal
+                        && (row.operation.is_empty() || row.operation == stage.operation)
+                })
+            })
+    });
+    if candidates.len() != 1 || (p.capability.is_none() && history.is_empty() && rows.is_empty()) {
+        return Err(AipError::Conflict(format!(
+            "无法唯一恢复原流水线 {}:{}，请检查原能力、阶段、授权与人物加载状态",
+            p.capability.as_deref().unwrap_or("?"),
+            p.pipeline.as_deref().unwrap_or("?")
+        )));
     }
-    let ids: Vec<String> = stages(pool, &p.production_id)
-        .await?
-        .into_iter()
-        .map(|s| s.stage_id)
-        .collect();
-    match super::pipeline::resolve_by_stages(pool, &ids).await? {
-        Some(pipeline) => {
-            sqlx::query("UPDATE productions SET pipeline=?,capability=? WHERE production_id=?")
-                .bind(&pipeline.name)
-                .bind(&pipeline.capability)
-                .bind(&p.production_id)
-                .execute(pool)
-                .await?;
-            Ok(pipeline)
-        }
-        None => Err(AipError::Usage(
-            "这条制作记录的流水线声明不可用：装它的能力没装，或清单改了阶段".into(),
-        )),
+    let flow = candidates.pop().unwrap();
+    let hash = fingerprint(pool, &flow.capability).await?;
+    if p.provider_manifest_sha256
+        .iter()
+        .chain(history.iter().filter_map(|(_, h)| h.as_ref()))
+        .any(|h| h != &hash)
+    {
+        return Err(AipError::Conflict(format!(
+            "{} 清单已变更，请恢复原版本后再继续",
+            flow.capability
+        )));
     }
+    Ok(flow)
 }
 
 /// 按声明补齐阶段行：旧记录只留了跑过的阶段。
@@ -235,31 +260,6 @@ fn review_needed(stage: &super::pipeline::Stage) -> bool {
     stage.review
 }
 
-/// 找一条流水线：指定了就用它；没指定且只有一条就用它；
-/// 多条时让调用方说清楚要哪条——宿主不替人挑业务。
-async fn pick_pipeline(
-    pool: &SqlitePool,
-    wanted: Option<&str>,
-) -> Result<super::pipeline::Pipeline> {
-    if let Some(name) = wanted {
-        return super::pipeline::resolve(pool, name).await;
-    }
-    let all = super::pipeline::list(pool).await?;
-    match all.len() {
-        0 => Err(AipError::ConfigMissing(
-            "工作区没有可用流水线：先装一个声明了 pipelines 的能力".into(),
-        )),
-        1 => Ok(all.into_iter().next().expect("长度已判定")),
-        _ => {
-            let names: Vec<String> = all.iter().map(|p| p.name.clone()).collect();
-            Err(AipError::Usage(format!(
-                "工作区有多个流水线，请指定用哪一条：{}",
-                names.join("、")
-            )))
-        }
-    }
-}
-
 /// 逐阶段说明：叫什么、到哪一步了、还缺什么上游材料。
 async fn described_stages(
     pool: &SqlitePool,
@@ -302,7 +302,8 @@ async fn view(pool: &SqlitePool, root: &Path, p: &Production) -> Result<Value> {
     let mut value = serde_json::to_value(p)?;
     value["options"] = serde_json::from_str(&p.options).unwrap_or_else(|_| json!({}));
     let rows = stages(pool, &p.production_id).await?;
-    if let Ok(pipeline) = pipeline_of(pool, p).await {
+    let resolved = pipeline_of(pool, p).await;
+    if let Ok(pipeline) = resolved {
         value["stages"] = Value::Array(described_stages(pool, root, p, &pipeline, &rows).await);
         if let Some(stage) = current_stage(pool, &pipeline, &rows).await? {
             let source = source_stage(&pipeline, stage);
@@ -325,6 +326,7 @@ async fn view(pool: &SqlitePool, root: &Path, p: &Production) -> Result<Value> {
             };
         }
     } else {
+        value["provider_error"] = json!(resolved.unwrap_err().to_string());
         value["stages"] = serde_json::to_value(&rows)?;
     }
     Ok(value)
@@ -381,8 +383,12 @@ pub async fn create(
     wanted: Option<&str>,
 ) -> Result<Value> {
     super::capability::ensure_person_feature(pool, person, "aip.production").await?;
-    let pipeline = pick_pipeline(pool, wanted).await?;
     let p = super::person::resolve(pool, person).await?;
+    let pipeline = super::pipeline::select(
+        super::pipeline::available(pool, Some(&p.person_id)).await?,
+        wanted,
+    )?;
+    let fingerprint = fingerprint(pool, &pipeline.capability).await?;
     if source.is_symlink() || !source.is_file() {
         return Err(AipError::Usage("制作来源必须是普通文件".into()));
     }
@@ -411,8 +417,8 @@ pub async fn create(
     let production_id = ids::new_id();
     let now = ids::now_iso();
     sqlx::query(
-        "INSERT INTO productions(production_id,person_id,title,source_name,source_sha256,pipeline,capability,stage,status,options,created_at,updated_at) \
-         VALUES(?,?,?,?,?,?,?,?,'active',?,?,?)",
+        "INSERT INTO productions(production_id,person_id,title,source_name,source_sha256,pipeline,capability,provider_manifest_sha256,stage,status,options,created_at,updated_at) \
+         VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,?)",
     )
     .bind(&production_id)
     .bind(&p.person_id)
@@ -421,6 +427,7 @@ pub async fn create(
     .bind(&digest)
     .bind(&pipeline.name)
     .bind(&pipeline.capability)
+    .bind(&fingerprint)
     .bind(&pipeline.entry().id)
     .bind(options_text(max_chars, subtitle_chars))
     .bind(&now)
@@ -604,7 +611,7 @@ async fn advance(
             Vec::new()
         };
         let content = request(&stage, source_task.as_deref(), inputs, options.clone());
-        let capability_id = provider(pool, &stage.operation).await?;
+        let capability_id = pipeline.capability.clone();
         let mut steps = vec![super::task::StepSpec {
             kind: "tool".into(),
             name: Some(capability_id),
@@ -744,11 +751,6 @@ fn source_name(record: &Production) -> Result<&str> {
     Ok(record.source_name.as_str())
 }
 
-/// 按操作解析已启用的能力。宿主不写死能力 ID，谁提供该操作就用谁。
-async fn provider(pool: &SqlitePool, operation: &str) -> Result<String> {
-    Ok(super::capability::ensure_provider(pool, operation).await?.0)
-}
-
 pub async fn resume(
     pool: &SqlitePool,
     root: &Path,
@@ -763,6 +765,11 @@ pub async fn resume(
         return Err(AipError::Conflict("制作已完成".into()));
     }
     let pipeline = pipeline_of(pool, &p).await?;
+    if p.provider_manifest_sha256.is_none() {
+        sqlx::query("UPDATE productions SET pipeline=?, capability=?, provider_manifest_sha256=? WHERE production_id=? AND provider_manifest_sha256 IS NULL")
+            .bind(&pipeline.name).bind(&pipeline.capability).bind(fingerprint(pool,&pipeline.capability).await?)
+            .bind(&p.production_id).execute(pool).await?;
+    }
     let options = merged_options(&p.options, max_chars, subtitle_chars);
     advance(pool, root, &p, &pipeline, options, None, "production").await
 }
@@ -808,10 +815,7 @@ pub async fn doctor(
     let rows = stages(pool, &p.production_id).await?;
     let stage = current_stage(pool, &pipeline, &rows).await?;
     let provider = match stage {
-        Some(stage) => match provider(pool, &stage.operation).await {
-            Ok(id) => json!({"ok": true, "capability": id}),
-            Err(error) => json!({"ok": false, "error": error.to_string()}),
-        },
+        Some(_) => json!({"ok":true,"capability":pipeline.capability}),
         None => json!({"ok": false, "error": "没有阶段"}),
     };
     // 每个阶段缺什么上游材料：逐阶段报，别让人猜。
@@ -933,7 +937,10 @@ pub async fn list(pool: &SqlitePool, root: &Path, person: &str) -> Result<Value>
             Ok(pipeline) => {
                 Value::Array(described_stages(pool, root, &row, &pipeline, &stage_rows).await)
             }
-            Err(_) => serde_json::to_value(&stage_rows)?,
+            Err(e) => {
+                value["provider_error"] = json!(e.to_string());
+                serde_json::to_value(&stage_rows)?
+            }
         };
         out.push(value);
     }

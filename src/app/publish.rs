@@ -79,7 +79,8 @@ pub async fn create_check_task(
             .filter(|n| !n.is_empty())
             .unwrap_or("deliverable")
     );
-    let (capability_id, _) = super::capability::ensure_provider(pool, "publish.check").await?;
+    let (capability_id, _) =
+        super::capability::require_provider(pool, Some(&p.person_id), "publish.check").await?;
     let spec = super::operations::spec(pool, &capability_id, "publish.check")
         .await?
         .ok_or_else(|| AipError::ConfigMissing("发布能力没有声明 publish.check 操作".into()))?;
@@ -177,7 +178,8 @@ pub async fn create_submit_task(
             "交付物已变化，请回到来源任务核对".into(),
         ));
     }
-    let (capability_id, _) = super::capability::ensure_provider(pool, "publish.submit").await?;
+    let (capability_id, _) =
+        super::capability::require_provider(pool, Some(&p.person_id), "publish.submit").await?;
     let spec = super::operations::spec(pool, &capability_id, "publish.submit")
         .await?
         .ok_or_else(|| AipError::ConfigMissing("发布能力没有声明 publish.submit 操作".into()))?;
@@ -300,7 +302,8 @@ pub async fn create_status_task(
     }
     let receipt: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| AipError::Usage("发布回执格式无效".into()))?;
-    let (capability_id, _) = super::capability::ensure_provider(pool, "publish.status").await?;
+    let (capability_id, _) =
+        super::capability::require_provider(pool, Some(&p.person_id), "publish.status").await?;
     let spec = super::operations::spec(pool, &capability_id, "publish.status")
         .await?
         .ok_or_else(|| AipError::ConfigMissing("发布能力没有声明 publish.status 操作".into()))?;

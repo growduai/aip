@@ -50,6 +50,15 @@ async fn operation_specs_come_from_installed_manifest() {
         .unwrap()
         .is_none());
     capability::set_enabled(&pool, "thing", true).await.unwrap();
+    assert!(capability::provider_for(&pool, "thing.publish")
+        .await
+        .unwrap()
+        .is_none());
+    for perm in ["input.read", "output.write"] {
+        capability::grant_installed(&pool, "thing", perm, "user")
+            .await
+            .unwrap();
+    }
     let (id, version) = capability::ensure_provider(&pool, "thing.publish")
         .await
         .unwrap();

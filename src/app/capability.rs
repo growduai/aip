@@ -500,35 +500,81 @@ pub async fn installed(pool: &sqlx::SqlitePool) -> Result<Vec<InstalledCapabilit
     Ok(out)
 }
 
-/// 找出已启用且声明该操作的能力。宿主按操作解析提供者，不写死能力 ID。
+/// 自动路由和流水线发现共用。单个扩展失效不应影响其他扩展。
+pub async fn usable(
+    pool: &sqlx::SqlitePool,
+    person: Option<&str>,
+) -> Result<Vec<InstalledCapability>> {
+    let mut out = Vec::new();
+    for cap in installed(pool).await? {
+        let check = async {
+            authorize_installation(pool, &cap).await?;
+            if let Some(pid) = person {
+                if !is_loaded_for_person(pool, pid, &cap.manifest.id).await? {
+                    return Ok(false);
+                }
+            }
+            super::capability_deps::check(pool, &cap.manifest, person).await?;
+            Ok(true)
+        }
+        .await;
+        match check {
+            Ok(true) => out.push(cap),
+            Err(e @ AipError::Db(_)) => return Err(e),
+            _ => continue,
+        }
+    }
+    out.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
+    Ok(out)
+}
+
+async fn unique_provider(
+    pool: &sqlx::SqlitePool,
+    person: Option<&str>,
+    operation: &str,
+) -> Result<Option<InstalledCapability>> {
+    let mut candidates = usable(pool, person)
+        .await?
+        .into_iter()
+        .filter(|c| c.manifest.operation_specs.contains_key(operation))
+        .collect::<Vec<_>>();
+    if candidates.len() > 1 {
+        let names = candidates
+            .iter()
+            .map(|c| c.manifest.id.as_str())
+            .collect::<Vec<_>>()
+            .join("、");
+        return Err(AipError::Conflict(format!(
+            "{operation} 有多个可用提供者（{names}），请只加载其中一个"
+        )));
+    }
+    Ok(candidates.pop())
+}
+
 pub async fn provider_for(
     pool: &sqlx::SqlitePool,
     operation: &str,
 ) -> Result<Option<InstalledCapability>> {
-    let enabled: Vec<String> =
-        sqlx::query_scalar("SELECT capability_id FROM capability_installations WHERE enabled=1")
-            .fetch_all(pool)
-            .await?;
-    for capability in installed(pool).await? {
-        if enabled.contains(&capability.manifest.id)
-            && capability
-                .manifest
-                .operations
-                .iter()
-                .any(|op| op == operation)
-        {
-            return Ok(Some(capability));
-        }
-    }
-    Ok(None)
+    unique_provider(pool, None, operation).await
 }
 
-/// 要求存在已启用且提供该操作的能力，返回其 ID 与版本。
 pub async fn ensure_provider(pool: &sqlx::SqlitePool, operation: &str) -> Result<(String, String)> {
-    provider_for(pool, operation)
+    require_provider(pool, None, operation).await
+}
+
+pub async fn require_provider(
+    pool: &sqlx::SqlitePool,
+    person: Option<&str>,
+    operation: &str,
+) -> Result<(String, String)> {
+    unique_provider(pool, person, operation)
         .await?
-        .map(|c| (c.manifest.id.clone(), c.manifest.version.clone()))
-        .ok_or_else(|| AipError::ConfigMissing(format!("先安装并启用提供 {operation} 的能力")))
+        .map(|c| (c.manifest.id, c.manifest.version))
+        .ok_or_else(|| {
+            AipError::ConfigMissing(format!(
+                "没有可用的 {operation} 提供者，请检查清单、授权、启用与人物加载状态"
+            ))
+        })
 }
 
 pub async fn set_enabled(pool: &sqlx::SqlitePool, id: &str, enabled: bool) -> Result<()> {

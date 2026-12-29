@@ -76,14 +76,15 @@ pub async fn create_article_task(
     title: Option<&str>,
     inputs: &[ArticleInput<'_>],
 ) -> Result<(String, String)> {
-    let (capability_id, _) = super::capability::ensure_provider(pool, "article.adapt").await?;
+    let p = super::person::resolve(pool, person).await?;
+    let (capability_id, _) =
+        super::capability::require_provider(pool, Some(&p.person_id), "article.adapt").await?;
     let spec = operations::spec(pool, &capability_id, "article.adapt")
         .await?
         .ok_or_else(|| AipError::Usage("能力未登记 article.adapt 操作".into()))?;
     if let Some(message) = operations::platform_error(&spec, platform) {
         return Err(AipError::PolicyDenied(message));
     }
-    let p = super::person::resolve(pool, person).await?;
     let files = relative_names(inputs)?;
     if files.len() > 21 {
         return Err(AipError::Usage("图片最多 20 张".into()));

@@ -103,6 +103,7 @@ async fn resume_reports_why_the_task_failed() {
     let installed = install_pipeline_capability(ws.path());
     capability::install(&pool, &installed).await.unwrap();
     let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    activate(&pool, &pid, "demo").await;
     let task_id = failing_task(&pool, ws.path(), &pid).await;
     insert_production(&pool, &pid, Some(&task_id)).await;
 
@@ -136,6 +137,7 @@ async fn resume_of_running_task_still_runs_it() {
     let installed = install_pipeline_capability(ws.path());
     capability::install(&pool, &installed).await.unwrap();
     let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    activate(&pool, &pid, "demo").await;
     let task_id = task::create(
         &pool,
         &pid,
@@ -168,6 +170,7 @@ async fn stage_order_comes_from_the_manifest() {
     let installed = install_pipeline_capability(ws.path());
     capability::install(&pool, &installed).await.unwrap();
     let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    activate(&pool, &pid, "demo").await;
     insert_production(&pool, &pid, None).await;
 
     let pipelines = app::pipeline::list(&pool).await.unwrap();
@@ -179,4 +182,144 @@ async fn stage_order_comes_from_the_manifest() {
     assert_eq!(pipelines[0].stages[0].operation, "script.propose");
     assert!(pipelines[0].stages[0].review);
     let _ = pid;
+}
+
+async fn activate(pool: &sqlx::SqlitePool, pid: &str, id: &str) {
+    capability::set_enabled(pool, id, true).await.unwrap();
+    for perm in ["input.read", "output.write"] {
+        capability::grant_installed(pool, id, perm, "user")
+            .await
+            .unwrap();
+    }
+    capability::set_person(pool, pid, id, true).await.unwrap();
+}
+
+#[tokio::test]
+async fn person_routing_excludes_disabled_unloaded_and_revoked_providers() {
+    let ws = tempfile::tempdir().unwrap();
+    let pool = setup(ws.path()).await;
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    let demo = install_pipeline_capability(ws.path());
+    capability::install(&pool, &demo).await.unwrap();
+    assert!(app::pipeline::list(&pool).await.unwrap().is_empty());
+    activate(&pool, &pid, "demo").await;
+    let dir = ws.path().join("extensions/second");
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    std::fs::copy(&demo.entry_path, dir.join("bin/demo")).unwrap();
+    let text = std::fs::read_to_string(&demo.manifest_path).unwrap();
+    std::fs::write(
+        dir.join("capability.toml"),
+        text.replacen("demo", "second", 1),
+    )
+    .unwrap();
+    let second = capability::load(&dir).unwrap();
+    capability::install(&pool, &second).await.unwrap();
+    activate(&pool, &pid, "second").await;
+    let choices = app::pipeline::available(&pool, Some(&pid)).await.unwrap();
+    assert!(app::pipeline::select(choices.clone(), Some("demo-flow")).is_err());
+    assert_eq!(
+        app::pipeline::select(choices, Some("second:demo-flow"))
+            .unwrap()
+            .capability,
+        "second"
+    );
+    assert!(
+        capability::require_provider(&pool, Some(&pid), "script.propose")
+            .await
+            .is_err()
+    );
+    capability::set_person(&pool, &pid, "second", false)
+        .await
+        .unwrap();
+    assert_eq!(
+        capability::require_provider(&pool, Some(&pid), "script.propose")
+            .await
+            .unwrap()
+            .0,
+        "demo"
+    );
+    capability::set_person(&pool, &pid, "second", true)
+        .await
+        .unwrap();
+    capability::set_enabled(&pool, "second", false)
+        .await
+        .unwrap();
+    assert_eq!(
+        app::pipeline::select(
+            app::pipeline::available(&pool, Some(&pid)).await.unwrap(),
+            None
+        )
+        .unwrap()
+        .capability,
+        "demo"
+    );
+    capability::set_enabled(&pool, "second", true)
+        .await
+        .unwrap();
+    capability::revoke(&pool, "second", "input.read")
+        .await
+        .unwrap();
+    assert_eq!(app::pipeline::list(&pool).await.unwrap().len(), 1);
+    capability::uninstall(&pool, "second").await.unwrap();
+    assert_eq!(app::pipeline::list(&pool).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn legacy_read_is_pure_and_resume_pins_original_manifest() {
+    let ws = tempfile::tempdir().unwrap();
+    let pool = setup(ws.path()).await;
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    let demo = install_pipeline_capability(ws.path());
+    capability::install(&pool, &demo).await.unwrap();
+    activate(&pool, &pid, "demo").await;
+    let task_id = task::create(
+        &pool,
+        &pid,
+        "draft",
+        "fixture",
+        &[StepSpec {
+            kind: "draft".into(),
+            name: Some("draft".into()),
+            content: Some("fixture".into()),
+        }],
+    )
+    .await
+    .unwrap();
+    insert_production(&pool, &pid, Some(&task_id)).await;
+    sqlx::query("UPDATE productions SET pipeline=NULL,capability=NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let status = production::status(&pool, ws.path(), "Alice", "prod-1")
+        .await
+        .unwrap();
+    assert_eq!(
+        status["production"]["stages"][0]["operation"],
+        "script.propose"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM productions WHERE pipeline IS NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        1
+    );
+    production::resume(&pool, ws.path(), "Alice", "prod-1", None, None)
+        .await
+        .unwrap();
+    let original = std::fs::read_to_string(&demo.manifest_path).unwrap();
+    capability::uninstall(&pool, "demo").await.unwrap();
+    assert!(
+        production::resume(&pool, ws.path(), "Alice", "prod-1", None, None)
+            .await
+            .is_err()
+    );
+    std::fs::write(&demo.manifest_path, original.replace("0.2.0", "0.3.0")).unwrap();
+    let changed = capability::load(&demo.root).unwrap();
+    capability::install(&pool, &changed).await.unwrap();
+    activate(&pool, &pid, "demo").await;
+    let err = production::resume(&pool, ws.path(), "Alice", "prod-1", None, None)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("清单已变更"), "{err}");
 }

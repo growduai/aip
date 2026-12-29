@@ -101,28 +101,53 @@ pub fn from_manifest(
 
 /// 工作区当前可用的流水线：来自已安装能力的清单声明。
 pub async fn list(pool: &SqlitePool) -> Result<Vec<Pipeline>> {
+    available(pool, None).await
+}
+
+pub async fn available(pool: &SqlitePool, person: Option<&str>) -> Result<Vec<Pipeline>> {
     let mut out = Vec::new();
-    for installed in super::capability::installed(pool).await? {
-        out.extend(from_manifest(&installed.manifest.id, &installed.manifest));
+    for cap in super::capability::usable(pool, person).await? {
+        let m = &cap.manifest;
+        out.extend(from_manifest(&m.id, m).into_iter().filter(|p| {
+            p.stages
+                .iter()
+                .all(|s| m.operation_specs.contains_key(&s.operation))
+        }));
     }
     Ok(out)
 }
 
-/// 按名字取一条流水线。
-pub async fn resolve(pool: &SqlitePool, name: &str) -> Result<Pipeline> {
-    let all = list(pool).await?;
-    let mut found = all.into_iter().filter(|p| p.name == name);
-    let first = found.next().ok_or_else(|| {
-        AipError::Usage(format!(
-            "工作区没有名为 {name} 的流水线；已声明的流水线见 aip capability pipelines"
-        ))
-    })?;
-    if found.next().is_some() {
-        return Err(AipError::Usage(format!(
-            "流水线名 {name} 在多个能力里重复，请先停用其中一个"
-        )));
+impl Pipeline {
+    pub fn selector(&self) -> String {
+        format!("{}:{}", self.capability, self.name)
     }
-    Ok(first)
+}
+
+pub async fn resolve(pool: &SqlitePool, name: &str) -> Result<Pipeline> {
+    select(list(pool).await?, Some(name))
+}
+
+pub fn select(mut all: Vec<Pipeline>, wanted: Option<&str>) -> Result<Pipeline> {
+    if let Some(name) = wanted {
+        all.retain(|p| p.name == name || p.selector() == name);
+    }
+    match all.len() {
+        0 => Err(AipError::Usage(format!(
+            "没有可用的流水线 {}，请检查清单、权限、依赖和人物加载状态",
+            wanted.unwrap_or_default()
+        ))),
+        1 => Ok(all.pop().unwrap()),
+        _ => {
+            let names = all
+                .iter()
+                .map(Pipeline::selector)
+                .collect::<Vec<_>>()
+                .join("、");
+            Err(AipError::Usage(format!(
+                "有多个可用流水线，请用 --pipeline 指定：{names}"
+            )))
+        }
+    }
 }
 
 /// 按阶段 id 反查流水线：旧制作记录只留了阶段 id，按声明的阶段序列认领它。

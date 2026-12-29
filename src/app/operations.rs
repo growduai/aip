@@ -151,6 +151,7 @@ pub fn platform_error(spec: &OperationSpec, platform: &str) -> Option<String> {
 /// 登记表与当前工作区安装状态的合并视图，供 CLI 与 Web 共用。
 pub async fn overview(pool: &sqlx::SqlitePool) -> Result<Vec<serde_json::Value>> {
     let report = super::capability::report(pool).await?;
+    let usable = super::capability::usable(pool, None).await?;
     Ok(available(pool)
         .await?
         .into_iter()
@@ -167,7 +168,7 @@ pub async fn overview(pool: &sqlx::SqlitePool) -> Result<Vec<serde_json::Value>>
                 "review": spec.review,
                 "account": spec.account,
                 "installed": installed.is_some(),
-                "ready": installed.is_some_and(|c| c.enabled && c.issues.is_empty()),
+                "ready": usable.iter().any(|cap|cap.manifest.id==spec.capability),
             })
         })
         .collect())
