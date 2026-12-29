@@ -1,6 +1,6 @@
 //! 操作登记：宿主不内置能力清单，操作约束由能力方在 `capability.toml` 的
 //! `operation_specs` 声明；本模块只做解析、合并与校验（capabilities.md §3）。
-//! 兼容期内保留旧版登记，作为未声明 `operation_specs` 的历史安装的兜底。
+//! 清单没声明的操作就是没登记——宿主不替能力方猜，也不再保留旧版内置登记。
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
@@ -27,72 +27,6 @@ pub struct OperationSpec {
     pub account_prefix: Option<String>,
     #[serde(default)]
     pub account_length: Option<usize>,
-}
-
-/// 旧版宿主登记：仅供未声明 `operation_specs` 的历史安装兜底，新能力不应走这里。
-fn legacy() -> Vec<OperationSpec> {
-    vec![
-        OperationSpec {
-            capability: "aid".into(),
-            operation: "article.adapt".into(),
-            title: "图文适配".into(),
-            description: "把一篇审定文档和已授权图片转成平台图文包与隔离预览，不上传。".into(),
-            input_kinds: vec!["document".into(), "*image".into()],
-            platforms: vec!["wechat".into()],
-            external: "none".into(),
-            review: true,
-            account: false,
-            account_prefix: None,
-            account_length: None,
-        },
-        OperationSpec {
-            capability: "aiu".into(),
-            operation: "publish.check".into(),
-            title: "分发前检查".into(),
-            description: "核对交付物摘要、平台限额、账号引用与发布确认，只读，不产生外部影响。"
-                .into(),
-            input_kinds: vec!["article_bundle|video".into()],
-            platforms: vec![],
-            external: "none".into(),
-            review: false,
-            account: false,
-            account_prefix: None,
-            account_length: None,
-        },
-        OperationSpec {
-            capability: "aiu".into(),
-            operation: "publish.submit".into(),
-            title: "提交发布".into(),
-            description: "向一个平台的一个账号提交一份已审核交付物并创建草稿，不群发。".into(),
-            input_kinds: vec!["article_bundle".into(), "cover".into()],
-            platforms: vec!["wechat".into()],
-            external: "publish".into(),
-            review: true,
-            account: true,
-            account_prefix: Some("wx".into()),
-            account_length: Some(18),
-        },
-        OperationSpec {
-            capability: "aiu".into(),
-            operation: "publish.status".into(),
-            title: "查询发布状态".into(),
-            description: "按发布意图 ID 查询草稿状态，不重发。".into(),
-            input_kinds: vec![],
-            platforms: vec!["wechat".into()],
-            external: "none".into(),
-            review: false,
-            account: true,
-            account_prefix: Some("wx".into()),
-            account_length: Some(18),
-        },
-    ]
-}
-
-/// 同步兜底查询：仅用于未接入工作区上下文的旧路径。
-pub fn find(capability: &str, operation: &str) -> Option<OperationSpec> {
-    legacy()
-        .into_iter()
-        .find(|s| s.capability == capability && s.operation == operation)
 }
 
 /// 从能力清单的声明构造操作规格。
@@ -123,7 +57,7 @@ fn from_declaration(
     }
 }
 
-/// 解析操作规格：先看已安装能力的清单声明，再退回旧版登记。
+/// 解析操作规格：只看已安装能力的清单声明。清单没声明就是没登记。
 pub async fn spec(
     pool: &sqlx::SqlitePool,
     capability: &str,
@@ -137,24 +71,16 @@ pub async fn spec(
             return Ok(Some(from_declaration(capability, operation, declaration)));
         }
     }
-    Ok(find(capability, operation))
+    Ok(None)
 }
 
-/// 当前工作区可用的全部操作：已安装清单声明优先，旧版登记补齐未声明项。
+/// 当前工作区可用的全部操作：来自已安装能力的清单声明。
 pub async fn available(pool: &sqlx::SqlitePool) -> Result<Vec<OperationSpec>> {
     let mut specs: Vec<OperationSpec> = Vec::new();
     for installed in super::capability::installed(pool).await? {
         let id = installed.manifest.id.clone();
         for (operation, declaration) in &installed.manifest.operation_specs {
             specs.push(from_declaration(&id, operation, declaration));
-        }
-    }
-    for legacy in legacy() {
-        if !specs
-            .iter()
-            .any(|s| s.capability == legacy.capability && s.operation == legacy.operation)
-        {
-            specs.push(legacy.clone());
         }
     }
     Ok(specs)
@@ -252,9 +178,32 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// 造一条声明：清单说什么，规格就是什么。
+    fn declared(
+        capability: &str,
+        operation: &str,
+        external: &str,
+        review: bool,
+        platforms: &[&str],
+    ) -> OperationSpec {
+        OperationSpec {
+            capability: capability.to_string(),
+            operation: operation.to_string(),
+            title: operation.to_string(),
+            description: String::new(),
+            input_kinds: vec![],
+            platforms: platforms.iter().map(|p| p.to_string()).collect(),
+            external: external.to_string(),
+            review,
+            account: false,
+            account_prefix: None,
+            account_length: None,
+        }
+    }
+
     #[test]
     fn publish_requires_confirmation_and_readonly_does_not() {
-        let submit = find("aiu", "publish.submit").unwrap();
+        let submit = declared("cap", "publish.submit", "publish", true, &["wechat"]);
         assert!(confirmation_error(&submit, &json!({})).is_some());
         assert!(confirmation_error(&submit, &json!({"confirmation":{"intent_id":"i"}})).is_some());
         assert!(confirmation_error(
@@ -262,17 +211,17 @@ mod tests {
             &json!({"confirmation":{"intent_id":"i","idempotency_key":"k"}})
         )
         .is_none());
-        let check = find("aiu", "publish.check").unwrap();
+        let check = declared("cap", "publish.check", "none", false, &[]);
         assert!(confirmation_error(&check, &json!({})).is_none());
-        assert!(find("aid", "article.adapt").unwrap().review);
+        assert!(declared("cap", "article.adapt", "none", true, &[]).review);
     }
 
     #[test]
     fn platform_check_follows_declaration() {
-        let submit = find("aiu", "publish.submit").unwrap();
+        let submit = declared("cap", "publish.submit", "publish", true, &["wechat"]);
         assert!(platform_error(&submit, "wechat").is_none());
         assert!(platform_error(&submit, "other").is_some());
-        let check = find("aiu", "publish.check").unwrap();
+        let check = declared("cap", "publish.check", "none", false, &[]);
         assert!(platform_error(&check, "anything").is_none());
     }
 }

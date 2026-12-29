@@ -537,7 +537,7 @@ pub enum NarrationCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum ProductionCmd {
-    /// 创建制作记录并执行口播草稿；ReviewRequired 时必须人工审稿
+    /// 创建制作记录并推进到第一个人工门；流水线由能力清单声明
     Create {
         #[arg(long, value_name = "PERSON")]
         person: String,
@@ -547,8 +547,13 @@ pub enum ProductionCmd {
         title: Option<String>,
         #[arg(long, value_name = "GOAL", default_value = "production")]
         goal: String,
+        /// 流水线名：能力清单声明的流水线；不填且只有一条时用它
+        #[arg(long, value_name = "PIPELINE")]
+        pipeline: Option<String>,
         #[arg(long, value_name = "N", default_value_t = 20)]
         max_chars: i64,
+        #[arg(long, value_name = "N", default_value_t = 20)]
+        subtitle_chars: i64,
     },
     List {
         #[arg(long, value_name = "PERSON")]
@@ -559,13 +564,17 @@ pub enum ProductionCmd {
         person: String,
         production: String,
     },
-    /// 推进到下一个人工门；不会自动批准脚本、配音或成片
+    /// 推进到下一个人工门；不会自动批准任何审核
     Resume {
         #[arg(long, value_name = "PERSON")]
         person: String,
         production: String,
-        #[arg(long, value_name = "N", default_value_t = 20)]
-        subtitle_chars: i64,
+        /// 字数上限：缺省用创建制作时记下的值。
+        #[arg(long, value_name = "N")]
+        max_chars: Option<i64>,
+        /// 字幕字数：缺省用创建制作时记下的值。
+        #[arg(long, value_name = "N")]
+        subtitle_chars: Option<i64>,
     },
     Doctor {
         #[arg(long, value_name = "PERSON")]
@@ -2291,7 +2300,9 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     source,
                     title,
                     goal,
+                    pipeline,
                     max_chars,
+                    subtitle_chars,
                 } => {
                     let p = crate::app::person::resolve(&pool, &person).await?;
                     let _guard = ws::acquire_writer_lock(&root)?;
@@ -2303,18 +2314,21 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         title.as_deref(),
                         &goal,
                         max_chars,
+                        subtitle_chars,
+                        pipeline.as_deref(),
                     )
                     .await?
                 }
                 ProductionCmd::List { person } => {
-                    crate::app::production::list(&pool, &person).await?
+                    crate::app::production::list(&pool, &root, &person).await?
                 }
                 ProductionCmd::Status { person, production } => {
-                    crate::app::production::status(&pool, &person, &production).await?
+                    crate::app::production::status(&pool, &root, &person, &production).await?
                 }
                 ProductionCmd::Resume {
                     person,
                     production,
+                    max_chars,
                     subtitle_chars,
                 } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
@@ -2323,12 +2337,13 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         &root,
                         &person,
                         &production,
+                        max_chars,
                         subtitle_chars,
                     )
                     .await?
                 }
                 ProductionCmd::Doctor { person, production } => {
-                    crate::app::production::doctor(&pool, &person, &production).await?
+                    crate::app::production::doctor(&pool, &root, &person, &production).await?
                 }
                 ProductionCmd::Export {
                     person,

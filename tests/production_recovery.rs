@@ -3,11 +3,14 @@
 //! **为什么**：任务失败后 `task::run` 只让 `Planned`/`Paused`/`Running` 再跑，
 //! `production resume` 于是先报「任务状态 Failed 不可运行」——
 //! 真实原因（缺字体、缺能力、缺素材）藏在那句话后面，修因的人看不到该修什么。
+//!
+//! **阶段从哪来**：制作记录不再写死阶段——流水线由能力清单声明，
+//! 所以这里先装一个只声明流水线的替身能力，阶段 id 与操作都从它的清单来。
 
 use std::path::Path;
 
 use aip::app::task::StepSpec;
-use aip::app::{self, production, task};
+use aip::app::{self, capability, production, task};
 
 async fn setup(ws_dir: &Path) -> sqlx::SqlitePool {
     app::workspace::init(ws_dir, false).await.unwrap();
@@ -16,6 +19,30 @@ async fn setup(ws_dir: &Path) -> sqlx::SqlitePool {
         .await
         .unwrap();
     pool
+}
+
+/// 装一个只声明流水线的替身能力：阶段顺序与操作由清单说了算。
+fn install_pipeline_capability(ws: &Path) -> capability::InstalledCapability {
+    let dir = ws.join("extensions/demo");
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    let entry = dir.join("bin/demo");
+    std::fs::write(&entry, "#!/bin/sh\ncat > /dev/null\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&entry).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&entry, perms).unwrap();
+    }
+    std::fs::write(
+        dir.join("capability.toml"),
+        "id=\"demo\"\nversion=\"0.2.0\"\nprotocol=1\nentry=\"bin/demo\"\n\
+         operations=[\"script.propose\"]\npermissions=[\"input.read\",\"output.write\"]\n\
+         [operation_specs.\"script.propose\"]\ntitle=\"候选\"\nreview=true\n\
+         [pipelines.\"demo-flow\"]\nstages=[{id=\"draft\",operation=\"script.propose\",review=true}]\n",
+    )
+    .unwrap();
+    capability::load(&dir).unwrap()
 }
 
 /// 造一个必然失败的任务：工具步骤指向没装的能力。
@@ -38,21 +65,31 @@ async fn failing_task(pool: &sqlx::SqlitePool, ws: &Path, pid: &str) -> String {
     id
 }
 
-async fn insert_production(pool: &sqlx::SqlitePool, pid: &str, task_id: &str) {
+async fn insert_production(pool: &sqlx::SqlitePool, pid: &str, task_id: Option<&str>) {
     let now = aip::ids::now_iso();
     sqlx::query(
         "INSERT INTO productions(production_id,person_id,title,source_name,source_sha256,\
-         script_task_id,stage,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+         pipeline,capability,stage,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
     )
     .bind("prod-1")
     .bind(pid)
     .bind("制作一")
     .bind("来源.md")
     .bind("0".repeat(64))
-    .bind(task_id)
-    .bind("script")
+    .bind("demo-flow")
+    .bind("demo")
+    .bind("draft")
     .bind("active")
     .bind(&now)
+    .bind(&now)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO production_stages(production_id,stage_id,ordinal,operation,task_id,state,updated_at) \
+         VALUES('prod-1','draft',0,'script.propose',?,'running',?)",
+    )
+    .bind(task_id)
     .bind(&now)
     .execute(pool)
     .await
@@ -63,11 +100,13 @@ async fn insert_production(pool: &sqlx::SqlitePool, pid: &str, task_id: &str) {
 async fn resume_reports_why_the_task_failed() {
     let ws = tempfile::tempdir().unwrap();
     let pool = setup(ws.path()).await;
+    let installed = install_pipeline_capability(ws.path());
+    capability::install(&pool, &installed).await.unwrap();
     let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
     let task_id = failing_task(&pool, ws.path(), &pid).await;
-    insert_production(&pool, &pid, &task_id).await;
+    insert_production(&pool, &pid, Some(&task_id)).await;
 
-    let value = production::resume(&pool, ws.path(), "Alice", "prod-1", 0)
+    let value = production::resume(&pool, ws.path(), "Alice", "prod-1", None, None)
         .await
         .unwrap();
     let blocked = &value["blocked"];
@@ -94,6 +133,8 @@ async fn resume_of_running_task_still_runs_it() {
     // 不能把「能跑的任务」也挡下来：只有失败与待人工才带出原因。
     let ws = tempfile::tempdir().unwrap();
     let pool = setup(ws.path()).await;
+    let installed = install_pipeline_capability(ws.path());
+    capability::install(&pool, &installed).await.unwrap();
     let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
     let task_id = task::create(
         &pool,
@@ -108,13 +149,34 @@ async fn resume_of_running_task_still_runs_it() {
     )
     .await
     .unwrap();
-    insert_production(&pool, &pid, &task_id).await;
+    insert_production(&pool, &pid, Some(&task_id)).await;
 
-    let value = production::resume(&pool, ws.path(), "Alice", "prod-1", 0)
+    let value = production::resume(&pool, ws.path(), "Alice", "prod-1", None, None)
         .await
         .unwrap();
     assert!(
         value.get("blocked").is_none(),
         "可运行的任务不该被当成受阻：{value}"
     );
+}
+
+/// 阶段顺序来自清单：换一条流水线，宿主要跟着走同一条路。
+#[tokio::test]
+async fn stage_order_comes_from_the_manifest() {
+    let ws = tempfile::tempdir().unwrap();
+    let pool = setup(ws.path()).await;
+    let installed = install_pipeline_capability(ws.path());
+    capability::install(&pool, &installed).await.unwrap();
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    insert_production(&pool, &pid, None).await;
+
+    let pipelines = app::pipeline::list(&pool).await.unwrap();
+    assert_eq!(pipelines.len(), 1);
+    assert_eq!(pipelines[0].name, "demo-flow");
+    assert_eq!(pipelines[0].capability, "demo");
+    assert_eq!(pipelines[0].stages.len(), 1);
+    assert_eq!(pipelines[0].stages[0].id, "draft");
+    assert_eq!(pipelines[0].stages[0].operation, "script.propose");
+    assert!(pipelines[0].stages[0].review);
+    let _ = pid;
 }

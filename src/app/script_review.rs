@@ -1,3 +1,9 @@
+//! 审核快照：能力跑完的东西要人过目才能往下走。
+//!
+//! 审核对象由能力清单声明（`operation_specs.<op>.review_artifact`）：
+//! 宿主只负责把产物拍成快照、记录人的决定，不认「口播」这种业务形态。
+//! 清单没声明审核对象，这个操作就不进审核——宿主不替能力方猜。
+
 use crate::{
     error::{AipError, Result},
     ids,
@@ -7,15 +13,30 @@ use sqlx::{SqliteConnection, SqlitePool};
 use std::path::Path;
 
 fn conflict() -> AipError {
-    AipError::Conflict("口播版本、来源或审核状态不匹配".into())
+    AipError::Conflict("审核版本、来源或状态不匹配".into())
 }
 
-async fn latest(
-    conn: &mut SqliteConnection,
-    task: &str,
-) -> Result<(i64, String, String, String, String)> {
-    sqlx::query_as("SELECT revision,source_sha256,script_sha256,body,status FROM script_reviews WHERE task_id=? ORDER BY revision DESC LIMIT 1")
+/// 一条审核快照：版本、产物类型、产物摘要、正文与状态。
+type Snapshot = (i64, String, String, String, String, String);
+
+async fn latest(conn: &mut SqliteConnection, task: &str) -> Result<Snapshot> {
+    sqlx::query_as("SELECT revision,artifact_kind,artifact_sha256,body,status,source_sha256 FROM reviews WHERE task_id=? ORDER BY revision DESC LIMIT 1")
         .bind(task).fetch_optional(conn).await?.ok_or_else(conflict)
+}
+
+/// 这个操作的审核对象是什么：清单说了算；没声明就没有审核。
+async fn review_artifact(
+    conn: &mut SqliteConnection,
+    capability_id: &str,
+    operation: &str,
+) -> Result<Option<String>> {
+    let Some(installed) = super::capability::installed_by_id(conn, capability_id).await? else {
+        return Ok(None);
+    };
+    let Some(declaration) = installed.manifest.operation_specs.get(operation) else {
+        return Ok(None);
+    };
+    Ok(declaration.review_artifact.clone())
 }
 
 pub(super) async fn ensure_snapshot(
@@ -32,26 +53,11 @@ pub(super) async fn ensure_snapshot(
     let spec: super::task::StepSpec = serde_json::from_str(&raw)?;
     let req: Value =
         serde_json::from_str(spec.content.as_deref().unwrap_or("")).unwrap_or_default();
-    // 审核对象由能力清单声明：只有声明了人工审核的操作才进入审核快照。
+    // 审核对象由能力清单声明：只有声明了审核产物的操作才进入审核快照。
     let capability_id = spec.name.clone().unwrap_or_default();
     let operation = req["operation"].as_str().unwrap_or_default().to_string();
-    let declaration = match super::capability::installed_by_id(conn, &capability_id).await? {
-        Some(installed) => installed.manifest.operation_specs.get(&operation).cloned(),
-        None => None,
-    };
-    // 审核快照的产物类型由能力清单声明；未声明的历史清单按旧规则只认 script 产物。
-    let review_artifact = match &declaration {
-        Some(declaration) => match declaration.review_artifact.clone() {
-            Some(kind) => Some(kind),
-            None => return Ok(false),
-        },
-        None => {
-            // 未声明 operation_specs 的历史清单：只有口播提案进入审核快照。
-            if operation != "script.propose" {
-                return Ok(false);
-            }
-            Some("script".to_string())
-        }
+    let Some(kind) = review_artifact(conn, &capability_id, &operation).await? else {
+        return Ok(false);
     };
     let dir = super::task::step_dir(root, task, &step)?;
     super::capability::validate_inputs(&dir, req.get("inputs"))?;
@@ -61,22 +67,38 @@ pub(super) async fn ensure_snapshot(
     let matched: Vec<&super::capability::Artifact> = response
         .artifacts
         .iter()
-        .filter(|a| match &review_artifact {
-            Some(kind) => &a.kind == kind,
-            None => true,
-        })
+        .filter(|a| a.kind == kind)
         .collect();
-    let [script] = matched.as_slice() else {
+    let [artifact] = matched.as_slice() else {
         return Err(conflict());
     };
-    super::capability::validate_artifact(&dir, &dir, script)?;
-    let body = std::fs::read_to_string(dir.join(&script.path))?;
-    if body.trim().is_empty() || ids::sha256_hex(body.as_bytes()) != script.sha256 {
+    super::capability::validate_artifact(&dir, &dir, artifact)?;
+    let body = std::fs::read_to_string(dir.join(&artifact.path))?;
+    if body.trim().is_empty() || ids::sha256_hex(body.as_bytes()) != artifact.sha256 {
         return Err(conflict());
     }
-    sqlx::query("INSERT INTO script_reviews(task_id,revision,source_sha256,script_sha256,body,status) VALUES(?,1,?,?,?,'pending') ON CONFLICT(task_id,revision) DO NOTHING")
-        .bind(task).bind(source).bind(&script.sha256).bind(body).execute(&mut *conn).await?;
+    sqlx::query("INSERT INTO reviews(task_id,revision,artifact_kind,source_sha256,artifact_sha256,body,status) VALUES(?,1,?,?,?,?,'pending') ON CONFLICT(task_id,revision) DO NOTHING")
+        .bind(task).bind(&kind).bind(source).bind(&artifact.sha256).bind(body).execute(&mut *conn).await?;
     Ok(true)
+}
+
+/// 审核快照的对外样子：版本、产物类型、摘要、正文与状态。
+fn snapshot_value(
+    rev: i64,
+    kind: &str,
+    source: &str,
+    hash: &str,
+    body: &str,
+    status: &str,
+) -> Value {
+    json!({
+        "revision": rev,
+        "artifact_kind": kind,
+        "source_sha256": source,
+        "sha256": hash,
+        "body": body,
+        "status": status,
+    })
 }
 
 pub async fn review(
@@ -92,24 +114,22 @@ pub async fn review(
         .fetch_one(&mut *tx)
         .await?;
     if state == "Completed" && note.is_none() && revision.is_none() {
-        let (rev, source, hash, body, status) = latest(&mut tx, task).await?;
+        let (rev, kind, hash, body, status, source) = latest(&mut tx, task).await?;
         if status != "accepted" || ids::sha256_hex(body.as_bytes()) != hash {
             return Err(conflict());
         }
         tx.commit().await?;
-        return Ok(
-            json!({"revision":rev,"source_sha256":source,"sha256":hash,"body":body,"status":status}),
-        );
+        return Ok(snapshot_value(rev, &kind, &source, &hash, &body, &status));
     }
     if state != "ReviewRequired" || !ensure_snapshot(&mut tx, root, task).await? {
         return Err(conflict());
     }
-    let (rev, source, hash, _, status) = latest(&mut tx, task).await?;
+    let (rev, kind, hash, _, status, source) = latest(&mut tx, task).await?;
     if let Some(reason) = note {
         if status != "pending" || reason.trim().is_empty() {
             return Err(conflict());
         }
-        sqlx::query("UPDATE script_reviews SET status='returned',note=?,decided_at=? WHERE task_id=? AND revision=?")
+        sqlx::query("UPDATE reviews SET status='returned',note=?,decided_at=? WHERE task_id=? AND revision=?")
             .bind(reason).bind(ids::now_iso()).bind(task).bind(rev).execute(&mut *tx).await?;
     } else if let Some(path) = revision {
         let body = std::fs::read_to_string(path)?;
@@ -117,20 +137,23 @@ pub async fn review(
         if status != "returned" || body.trim().is_empty() || body.contains('\0') || digest == hash {
             return Err(conflict());
         }
-        sqlx::query("INSERT INTO script_reviews(task_id,revision,source_sha256,script_sha256,body,status) VALUES(?,?,?,?,?,'pending')")
-            .bind(task).bind(rev+1).bind(source).bind(digest).bind(body).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO reviews(task_id,revision,artifact_kind,source_sha256,artifact_sha256,body,status) VALUES(?,?,?,?,?,?,'pending')")
+            .bind(task).bind(rev+1).bind(&kind).bind(&source).bind(&digest).bind(body).execute(&mut *tx).await?;
     }
-    let (rev, source, hash, body, status) = latest(&mut tx, task).await?;
+    let (rev, kind, hash, body, status, source) = latest(&mut tx, task).await?;
     let note: Option<String> =
-        sqlx::query_scalar("SELECT note FROM script_reviews WHERE task_id=? AND revision=?")
+        sqlx::query_scalar("SELECT note FROM reviews WHERE task_id=? AND revision=?")
             .bind(task)
             .bind(rev)
             .fetch_one(&mut *tx)
             .await?;
     tx.commit().await?;
-    Ok(
-        json!({"revision":rev,"source_sha256":source,"sha256":hash,"body":body,"status":status,"note":note}),
-    )
+    let mut value = snapshot_value(rev, &kind, &source, &hash, &body, &status);
+    value["note"] = match note {
+        Some(note) => json!(note),
+        None => Value::Null,
+    };
+    Ok(value)
 }
 
 pub(super) async fn accept(
@@ -138,21 +161,19 @@ pub(super) async fn accept(
     task: &str,
     expected: Option<&str>,
 ) -> Result<()> {
-    let (rev, _, hash, body, status) = latest(conn, task).await?;
+    let (rev, _, hash, body, status, _) = latest(conn, task).await?;
     if status != "pending"
         || expected != Some(hash.as_str())
         || ids::sha256_hex(body.as_bytes()) != hash
     {
         return Err(conflict());
     }
-    sqlx::query(
-        "UPDATE script_reviews SET status='accepted',decided_at=? WHERE task_id=? AND revision=?",
-    )
-    .bind(ids::now_iso())
-    .bind(task)
-    .bind(rev)
-    .execute(&mut *conn)
-    .await?;
+    sqlx::query("UPDATE reviews SET status='accepted',decided_at=? WHERE task_id=? AND revision=?")
+        .bind(ids::now_iso())
+        .bind(task)
+        .bind(rev)
+        .execute(&mut *conn)
+        .await?;
     sqlx::query("UPDATE task_steps SET status='done' WHERE task_id=? AND kind='deliver'")
         .bind(task)
         .execute(conn)

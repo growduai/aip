@@ -393,9 +393,15 @@ LearningActivity（SQLite `learning_activities` + `learning_evidence`，证据�
 
 Task（SQLite `tasks` / `task_steps`）字段：`task_id`、`person_id`、`title`、`goal`、`auto_level`（A0–A4）、`input_refs`（固定文档 revision、知识批次）、`plan_hash`、`budget`（JSON：最大步数/时长/工具调用数）、`error_class`、`stop_reason`、时间戳。步骤：`step_id`、`kind`（`clarify`/`plan`/`tool`/`draft`/`review`/`deliver`）、`status`、`idempotency_key`、`input_refs`、`output_refs`。
 
-口播配音候选（migration 0025）：`narration_candidates` 的候选 ID 绑定 `task_id`、`script_reviews(task_id, revision)`、voice 绑定哈希、provider、media type、内容对象哈希、provider ref、`request_hash`、`pending/accepted/rejected`、时间和人工原因。`request_hash` 覆盖正文摘要、voice 绑定、provider override 和供应商配置指纹；同请求 pending 候选可复用。accept 委托 `script_recordings` 校验 WAV；reject/accept 均写 audit，不推进任务状态。
+口播配音候选（migration 0025）：`narration_candidates` 的候选 ID 绑定 `task_id`、`reviews(task_id, revision)`、voice 绑定哈希、provider、media type、内容对象哈希、provider ref、`request_hash`、`pending/accepted/rejected`、时间和人工原因。`request_hash` 覆盖正文摘要、voice 绑定、provider override 和供应商配置指纹；同请求 pending 候选可复用。accept 委托 `script_recordings` 校验 WAV；reject/accept 均写 audit，不推进任务状态。
 
-统一制作记录（migration 0026）：`productions` 绑定 Person、来源名称/摘要、script/storyboard/render 任务、阶段指针 `script/narration/storyboard/render/review/exported` 和状态。记录不复制任务状态；status 实时读取任务。同一 Person 的相同来源摘要不允许同时有 active/paused 记录。export 只从完成 render 回执复制 kind=video 产物，且目标文件 create-new。
+统一制作记录（migration 0026 → 0030）：`productions` 绑定 Person、来源名称/摘要、当前阶段 `stage` 和状态。记录不复制任务状态；status 实时读取任务。同一 Person 的相同来源摘要不允许同时有 active/paused 记录。export 只从最后一个阶段的完成回执复制 kind=video 产物，且目标文件 create-new。
+
+制作记录去业务化（migration 0030，D1）：阶段不再由宿主的 `script/storyboard/render` 三列固化，改成两张表——`productions` 只留「记录 + 当前阶段 + 流水线名 + 提供方 + 选项」，每个阶段一行放在 `production_stages`（`production_id`、`stage_id`、`ordinal`、`operation`、`task_id`、`state` ∈ `pending/running/review/completed/failed`、`updated_at`）。阶段 id、顺序、操作、需要的上游材料（`context`）与交付产物类型（`artifact`）全部由能力清单的 `pipelines` 段声明（`src/app/pipeline.rs` 解析）。旧记录按 `script/storyboard/render` 三个阶段 id 回填到 `production_stages`，阶段状态按旧 `stage` 指针与任务状态推断；`production_stages` 不建外键到 `productions`，避免迁移期间重建父表触发级联删除。
+
+推进规则：`resume` 一次只推进一个阶段；从清单声明的第一阶段开始按序找第一个未完成的阶段；遇到已完成的阶段跳过（人的审核不被一次点击花掉），遇到人工门（清单声明 `review = true`）停在 `ReviewRequired` 并把阶段记为 `review`；阶段声明了 `context` 而上游材料取不到时，宿主报「还缺什么」（缺哪项、为什么），不替能力方编造。创建时给的选项（字数上限、字幕字数）记在 `productions.options`（migration 0032），继续推进时用回当初的值，调用方不必重填。
+
+审核快照模板化（migration 0031，D3）：`script_reviews` 改为通用 `reviews` 表，字段 `task_id`、`revision`、`artifact_kind`（审核对象类型，由清单 `operation_specs.<操作>.review_artifact` 声明）、`source_sha256`、`artifact_sha256`、`body`、`status` ∈ `pending/accepted/returned`、`note`、`decided_at`。旧的 `script_reviews` 逐行搬进 `reviews`（`artifact_kind = 'script'`）；`script_recordings` 与 `narration_candidates` 重建为外键指向 `reviews`。清单没声明审核对象的操作不进审核——宿主不替能力方猜，也不再按 `script.propose` 硬编码。
 
 任务状态机（modules.md §3.7 + Paused）：
 

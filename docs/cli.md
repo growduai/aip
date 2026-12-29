@@ -190,16 +190,21 @@ aip narration reject --person "$PERSON" --task "$TASK" "$CANDIDATE" --note "原�
 
 ## 统一制作记录
 
-`production` 不替代审稿、配音候选和成片复核，只把既有命令串成可恢复记录。
+`production` 不替代审稿、配音候选和成片复核，只把既有命令串成可恢复记录。阶段顺序与每个阶段做什么由能力清单的 `pipelines` 段声明，宿主按声明推进，不在命令里写死。
 
 ```sh
-aip production create --person "$PERSON" --source "$SOURCE.md" --max-chars 20
+aip production create --person "$PERSON" --source "$SOURCE.md" --max-chars 20 --subtitle-chars 20
+aip production list --person "$PERSON"
 aip production status --person "$PERSON" "$PRODUCTION"
-aip production resume --person "$PERSON" "$PRODUCTION" --subtitle-chars 4
+aip production resume --person "$PERSON" "$PRODUCTION"
 aip production export --person "$PERSON" "$PRODUCTION" --output "$FINAL.mp4"
 ```
 
-create 固定来源摘要并停在口播审稿门。resume 只推进到下一个人工门；配音候选仍在 `narration` 中试听和确认，resume 发现已确认录音后才创建分镜。再次 resume 创建渲染任务，完成后进入 review。export 复制成片且不覆盖已有文件。同一来源进行中的记录不能重复创建。
+create 固定来源摘要，按声明的流水线推进到第一个人工门；`--pipeline` 指定流水线名（只有一条声明时省略即可），工作区没有可用流水线时报「工作区没有可用流水线」。`--max-chars` 与 `--subtitle-chars` 记在制作记录上。
+
+resume 只推进一个阶段：跳过已经完成的阶段（人工审核不会被一次点击花掉），在人工门前停下等人处理；阶段声明了要上游材料而材料还没备齐时，resume 报出还缺哪项、为什么缺（`needs`）并停在原地，不代替人补。`--max-chars` 与 `--subtitle-chars` 可选，缺省用创建时记下的值。配音候选仍在 `narration` 中试听和确认。export 复制成片且不覆盖已有文件。同一来源进行中的记录不能重复创建。
+
+`production status` 与 `production list` 会列出每个阶段：阶段名、标题、状态、任务 id 与还缺的上游材料。
 
 ## 迁移前备份
 

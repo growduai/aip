@@ -208,7 +208,9 @@ production=$(aip --json production create --person Alice --source lesson.md | jq
 aip production status --person Alice "$production"
 ```
 
-命令停在待审口播。审稿并确认配音候选后，`resume` 会创建分镜；再次 `resume` 创建渲染。成片完成并人工复核后，用 `export --output final.mp4` 导出，不会覆盖已有文件。production 记录人物隔离、来源摘要和任务绑定，但不会自动批准任何审稿、配音或发布。
+阶段顺序由 aiv 清单的 `pipelines` 段声明，命令按声明推进：create 走到第一个人工门（口播审稿）。审稿并确认配音候选后，`resume` 创建分镜；再次 `resume` 创建渲染。每次 `resume` 只推进一个阶段，已经完成的阶段会自动跳过；某个阶段要的上游材料还没备齐时，命令会报出缺哪项并停在原地。成片完成并人工复核后，用 `export --output final.mp4` 导出，不会覆盖已有文件。production 记录人物隔离、来源摘要和任务绑定，但不会自动批准任何审稿、配音或发布。
+
+若工作区装了多个声明了流水线的能力，用 `--pipeline <名字>` 指定走哪一条；工作区一条都没有时报「工作区没有可用流水线」。
 
 ```bash
 aip persona edit --person Alice --from persona.md        # 契约为任意非空 Markdown；编辑产生新 draft 修订

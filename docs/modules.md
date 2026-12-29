@@ -128,7 +128,7 @@ Presentation revision 将同一 Person 的对话模型、TTS/语音资产、图�
 
 已审口播的配音候选由 narration 编排：请求绑定口播 revision、正文摘要、voice 绑定和供应商；同请求 pending 候选可复用；预览只读取对象库；accept 委托 recording 校验并写入口播录音；reject 记录人工原因。生成必须显式授权远程调用，候选不自动成为任务证据。
 
-production 是薄编排层：记录来源摘要和 script/storyboard/render 任务，复用口播审核、narration、任务调度和渲染回执。它不拥有业务状态机，只保存阶段指针；所有风险操作仍由原工作流确认。
+production 是薄编排层：记录来源摘要与当前阶段，阶段序列由能力清单的 `pipelines` 段声明，宿主按声明推进并复用已有的审核、narration、任务调度和渲染回执。它不拥有业务状态机，只保存阶段指针与阶段行（`production_stages`）；所有风险操作仍由原工作流确认。阶段需要的上游材料（`context`：上游已接受的产物、同稿录音、人物素材）按声明取用，取不到就报缺什么，不替能力方编造。
 
 ### 3.5 文档工作区模块
 

@@ -55,10 +55,8 @@ fn duration_ms(data: &[u8]) -> Result<i64> {
                 }
                 format = Some((bytes, align));
             }
-            b"data" => {
-                if length.replace(n).is_some() {
-                    return Err(invalid());
-                }
+            b"data" if length.replace(n).is_some() => {
+                return Err(invalid());
             }
             _ => {}
         }
@@ -81,7 +79,7 @@ pub async fn recording(
     expected: Option<&str>,
 ) -> Result<Value> {
     let (revision,script,body):(i64,String,String)=sqlx::query_as(
-        "SELECT r.revision,r.script_sha256,r.body FROM script_reviews r JOIN tasks t ON t.task_id=r.task_id WHERE t.task_id=? AND t.person_id=? AND t.state='Completed' AND r.status='accepted'")
+        "SELECT r.revision,r.artifact_sha256,r.body FROM reviews r JOIN tasks t ON t.task_id=r.task_id WHERE t.task_id=? AND t.person_id=? AND t.state='Completed' AND r.status='accepted'")
         .bind(task).bind(person).fetch_optional(pool).await?.ok_or_else(||AipError::PolicyDenied("该人物没有此任务的已审口播".into()))?;
     if ids::sha256_hex(body.as_bytes()) != script
         || (input.is_some() && expected != Some(script.as_str()))

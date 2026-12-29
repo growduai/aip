@@ -80,11 +80,11 @@ pub async fn create_check_task(
             .unwrap_or("deliverable")
     );
     let (capability_id, _) = super::capability::ensure_provider(pool, "publish.check").await?;
-    let spec = super::operations::spec(pool, &capability_id, "publish.check").await?;
-    if let Some(spec) = &spec {
-        if let Some(message) = super::operations::platform_error(spec, platform) {
-            return Err(AipError::PolicyDenied(message));
-        }
+    let spec = super::operations::spec(pool, &capability_id, "publish.check")
+        .await?
+        .ok_or_else(|| AipError::ConfigMissing("发布能力没有声明 publish.check 操作".into()))?;
+    if let Some(message) = super::operations::platform_error(&spec, platform) {
+        return Err(AipError::PolicyDenied(message));
     }
     let intent_id = crate::ids::new_id();
     let mut options = json!({
@@ -178,15 +178,16 @@ pub async fn create_submit_task(
         ));
     }
     let (capability_id, _) = super::capability::ensure_provider(pool, "publish.submit").await?;
-    let spec = super::operations::spec(pool, &capability_id, "publish.submit").await?;
+    let spec = super::operations::spec(pool, &capability_id, "publish.submit")
+        .await?
+        .ok_or_else(|| AipError::ConfigMissing("发布能力没有声明 publish.submit 操作".into()))?;
     let platform = match &spec {
-        Some(spec) if spec.platforms.len() == 1 => spec.platforms[0].clone(),
-        Some(_) => {
+        spec if spec.platforms.len() == 1 => spec.platforms[0].clone(),
+        _ => {
             return Err(AipError::Usage(
                 "该发布操作支持多个平台，请在确认时指定平台".into(),
             ))
         }
-        None => return Err(AipError::ConfigMissing("发布操作缺少平台声明".into())),
     };
     let account = text(req.account, 64, "账号引用")?;
     super::accounts::credentials(root, &platform, account)?;
@@ -300,13 +301,15 @@ pub async fn create_status_task(
     let receipt: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| AipError::Usage("发布回执格式无效".into()))?;
     let (capability_id, _) = super::capability::ensure_provider(pool, "publish.status").await?;
-    let spec = super::operations::spec(pool, &capability_id, "publish.status").await?;
+    let spec = super::operations::spec(pool, &capability_id, "publish.status")
+        .await?
+        .ok_or_else(|| AipError::ConfigMissing("发布能力没有声明 publish.status 操作".into()))?;
     let platform = receipt["platform"].as_str().unwrap_or_default();
     if platform.is_empty() {
         return Err(AipError::Usage("发布回执缺少平台".into()));
     }
-    if let Some(spec) = &spec {
-        if let Some(message) = super::operations::platform_error(spec, platform) {
+    {
+        if let Some(message) = super::operations::platform_error(&spec, platform) {
             return Err(AipError::PolicyDenied(message));
         }
     }

@@ -80,6 +80,7 @@ pub struct PipelineDeclaration {
     pub stages: Vec<PipelineStage>,
 }
 
+/// 阶段声明。宿主按此推进制作记录，不在代码里写死阶段顺序与业务名。
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PipelineStage {
     pub id: String,
@@ -87,6 +88,18 @@ pub struct PipelineStage {
     /// 该阶段结束后是否需要人工审核。
     #[serde(default)]
     pub review: bool,
+    /// 该阶段需要的上游材料：`artifact`（上游已接受的审核产物）、`recording`（与该产物同稿的录音）、`identity`（人物素材）。
+    #[serde(default)]
+    pub context: Vec<String>,
+    /// 该阶段是否要人物素材文件（渲染成片时需要）。
+    #[serde(default)]
+    pub assets: bool,
+    /// 上游材料取自哪个阶段；缺省表示上一个阶段。
+    #[serde(default)]
+    pub from: Option<String>,
+    /// 该阶段交付的产物类型；缺省表示该阶段只有一个产物。
+    #[serde(default)]
+    pub artifact: Option<String>,
 }
 
 /// 清单 `[meta]`：能力方对自己的一句介绍与逐项说明。
@@ -101,6 +114,9 @@ pub struct CapabilityMeta {
     pub description: Option<String>,
     #[serde(default)]
     pub homepage: Option<String>,
+    /// 提供方自述：市场按它把「系列能力」与「自己做的能力」分开。
+    #[serde(default)]
+    pub provider: Option<String>,
     #[serde(default)]
     pub operations: std::collections::BTreeMap<String, String>,
     #[serde(default)]
@@ -161,6 +177,64 @@ pub(super) fn safe_relative(path: &str) -> bool {
         && !p.is_absolute()
         && p.components()
             .all(|part| matches!(part, Component::Normal(_)))
+}
+
+/// 只读清单：只解析，不校验入口文件在不在。
+///
+/// 市场上「还没装」的能力也要显示它的自述——那份自述在它自己的清单里，
+/// 不在宿主的代码里，所以这里读清单而不装载能力。
+pub fn read_manifest(path: &Path) -> Result<CapabilityManifest> {
+    let body = std::fs::read_to_string(path)?;
+    let manifest: CapabilityManifest =
+        toml::from_str(&body).map_err(|e| invalid(format!("{}：{e}", path.display())))?;
+    if !valid_identifier(&manifest.id) {
+        return Err(invalid("id 无效"));
+    }
+    Ok(manifest)
+}
+
+/// 宿主旁边带着的能力清单目录：发行包里的 `extensions/`，或环境变量指的地方。
+///
+/// 宿主不内置任何能力清单——连「市场上有哪些能力」都是从这些清单读出来的。
+fn manifest_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(path) = std::env::var_os("AIP_EXTENSIONS_DIR") {
+        if !path.is_empty() {
+            dirs.push(PathBuf::from(path));
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(bin) = exe.parent() {
+            if let Some(root) = bin.parent() {
+                dirs.push(root.join("extensions"));
+            }
+            dirs.push(bin.join("extensions"));
+        }
+    }
+    dirs
+}
+
+/// 可以安装但还没装的能力：来自宿主旁边（或环境变量指着的）清单目录。
+pub fn available() -> Vec<(PathBuf, CapabilityManifest)> {
+    let mut out: Vec<(PathBuf, CapabilityManifest)> = Vec::new();
+    for dir in manifest_dirs() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let root = entry.path();
+            let manifest_path = root.join("capability.toml");
+            if !manifest_path.is_file() {
+                continue;
+            }
+            if let Ok(manifest) = read_manifest(&manifest_path) {
+                if !out.iter().any(|(_, m)| m.id == manifest.id) {
+                    out.push((root, manifest));
+                }
+            }
+        }
+    }
+    out
 }
 
 pub fn load(directory: &Path) -> Result<InstalledCapability> {
@@ -227,15 +301,49 @@ pub fn load(directory: &Path) -> Result<InstalledCapability> {
         if !valid_identifier(name) {
             return Err(invalid(format!("流水线名称无效：{name}")));
         }
-        for stage in &pipeline.stages {
+        if pipeline.stages.is_empty() {
+            return Err(invalid(format!("流水线 {name} 没有阶段")));
+        }
+        let mut seen: Vec<&str> = Vec::new();
+        for (index, stage) in pipeline.stages.iter().enumerate() {
             if !valid_identifier(&stage.id) {
                 return Err(invalid(format!("流水线 {name} 含无效阶段名：{}", stage.id)));
             }
+            if seen.contains(&stage.id.as_str()) {
+                return Err(invalid(format!("流水线 {name} 的阶段名重复：{}", stage.id)));
+            }
+            seen.push(&stage.id);
             if !manifest.operations.contains(&stage.operation) {
                 return Err(invalid(format!(
                     "流水线 {name} 的阶段 {} 引用了未声明的操作 {}",
                     stage.id, stage.operation
                 )));
+            }
+            for item in &stage.context {
+                if !super::pipeline::CONTEXT_ITEMS.contains(&item.as_str()) {
+                    return Err(invalid(format!(
+                        "流水线 {name} 的阶段 {} 声明了宿主不提供的上下文项 {item}",
+                        stage.id
+                    )));
+                }
+            }
+            if let Some(from) = &stage.from {
+                // 上游只能是更早的阶段：阶段顺序由能力方声明，宿主不重排。
+                let earlier = pipeline.stages[..index].iter().any(|s| &s.id == from);
+                if !earlier {
+                    return Err(invalid(format!(
+                        "流水线 {name} 的阶段 {} 引用了不在前面的阶段 {from}",
+                        stage.id
+                    )));
+                }
+            }
+            if let Some(kind) = &stage.artifact {
+                if !valid_identifier(kind) {
+                    return Err(invalid(format!(
+                        "流水线 {name} 的阶段 {} 声明了无效产物类型 {kind}",
+                        stage.id
+                    )));
+                }
             }
         }
     }
@@ -244,7 +352,6 @@ pub fn load(directory: &Path) -> Result<InstalledCapability> {
             || description.trim().is_empty()
             || description.len() > 1024
             || manifest.operation_specs.contains_key(op)
-            || super::operations::find(&manifest.id, op).is_some()
         {
             return Err(invalid(
                 "chat_operations 需声明通用操作及其说明，专用流程不能通过对话提案调用",
@@ -616,6 +723,8 @@ pub struct CapabilityReport {
     /// 清单的 Markdown 详细说明，没有则为空字符串。
     pub description: String,
     pub homepage: Option<String>,
+    /// 清单自述的提供方，没有则为空。
+    pub provider: Option<String>,
     /// 能力根目录 README.md 的前 64 KiB，没有则为空。
     pub readme: Option<String>,
     /// 操作与权限的说明：优先清单 `[meta]`，其次 AIP 对通用操作 / 权限的说明。
@@ -656,6 +765,7 @@ pub async fn report(pool: &sqlx::SqlitePool) -> Result<Vec<CapabilityReport>> {
             summary: String::new(),
             description: String::new(),
             homepage: None,
+            provider: None,
             readme: None,
             operation_docs: std::collections::BTreeMap::new(),
             permission_docs: std::collections::BTreeMap::new(),
@@ -678,6 +788,7 @@ pub async fn report(pool: &sqlx::SqlitePool) -> Result<Vec<CapabilityReport>> {
                     item.summary = meta.summary.clone().unwrap_or_default();
                     item.description = meta.description.clone().unwrap_or_default();
                     item.homepage = meta.homepage.clone().filter(|s| !s.trim().is_empty());
+                    item.provider = meta.provider.clone().filter(|s| !s.trim().is_empty());
                     for op in &item.operations {
                         if let Some(d) = meta.operations.get(op).filter(|d| !d.trim().is_empty()) {
                             item.operation_docs.insert(op.clone(), d.clone());
@@ -690,10 +801,19 @@ pub async fn report(pool: &sqlx::SqlitePool) -> Result<Vec<CapabilityReport>> {
                     }
                 }
                 for op in &item.operations {
-                    if let Some(d) = super::catalog::operation_hint(op) {
-                        item.operation_docs
-                            .entry(op.clone())
-                            .or_insert_with(|| d.to_string());
+                    // 操作说明来自清单：先 `[meta.operations]`，再 `[operation_specs]` 的描述。
+                    // 宿主不内置按操作 ID 的说明表——新能力不必改宿主。
+                    if item.operation_docs.contains_key(op) {
+                        continue;
+                    }
+                    if let Some(declaration) = c.manifest.operation_specs.get(op) {
+                        if let Some(text) = declaration
+                            .description
+                            .as_ref()
+                            .filter(|s| !s.trim().is_empty())
+                        {
+                            item.operation_docs.insert(op.clone(), text.clone());
+                        }
                     }
                 }
                 for p in &item.permissions {
@@ -1221,46 +1341,45 @@ async fn registered_operations(pool: &sqlx::SqlitePool, capability: &str) -> Res
         .collect())
 }
 
+/// 能力市场：已装的与可装的合并成一张表。
+///
+/// 每一行的文案都来自能力自己的清单——宿主不内置任何能力的介绍，
+/// 也不按能力 ID 分支；新增能力不用改宿主。
 pub async fn market(pool: &sqlx::SqlitePool) -> Result<Vec<MarketItem>> {
     let installed = report(pool).await?;
     let mut items: Vec<MarketItem> = Vec::new();
-    for m in super::catalog::MARKET {
-        let c = installed.iter().find(|c| c.id == m.id);
-        let name = c
-            .and_then(|c| c.name.clone())
-            .unwrap_or_else(|| m.name.to_string());
-        let summary = c
-            .filter(|c| !c.summary.is_empty())
-            .map(|c| c.summary.clone())
-            .unwrap_or_else(|| m.summary.to_string());
-        let description = c
-            .filter(|c| !c.description.is_empty())
-            .map(|c| c.description.clone())
-            .unwrap_or_else(|| m.description.to_string());
-        items.push(MarketItem {
-            id: m.id.to_string(),
-            name,
-            summary,
-            description,
-            provider: m.provider.to_string(),
-            source_hint: m.source_hint.to_string(),
-            installed: c.is_some(),
-            enabled: c.map(|c| c.enabled).unwrap_or(false),
-            ready: c.is_some_and(|c| {
-                c.enabled
-                    && c.issues.is_empty()
-                    && c.permissions.iter().all(|p| c.granted.contains(p))
-            }),
-            operations: c.map(|c| c.operations.clone()).unwrap_or_default(),
-            registered: registered_operations(pool, m.id).await?,
-            issues: c.map(|c| c.issues.clone()).unwrap_or_default(),
-            loaded_by: c.map(|c| c.loaded_by.clone()).unwrap_or_default(),
-        });
-    }
-    for c in installed {
-        if super::catalog::market_find(&c.id).is_some() {
+    // 还没装的：先列出来，人知道能装什么、从哪儿装。
+    for (root, manifest) in available() {
+        if installed.iter().any(|c| c.id == manifest.id) {
             continue;
         }
+        let meta = manifest.meta.clone().unwrap_or_default();
+        items.push(MarketItem {
+            id: manifest.id.clone(),
+            name: meta
+                .name
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| manifest.id.clone()),
+            summary: meta.summary.unwrap_or_default(),
+            description: meta.description.unwrap_or_default(),
+            provider: meta
+                .provider
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "AIP 系列".to_string()),
+            source_hint: root.display().to_string(),
+            installed: false,
+            enabled: false,
+            ready: false,
+            operations: manifest.operations.clone(),
+            registered: registered_operations(pool, &manifest.id).await?,
+            issues: Vec::new(),
+            loaded_by: Vec::new(),
+        });
+    }
+    // 已装的：以它自己的清单为准。
+    for c in installed {
         let first_doc = c
             .operation_docs
             .values()
@@ -1275,7 +1394,10 @@ pub async fn market(pool: &sqlx::SqlitePool) -> Result<Vec<MarketItem>> {
                 c.summary.clone()
             },
             description: c.description.clone(),
-            provider: "自制或第三方".to_string(),
+            provider: c
+                .provider
+                .clone()
+                .unwrap_or_else(|| "自制或第三方".to_string()),
             source_hint: c.root.clone(),
             ready: c.enabled
                 && c.issues.is_empty()

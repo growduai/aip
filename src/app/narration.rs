@@ -36,7 +36,7 @@ async fn accepted_script(
     task: &str,
 ) -> Result<(i64, String, String)> {
     let row: Option<(i64, String, String)> = sqlx::query_as(
-        "SELECT r.revision,r.script_sha256,r.body FROM script_reviews r JOIN tasks t ON t.task_id=r.task_id \
+        "SELECT r.revision,r.artifact_sha256,r.body FROM reviews r JOIN tasks t ON t.task_id=r.task_id \
          WHERE t.task_id=? AND t.person_id=? AND t.state='Completed' AND r.status='accepted'",
     )
     .bind(task)
@@ -204,7 +204,7 @@ async fn load(
     candidate: &str,
 ) -> Result<(Candidate, String, String)> {
     let row: Option<(i64, String, String)> = sqlx::query_as(
-        "SELECT r.revision,r.script_sha256,r.body FROM script_reviews r JOIN tasks t ON t.task_id=r.task_id \
+        "SELECT r.revision,r.artifact_sha256,r.body FROM reviews r JOIN tasks t ON t.task_id=r.task_id \
          WHERE t.task_id=? AND t.person_id=? AND t.state='Completed' AND r.status='accepted'",
     )
     .bind(task)

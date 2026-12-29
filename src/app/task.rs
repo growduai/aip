@@ -87,7 +87,7 @@ pub async fn create_with_budget(
             )));
         }
     }
-    super::legacy_workflows::validate(steps)?;
+    super::legacy_workflows::validate(pool, steps).await?;
     let mut tx = pool.begin().await?;
     let task_id = ids::new_id();
     let now = ids::now_iso();
@@ -354,10 +354,16 @@ async fn run_capability_step(
     }
     let task_dir = step_dir(ws_root, task_id, step_id)?;
     std::fs::create_dir_all(&task_dir)?;
+    let stage_id = object
+        .get("stage")
+        .and_then(|v| v.as_str())
+        .map(|v| v.to_string());
     super::legacy_workflows::prepare(
         pool,
         ws_root,
+        &capability.manifest,
         &operation,
+        stage_id.as_deref(),
         &person_id,
         person_revision.as_deref(),
         &task_dir,
