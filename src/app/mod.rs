@@ -20,6 +20,7 @@ pub mod exchange;
 pub(crate) mod extension_tasks;
 pub mod handoff;
 pub mod identity;
+mod intent;
 pub mod learning;
 pub mod legacy;
 mod legacy_workflows;

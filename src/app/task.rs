@@ -328,12 +328,11 @@ async fn run_capability_step(
         super::extension_tasks::verify(&capability, &operation, &pin)?;
     }
     // 发布类操作没有确认摘要不得执行（framework.md §5：缺少明确授权时停止）。
+    let mut effect_key = None;
     let mut account_env: Option<(String, String)> = None;
     if let Some(spec) = crate::app::operations::spec(pool, capability_id, &operation).await? {
         let options = object.get("options").cloned().unwrap_or_default();
-        if let Some(message) = crate::app::operations::confirmation_error(&spec, &options) {
-            return Err(AipError::Usage(message));
-        }
+        effect_key = super::intent::lock_key(&spec, &person_id, &options)?;
         let platform = options
             .get("platform")
             .and_then(serde_json::Value::as_str)
@@ -376,8 +375,8 @@ async fn run_capability_step(
     let request_json = serde_json::to_string(&request)?;
     let request_hash = ids::sha256_hex(request_json.as_bytes());
     let now = ids::now_iso();
-    sqlx::query(
-        "INSERT INTO capability_invocations (invocation_id, task_id, step_id, capability_id, operation, idempotency_key, request_id, request_sha256, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?)",
+    let inserted=sqlx::query(
+        "INSERT INTO capability_invocations (invocation_id, task_id, step_id, capability_id, operation, idempotency_key, request_id, request_sha256, state, created_at, updated_at,effect_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?,?) ON CONFLICT(effect_key) DO NOTHING",
     )
     .bind(&invocation_id)
     .bind(task_id)
@@ -389,8 +388,14 @@ async fn run_capability_step(
     .bind(&request_hash)
     .bind(&now)
     .bind(&now)
+    .bind(effect_key)
     .execute(pool)
     .await?;
+    if inserted.rows_affected() == 0 {
+        return Err(AipError::Conflict(
+            "同一外部操作已有调用记录，请核对原任务回执，禁止重复执行".into(),
+        ));
+    }
 
     let response = match crate::app::capability::invoke(
         &capability,

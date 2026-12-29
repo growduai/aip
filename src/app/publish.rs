@@ -87,16 +87,15 @@ pub async fn create_check_task(
     if let Some(message) = super::operations::platform_error(&spec, platform) {
         return Err(AipError::PolicyDenied(message));
     }
-    let intent_id = crate::ids::new_id();
     let mut options = json!({
         "platform": platform,
         "account": account,
         "visibility": req.visibility,
-        "confirmation": {"intent_id": intent_id, "idempotency_key": format!("{sha}:{platform}")},
     });
     if let Some(t) = req.title.map(str::trim).filter(|t| !t.is_empty()) {
         options["title"] = json!(text(t, 200, "标题")?);
     }
+    let intent_id = super::intent::attach(&spec, &p.person_id, &[sha], &mut options)?;
     let request = json!({
         "protocol": 1,
         "capability": capability_id,
@@ -207,16 +206,22 @@ pub async fn create_submit_task(
     if cover_bytes.is_empty() || cover_bytes.len() > 2 * 1024 * 1024 {
         return Err(AipError::Usage("封面不超过 2 MiB".into()));
     }
-    let intent_id = crate::ids::new_id();
     let mut options = serde_json::json!({
         "platform": platform,
         "account": account,
         "visibility": "private",
-        "confirmation": {"intent_id": intent_id, "idempotency_key": format!("{sha}:{account}")},
     });
     if let Some(t) = req.title.map(str::trim).filter(|t| !t.is_empty()) {
         options["title"] = serde_json::json!(text(t, 64, "标题")?);
     }
+    if spec.external != "publish" || !spec.account {
+        return Err(AipError::PolicyDenied(
+            "提交操作必须声明外部影响与账号要求".into(),
+        ));
+    }
+    let cover_digest = crate::ids::sha256_hex(&cover_bytes);
+    let intent_id =
+        super::intent::attach(&spec, &p.person_id, &[sha, &cover_digest], &mut options)?;
     let bundle_name = format!(
         "in/{}",
         rel.rsplit('/')
@@ -231,7 +236,7 @@ pub async fn create_submit_task(
         "operation": "publish.submit",
         "inputs": [
             {"kind": "article_bundle", "path": bundle_name, "sha256": sha},
-            {"kind": "cover", "path": cover_name, "sha256": crate::ids::sha256_hex(&cover_bytes)}
+            {"kind": "cover", "path": cover_name, "sha256": cover_digest}
         ],
         "options": options,
         "output_dir": "out",
