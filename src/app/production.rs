@@ -54,6 +54,35 @@ async fn provider(pool: &SqlitePool, operation: &str) -> Result<String> {
     Ok(super::capability::ensure_provider(pool, operation).await?.0)
 }
 
+/// 任务已失败或待人工处理时，把真实原因带出来。
+///
+/// 直接重跑会被 `task::run` 挡下（"任务状态 Failed 不可运行"），
+/// 真实原因就藏在那句话后面了——修因的人看不到该修什么。
+fn blocked(info: &super::task::TaskInfo) -> Option<Value> {
+    if !matches!(info.state.as_str(), "Failed" | "NeedsHuman") {
+        return None;
+    }
+    let step = info
+        .steps
+        .iter()
+        .find(|s| matches!(s.status.as_str(), "failed" | "needs_human" | "running"));
+    let next_action = if info.state == "NeedsHuman" {
+        "按 stop_reason 核实后，用 aip task resolve <task-id> <step-id> 回填证据再 resume"
+    } else {
+        "该任务已失败且不可重跑：按 stop_reason 修因后新建制作记录"
+    };
+    Some(json!({
+        "task_state": info.state,
+        "stop_reason": info.stop_reason,
+        "failed_step": step.map(|s| json!({
+            "step_id": s.step_id,
+            "status": s.status,
+            "verify_result": s.verify_result,
+        })),
+        "next_action": next_action,
+    }))
+}
+
 pub async fn create(
     pool: &SqlitePool,
     root: &Path,
@@ -296,6 +325,16 @@ pub async fn resume(
                     }
                 }
             }
+            if let Some(blocked) = blocked(&info) {
+                let next_action = blocked["next_action"].clone();
+                return Ok(json!({
+                    "production_id":p.production_id,
+                    "stage":"script",
+                    "script_task_id":p.script_task_id,
+                    "blocked":blocked,
+                    "next_action":next_action,
+                }));
+            }
             let state = super::task::run(pool, root, &p.script_task_id).await?;
             if state == "ReviewRequired" {
                 let script =
@@ -335,6 +374,16 @@ pub async fn resume(
                 return Ok(
                     json!({"production_id":p.production_id,"stage":"review","render_task_id":task_id,"next_action":"review video then export"}),
                 );
+            }
+            if let Some(blocked) = blocked(&info) {
+                let next_action = blocked["next_action"].clone();
+                return Ok(json!({
+                    "production_id":p.production_id,
+                    "stage":"render",
+                    "render_task_id":task_id,
+                    "blocked":blocked,
+                    "next_action":next_action,
+                }));
             }
             let state = super::task::run(pool, root, &task_id).await?;
             if state == "Completed" {
