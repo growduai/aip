@@ -323,3 +323,55 @@ async fn legacy_read_is_pure_and_resume_pins_original_manifest() {
         .unwrap_err();
     assert!(err.to_string().contains("清单已变更"), "{err}");
 }
+
+#[tokio::test]
+async fn upgrade_preserves_bindings_and_blocks_contract_drift() {
+    let ws = tempfile::tempdir().unwrap();
+    let pool = setup(ws.path()).await;
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    let old = install_pipeline_capability(ws.path());
+    capability::install(&pool, &old).await.unwrap();
+    activate(&pool, &pid, "demo").await;
+    insert_production(&pool, &pid, None).await;
+    let hash = capability::manifest_sha256(&old).unwrap();
+    sqlx::query("UPDATE productions SET provider_manifest_sha256=?")
+        .bind(&hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let next = ws.path().join("next");
+    std::fs::create_dir_all(next.join("bin")).unwrap();
+    std::fs::copy(&old.entry_path, next.join("bin/demo")).unwrap();
+    let manifest = next.join("capability.toml");
+    let body = std::fs::read_to_string(&old.manifest_path)
+        .unwrap()
+        .replace("0.2.0", "0.2.1");
+    for bad in [
+        body.replace("input.read", "network.send"),
+        body.replace("draft", "changed"),
+    ] {
+        std::fs::write(&manifest, bad).unwrap();
+        assert!(app::upgrade::run(&pool, &next, true).await.is_err());
+    }
+    std::fs::write(&manifest, body).unwrap();
+    let plan = app::upgrade::run(&pool, &next, false).await.unwrap();
+    assert_eq!(plan["productions"], 1);
+    capability::ensure_authorized(&pool, &old).await.unwrap();
+    let report = app::upgrade::run(&pool, &next, true).await.unwrap();
+    assert_eq!(report["applied"], true);
+    let next_cap = capability::load(&next).unwrap();
+    capability::ensure_authorized(&pool, &next_cap)
+        .await
+        .unwrap();
+    assert!(capability::is_loaded_for_person(&pool, &pid, "demo")
+        .await
+        .unwrap());
+    let status = production::status(&pool, ws.path(), "Alice", "prod-1")
+        .await
+        .unwrap();
+    assert_eq!(
+        status["production"]["provider_manifest_sha256"],
+        report["to_manifest"]
+    );
+    assert!(status["production"]["provider_error"].is_null());
+}

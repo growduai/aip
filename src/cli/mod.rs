@@ -248,6 +248,12 @@ pub enum CapabilityCmd {
     },
     /// 将能力登记到当前工作区（安装后默认禁用）
     Install { directory: PathBuf },
+    /// 预检兼容升级，--apply 确认迁移安装与未完成制作
+    Upgrade {
+        directory: PathBuf,
+        #[arg(long)]
+        apply: bool,
+    },
     /// 列出已安装能力及授权状态
     List,
     /// 列出已登记的操作及本工作区是否可用
@@ -3404,6 +3410,17 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     for item in &items {
                         println!("{} {}", item["id"], item["version"]);
                     }
+                }
+                Ok(())
+            }
+            CapabilityCmd::Upgrade { directory, apply } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let pool = crate::app::open_workspace(&root).await?;
+                let report = crate::app::upgrade::run(&pool, &directory, apply).await?;
+                if cli.json {
+                    print_ok(report, true);
+                } else {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
                 }
                 Ok(())
             }

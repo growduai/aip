@@ -73,3 +73,5 @@ pub mod file_task;
 mod builtins;
 
 mod forms;
+
+pub mod upgrade;
