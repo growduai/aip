@@ -124,6 +124,16 @@ pub async fn command(
         let items=goal::list(pool,pid).await?.into_iter().filter(|g|matches!(g.status.as_str(),"waiting"|"blocked"|"failed"|"pending")).take(50).map(|g|json!({"id":g.id,"objective":g.spec.objective,"status":g.status,"reason":g.reason,"task":g.task_id,"schedule":g.schedule})).collect::<Vec<_>>();
         return Ok(json!({"goal":null,"inbox":items}));
     }
+    if let Some(args) = line.strip_prefix("after ") {
+        let (id, parent) = args
+            .trim()
+            .split_once(' ')
+            .ok_or_else(|| AipError::Usage("/work after 后续目标 前置目标".into()))?;
+        let _lease = super::runtime_lock::reserve(root, pid)?;
+        let mut g = goal::load(pool, pid, id).await?;
+        g.after(pool, parent.trim()).await?;
+        return Ok(json!({"goal":g.id,"schedule":g.schedule}));
+    }
     if let Some(args) = line.strip_prefix("schedule ") {
         let parts: Vec<_> = args.split_whitespace().collect();
         let usage = || AipError::Usage("/work schedule 目标编号 间隔秒数 总轮数".into());

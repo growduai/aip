@@ -508,3 +508,29 @@ async fn conditional_input_selects_verified_alternative() {
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn completion_trigger_is_durable_and_acyclic() {
+    let (dir, pool, mut g) = setup().await;
+    install(dir.path(), &pool, &g.person_id, "counter").await;
+    let mut child = goal::create(&pool, "Alice", g.spec.clone(), g.source.as_ref())
+        .await
+        .unwrap();
+    child.after(&pool, &g.id).await.unwrap();
+    assert!(g.after(&pool, &child.id).await.is_err());
+    assert!(child.run(&pool, dir.path()).await.is_err());
+    assert!(goal::tick(&pool, dir.path(), "Alice")
+        .await
+        .unwrap()
+        .is_empty());
+    g.run(&pool, dir.path()).await.unwrap();
+    let reopened = app::open_workspace(dir.path()).await.unwrap();
+    assert_eq!(
+        goal::tick(&reopened, dir.path(), "Alice").await.unwrap()[0]["status"],
+        "completed"
+    );
+    assert!(goal::tick(&pool, dir.path(), "Alice")
+        .await
+        .unwrap()
+        .is_empty());
+}

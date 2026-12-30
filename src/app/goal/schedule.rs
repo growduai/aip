@@ -1,12 +1,38 @@
 use super::*;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Schedule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
     pub interval_seconds: i64,
     pub remaining: u32,
     pub next_due: i64,
 }
 impl Goal {
     pub async fn schedule(&mut self, pool: &SqlitePool, every: i64, runs: u32) -> Result<()> {
+        self.configure(pool, every, runs, None).await
+    }
+    pub async fn after(&mut self, pool: &SqlitePool, upstream: &str) -> Result<()> {
+        let mut id = Some(upstream.to_owned());
+        let mut visited = std::collections::HashSet::from([self.id.clone()]);
+        while let Some(key) = id {
+            if !visited.insert(key.clone()) || visited.len() > 64 {
+                return Err(bad("触发链重复或过长"));
+            }
+            let parent = load(pool, &self.person_id, &key).await?;
+            if parent.status == "cancelled" {
+                return Err(bad("前置目标已取消"));
+            }
+            id = parent.schedule.and_then(|s| s.after);
+        }
+        self.configure(pool, 1, 1, Some(upstream.into())).await
+    }
+    async fn configure(
+        &mut self,
+        pool: &SqlitePool,
+        every: i64,
+        runs: u32,
+        after: Option<String>,
+    ) -> Result<()> {
         if self.schedule.is_some()
             || !matches!(self.status.as_str(), "pending" | "planned")
             || self.actions != 0
@@ -18,6 +44,7 @@ impl Goal {
             ));
         }
         self.schedule = Some(Schedule {
+            after,
             interval_seconds: every,
             remaining: runs,
             next_due: now(),
@@ -72,7 +99,7 @@ pub async fn poll(pool: &SqlitePool, root: &Path, person: &str, limit: i64) -> R
             .fetch_optional(pool)
             .await?
             .unwrap_or_default();
-    let rows:Vec<(String,String)>=sqlx::query_as("SELECT id,body FROM work_goals WHERE person_id=? AND json_extract(body,'$.schedule.remaining')>0 AND json_extract(body,'$.schedule.next_due')<=? AND json_extract(body,'$.status') NOT IN ('paused','cancelled','completed') AND (json_extract(body,'$.status')!='blocked' OR json_extract(body,'$.awaiting_install')=1) AND (json_extract(body,'$.status')!='failed' OR (json_extract(body,'$.retries')<json_extract(body,'$.spec.max_retries') AND json_extract(body,'$.actions')<json_extract(body,'$.spec.max_actions'))) ORDER BY (id<=?),id LIMIT ?").bind(&pid).bind(now()).bind(&cursor).bind(limit).fetch_all(pool).await?;
+    let rows:Vec<(String,String)>=sqlx::query_as("SELECT id,body FROM work_goals WHERE person_id=? AND json_extract(body,'$.schedule.remaining')>0 AND json_extract(body,'$.schedule.next_due')<=? AND json_extract(body,'$.status') NOT IN ('paused','cancelled','completed') AND (json_extract(body,'$.status')!='blocked' OR json_extract(body,'$.awaiting_install')=1) AND (json_extract(body,'$.status')!='failed' OR (json_extract(body,'$.retries')<json_extract(body,'$.spec.max_retries') AND json_extract(body,'$.actions')<json_extract(body,'$.spec.max_actions'))) AND (json_extract(body,'$.schedule.after') IS NULL OR EXISTS (SELECT 1 FROM work_goals parent WHERE parent.person_id=work_goals.person_id AND parent.id=json_extract(work_goals.body,'$.schedule.after') AND json_extract(parent.body,'$.status')='completed')) ORDER BY (id<=?),id LIMIT ?").bind(&pid).bind(now()).bind(&cursor).bind(limit).fetch_all(pool).await?;
     let mut out = vec![];
     let mut errors = 0i64;
     for (id, body) in rows {
