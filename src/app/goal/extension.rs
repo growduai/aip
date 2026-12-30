@@ -2,7 +2,9 @@ use super::*;
 impl Goal {
     pub(super) async fn propose(&mut self, pool: &SqlitePool, root: &Path) -> Result<()> {
         for (i, t) in self.spec.targets.clone().into_iter().enumerate() {
-            if t.kind != "document"
+            if t.input_from
+                .is_some_and(|j| self.spec.targets[j].kind != "document")
+                || t.kind != "document"
                 || self.plan[..self.cursor]
                     .iter()
                     .any(|a| a.target == i && a.final_step)

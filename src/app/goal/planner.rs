@@ -92,6 +92,11 @@ impl Goal {
                 .last()
                 .filter(|a| a.target == i)
                 .map(|a| a.output.as_str())
+                .or_else(|| {
+                    self.spec.targets[i]
+                        .input_from
+                        .map(|j| self.spec.targets[j].kind.as_str())
+                })
                 .unwrap_or("document");
             plan.extend(self.route(pool, i, input).await?);
         }

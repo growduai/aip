@@ -50,6 +50,11 @@ pub async fn create(pool: &SqlitePool, person: &str, spec: Spec, source: &Path) 
     person::ensure_active(pool, &pid).await?;
     if spec.objective.trim().is_empty()
         || spec.objective.len() > 4096
+        || spec
+            .targets
+            .iter()
+            .enumerate()
+            .any(|(i, t)| t.input_from.is_some_and(|j| j >= i))
         || !(1..=16).contains(&spec.targets.len())
         || !(1..=100).contains(&spec.max_actions)
         || spec.max_retries > 10

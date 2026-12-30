@@ -34,15 +34,16 @@ impl Goal {
             return Err(bad("产物摘要不匹配"));
         }
         let target = &self.spec.targets[action.target];
-        if action.final_step
-            && (self.cursor == 0 || self.plan[self.cursor - 1].target != action.target)
-            && aip_builtins::recipe(Some(&action.operation)).is_some()
-        {
+        if action.final_step && aip_builtins::recipe(Some(&action.operation)).is_some() {
             if size > 8 * 1024 * 1024 {
                 return Err(bad("文本验收超过限制"));
             }
-            let source = std::fs::read_to_string(&self.source)?;
-            if ids::sha256_hex(source.as_bytes()) != self.sha256 {
+            let (input, hash) = self.action_input(action)?;
+            if std::fs::metadata(input)?.len() > 8 * 1024 * 1024 {
+                return Err(bad("统计输入超过限制"));
+            }
+            let source = std::fs::read_to_string(input)?;
+            if ids::sha256_hex(source.as_bytes()) != hash {
                 return Err(bad("验收时原文已变化"));
             }
             let result: Value = serde_json::from_slice(&std::fs::read(&path)?)?;

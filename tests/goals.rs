@@ -406,3 +406,27 @@ async fn lessons_only_transfer_completed_procedures() {
     assert_eq!(lessons[0]["source_goal"], g.id);
     assert!(goal::lessons(&pool, "Bob").await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn dependent_targets_use_verified_files() {
+    let (dir, pool, g) = setup().await;
+    install(dir.path(), &pool, &g.person_id, "counter").await;
+    let mut spec = g.spec.clone();
+    spec.targets.push(spec.targets[0].clone());
+    spec.targets[1].input_from = Some(1);
+    assert!(
+        goal::create(&pool, "Alice", spec.clone(), g.source.as_ref())
+            .await
+            .is_err()
+    );
+    spec.targets[1].input_from = Some(0);
+    let mut job = goal::create(&pool, "Alice", spec, g.source.as_ref())
+        .await
+        .unwrap();
+    job.run(&pool, dir.path()).await.unwrap();
+    assert_eq!(job.status, "completed");
+    let read =
+        |i: usize| std::fs::read_to_string(job.evidence[i]["path"].as_str().unwrap()).unwrap();
+    let out: serde_json::Value = serde_json::from_str(&read(1)).unwrap();
+    assert_eq!(out["chars"], read(0).chars().count() + 1); // scaffold appends a newline per input
+}

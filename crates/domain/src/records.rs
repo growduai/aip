@@ -105,6 +105,9 @@ pub struct ContextMemory {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
+    /// Zero-based index of an earlier verified deliverable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_from: Option<usize>,
     pub kind: String,
     #[serde(default)]
     pub operation: Option<String>,

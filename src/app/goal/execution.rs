@@ -50,17 +50,7 @@ impl Goal {
             if self.actions >= self.spec.max_actions {
                 return Err(bad("行动预算已用尽"));
             }
-            let (path, hash) = if self.cursor > 0 && self.plan[self.cursor - 1].target == a.target {
-                let prior = self.evidence.last().ok_or_else(|| bad("上游未验收"))?;
-                (
-                    prior["path"].as_str().ok_or_else(|| bad("缺少上游文件"))?,
-                    prior["sha256"]
-                        .as_str()
-                        .ok_or_else(|| bad("缺少上游摘要"))?,
-                )
-            } else {
-                (self.source.as_str(), self.sha256.as_str())
-            };
+            let (path, hash) = self.action_input(&a)?;
             let input = Path::new(path);
             if capability::digest_file(input)? != hash {
                 return Err(bad("输入已变化，拒绝继续"));
@@ -197,5 +187,26 @@ impl Goal {
                 return Ok(());
             }
         }
+    }
+}
+
+impl Goal {
+    pub(super) fn action_input(&self, a: &Action) -> Result<(&str, &str)> {
+        let prior = if self.cursor > 0 && self.plan[self.cursor - 1].target == a.target {
+            self.evidence.last()
+        } else if let Some(index) = self.spec.targets[a.target].input_from {
+            self.evidence
+                .iter()
+                .find(|item| item["deliverable"] == true && item["target"] == index)
+        } else {
+            return Ok((&self.source, &self.sha256));
+        }
+        .ok_or_else(|| bad("上游未验收"))?;
+        Ok((
+            prior["path"].as_str().ok_or_else(|| bad("缺少上游文件"))?,
+            prior["sha256"]
+                .as_str()
+                .ok_or_else(|| bad("缺少上游摘要"))?,
+        ))
     }
 }
