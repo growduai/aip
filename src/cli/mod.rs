@@ -4,6 +4,7 @@
 pub mod catalog;
 pub mod chat;
 pub mod document;
+pub mod goal;
 pub mod learn;
 pub mod media;
 pub mod model;
@@ -221,6 +222,13 @@ pub enum Cmd {
     },
     /// 能力目录：命令表的机器可读视图（契约四格齐全）
     Capabilities,
+    /// 数字人的自主工作目标
+    Goal {
+        #[arg(long)]
+        person: String,
+        #[command(subcommand)]
+        command: goal::Command,
+    },
     /// 检查 Python 项目快照，传 --confirm 快照摘要后在隔离副本中运行 unittest
     Code {
         #[arg(long)]
@@ -3342,6 +3350,17 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 print_ok(result, true);
             } else {
                 println!("{}", serde_json::to_string_pretty(&result)?);
+            }
+            Ok(())
+        }
+        Cmd::Goal { person, command } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let _guard = ws::acquire_writer_lock(&root)?;
+            let value = goal::run(&root, &person, command).await?;
+            if cli.json {
+                print_ok(value, true);
+            } else {
+                println!("{}", serde_json::to_string_pretty(&value)?);
             }
             Ok(())
         }

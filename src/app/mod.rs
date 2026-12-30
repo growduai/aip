@@ -79,3 +79,5 @@ pub mod upgrade;
 mod runner;
 
 pub mod flow;
+
+pub mod goal;

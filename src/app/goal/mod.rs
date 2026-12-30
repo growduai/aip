@@ -1,0 +1,196 @@
+//! Durable, person-scoped objectives. Revisions prevent competing writers from replaying actions.
+use super::person;
+use crate::{
+    error::{AipError, Result},
+    ids,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sqlx::SqlitePool;
+use std::path::Path;
+
+fn budget() -> usize {
+    16
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Target {
+    pub kind: String,
+    #[serde(default)]
+    pub operation: Option<String>,
+    #[serde(default)]
+    pub contains: Vec<String>,
+    #[serde(default)]
+    pub min_bytes: usize,
+    #[serde(default)]
+    pub json_keys: Vec<String>,
+    #[serde(default)]
+    pub options: Option<Value>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spec {
+    pub objective: String,
+    pub targets: Vec<Target>,
+    #[serde(default = "budget")]
+    pub max_actions: usize,
+    #[serde(default)]
+    pub max_retries: usize,
+    #[serde(default)]
+    pub deadline: Option<i64>,
+    #[serde(default)]
+    pub providers: Vec<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Goal {
+    pub id: String,
+    pub person_id: String,
+    pub spec: Spec,
+    pub status: String,
+    pub revision: i64,
+    pub source: String,
+    pub sha256: String,
+    pub actions: usize,
+    pub retries: usize,
+    pub reason: Option<String>,
+    pub plan: Vec<Action>,
+    pub cursor: usize,
+    pub task_id: Option<String>,
+    pub evidence: Vec<Value>,
+    pub failed: Vec<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Action {
+    pub provider: String,
+    pub operation: String,
+    pub input: String,
+    pub output: String,
+    pub target: usize,
+    pub final_step: bool,
+    pub manifest: String,
+}
+
+fn bad(msg: &str) -> AipError {
+    AipError::Usage(msg.into())
+}
+fn now() -> i64 {
+    time::OffsetDateTime::now_utc().unix_timestamp()
+}
+pub async fn create(pool: &SqlitePool, person: &str, spec: Spec, source: &Path) -> Result<Goal> {
+    let pid = person::resolve(pool, person).await?.person_id;
+    person::ensure_active(pool, &pid).await?;
+    if spec.objective.trim().is_empty()
+        || spec.objective.len() > 4096
+        || !(1..=16).contains(&spec.targets.len())
+        || !(1..=100).contains(&spec.max_actions)
+        || spec.max_retries > 10
+        || spec.deadline.is_some_and(|t| t <= now())
+        || spec
+            .targets
+            .iter()
+            .any(|t| t.kind.trim().is_empty() || t.options.as_ref().is_some_and(|o| !o.is_object()))
+    {
+        return Err(bad("目标、交付条件或预算无效"));
+    }
+    if !source.is_file() || source.metadata()?.len() > 8 * 1024 * 1024 {
+        return Err(bad("来源须为 8 MiB 内的普通文件"));
+    }
+    let path = source.canonicalize()?;
+    let mut goal = Goal {
+        id: ids::new_id(),
+        person_id: pid,
+        status: "pending".into(),
+        revision: 0,
+        spec,
+        source: path.to_string_lossy().to_string(),
+        sha256: super::capability::digest_file(&path)?,
+        actions: 0,
+        retries: 0,
+        reason: None,
+        plan: vec![],
+        cursor: 0,
+        task_id: None,
+        evidence: vec![],
+        failed: vec![],
+    };
+    goal.save(pool, "created", json!({})).await?;
+    Ok(goal)
+}
+pub async fn load(pool: &SqlitePool, person: &str, id: &str) -> Result<Goal> {
+    let pid = person::resolve(pool, person).await?.person_id;
+    let body: String = sqlx::query_scalar("SELECT body FROM work_goals WHERE id=? AND person_id=?")
+        .bind(id)
+        .bind(pid)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| bad("人物没有该目标"))?;
+    Ok(serde_json::from_str(&body)?)
+}
+pub async fn list(pool: &SqlitePool, person: &str) -> Result<Vec<Goal>> {
+    let pid = person::resolve(pool, person).await?.person_id;
+    let rows: Vec<String> = sqlx::query_scalar(
+        "SELECT body FROM work_goals WHERE person_id=? ORDER BY updated_at DESC",
+    )
+    .bind(pid)
+    .fetch_all(pool)
+    .await?;
+    rows.iter().map(|s| Ok(serde_json::from_str(s)?)).collect()
+}
+impl Goal {
+    async fn save(&mut self, pool: &SqlitePool, event: &str, detail: Value) -> Result<()> {
+        let mut tx = pool.begin().await?;
+        let revision = self.revision;
+        self.revision += 1;
+        let stamp = ids::now_iso();
+        let body = serde_json::to_string(self)?;
+        let n = if revision == 0 {
+            sqlx::query("INSERT INTO work_goals VALUES(?,?,?,?,?)")
+                .bind(&self.id)
+                .bind(&self.person_id)
+                .bind(self.revision)
+                .bind(body)
+                .bind(&stamp)
+                .execute(&mut *tx)
+                .await?
+        } else {
+            sqlx::query("UPDATE work_goals SET revision=?,body=?,updated_at=? WHERE id=? AND person_id=? AND revision=?").bind(self.revision).bind(body).bind(&stamp).bind(&self.id).bind(&self.person_id).bind(revision).execute(&mut *tx).await?
+        };
+        if n.rows_affected() != 1 {
+            return Err(AipError::Conflict("目标已更新，请重新读取".into()));
+        }
+        sqlx::query("INSERT INTO goal_events VALUES(?,?,?,?,?)")
+            .bind(&self.id)
+            .bind(self.revision)
+            .bind(event)
+            .bind(json!({"status":self.status,"detail":detail}).to_string())
+            .bind(stamp)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    pub async fn control(&mut self, pool: &SqlitePool, action: &str) -> Result<()> {
+        self.status = match (action, self.status.as_str()) {
+            (_, "completed" | "cancelled") => return Err(bad("目标已结束")),
+            ("cancel", _) => "cancelled",
+            ("pause", _) => "paused",
+            ("resume", "paused" | "blocked") => "pending",
+            _ => return Err(bad("目标当前状态不允许此操作")),
+        }
+        .into();
+        self.save(pool, action, json!({})).await
+    }
+    pub async fn events(&self, pool: &SqlitePool) -> Result<Vec<Value>> {
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT event,body,created_at FROM goal_events WHERE goal_id=? ORDER BY revision",
+        )
+        .bind(&self.id)
+        .fetch_all(pool)
+        .await?;
+        rows.into_iter()
+            .map(|(event, body, at)| {
+                Ok(json!({"event":event,"at":at,"data":serde_json::from_str::<Value>(&body)?}))
+            })
+            .collect()
+    }
+}
