@@ -382,3 +382,15 @@ async fn plan_adapts_before_dispatch() {
     assert_eq!(g.evidence[0]["provider"], "second");
     assert_eq!(g.actions, 1);
 }
+
+#[tokio::test]
+async fn lessons_only_transfer_completed_procedures() {
+    let (dir, pool, mut g) = setup().await;
+    install(dir.path(), &pool, &g.person_id, "counter").await;
+    assert!(goal::lessons(&pool, "Alice").await.unwrap().is_empty());
+    g.run(&pool, dir.path()).await.unwrap();
+    let lessons = goal::lessons(&pool, "Alice").await.unwrap();
+    assert_eq!(lessons[0]["operations"], json!(["sample.count"]));
+    assert_eq!(lessons[0]["source_goal"], g.id);
+    assert!(goal::lessons(&pool, "Bob").await.unwrap().is_empty());
+}

@@ -226,3 +226,30 @@ mod extension;
 
 mod schedule;
 pub use schedule::{health, poll, tick, Schedule};
+
+/// Transfer successful procedures, never previous inputs or freeform conclusions.
+pub async fn lessons(pool: &SqlitePool, person: &str) -> Result<Vec<Value>> {
+    let pid = person::resolve(pool, person).await?.person_id;
+    let rows:Vec<String>=sqlx::query_scalar("SELECT body FROM work_goals WHERE person_id=? AND json_extract(body,'$.status')='completed' ORDER BY updated_at DESC LIMIT 20").bind(pid).fetch_all(pool).await?;
+    let mut lessons = vec![];
+    for row in rows {
+        let g: Goal = serde_json::from_str(&row)?;
+        let ops: Vec<_> = g
+            .evidence
+            .iter()
+            .filter(|e| e["deliverable"] == true)
+            .map(|e| e["operation"].clone())
+            .collect();
+        if ops.len() == g.spec.targets.len()
+            && !lessons
+                .iter()
+                .any(|l: &Value| l["operations"].as_array() == Some(&ops))
+        {
+            lessons.push(json!({"source_goal":g.id,"operations":ops,"retries":g.retries}));
+        }
+        if lessons.len() == 5 {
+            break;
+        }
+    }
+    Ok(lessons)
+}
