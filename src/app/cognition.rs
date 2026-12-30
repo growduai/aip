@@ -120,6 +120,18 @@ pub async fn command(
     if line.trim() == "lessons" {
         return Ok(json!({"goal":null,"lessons":goal::lessons(pool,pid).await?}));
     }
+    if line.trim() == "agenda" {
+        return Ok(json!({"agenda":goal::agenda(pool,pid).await?}));
+    }
+    if let Some(args) = line.strip_prefix("deadline ") {
+        let usage = || AipError::Usage("/work deadline 目标编号 Unix秒".into());
+        let (id, stamp) = args.trim().split_once(' ').ok_or_else(usage)?;
+        let _lease = super::runtime_lock::reserve(root, pid)?;
+        let mut g = goal::load(pool, pid, id).await?;
+        g.deadline(pool, stamp.trim().parse().map_err(|_| usage())?)
+            .await?;
+        return Ok(json!({"goal":g.id,"deadline":g.spec.deadline}));
+    }
     if line.trim() == "inbox" {
         let items=goal::list(pool,pid).await?.into_iter().filter(|g|matches!(g.status.as_str(),"waiting"|"blocked"|"failed"|"pending")).take(50).map(|g|json!({"id":g.id,"objective":g.spec.objective,"status":g.status,"reason":g.reason,"task":g.task_id,"schedule":g.schedule})).collect::<Vec<_>>();
         return Ok(json!({"goal":null,"inbox":items}));

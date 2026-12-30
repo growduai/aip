@@ -534,3 +534,25 @@ async fn completion_trigger_is_durable_and_acyclic() {
         .unwrap()
         .is_empty());
 }
+
+#[tokio::test]
+async fn agenda_discovers_deadlines_without_dispatch() {
+    let (_dir, pool, mut g) = setup().await;
+    assert_eq!(
+        goal::agenda(&pool, "Alice").await.unwrap()[0]["reason"],
+        "unassigned"
+    );
+    let due = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+        + 3600;
+    g.deadline(&pool, due).await.unwrap();
+    assert!(g.deadline(&pool, due + 1).await.is_err());
+    assert_eq!(
+        goal::agenda(&pool, "Alice").await.unwrap()[0]["reason"],
+        "due_soon"
+    );
+    assert!(goal::agenda(&pool, "Bob").await.unwrap().is_empty());
+    assert_eq!(goal::load(&pool, "Alice", &g.id).await.unwrap().actions, 0);
+}
