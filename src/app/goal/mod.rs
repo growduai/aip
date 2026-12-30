@@ -52,6 +52,8 @@ pub struct Goal {
     pub sha256: String,
     pub actions: usize,
     pub retries: usize,
+    #[serde(default)]
+    suspended: Option<String>,
     pub reason: Option<String>,
     pub plan: Vec<Action>,
     pub cursor: usize,
@@ -106,6 +108,7 @@ pub async fn create(pool: &SqlitePool, person: &str, spec: Spec, source: &Path) 
         sha256: super::capability::digest_file(&path)?,
         actions: 0,
         retries: 0,
+        suspended: None,
         reason: None,
         plan: vec![],
         cursor: 0,
@@ -173,8 +176,24 @@ impl Goal {
         self.status = match (action, self.status.as_str()) {
             (_, "completed" | "cancelled") => return Err(bad("目标已结束")),
             ("cancel", _) => "cancelled",
-            ("pause", _) => "paused",
-            ("resume", "paused" | "blocked") => "pending",
+            ("pause", "paused") => return Err(bad("已经暂停")),
+            ("pause", _) => {
+                self.suspended = Some(self.status.clone());
+                "paused"
+            }
+            ("resume", "paused") => {
+                self.status = self.suspended.take().unwrap_or_else(|| "pending".into());
+                return self.save(pool, action, json!({})).await;
+            }
+            ("resume", "blocked") => {
+                self.reason = None;
+                if self.task_id.is_none() {
+                    self.plan.truncate(self.cursor);
+                    "pending"
+                } else {
+                    "running"
+                }
+            }
             _ => return Err(bad("目标当前状态不允许此操作")),
         }
         .into();

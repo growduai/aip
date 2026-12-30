@@ -44,6 +44,11 @@ async fn install(root: &std::path::Path, pool: &sqlx::SqlitePool, pid: &str, id:
     for (path, text) in app::capability_kit::scaffold(&spec).unwrap().files {
         let path = dir.join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text = if id == "broken" {
+            text.replace("\"chars\"", "\"size\"")
+        } else {
+            text
+        };
         std::fs::write(&path, text).unwrap();
         #[cfg(unix)]
         if path.extension().is_some_and(|s| s == "py") {
@@ -99,4 +104,41 @@ async fn evidence_required() {
         );
         assert_eq!(g.evidence.len(), usize::from(ok));
     }
+}
+
+#[tokio::test]
+async fn bounded_replan() {
+    let (dir, pool, mut g) = setup().await;
+    for id in ["broken", "counter"] {
+        install(dir.path(), &pool, &g.person_id, id).await;
+    }
+    g.spec.providers = vec!["broken".into(), "counter".into()];
+    g.spec.targets.push(g.spec.targets[0].clone());
+    g.run(&pool, dir.path()).await.unwrap();
+    assert_eq!(g.status, "completed", "{:?}", g.reason);
+    assert_eq!((g.actions, g.retries, g.evidence.len()), (3, 1, 2));
+    assert_eq!(g.evidence[0]["provider"], "counter");
+    g.run(&pool, dir.path()).await.unwrap();
+    assert_eq!(g.actions, 3);
+}
+#[tokio::test]
+async fn exhausted_and_changed_input() {
+    let (dir, pool, mut g) = setup().await;
+    install(dir.path(), &pool, &g.person_id, "broken").await;
+    g.spec.max_retries = 0;
+    g.run(&pool, dir.path()).await.unwrap();
+    assert_eq!(g.status, "failed");
+    assert!(g.step(&pool, dir.path()).await.is_err());
+    let mut other = goal::create(
+        &pool,
+        "Alice",
+        g.spec.clone(),
+        std::path::Path::new(&g.source),
+    )
+    .await
+    .unwrap();
+    std::fs::write(&g.source, "different").unwrap();
+    other.run(&pool, dir.path()).await.unwrap();
+    assert_eq!(other.status, "blocked");
+    assert_eq!(other.actions, 0);
 }

@@ -5,11 +5,11 @@ impl Goal {
     pub async fn step(&mut self, pool: &SqlitePool, root: &Path) -> Result<()> {
         if matches!(
             self.status.as_str(),
-            "paused" | "completed" | "cancelled" | "blocked"
+            "paused" | "completed" | "cancelled" | "blocked" | "failed"
         ) {
             return Err(bad("请先确认目标状态"));
         }
-        if self.plan.is_empty() {
+        if self.plan.len() == self.cursor {
             self.plan(pool).await?;
         }
         person::ensure_active(pool, &self.person_id).await?;
@@ -81,11 +81,15 @@ impl Goal {
         if info.person_id != self.person_id {
             return Err(bad("任务人物不匹配"));
         }
+        let info_state = info.state.clone();
         let state = if matches!(info.state.as_str(), "Planned" | "Running") {
             task::run(pool, root, &tid).await?
         } else {
             info.state
         };
+        if self.status == "waiting" && info_state == state {
+            return Ok(());
+        }
         self.status = match state.as_str() {
             "Completed" => "verifying",
             "Failed" => "failed",
@@ -100,5 +104,62 @@ impl Goal {
             json!({"task":tid,"state":state,"reason":self.reason}),
         )
         .await
+    }
+}
+
+impl Goal {
+    async fn recover(&mut self, pool: &SqlitePool) -> Result<()> {
+        if self.retries >= self.spec.max_retries || self.actions >= self.spec.max_actions {
+            return Ok(());
+        }
+        let a = &self.plan[self.cursor];
+        let key = format!("{}:{}", a.provider, a.operation);
+        self.failed.push(key.clone());
+        self.retries += 1;
+        let task = self.task_id.take();
+        self.plan.truncate(self.cursor);
+        self.status = "pending".into();
+        self.save(
+            pool,
+            "replan",
+            json!({"excluded":key,"task":task,"reason":self.reason}),
+        )
+        .await
+    }
+    pub async fn run(&mut self, pool: &SqlitePool, root: &Path) -> Result<()> {
+        loop {
+            let result = match self.status.as_str() {
+                "failed" => {
+                    self.recover(pool).await?;
+                    if self.status == "failed" {
+                        return Ok(());
+                    }
+                    continue;
+                }
+                "verifying" => {
+                    self.verify(pool, root).await?;
+                    continue;
+                }
+                "pending" | "planned" | "running" | "waiting" => self.step(pool, root).await,
+                _ => return Ok(()),
+            };
+            if let Err(e) = result {
+                // Never overwrite a newer revision or dispatch a replacement for an uncertain task.
+                let mut saved = load(pool, &self.person_id, &self.id).await?;
+                if saved.revision != self.revision {
+                    return Err(e);
+                }
+                saved.status = "blocked".into();
+                saved.reason = Some(e.to_string());
+                saved
+                    .save(pool, "blocked", json!({"reason":saved.reason}))
+                    .await?;
+                *self = saved;
+                return Ok(());
+            }
+            if self.status == "waiting" {
+                return Ok(());
+            }
+        }
     }
 }
