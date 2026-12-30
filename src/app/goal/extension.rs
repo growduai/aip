@@ -23,6 +23,7 @@ impl Goal {
             }
             match builder.build(root, recipe).await {
                 Ok(candidate) => {
+                    self.awaiting_install = true;
                     self.candidates.push(candidate.clone());
                     self.save(pool, "candidate", candidate).await?
                 }

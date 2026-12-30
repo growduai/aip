@@ -98,6 +98,7 @@ impl Goal {
         if self.actions + plan.len() - self.cursor > self.spec.max_actions {
             return Err(bad("行动预算不足"));
         }
+        self.awaiting_install = false;
         self.plan = plan;
         self.status = "planned".into();
         self.reason = None;

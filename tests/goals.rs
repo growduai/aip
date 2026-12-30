@@ -182,6 +182,9 @@ async fn generated_candidate_needs_authorization() {
         let mut next = goal::create(&pool, "Alice", spec, std::path::Path::new(&g.source))
             .await
             .unwrap();
+        if op == "stats.unique_digits_maxlen" {
+            next.schedule(&pool, 3600, 1).await.unwrap();
+        }
         next.run(&pool, dir.path()).await.unwrap();
         assert_eq!(next.status, "blocked");
         assert_eq!(
@@ -204,6 +207,14 @@ async fn generated_candidate_needs_authorization() {
         cap::set_person(&pool, &next.person_id, &c.manifest.id, true)
             .await
             .unwrap();
+        if op == "stats.unique_digits_maxlen" {
+            goal::tick(&pool, dir.path(), "Alice").await.unwrap();
+            assert_eq!(
+                goal::load(&pool, "Alice", &next.id).await.unwrap().status,
+                "completed"
+            );
+            continue;
+        }
         next.control(&pool, "resume").await.unwrap();
         next.run(&pool, dir.path()).await.unwrap();
         assert_eq!(next.status, "completed", "{:?}", next.reason);

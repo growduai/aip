@@ -178,6 +178,7 @@ impl Goal {
                 if saved.revision != self.revision {
                     return Err(e);
                 }
+                saved.awaiting_install = false;
                 saved.status = "blocked".into();
                 saved.reason = Some(e.to_string());
                 saved

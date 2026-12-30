@@ -72,7 +72,7 @@ pub async fn poll(pool: &SqlitePool, root: &Path, person: &str, limit: i64) -> R
             .fetch_optional(pool)
             .await?
             .unwrap_or_default();
-    let rows:Vec<(String,String)>=sqlx::query_as("SELECT id,body FROM work_goals WHERE person_id=? AND json_extract(body,'$.schedule.remaining')>0 AND json_extract(body,'$.schedule.next_due')<=? AND json_extract(body,'$.status') NOT IN ('paused','cancelled','blocked','completed') AND (json_extract(body,'$.status')!='failed' OR (json_extract(body,'$.retries')<json_extract(body,'$.spec.max_retries') AND json_extract(body,'$.actions')<json_extract(body,'$.spec.max_actions'))) ORDER BY (id<=?),id LIMIT ?").bind(&pid).bind(now()).bind(&cursor).bind(limit).fetch_all(pool).await?;
+    let rows:Vec<(String,String)>=sqlx::query_as("SELECT id,body FROM work_goals WHERE person_id=? AND json_extract(body,'$.schedule.remaining')>0 AND json_extract(body,'$.schedule.next_due')<=? AND json_extract(body,'$.status') NOT IN ('paused','cancelled','completed') AND (json_extract(body,'$.status')!='blocked' OR json_extract(body,'$.awaiting_install')=1) AND (json_extract(body,'$.status')!='failed' OR (json_extract(body,'$.retries')<json_extract(body,'$.spec.max_retries') AND json_extract(body,'$.actions')<json_extract(body,'$.spec.max_actions'))) ORDER BY (id<=?),id LIMIT ?").bind(&pid).bind(now()).bind(&cursor).bind(limit).fetch_all(pool).await?;
     let mut out = vec![];
     let mut errors = 0i64;
     for (id, body) in rows {
@@ -83,6 +83,27 @@ pub async fn poll(pool: &SqlitePool, root: &Path, person: &str, limit: i64) -> R
                 return Err(bad("目标归属不一致"));
             }
             let rev = g.revision;
+            if g.status == "blocked" {
+                if !g.awaiting_install
+                    || g.task_id.is_some()
+                    || g.spec.deadline.is_some_and(|t| t <= now())
+                {
+                    return Ok(None);
+                }
+                let available = crate::app::capability::usable(pool, Some(&pid)).await?;
+                if !g
+                    .candidates
+                    .iter()
+                    .all(|c| available.iter().any(|p| p.manifest.id == c["id"]))
+                {
+                    return Ok(None);
+                }
+                match g.plan(pool).await {
+                    Ok(()) => {}
+                    Err(AipError::ConfigMissing(_)) => return Ok(None),
+                    Err(e) => return Err(e),
+                }
+            }
             if g.status == "sleeping" {
                 g.wake(pool).await?
             }

@@ -104,6 +104,26 @@ pub async fn command(
     if line.trim() == "lessons" {
         return Ok(json!({"goal":null,"lessons":goal::lessons(pool,pid).await?}));
     }
+    if line.trim() == "inbox" {
+        let items=goal::list(pool,pid).await?.into_iter().filter(|g|matches!(g.status.as_str(),"waiting"|"blocked"|"failed"|"pending")).take(50).map(|g|json!({"id":g.id,"objective":g.spec.objective,"status":g.status,"reason":g.reason,"task":g.task_id,"schedule":g.schedule})).collect::<Vec<_>>();
+        return Ok(json!({"goal":null,"inbox":items}));
+    }
+    if let Some(args) = line.strip_prefix("schedule ") {
+        let parts: Vec<_> = args.split_whitespace().collect();
+        let usage = || AipError::Usage("/work schedule 目标编号 间隔秒数 总轮数".into());
+        if parts.len() != 3 {
+            return Err(usage());
+        }
+        let _lease = super::runtime_lock::reserve(root, pid)?;
+        let mut g = goal::load(pool, pid, parts[0]).await?;
+        g.schedule(
+            pool,
+            parts[1].parse().map_err(|_| usage())?,
+            parts[2].parse().map_err(|_| usage())?,
+        )
+        .await?;
+        return Ok(json!({"goal":g.id,"schedule":g.schedule}));
+    }
     let (verb, id) = line
         .trim()
         .split_once(' ')

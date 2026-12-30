@@ -32,6 +32,8 @@ pub struct Goal {
     #[serde(default)]
     pub schedule: Option<Schedule>,
     #[serde(default)]
+    awaiting_install: bool,
+    #[serde(default)]
     pub candidates: Vec<Value>,
     pub failed: Vec<String>,
 }
@@ -80,6 +82,7 @@ pub async fn create(pool: &SqlitePool, person: &str, spec: Spec, source: &Path) 
         task_id: None,
         evidence: vec![],
         schedule: None,
+        awaiting_install: false,
         candidates: vec![],
         failed: vec![],
     };
