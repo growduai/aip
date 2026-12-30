@@ -15,3 +15,6 @@ expected={p.relative_to(ROOT).as_posix() for pattern in ("migrations/*.sql","src
 if expected != seen:
     raise SystemExit(f"review v1 baseline inventory: {sorted(expected ^ seen)}")
 print("PASS v1 core, ports and migration baseline")
+
+import runpy
+runpy.run_path(str(ROOT / "tests/architecture.py"))
