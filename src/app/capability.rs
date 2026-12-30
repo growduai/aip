@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1187,6 +1186,35 @@ pub async fn invoke(
     capability: &InstalledCapability,
     operation: &str,
     task_dir: &Path,
+    request: Value,
+    timeout_secs: u64,
+    extra_env: Option<(&str, &str)>,
+) -> Result<CapabilityResponse> {
+    if capability
+        .manifest
+        .operation_specs
+        .get(operation)
+        .is_some_and(|s| s.external == "publish")
+    {
+        return Err(AipError::PolicyDenied(
+            "外部提交必须创建带确认和持久回执的任务".into(),
+        ));
+    }
+    invoke_task(
+        capability,
+        operation,
+        task_dir,
+        request,
+        timeout_secs,
+        extra_env,
+    )
+    .await
+}
+
+pub(super) async fn invoke_task(
+    capability: &InstalledCapability,
+    operation: &str,
+    task_dir: &Path,
     mut request: Value,
     timeout_secs: u64,
     extra_env: Option<(&str, &str)>,
@@ -1234,34 +1262,17 @@ pub async fn invoke(
     validate_inputs(&task_root, object.get("inputs"))?;
 
     let payload = serde_json::to_vec(&request)?;
-    let mut command = tokio::process::Command::new(&capability.entry_path);
-    command.current_dir(&task_root);
+    let mut command = super::runner::command(
+        &capability.entry_path,
+        &capability.root,
+        &task_root,
+        std::env::var_os("AIP_STRICT_ISOLATION").is_some(),
+    )?;
     if let Some((name, value)) = extra_env {
         command.env(name, value);
     }
-    let mut child = command
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .spawn()?;
-    let output = tokio::time::timeout(Duration::from_secs(timeout_secs.max(1)), async move {
-        if let Some(mut stdin) = child.stdin.take() {
-            use tokio::io::AsyncWriteExt;
-            stdin.write_all(&payload).await?;
-            stdin.shutdown().await?;
-        }
-        child.wait_with_output().await
-    })
-    .await
-    .map_err(|_| AipError::Busy(format!("能力调用超时：{}", capability.manifest.id)))??;
-    if !output.status.success() {
-        return Err(invalid(format!(
-            "PROCESS_FAILED：退出状态 {}",
-            output.status
-        )));
-    }
-    let response: CapabilityResponse = serde_json::from_slice(&output.stdout)
+    let stdout = super::runner::run(command, payload, timeout_secs).await?;
+    let response: CapabilityResponse = serde_json::from_slice(&stdout)
         .map_err(|e| invalid(format!("能力 stdout 不是单个有效 JSON 对象：{e}")))?;
     if response.protocol != PROTOCOL_VERSION || response.request_id != request_id {
         return Err(invalid("响应协议或 request_id 不匹配"));

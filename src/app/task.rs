@@ -397,7 +397,7 @@ async fn run_capability_step(
         ));
     }
 
-    let response = match crate::app::capability::invoke(
+    let response = match crate::app::capability::invoke_task(
         &capability,
         &operation,
         &task_dir,
