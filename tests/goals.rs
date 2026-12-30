@@ -366,3 +366,19 @@ async fn stale_dispatch_rolls_back_task() {
         0
     );
 }
+
+#[tokio::test]
+async fn plan_adapts_before_dispatch() {
+    let (dir, pool, mut g) = setup().await;
+    for id in ["first", "second"] {
+        install(dir.path(), &pool, &g.person_id, id).await;
+    }
+    g.plan(&pool).await.unwrap();
+    assert_eq!(g.plan[0].provider, "first");
+    app::capability::revoke(&pool, "first", "input.read")
+        .await
+        .unwrap();
+    g.run(&pool, dir.path()).await.unwrap();
+    assert_eq!(g.evidence[0]["provider"], "second");
+    assert_eq!(g.actions, 1);
+}

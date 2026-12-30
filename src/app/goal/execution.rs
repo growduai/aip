@@ -13,6 +13,23 @@ impl Goal {
         if self.spec.deadline.is_some_and(|d| d <= now()) {
             return Err(bad("已到截止时间"));
         }
+        if self.task_id.is_none() && self.cursor < self.plan.len() {
+            let next = &self.plan[self.cursor];
+            let available = capability::usable(pool, Some(&self.person_id))
+                .await?
+                .into_iter()
+                .find(|c| c.manifest.id == next.provider);
+            if available.is_none()
+                || capability::cooling_down(pool, &self.person_id, &next.provider, &next.operation)
+                    .await?
+            {
+                let prev = next.clone();
+                self.plan.truncate(self.cursor);
+                self.status = "pending".into();
+                self.save(pool, "route_unavailable", json!({"action":prev}))
+                    .await?;
+            }
+        }
         if self.plan.len() == self.cursor {
             self.plan(pool).await?;
         }
