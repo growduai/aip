@@ -5,3 +5,5 @@ pub mod media;
 pub mod model;
 pub mod objects;
 pub mod sqlite;
+
+pub mod store;

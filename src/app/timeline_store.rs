@@ -5,9 +5,10 @@
 use aip_domain::{diff_trees, CommitSummary, TreeEntry};
 use sqlx::SqlitePool;
 
-use crate::adapters::objects;
+use crate::adapters::store::LocalStore;
 use crate::error::{AipError, Result};
 use crate::ids;
+use aip_ports::{BranchRepository, ObjectStore};
 
 /// 从活表构建树清单（快照语义：knowledge/documents/memories/skills）。
 pub async fn build_tree(
@@ -15,6 +16,10 @@ pub async fn build_tree(
     ws_root: &Path,
     person_id: &str,
 ) -> Result<(Vec<TreeEntry>, String)> {
+    let store = LocalStore {
+        pool,
+        root: ws_root,
+    };
     let mut entries: Vec<TreeEntry> = Vec::new();
     // 知识源（doc_ref）
     let ks: Vec<(String, String, String, String)> = sqlx::query_as(
@@ -67,14 +72,9 @@ pub async fn build_tree(
     .fetch_all(pool)
     .await?;
     for (memory_id, content, category) in mems {
-        let hash = objects::put_object(
-            ws_root,
-            pool,
-            content.as_bytes(),
-            "text/plain",
-            "memory_snapshot",
-        )
-        .await?;
+        let hash = store
+            .put(content.as_bytes(), "text/plain", "memory_snapshot")
+            .await?;
         entries.push(TreeEntry {
             path: format!("memories/{memory_id}"),
             kind: "meta".into(),
@@ -91,14 +91,13 @@ pub async fn build_tree(
             .await?;
     for (skill_id, name, goal, state) in skills {
         let meta = serde_json::json!({"name": name, "goal": goal, "state": state});
-        let hash = objects::put_object(
-            ws_root,
-            pool,
-            meta.to_string().as_bytes(),
-            "application/json",
-            "skill_snapshot",
-        )
-        .await?;
+        let hash = store
+            .put(
+                meta.to_string().as_bytes(),
+                "application/json",
+                "skill_snapshot",
+            )
+            .await?;
         entries.push(TreeEntry {
             path: format!("skills/{skill_id}"),
             kind: "meta".into(),
@@ -118,14 +117,9 @@ pub async fn build_tree(
     for (revision_id, status, created_at, published_at, file_path) in personas {
         let content = std::fs::read_to_string(&file_path)
             .map_err(|_| AipError::Usage(format!("人格修订文件丢失：{file_path}")))?;
-        let hash = objects::put_object(
-            ws_root,
-            pool,
-            content.as_bytes(),
-            "text/markdown",
-            "persona_revision",
-        )
-        .await?;
+        let hash = store
+            .put(content.as_bytes(), "text/markdown", "persona_revision")
+            .await?;
         entries.push(TreeEntry {
             path: format!("persona/{revision_id}"),
             kind: "meta".into(),
@@ -146,14 +140,9 @@ pub async fn build_tree(
     .fetch_all(pool)
     .await?;
     for (channel, binding) in pres {
-        let hash = objects::put_object(
-            ws_root,
-            pool,
-            binding.as_bytes(),
-            "application/json",
-            "presentation",
-        )
-        .await?;
+        let hash = store
+            .put(binding.as_bytes(), "application/json", "presentation")
+            .await?;
         entries.push(TreeEntry {
             path: format!("presentation/{channel}"),
             kind: "meta".into(),
@@ -164,14 +153,9 @@ pub async fn build_tree(
     }
     entries.sort_by(|a, b| a.path.cmp(&b.path));
     let tree = serde_json::json!({"schema_version": 1, "entries": entries});
-    let tree_hash = objects::put_object(
-        ws_root,
-        pool,
-        tree.to_string().as_bytes(),
-        "application/json",
-        "tree",
-    )
-    .await?;
+    let tree_hash = store
+        .put(tree.to_string().as_bytes(), "application/json", "tree")
+        .await?;
     Ok((entries, tree_hash))
 }
 
@@ -180,7 +164,20 @@ pub async fn tree_entries(
     ws_root: &Path,
     tree_hash: &str,
 ) -> Result<Vec<TreeEntry>> {
-    let bytes = objects::read_object(ws_root, tree_hash).await?;
+    read_tree(
+        &LocalStore {
+            pool: _pool,
+            root: ws_root,
+        },
+        tree_hash,
+    )
+    .await
+}
+pub async fn read_tree(
+    store: &dyn ObjectStore<Error = AipError>,
+    tree_hash: &str,
+) -> Result<Vec<TreeEntry>> {
+    let bytes = store.read(tree_hash).await?;
     let v: serde_json::Value = serde_json::from_slice(&bytes)?;
     Ok(serde_json::from_value(v["entries"].clone())?)
 }
@@ -311,13 +308,9 @@ pub async fn commit(
 }
 
 pub async fn head(pool: &SqlitePool, person_id: &str, branch: &str) -> Result<Option<String>> {
-    let r: Option<(String,)> =
-        sqlx::query_as("SELECT head_commit_id FROM branches WHERE person_id=? AND name=?")
-            .bind(person_id)
-            .bind(branch)
-            .fetch_optional(pool)
-            .await?;
-    Ok(r.map(|x| x.0))
+    crate::adapters::store::Branches(pool.clone())
+        .head(person_id, branch)
+        .await
 }
 
 /// log：从 head 沿首父回溯。
