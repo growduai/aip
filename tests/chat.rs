@@ -375,7 +375,7 @@ impl ChatModel for Studio {
         if payload["objective"] == "修改" {
             assert_eq!(payload["files"]["main.py"], "x=1")
         }
-        sink(serde_json::json!({"main.py":if payload["objective"]=="修改"{"x=2"}else{"x=1"},"test_demo.py":"import unittest,main\nclass Test(unittest.TestCase):\n def test_x(self): self.assertEqual(main.x,2)"}).to_string());
+        sink(serde_json::json!({"main.py":if payload["objective"]=="修改" || payload["diagnostic"].as_str().unwrap().contains("AssertionError"){"x=2"}else{"x=1"},"test_demo.py":"import unittest,main\nclass Test(unittest.TestCase):\n def test_x(self): self.assertEqual(main.x,2)"}).to_string());
         Ok(FinishReason::Stop)
     }
     fn capabilities(&self) -> ModelCapabilities {
@@ -416,4 +416,37 @@ async fn project_revision_preserves_original() {
         std::fs::read_to_string(base.join("two/main.py")).unwrap(),
         "x=2"
     );
+}
+
+#[tokio::test]
+#[ignore = "requires host OS sandbox"]
+async fn repair_from_confirmed_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = setup(dir.path()).await;
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    let adapter: Arc<dyn ChatModel> = Arc::new(Studio);
+    let conv = conversation::create(&pool, &pid, "mock", &chat::m0_policy_hash())
+        .await
+        .unwrap();
+    for (line, name, ok) in [
+        ("/work project original 创建", "original", false),
+        ("/work repair fixed original", "fixed", true),
+    ] {
+        let turn = chat::chat_turn(
+            dir.path(),
+            &pool,
+            &adapter,
+            "mock",
+            &conv,
+            line,
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&turn.reply).unwrap();
+        let report = app::code::project(dir.path(), &pid, name, v["snapshot"].as_str())
+            .await
+            .unwrap();
+        assert_eq!(report["tests"]["ok"], ok, "{report}");
+    }
 }

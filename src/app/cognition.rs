@@ -13,7 +13,13 @@ pub async fn command(
     model: &dyn ChatModel,
     model_ref: &str,
 ) -> Result<Value> {
-    if line.starts_with("project ") || line.starts_with("revise ") {
+    if matches!(
+        line.split_whitespace().next(),
+        Some("project" | "revise" | "repair" | "code")
+    ) {
+        super::capability::ensure_person_loaded(pool, pid, "aip.code").await?;
+    }
+    if line.starts_with("project ") || line.starts_with("revise ") || line.starts_with("repair ") {
         return super::code::studio::generate(root, pid, line, model, model_ref).await;
     }
     if let Some(args) = line.strip_prefix("code ") {

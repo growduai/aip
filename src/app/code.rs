@@ -323,6 +323,11 @@ print(json.dumps(dict(ok=ok,diagnostic=buf.getvalue()[-16000:])))"#,
         ]);
         let bytes = super::runner::run(cmd, vec![], 20).await?;
         result["tests"] = serde_json::from_slice(&bytes)?;
+        let receipts = child(base.parent().unwrap().parent().unwrap(), "test-reports")?;
+        fs::create_dir_all(&receipts)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(&receipts)?;
+        tmp.write_all(&serde_json::to_vec(&result["tests"])?)?;
+        tmp.persist(receipts.join(&digest)).map_err(|e| e.error)?;
     }
     Ok(result)
 }
