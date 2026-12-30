@@ -87,10 +87,7 @@ pub async fn command(
         let targets: Vec<goal::Target> = serde_json::from_str(&raw)
             .map_err(|_| AipError::Usage("模型未返回有效的交付清单".into()))?;
         if !(1..=8).contains(&targets.len())
-            || targets
-                .iter()
-                .enumerate()
-                .any(|(i, t)| t.input_from.is_some_and(|j| j >= i))
+            || goal::invalid_dependencies(&targets)
             || targets.iter().any(|t| {
                 t.options.is_some() || !t.operation.as_ref().is_some_and(|op| ops.contains(op))
             })

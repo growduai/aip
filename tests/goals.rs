@@ -559,3 +559,20 @@ async fn agenda_discovers_deadlines_without_dispatch() {
     assert!(goal::agenda(&pool, "Bob").await.unwrap().is_empty());
     assert_eq!(goal::load(&pool, "Alice", &g.id).await.unwrap().actions, 0);
 }
+
+#[tokio::test]
+async fn preview_is_read_only_even_when_over_budget() {
+    let (dir, pool, mut g) = setup().await;
+    install(dir.path(), &pool, &g.person_id, "counter").await;
+    g.spec.max_actions = 1;
+    g.spec.targets.push(g.spec.targets[0].clone());
+    let mut job = goal::create(&pool, "Alice", g.spec, g.source.as_ref())
+        .await
+        .unwrap();
+    assert_eq!(job.preview(&pool).await.unwrap().len(), 2);
+    assert!(job.plan(&pool).await.is_err());
+    let saved = goal::load(&pool, "Alice", &job.id).await.unwrap();
+    assert_eq!(saved.revision, 1);
+    assert_eq!(saved.actions, 0);
+    assert!(saved.plan.is_empty());
+}

@@ -52,16 +52,7 @@ pub async fn create(pool: &SqlitePool, person: &str, spec: Spec, source: &Path) 
     person::ensure_active(pool, &pid).await?;
     if spec.objective.trim().is_empty()
         || spec.objective.len() > 4096
-        || spec.targets.iter().enumerate().any(|(i, t)| {
-            t.input_from.is_some_and(|j| j >= i)
-                || t.fallback.as_ref().is_some_and(|f| {
-                    f.from >= i
-                        || f.below_bytes == 0
-                        || t.input_from.is_none_or(|j| {
-                            j == f.from || spec.targets[j].kind != spec.targets[f.from].kind
-                        })
-                })
-        })
+        || invalid_dependencies(&spec.targets)
         || !(1..=16).contains(&spec.targets.len())
         || !(1..=100).contains(&spec.max_actions)
         || spec.max_retries > 10
@@ -335,3 +326,15 @@ impl Goal {
 }
 mod agenda;
 pub use agenda::agenda;
+
+pub(super) fn invalid_dependencies(targets: &[Target]) -> bool {
+    targets.iter().enumerate().any(|(i, t)| {
+        t.input_from.is_some_and(|j| j >= i)
+            || t.fallback.as_ref().is_some_and(|f| {
+                f.from >= i
+                    || f.below_bytes == 0
+                    || t.input_from
+                        .is_none_or(|j| j == f.from || targets[j].kind != targets[f.from].kind)
+            })
+    })
+}

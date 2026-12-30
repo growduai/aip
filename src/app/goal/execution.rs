@@ -2,6 +2,14 @@ use super::*;
 use crate::app::{capability, file_task, task};
 
 impl Goal {
+    async fn check_trigger(&self, pool: &SqlitePool) -> Result<()> {
+        if let Some(parent) = self.schedule.as_ref().and_then(|s| s.after.as_deref()) {
+            if load(pool, &self.person_id, parent).await?.status != "completed" {
+                return Err(bad("前置目标尚未完成"));
+            }
+        }
+        Ok(())
+    }
     pub async fn step(&mut self, pool: &SqlitePool, root: &Path) -> Result<()> {
         if matches!(
             self.status.as_str(),
@@ -13,11 +21,7 @@ impl Goal {
         if self.spec.deadline.is_some_and(|d| d <= now()) {
             return Err(bad("已到截止时间"));
         }
-        if let Some(parent) = self.schedule.as_ref().and_then(|s| s.after.as_deref()) {
-            if load(pool, &self.person_id, parent).await?.status != "completed" {
-                return Err(bad("前置目标尚未完成"));
-            }
-        }
+        self.check_trigger(pool).await?;
         if self.task_id.is_none() && self.cursor < self.plan.len() {
             let next = &self.plan[self.cursor];
             let available = capability::usable(pool, Some(&self.person_id))
@@ -152,11 +156,7 @@ impl Goal {
         root: &Path,
         single: bool,
     ) -> Result<()> {
-        if let Some(parent) = self.schedule.as_ref().and_then(|s| s.after.as_deref()) {
-            if load(pool, &self.person_id, parent).await?.status != "completed" {
-                return Err(bad("前置目标尚未完成"));
-            }
-        }
+        self.check_trigger(pool).await?;
         let before = self.actions;
         loop {
             if single && self.actions > before && self.status != "verifying" {
