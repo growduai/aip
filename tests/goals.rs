@@ -28,3 +28,43 @@ async fn control_and_isolation() {
     assert!(g.control(&pool, "resume").await.is_err());
     assert_eq!(g.events(&pool).await.unwrap().len(), 4);
 }
+
+async fn install(root: &std::path::Path, pool: &sqlx::SqlitePool, pid: &str, id: &str) {
+    use app::capability as cap;
+    let dir = root.join("extensions").join(id);
+    let spec = app::capability_kit::ScaffoldSpec {
+        id: id.into(),
+        name: "统计".into(),
+        summary: String::new(),
+        description: String::new(),
+        language: "python".into(),
+        operations: [("sample.count".to_string(), "统计".to_string())].into(),
+        permissions: vec!["input.read".into(), "output.write".into()],
+    };
+    for (path, text) in app::capability_kit::scaffold(&spec).unwrap().files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        #[cfg(unix)]
+        if path.extension().is_some_and(|s| s == "py") {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let c = cap::load(&dir).unwrap();
+    cap::install(pool, &c).await.unwrap();
+    for perm in &c.manifest.permissions {
+        cap::grant(pool, &c, perm, "test").await.unwrap();
+    }
+    cap::set_enabled(pool, id, true).await.unwrap();
+    cap::set_person(pool, pid, id, true).await.unwrap();
+}
+#[tokio::test]
+async fn only_eligible_plans() {
+    let (dir, pool, mut g) = setup().await;
+    assert!(g.plan(&pool).await.is_err());
+    install(dir.path(), &pool, &g.person_id, "counter").await;
+    g.plan(&pool).await.unwrap();
+    assert_eq!(g.plan[0].provider, "counter");
+    assert!(g.plan[0].final_step);
+}
