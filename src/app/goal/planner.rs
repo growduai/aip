@@ -1,6 +1,5 @@
 use super::*;
 use crate::app::capability;
-use std::collections::{HashSet, VecDeque};
 
 impl Goal {
     pub(super) async fn route(
@@ -69,46 +68,8 @@ impl Goal {
             }
         }
         let outcomes = experience(pool, &self.person_id).await?;
-        edges.sort_by_key(|a| {
-            let penalty = outcomes
-                .iter()
-                .find(|e| {
-                    e.provider == a.provider
-                        && e.operation == a.operation
-                        && e.manifest == a.manifest
-                })
-                .map_or(0, |e| e.rejected - e.verified);
-            (
-                self.spec
-                    .providers
-                    .iter()
-                    .position(|p| p == &a.provider)
-                    .unwrap_or(usize::MAX),
-                penalty,
-                a.provider.clone(),
-                a.operation.clone(),
-            )
-        });
-        let mut visited = HashSet::new();
-        let mut queue = VecDeque::from([(start.to_owned(), Vec::<Action>::new())]);
-        while let Some((kind, steps)) = queue.pop_front() {
-            if !visited.insert(kind.clone()) {
-                continue;
-            }
-            for edge in edges.iter().filter(|e| e.input == kind) {
-                let mut path = steps.clone();
-                let mut next = edge.clone();
-                next.final_step = next.output == goal.kind
-                    && goal
-                        .operation
-                        .as_ref()
-                        .is_none_or(|op| op == &edge.operation);
-                path.push(next.clone());
-                if next.final_step {
-                    return Ok(path);
-                }
-                queue.push_back((next.output, path));
-            }
+        if let Some(path) = aip_autonomy::route(&self.spec, target, start, edges, &outcomes) {
+            return Ok(path);
         }
         Err(AipError::ConfigMissing(format!(
             "没有已授权的本地转换路径 {start} → {}（{}）",

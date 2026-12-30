@@ -1,5 +1,5 @@
 [workspace]
-members=["crates/capability","crates/runtime","crates/domain","crates/ports"]
+members=["crates/autonomy","crates/capability","crates/runtime","crates/domain","crates/ports"]
 resolver="2"
 
 [package]
@@ -16,6 +16,7 @@ name = "aip"
 path = "src/main.rs"
 
 [dependencies]
+aip-autonomy={path="crates/autonomy"}
 aip-capability={path="crates/capability"}
 aip-runtime={path="crates/runtime"}
 aip-domain = { path = "crates/domain" }

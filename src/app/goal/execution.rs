@@ -109,7 +109,7 @@ impl Goal {
 
 impl Goal {
     async fn recover(&mut self, pool: &SqlitePool) -> Result<()> {
-        if self.retries >= self.spec.max_retries || self.actions >= self.spec.max_actions {
+        if !aip_autonomy::retry_allowed(self.actions, self.retries, &self.spec) {
             return Ok(());
         }
         let a = &self.plan[self.cursor];
