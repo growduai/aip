@@ -247,7 +247,21 @@ pub use schedule::{health, poll, tick, Schedule};
 pub async fn lessons(pool: &SqlitePool, person: &str) -> Result<Vec<Value>> {
     let pid = person::resolve(pool, person).await?.person_id;
     let rows:Vec<String>=sqlx::query_scalar("SELECT body FROM work_goals WHERE person_id=? AND json_extract(body,'$.status')='completed' ORDER BY updated_at DESC,id DESC LIMIT 100").bind(pid).fetch_all(pool).await?;
-    let mut lessons: Vec<(Value, i32, usize)> = vec![];
+    #[derive(Default)]
+    struct Procedure {
+        item: Value,
+        score: i32,
+        count: usize,
+        rated: usize,
+        clean: usize,
+    }
+    impl Procedure {
+        fn quality(&self) -> usize {
+            let positive = (self.rated as i32 + self.score) as usize / 2;
+            100 * (1 + self.clean + positive) / (2 + self.count + self.rated)
+        }
+    }
+    let mut lessons: Vec<Procedure> = vec![];
     for row in rows {
         let g: Goal = serde_json::from_str(&row)?;
         let ops: Vec<_> = g
@@ -267,29 +281,39 @@ pub async fn lessons(pool: &SqlitePool, person: &str) -> Result<Vec<Value>> {
             Some(false) => -1,
             None => 0,
         };
-        if let Some((_, score, count)) = lessons.iter_mut().find(|(item, _, _)| {
-            item["operations"] == key["operations"]
-                && item["input_from"] == key["input_from"]
-                && item["fallback"] == key["fallback"]
-        }) {
-            *score += vote;
-            *count += 1;
-        } else {
+        let pos = lessons.iter().position(|p| {
+            ["operations", "input_from", "fallback"]
+                .iter()
+                .all(|k| p.item[*k] == key[*k])
+        });
+        let index = pos.unwrap_or_else(|| {
             let mut item = key;
             item["source_goal"] = json!(g.id);
             item["retries"] = json!(g.retries);
-            lessons.push((item, vote, 1));
-        }
+            lessons.push(Procedure {
+                item,
+                ..Default::default()
+            });
+            lessons.len() - 1
+        });
+        let p = &mut lessons[index];
+        p.score += vote;
+        p.count += 1;
+        p.clean += usize::from(g.retries == 0);
+        p.rated += usize::from(g.feedback.is_some());
     }
-    lessons.retain(|(_, score, _)| *score >= 0);
-    lessons.sort_by_key(|(_, score, count)| std::cmp::Reverse((*score, *count)));
+    lessons.retain(|p| p.score >= 0);
+    lessons.sort_by_key(|p| std::cmp::Reverse((p.quality(), p.score, p.count)));
     Ok(lessons
         .into_iter()
         .take(5)
-        .map(|(mut item, score, count)| {
-            item["feedback_score"] = json!(score);
-            item["verified_goals"] = json!(count);
-            item
+        .map(|mut p| {
+            p.item["quality"] = json!(p.quality());
+            p.item["rated"] = json!(p.rated);
+            p.item["first_pass"] = json!(p.clean);
+            p.item["feedback_score"] = json!(p.score);
+            p.item["verified_goals"] = json!(p.count);
+            p.item
         })
         .collect())
 }

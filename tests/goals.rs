@@ -467,6 +467,9 @@ async fn feedback_changes_future_procedures_once_per_goal() {
     assert_eq!(lessons.len(), 1);
     assert_eq!(lessons[0]["feedback_score"], 1);
     assert_eq!(lessons[0]["verified_goals"], 2);
+    assert_eq!(lessons[0]["quality"], 80);
+    assert_eq!(lessons[0]["first_pass"], 2);
+    assert_eq!(lessons[0]["rated"], 1);
     assert!(goal::lessons(&pool, "Bob").await.unwrap().is_empty());
 }
 
