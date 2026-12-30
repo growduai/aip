@@ -110,8 +110,11 @@ async fn change(
         if n.rows_affected() != 1 {
             return Err(AipError::Conflict("安装已变化，请重新预检".into()));
         }
-        sqlx::query("UPDATE productions SET provider_manifest_sha256=?,updated_at=? WHERE capability=? AND status IN ('active','paused') AND provider_manifest_sha256=?")
-            .bind(&new_hash).bind(capability::digest_file(&next.entry_path)?).bind(ids::now_iso()).bind(id).bind(&hash).execute(&mut *tx).await?;
+        let migrated=sqlx::query("UPDATE productions SET provider_manifest_sha256=?,updated_at=? WHERE capability=? AND status IN ('active','paused') AND provider_manifest_sha256=?")
+            .bind(&new_hash).bind(ids::now_iso()).bind(id).bind(&hash).execute(&mut *tx).await?;
+        if migrated.rows_affected() != count as u64 {
+            return Err(AipError::Conflict("制作记录数量变化，已中止升级".into()));
+        }
         crate::services::audit::record(
             &mut *tx,
             None,
