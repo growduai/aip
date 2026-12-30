@@ -8,6 +8,7 @@ pub enum Command {
     Step { id: String },
     Verify { id: String },
     Run { id: String },
+    Experience,
     List,
     Show { id: String },
     History { id: String },
@@ -47,6 +48,7 @@ pub async fn run(root: &Path, person: &str, cmd: Command) -> Result<Value> {
             g.run(&pool, root).await?;
             json!(g)
         }
+        Command::Experience => json!(goal::experience(&pool, person).await?),
         Command::List => json!(goal::list(&pool, person).await?),
         Command::Show { id } => json!(goal::load(&pool, person, id).await?),
         Command::History { id } => json!(goal::load(&pool, person, id).await?.events(&pool).await?),

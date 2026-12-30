@@ -219,3 +219,33 @@ mod planner;
 mod execution;
 
 mod verify;
+
+#[derive(Serialize)]
+pub struct Experience {
+    pub provider: String,
+    pub operation: String,
+    pub manifest: String,
+    pub verified: i64,
+    pub rejected: i64,
+}
+pub async fn experience(pool: &SqlitePool, person: &str) -> Result<Vec<Experience>> {
+    let pid = person::resolve(pool, person).await?.person_id;
+    let rows:Vec<(String,String,String,i64,i64)>=sqlx::query_as(
+ "SELECT json_extract(e.body,'$.detail.provider'),json_extract(e.body,'$.detail.operation'),
+ json_extract(e.body,'$.detail.manifest'),sum(e.event='verified'),sum(e.event='rejected')
+ FROM goal_events e JOIN work_goals g ON g.id=e.goal_id
+ WHERE g.person_id=? AND e.event IN ('verified','rejected') AND json_extract(e.body,'$.detail.manifest') IS NOT NULL
+ GROUP BY 1,2,3").bind(pid).fetch_all(pool).await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(provider, operation, manifest, verified, rejected)| Experience {
+                provider,
+                operation,
+                manifest,
+                verified,
+                rejected,
+            },
+        )
+        .collect())
+}

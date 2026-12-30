@@ -67,12 +67,26 @@ impl Goal {
                 }
             }
         }
+        let outcomes = experience(pool, &self.person_id).await?;
         edges.sort_by_key(|a| {
-            self.spec
-                .providers
+            let penalty = outcomes
                 .iter()
-                .position(|p| p == &a.provider)
-                .unwrap_or(usize::MAX)
+                .find(|e| {
+                    e.provider == a.provider
+                        && e.operation == a.operation
+                        && e.manifest == a.manifest
+                })
+                .map_or(0, |e| e.rejected - e.verified);
+            (
+                self.spec
+                    .providers
+                    .iter()
+                    .position(|p| p == &a.provider)
+                    .unwrap_or(usize::MAX),
+                penalty,
+                a.provider.clone(),
+                a.operation.clone(),
+            )
         });
         let mut visited = HashSet::new();
         let mut queue = VecDeque::from([(start.to_owned(), Vec::<Action>::new())]);

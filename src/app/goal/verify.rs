@@ -59,7 +59,7 @@ impl Goal {
             }
         }
         Ok(
-            json!({"task":tid,"target":action.target,"provider":action.provider,"operation":action.operation,"path":path,"kind":action.output,"sha256":sha,"bytes":size,"deliverable":action.final_step}),
+            json!({"manifest":action.manifest,"task":tid,"target":action.target,"provider":action.provider,"operation":action.operation,"path":path,"kind":action.output,"sha256":sha,"bytes":size,"deliverable":action.final_step}),
         )
     }
     pub async fn verify(&mut self, pool: &SqlitePool, root: &Path) -> Result<()> {
@@ -85,7 +85,7 @@ impl Goal {
                 self.save(
                     pool,
                     "rejected",
-                    json!({"reason":self.reason,"task":self.task_id}),
+                    json!({"provider":self.plan[self.cursor].provider,"operation":self.plan[self.cursor].operation,"manifest":self.plan[self.cursor].manifest,"reason":self.reason,"task":self.task_id}),
                 )
                 .await
             }

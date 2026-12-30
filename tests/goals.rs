@@ -142,3 +142,28 @@ async fn exhausted_and_changed_input() {
     assert_eq!(other.status, "blocked");
     assert_eq!(other.actions, 0);
 }
+
+#[tokio::test]
+async fn experience_is_scoped_and_overridable() {
+    let (dir, pool, mut g) = setup().await;
+    for id in ["broken", "counter"] {
+        install(dir.path(), &pool, &g.person_id, id).await;
+    }
+    g.run(&pool, dir.path()).await.unwrap();
+    assert_eq!(g.actions, 2);
+    assert_eq!(goal::experience(&pool, "Alice").await.unwrap().len(), 2);
+    assert!(goal::experience(&pool, "Bob").await.unwrap().is_empty());
+    let mut next = goal::create(
+        &pool,
+        "Alice",
+        g.spec.clone(),
+        std::path::Path::new(&g.source),
+    )
+    .await
+    .unwrap();
+    next.plan(&pool).await.unwrap();
+    assert_eq!(next.plan[0].provider, "counter");
+    next.spec.providers = vec!["broken".into(), "counter".into()];
+    next.plan(&pool).await.unwrap();
+    assert_eq!(next.plan[0].provider, "broken");
+}
