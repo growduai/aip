@@ -2,6 +2,7 @@
 pub mod narration;
 pub mod recording;
 pub mod studio;
+pub(super) mod workflows;
 
 async fn require_voice(pool: &sqlx::SqlitePool, person: &str) -> crate::error::Result<()> {
     super::capability::ensure_person_feature(pool, person, "aip.narration").await

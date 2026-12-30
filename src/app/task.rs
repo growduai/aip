@@ -87,7 +87,7 @@ pub async fn create_with_budget(
             )));
         }
     }
-    super::legacy_workflows::validate(pool, steps).await?;
+    super::builtins::workflows::validate(pool, steps).await?;
     let mut tx = pool.begin().await?;
     let task_id = ids::new_id();
     let now = ids::now_iso();
@@ -357,7 +357,7 @@ async fn run_capability_step(
         .get("stage")
         .and_then(|v| v.as_str())
         .map(|v| v.to_string());
-    super::legacy_workflows::prepare(
+    super::builtins::workflows::prepare(
         pool,
         ws_root,
         &capability.manifest,
@@ -916,7 +916,7 @@ pub async fn accept_checked(
     if updated.rows_affected() != 1 {
         return Err(AipError::Conflict("任务状态已变化".into()));
     }
-    super::legacy_workflows::accept(pool, &mut tx, &person_id, task_id, script_hash).await?;
+    super::builtins::workflows::accept(pool, &mut tx, &person_id, task_id, script_hash).await?;
     tx.commit().await?;
     // 审阅接受也是交付点：消费一次性要求（第 5 轮）
     crate::services::memory::consume_one_off(pool, &person_id).await?;

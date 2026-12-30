@@ -23,7 +23,7 @@ pub mod identity;
 mod intent;
 pub mod learning;
 pub mod legacy;
-mod legacy_workflows;
+
 pub mod media;
 pub mod model;
 pub use builtins::narration;

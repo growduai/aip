@@ -1,6 +1,6 @@
 //! Compatibility hooks for existing production and course workflows.
 //! New capability packages use the generic protocol without adding hooks.
-use super::task::{step_dir, StepSpec};
+use crate::app::task::{step_dir, StepSpec};
 use crate::{
     error::{AipError, Result},
     ids,
@@ -13,7 +13,7 @@ use std::path::Path;
 ///
 /// 人工门由能力清单声明：声明了人工审核的操作必须单独执行，
 /// 步骤是「工具 → 审核 → 交付」三步。宿主不写死哪个操作要人工门。
-pub(super) async fn validate(pool: &SqlitePool, steps: &[StepSpec]) -> Result<()> {
+pub(in crate::app) async fn validate(pool: &SqlitePool, steps: &[StepSpec]) -> Result<()> {
     for (index, step) in steps.iter().enumerate() {
         if step.kind != "tool" {
             continue;
@@ -29,7 +29,7 @@ pub(super) async fn validate(pool: &SqlitePool, steps: &[StepSpec]) -> Result<()
         let review = match step.name.as_deref() {
             Some(capability) => {
                 let mut conn = pool.acquire().await?;
-                match super::capability::installed_by_id(&mut conn, capability).await? {
+                match crate::app::capability::installed_by_id(&mut conn, capability).await? {
                     Some(installed) => installed
                         .manifest
                         .operation_specs
@@ -52,7 +52,7 @@ pub(super) async fn validate(pool: &SqlitePool, steps: &[StepSpec]) -> Result<()
             )));
         }
         if let Some(queue) = req.get("document_queue") {
-            super::sequence::Queue::parse(queue)?;
+            crate::app::sequence::Queue::parse(queue)?;
             if index != 0
                 || req["operation"] != "document.propose"
                 || steps.len() != 3
@@ -78,10 +78,10 @@ pub(super) async fn validate(pool: &SqlitePool, steps: &[StepSpec]) -> Result<()
 /// 阶段要什么由清单说（`context`）：上游已接受的产物、同稿录音、人物素材。
 /// 取不到就报错——不替能力方编造材料。
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn prepare(
+pub(in crate::app) async fn prepare(
     pool: &SqlitePool,
     ws_root: &Path,
-    manifest: &super::capability::CapabilityManifest,
+    manifest: &crate::app::capability::CapabilityManifest,
     operation: &str,
     stage_id: Option<&str>,
     person_id: &str,
@@ -117,19 +117,19 @@ pub(super) async fn prepare(
     let mut context = serde_json::Map::new();
     for item in &stage.context {
         match item.as_str() {
-            super::pipeline::CONTEXT_ARTIFACT => {
+            crate::app::pipeline::CONTEXT_ARTIFACT => {
                 let Some(parent) = parent.as_deref() else {
                     return Err(AipError::Usage(format!(
                         "阶段 {} 需要上游产物，但请求里没有上游任务",
                         stage.id
                     )));
                 };
-                let artifact = super::stage_context::artifact(pool, ws_root, parent).await?;
+                let artifact = crate::app::stage_context::artifact(pool, ws_root, parent).await?;
                 let mut artifact = artifact;
                 artifact["task_id"] = serde_json::json!(parent);
                 context.insert("artifact".into(), artifact);
             }
-            super::pipeline::CONTEXT_RECORDING => {
+            crate::app::pipeline::CONTEXT_RECORDING => {
                 let Some(parent) = parent.as_deref() else {
                     return Err(AipError::Usage(format!(
                         "阶段 {} 需要录音，但请求里没有上游任务",
@@ -137,7 +137,7 @@ pub(super) async fn prepare(
                     )));
                 };
                 let recording =
-                    super::stage_context::recording(pool, ws_root, person_id, parent).await?;
+                    crate::app::stage_context::recording(pool, ws_root, person_id, parent).await?;
                 let hash = recording["recording_sha256"]
                     .as_str()
                     .ok_or_else(|| AipError::Conflict("缺少录音摘要".into()))?;
@@ -158,8 +158,8 @@ pub(super) async fn prepare(
                 );
                 context.insert("recording".into(), recording);
             }
-            super::pipeline::CONTEXT_IDENTITY => {
-                if let Some(profile) = super::identity::stage(
+            crate::app::pipeline::CONTEXT_IDENTITY => {
+                if let Some(profile) = crate::app::identity::stage(
                     pool,
                     ws_root,
                     person_id,
@@ -185,11 +185,11 @@ pub(super) async fn prepare(
 
 /// 找到这个操作对应的阶段声明：请求里带了阶段 id 就按它找，否则按操作找。
 fn stage_declaration(
-    manifest: &super::capability::CapabilityManifest,
+    manifest: &crate::app::capability::CapabilityManifest,
     operation: &str,
     stage_id: Option<&str>,
-) -> Option<super::pipeline::Stage> {
-    let pipelines = super::pipeline::from_manifest(&manifest.id, manifest);
+) -> Option<crate::app::pipeline::Stage> {
+    let pipelines = crate::app::pipeline::from_manifest(&manifest.id, manifest);
     if let Some(id) = stage_id {
         for pipeline in &pipelines {
             if let Some(stage) = pipeline.stage(id) {
@@ -206,7 +206,7 @@ fn stage_declaration(
     }
     None
 }
-pub(super) async fn accept(
+pub(in crate::app) async fn accept(
     pool: &SqlitePool,
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     person_id: &str,
@@ -218,10 +218,10 @@ pub(super) async fn accept(
         .get_filename()
         .parent()
         .ok_or_else(|| AipError::Usage("无法定位工作区".into()))?;
-    if super::script_review::ensure_snapshot(tx, root, task_id).await? {
-        super::script_review::accept(tx, task_id, script_hash).await?;
+    if crate::app::script_review::ensure_snapshot(tx, root, task_id).await? {
+        crate::app::script_review::accept(tx, task_id, script_hash).await?;
     } else if script_hash.is_some() {
-        return Err(AipError::Usage("非口播任务".into()));
+        return Err(AipError::Usage("任务缺少对应的审核快照".into()));
     }
     let first: Option<(String, String)> = sqlx::query_as(
         "SELECT step_id,input_refs FROM task_steps WHERE task_id=? AND ordinal=0 AND kind='tool'",
@@ -236,7 +236,8 @@ pub(super) async fn accept(
         if let Some(rows) = req.get("document_queue") {
             let receipt:String=sqlx::query_scalar("SELECT response_json FROM capability_invocations WHERE task_id=? AND step_id=? AND state='completed' AND operation='document.propose'")
                 .bind(task_id).bind(&step).fetch_optional(&mut **tx).await?.ok_or_else(||AipError::Conflict("缺少草稿完成回执".into()))?;
-            let response: super::capability::CapabilityResponse = serde_json::from_str(&receipt)?;
+            let response: crate::app::capability::CapabilityResponse =
+                serde_json::from_str(&receipt)?;
             let [artifact] = response.artifacts.as_slice() else {
                 return Err(AipError::Conflict("需要唯一草稿".into()));
             };
@@ -252,7 +253,7 @@ pub(super) async fn accept(
             if ids::sha256_hex(&bytes) != artifact.sha256 {
                 return Err(AipError::Conflict("草稿已变化".into()));
             }
-            super::sequence::Queue::parse(rows)?
+            crate::app::sequence::Queue::parse(rows)?
                 .record(
                     tx,
                     person_id,
