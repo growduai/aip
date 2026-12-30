@@ -4,7 +4,7 @@ use sqlx::migrate::Migrator;
 
 #[tokio::test]
 async fn prior_schemas_survive_failed_migration_and_retry() {
-    for cutoff in [28, 32, 33, 34, 35, 36] {
+    for cutoff in [28, 32, 33, 34, 35, 36, 37] {
         let dir = tempfile::tempdir().unwrap();
         let sql = dir.path().join("sql");
         std::fs::create_dir(&sql).unwrap();

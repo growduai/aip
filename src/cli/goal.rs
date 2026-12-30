@@ -27,9 +27,14 @@ pub enum Command {
         runs: u32,
     },
     Tick,
+    Health,
     Worker {
         #[arg(long,default_value_t=10,value_parser=clap::value_parser!(u64).range(1..=3600))]
         poll: u64,
+        #[arg(long,default_value_t=1,value_parser=clap::value_parser!(i64).range(1..=64))]
+        batch: i64,
+        #[arg(long)]
+        also: Vec<String>,
     },
     Experience,
     List,
@@ -51,14 +56,27 @@ pub enum Command {
 }
 pub async fn run(root: &Path, person: &str, cmd: Command) -> Result<Value> {
     use crate::core::workspace::acquire_writer_lock;
-    if let Command::Worker { poll } = cmd {
+    if let Command::Worker { poll, batch, also } = cmd {
+        let mut people = vec![person.to_owned()];
+        people.extend(also);
+        people.sort();
+        people.dedup();
+        let mut i = 0;
+
         loop {
             match acquire_writer_lock(root) {
                 Ok(_guard) => {
                     let pool = crate::app::open_workspace(root).await?;
-                    for event in goal::tick(&pool, root, person).await? {
-                        eprintln!("{event}")
+                    let name = &people[i];
+                    match goal::poll(&pool, root, name, batch).await {
+                        Ok(events) => {
+                            for event in events {
+                                eprintln!("{event}")
+                            }
+                        }
+                        Err(e) => eprintln!("{}", json!({"person":name,"error":e.to_string()})),
                     }
+                    i = (i + 1) % people.len();
                     pool.close().await;
                 }
                 Err(crate::error::AipError::Busy(_)) => {}
@@ -108,6 +126,7 @@ pub async fn run(root: &Path, person: &str, cmd: Command) -> Result<Value> {
             g.schedule(&pool, *every, *runs).await?;
             json!(g)
         }
+        Command::Health => goal::health(&pool, person).await?,
         Command::Tick => json!(goal::tick(&pool, root, person).await?),
         Command::Experience => json!(goal::experience(&pool, person).await?),
         Command::List => json!(goal::list(&pool, person).await?),

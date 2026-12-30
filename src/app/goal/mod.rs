@@ -262,4 +262,4 @@ pub async fn experience(pool: &SqlitePool, person: &str) -> Result<Vec<Experienc
 mod extension;
 
 mod schedule;
-pub use schedule::{tick, Schedule};
+pub use schedule::{health, poll, tick, Schedule};

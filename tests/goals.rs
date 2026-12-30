@@ -306,3 +306,38 @@ async fn failed_provider_cools_down_and_recovers() {
     assert!(!cooling().await.unwrap());
     next.plan(&pool).await.unwrap();
 }
+
+#[tokio::test]
+async fn worker_persists_cursor_and_bounds_dispatch() {
+    let (dir, pool, mut g) = setup().await;
+    install(dir.path(), &pool, &g.person_id, "counter").await;
+    g.spec.targets.push(g.spec.targets[0].clone());
+    let mut next = goal::create(
+        &pool,
+        "Alice",
+        g.spec.clone(),
+        std::path::Path::new(&g.source),
+    )
+    .await
+    .unwrap();
+    for job in [&mut g, &mut next] {
+        job.schedule(&pool, 20, 1).await.unwrap();
+    }
+    for _ in 0..2 {
+        assert_eq!(
+            goal::poll(&pool, dir.path(), "Alice", 1)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+    for job in [g, next] {
+        assert_eq!(
+            goal::load(&pool, "Alice", &job.id).await.unwrap().actions,
+            1
+        );
+    }
+    assert_eq!(goal::health(&pool, "Alice").await.unwrap()["advanced"], 2);
+    assert_eq!(goal::health(&pool, "Bob").await.unwrap()["polls"], 0);
+}

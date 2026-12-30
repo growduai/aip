@@ -47,26 +47,60 @@ impl Goal {
 }
 /// Caller holds the workspace writer lock for one pass only.
 pub async fn tick(pool: &SqlitePool, root: &Path, person: &str) -> Result<Vec<Value>> {
+    poll(pool, root, person, i64::MAX).await
+}
+pub async fn health(pool: &SqlitePool, person: &str) -> Result<Value> {
+    let pid = person::resolve(pool, person).await?.person_id;
+    let v: Option<(i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT last_poll,polls,advanced,errors FROM worker_progress WHERE person_id=?",
+    )
+    .bind(&pid)
+    .fetch_optional(pool)
+    .await?;
+    let (last, polls, advanced, errors) = v.unwrap_or_default();
+    Ok(json!({"person_id":pid,"last_poll":last,"polls":polls,"advanced":advanced,"errors":errors}))
+}
+pub async fn poll(pool: &SqlitePool, root: &Path, person: &str, limit: i64) -> Result<Vec<Value>> {
+    if limit < 1 {
+        return Err(bad("轮询额度必须为正数"));
+    }
+    let pid = person::resolve(pool, person).await?.person_id;
+    person::ensure_active(pool, &pid).await?;
+    let mut cursor: String =
+        sqlx::query_scalar("SELECT cursor FROM worker_progress WHERE person_id=?")
+            .bind(&pid)
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or_default();
+    let rows:Vec<(String,String)>=sqlx::query_as("SELECT id,body FROM work_goals WHERE person_id=? AND json_extract(body,'$.schedule.remaining')>0 AND json_extract(body,'$.schedule.next_due')<=? AND json_extract(body,'$.status') NOT IN ('paused','cancelled','blocked','completed') AND (json_extract(body,'$.status')!='failed' OR (json_extract(body,'$.retries')<json_extract(body,'$.spec.max_retries') AND json_extract(body,'$.actions')<json_extract(body,'$.spec.max_actions'))) ORDER BY (id<=?),id LIMIT ?").bind(&pid).bind(now()).bind(&cursor).bind(limit).fetch_all(pool).await?;
     let mut out = vec![];
-    for mut g in list(pool, person).await? {
-        let Some(s) = &g.schedule else { continue };
-        if s.remaining == 0
-            || s.next_due > now()
-            || matches!(
-                g.status.as_str(),
-                "paused" | "blocked" | "cancelled" | "completed"
-            )
-        {
-            continue;
+    let mut errors = 0i64;
+    for (id, body) in rows {
+        cursor = id.clone();
+        let result: Result<Option<Value>> = async {
+            let mut g: Goal = serde_json::from_str(&body)?;
+            if g.id != id || g.person_id != pid {
+                return Err(bad("目标归属不一致"));
+            }
+            let rev = g.revision;
+            if g.status == "sleeping" {
+                g.wake(pool).await?
+            }
+            g.drive(pool, root, true).await?;
+            Ok((g.revision != rev).then(
+                || json!({"id":g.id,"status":g.status,"reason":g.reason,"schedule":g.schedule}),
+            ))
         }
-        let rev = g.revision;
-        if g.status == "sleeping" {
-            g.wake(pool).await?
-        }
-        g.drive(pool, root, true).await?;
-        if g.revision != rev {
-            out.push(json!({"id":g.id,"status":g.status,"reason":g.reason,"schedule":g.schedule}))
+        .await;
+        match result {
+            Ok(Some(v)) => out.push(v),
+            Ok(None) => {}
+            Err(e) => {
+                errors += 1;
+                out.push(json!({"id":id,"error":e.to_string()}))
+            }
         }
     }
+    sqlx::query("INSERT INTO worker_progress VALUES(?,?,?,1,?,?) ON CONFLICT(person_id) DO UPDATE SET cursor=excluded.cursor,last_poll=excluded.last_poll,polls=polls+1,advanced=advanced+excluded.advanced,errors=errors+excluded.errors").bind(pid).bind(cursor).bind(now()).bind(out.len() as i64-errors).bind(errors).execute(pool).await?;
     Ok(out)
 }
