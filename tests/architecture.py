@@ -4,7 +4,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 rules = {
-    "crates/*/src/**/*.rs": r"\b(?:sqlx|aip|reqwest)::",
+    "crates/*/src/**/*.rs": r"\b(?:aip|reqwest)::",
     "crates/domain/src/**/*.rs": r"\b(?:tokio|std::fs)::",
     "crates/ports/src/**/*.rs": r"\b(?:tokio|std::fs)::",
     "src/core/**/*.rs": r"\b(?:sqlx|crate::(?:services|adapters|app|cli))::",

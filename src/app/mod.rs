@@ -93,6 +93,7 @@ fn workflow_hooks() -> &'static dyn workflow::WorkflowHook {
 
 mod builder;
 
-pub(crate) mod runtime_lock;
+#[doc(hidden)]
+pub mod runtime_lock;
 
 mod unit;

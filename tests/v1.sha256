@@ -1,5 +1,7 @@
 781eda9d2395995afb34b2b375fb17bdd7de9b992fd9f8d00d6cb2543251230e  crates/autonomy/src/lib.rs
+f6acd188ef1a51258fc90cab3a03781aac0d882055304b1dfddf49b15962b018  crates/builtins/src/lib.rs
 3db26f7a10dd3cf82b922a47bb0e4b809330759e4e4c5a20dac5b925d6751bad  crates/capability/src/lib.rs
+b74395b788248042d705970ac36d6b268468ed2efda6eb72cba5345eff644ece  crates/cli/src/lib.rs
 602d1ae79c84a34aacb336a48e60d52bbc88868e5374c7245122f07e60e53392  crates/domain/src/lib.rs
 8720757b34e1b400f3fb25c412ff89c3d3ae9c92709706c75ac779c2ee0b60da  crates/domain/src/person.rs
 68953f63991777bc17c662c4d5c84d635cc579bbf47c6b9fe86baa8d91860380  crates/domain/src/policy.rs

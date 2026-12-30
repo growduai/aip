@@ -504,13 +504,7 @@ pub async fn run(
                     .ok_or_else(|| invalid("还没有候选，请先导入或生成"))?
                     .to_string();
                 let ext = match role {
-                    "voice"
-                        if studio::read(root, &state["steps"][role])
-                            .await?
-                            .starts_with(b"RIFF") =>
-                    {
-                        "wav"
-                    }
+                    "voice" if studio::is_wave(root, &state["steps"][role]).await? => "wav",
                     "voice" => "mp3",
                     "brand" => "txt",
                     "portrait" | "logo" => "png",

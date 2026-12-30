@@ -24,7 +24,7 @@ pub async fn connect(path: &Path, create_if_missing: bool) -> Result<SqlitePool>
 }
 
 pub async fn migrate(pool: &SqlitePool) -> Result<()> {
-    sqlx::migrate!().run(pool).await?;
+    sqlx::migrate!("../../migrations").run(pool).await?;
     Ok(())
 }
 

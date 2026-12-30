@@ -724,3 +724,7 @@ pub async fn valid_candidate(root: &Path, steps: &Value, role: &str) -> bool {
             .await
             .is_ok_and(|b| check(role, &b).is_ok())
 }
+
+pub async fn is_wave(root: &Path, candidate: &Value) -> Result<bool> {
+    Ok(read(root, candidate).await?.starts_with(b"RIFF"))
+}

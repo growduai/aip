@@ -1,5 +1,5 @@
 [workspace]
-members=["crates/autonomy","crates/capability","crates/runtime","crates/domain","crates/ports"]
+members=["crates/cli","crates/application","crates/builtins","crates/autonomy","crates/capability","crates/runtime","crates/domain","crates/ports"]
 resolver="2"
 
 [package]
@@ -16,11 +16,10 @@ name = "aip"
 path = "src/main.rs"
 
 [dependencies]
-aip-autonomy={path="crates/autonomy"}
-aip-capability={path="crates/capability"}
-aip-runtime={path="crates/runtime"}
-aip-domain = { path = "crates/domain" }
-aip-ports = { path = "crates/ports" }
+aip-cli={path="crates/cli"}
+aip-application={path="crates/application"}
+tokio = { version="1",features=["rt-multi-thread"] }
+[dev-dependencies]
 semver = "1"
 base64 = "0.22"
 async-trait = "0.1"
@@ -43,6 +42,3 @@ hex = "0.4"
 tracing = "0.1"
 time = { version = "0.3", features = ["formatting", "parsing", "std"] }
 toml = "0.9"
-
-[dev-dependencies]
-tempfile = "3"
