@@ -95,7 +95,7 @@ fn browse(root: &Path, query: Option<&str>, projects: bool) -> Result<Value> {
     Ok(json!({"items":items,"truncated":false}))
 }
 
-async fn check(text: String) -> Result<Value> {
+pub(super) async fn check(text: String) -> Result<Value> {
     let mut proc = tokio::process::Command::new("python3")
         .args([
             "-I",

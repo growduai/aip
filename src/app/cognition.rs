@@ -13,6 +13,9 @@ pub async fn command(
     model: &dyn ChatModel,
     model_ref: &str,
 ) -> Result<Value> {
+    if let Some(args) = line.strip_prefix("code ") {
+        return draft(pool, root, pid, args, model, model_ref).await;
+    }
     if let Some(body) = line
         .strip_prefix("plan ")
         .or_else(|| line.strip_prefix("research "))
@@ -158,4 +161,78 @@ pub async fn command(
     Ok(
         json!({"goal":g.id,"status":g.status,"reason":g.reason,"actions":g.actions,"evidence":g.evidence,"candidates":g.candidates}),
     )
+}
+
+async fn draft(
+    pool: &SqlitePool,
+    root: &Path,
+    pid: &str,
+    args: &str,
+    model: &dyn ChatModel,
+    model_ref: &str,
+) -> Result<Value> {
+    let (project, objective) = args
+        .split_once(' ')
+        .filter(|(_, s)| !s.trim().is_empty() && s.len() <= 4096)
+        .ok_or_else(|| AipError::Usage("/work code 项目名 需求".into()))?;
+    let ctx = crate::services::tools::ToolCtx {
+        pool,
+        ws_root: root,
+        person_id: pid,
+    };
+    let path = "main.py";
+    let info = super::code::execute(
+        "code.diff",
+        &json!({"project":project,"path":path,"content":""}),
+        &ctx,
+    )
+    .await?;
+    if info["exists"] == true {
+        return Err(AipError::Conflict("main.py 已存在，请使用新项目名".into()));
+    }
+    let mut request=ModelRequest{model_ref:model_ref.into(),max_output_tokens:3000,temperature:0.0,messages:vec![
+        ChatMessage{role:Role::System,content:"根据需求生成单文件 Python 程序。只输出源码，不加 Markdown。若收到语法诊断，修正并重新输出完整源码。".into()},
+        ChatMessage{role:Role::User,content:objective.into()}]};
+    for attempt in 1..=3 {
+        let mut code = String::new();
+        if model.complete(&request, &mut |s| code.push_str(&s)).await? != FinishReason::Stop
+            || code.trim().is_empty()
+            || code.len() > 32768
+        {
+            return Err(AipError::Usage("程序为空、过长或未完成".into()));
+        }
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            super::code::check(code.clone()),
+        )
+        .await
+        .map_err(|_| AipError::Usage("语法检查超时".into()))??;
+        if result["syntax_ok"] == true {
+            let _lease = super::runtime_lock::reserve(root, pid)?;
+            let saved = super::code::execute(
+                "code.write",
+                &json!({"project":project,"path":path,"content":code}),
+                &ctx,
+            )
+            .await?;
+            return Ok(
+                json!({"project":project,"path":path,"sha256":saved["sha256"],"attempts":attempt,"syntax_ok":true,"executed":false}),
+            );
+        }
+        if attempt == 3 {
+            return Err(AipError::Usage(format!(
+                "语法检查失败 {}",
+                result["diagnostic"]
+            )));
+        }
+        request.messages.push(ChatMessage {
+            role: Role::Assistant,
+            content: code,
+        });
+        request.messages.push(ChatMessage {
+            role: Role::User,
+            content: result.to_string(),
+        });
+    }
+    unreachable!()
 }

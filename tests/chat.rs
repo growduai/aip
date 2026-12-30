@@ -300,3 +300,64 @@ async fn conversation_proposes_but_does_not_execute() {
     assert_eq!(v["targets"].as_array().unwrap().len(), 2);
     assert_eq!(app::goal::list(&pool, "Alice").await.unwrap()[0].actions, 0);
 }
+
+struct Coder;
+#[async_trait::async_trait]
+impl ChatModel for Coder {
+    async fn complete(
+        &self,
+        req: &ModelRequest,
+        sink: &mut (dyn FnMut(String) + Send),
+    ) -> Result<FinishReason, ModelError> {
+        if req.messages.len() == 2 {
+            sink("def bad(".into())
+        } else {
+            assert!(req.messages.last().unwrap().content.contains("SyntaxError"));
+            sink("raise RuntimeError('never run')".into())
+        }
+        Ok(FinishReason::Stop)
+    }
+    fn capabilities(&self) -> ModelCapabilities {
+        MockAdapter::new().capabilities()
+    }
+}
+#[tokio::test]
+async fn repairs_draft_without_execution_or_overwrite() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = setup(dir.path()).await;
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    let adapter: Arc<dyn ChatModel> = Arc::new(Coder);
+    let conv = conversation::create(&pool, &pid, "mock", &chat::m0_policy_hash())
+        .await
+        .unwrap();
+    for first in [true, false] {
+        let turn = chat::chat_turn(
+            dir.path(),
+            &pool,
+            &adapter,
+            "mock",
+            &conv,
+            "/work code demo 示例",
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&turn.reply).unwrap();
+        if first {
+            assert_eq!(v["attempts"], 2, "{v}");
+            assert_eq!(v["executed"], false)
+        } else {
+            assert!(v["error"].is_string())
+        }
+        assert_eq!(
+            std::fs::read_to_string(
+                dir.path()
+                    .join("people")
+                    .join(&pid)
+                    .join("code/demo/main.py")
+            )
+            .unwrap(),
+            "raise RuntimeError('never run')"
+        );
+    }
+}
