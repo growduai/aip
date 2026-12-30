@@ -100,7 +100,7 @@ pub(super) async fn prepare(
     options: Value,
     files: &[(String, &Path, &str)],
     require_review: bool,
-) -> Result<(String, sqlx::Transaction<'static, sqlx::Sqlite>)> {
+) -> Result<(String, super::unit::Unit)> {
     let spec = operations::spec(pool, id, operation)
         .await?
         .ok_or_else(|| AipError::Usage(format!("未声明操作 {operation}")))?;
@@ -123,17 +123,19 @@ pub(super) async fn prepare(
     let request = json!({"protocol":1,"capability":id,"operation":operation,"inputs":inputs,"options":options,"output_dir":"out"});
     let steps = super::operations::task_steps(&spec, &request, require_review);
     let title = options["title"].as_str().unwrap_or(&spec.title);
-    let (tid, mut tx) =
+    let (tid, tx) =
         task::begin_task(pool, pid, title, &spec.title, &steps, serde_json::json!({})).await?;
+    let mut unit = super::unit::Unit::stage(root, &tid, tx)?;
+    let tx = &mut unit.tx;
     let step: String =
         sqlx::query_scalar("SELECT step_id FROM task_steps WHERE task_id=? AND ordinal=0")
             .bind(&tid)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?;
     for (name, path, _) in files {
-        task::stage_input(&mut tx, root, &tid, &step, name, path).await?;
+        task::stage_input(tx, root, &tid, &step, name, path).await?;
     }
-    Ok((tid, tx))
+    Ok((tid, unit))
 }
 
 #[cfg(test)]

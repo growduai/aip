@@ -108,14 +108,16 @@ pub async fn list(pool: &SqlitePool, person: &str) -> Result<Vec<Goal>> {
 }
 impl Goal {
     async fn save(&mut self, pool: &SqlitePool, event: &str, detail: Value) -> Result<()> {
-        self.save_in(pool.begin().await?, event, detail).await
+        self.save_in(super::unit::Unit::plain(pool.begin().await?), event, detail)
+            .await
     }
     async fn save_in(
         &mut self,
-        mut tx: sqlx::Transaction<'static, sqlx::Sqlite>,
+        mut unit: super::unit::Unit,
         event: &str,
         detail: Value,
     ) -> Result<()> {
+        let tx = &mut unit.tx;
         let revision = self.revision;
         let next = revision + 1;
         let stamp = ids::now_iso();
@@ -129,10 +131,10 @@ impl Goal {
                 .bind(next)
                 .bind(body)
                 .bind(&stamp)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?
         } else {
-            sqlx::query("UPDATE work_goals SET revision=?,body=?,updated_at=? WHERE id=? AND person_id=? AND revision=?").bind(next).bind(body).bind(&stamp).bind(&self.id).bind(&self.person_id).bind(revision).execute(&mut *tx).await?
+            sqlx::query("UPDATE work_goals SET revision=?,body=?,updated_at=? WHERE id=? AND person_id=? AND revision=?").bind(next).bind(body).bind(&stamp).bind(&self.id).bind(&self.person_id).bind(revision).execute(&mut **tx).await?
         };
         if n.rows_affected() != 1 {
             return Err(AipError::Conflict("目标已更新，请重新读取".into()));
@@ -143,9 +145,9 @@ impl Goal {
             .bind(event)
             .bind(json!({"status":self.status,"detail":detail}).to_string())
             .bind(stamp)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
-        tx.commit().await?;
+        unit.commit().await?;
         self.revision = next;
         Ok(())
     }

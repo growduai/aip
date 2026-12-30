@@ -60,6 +60,7 @@ pub async fn open_workspace(root: &Path) -> Result<SqlitePool> {
     }
     let pool = sqlite::connect(&db, false).await?;
     sqlite::migrate(&pool).await?;
+    unit::recover(root, &pool).await?;
     Ok(pool)
 }
 
@@ -93,3 +94,5 @@ fn workflow_hooks() -> &'static dyn workflow::WorkflowHook {
 mod builder;
 
 pub(crate) mod runtime_lock;
+
+mod unit;

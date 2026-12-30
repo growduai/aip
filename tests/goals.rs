@@ -350,6 +350,14 @@ async fn stale_dispatch_rolls_back_task() {
     let mut stale = g.clone();
     g.control(&pool, "pause").await.unwrap();
     assert!(stale.step(&pool, dir.path()).await.is_err());
+    let reopened = app::open_workspace(dir.path()).await.unwrap();
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("staging/aborted"))
+            .unwrap()
+            .count(),
+        1
+    );
+    reopened.close().await;
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM tasks")
             .fetch_one(&pool)
