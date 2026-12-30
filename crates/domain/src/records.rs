@@ -104,7 +104,15 @@ pub struct ContextMemory {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Fallback {
+    pub below_bytes: u64,
+    pub from: usize,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Target {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<Fallback>,
     /// Zero-based index of an earlier verified deliverable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_from: Option<usize>,

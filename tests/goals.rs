@@ -477,3 +477,34 @@ fn legacy_target_round_trip_omits_dependency() {
     assert_eq!(target.input_from, None);
     assert_eq!(serde_json::to_value(target).unwrap(), old);
 }
+
+#[tokio::test]
+async fn conditional_input_selects_verified_alternative() {
+    let (dir, pool, g) = setup().await;
+    install(dir.path(), &pool, &g.person_id, "counter").await;
+    let mut spec = g.spec.clone();
+    spec.targets.push(spec.targets[0].clone());
+    spec.targets[1].input_from = Some(0);
+    spec.targets.push(serde_json::from_value(json!({"kind":"document","operation":"sample.count","input_from":0,"fallback":{"below_bytes":500,"from":1}})).unwrap());
+    let mut job = goal::create(&pool, "Alice", spec.clone(), g.source.as_ref())
+        .await
+        .unwrap();
+    job.run(&pool, dir.path()).await.unwrap();
+    assert_eq!(job.status, "completed");
+    let last = job
+        .events(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|e| e["event"] == "dispatched")
+        .last()
+        .unwrap();
+    assert_eq!(
+        last["data"]["detail"]["input_sha256"],
+        job.evidence[1]["sha256"]
+    );
+    spec.targets[2].fallback.as_mut().unwrap().from = 2;
+    assert!(goal::create(&pool, "Alice", spec, g.source.as_ref())
+        .await
+        .is_err());
+}

@@ -52,11 +52,16 @@ pub async fn create(pool: &SqlitePool, person: &str, spec: Spec, source: &Path) 
     person::ensure_active(pool, &pid).await?;
     if spec.objective.trim().is_empty()
         || spec.objective.len() > 4096
-        || spec
-            .targets
-            .iter()
-            .enumerate()
-            .any(|(i, t)| t.input_from.is_some_and(|j| j >= i))
+        || spec.targets.iter().enumerate().any(|(i, t)| {
+            t.input_from.is_some_and(|j| j >= i)
+                || t.fallback.as_ref().is_some_and(|f| {
+                    f.from >= i
+                        || f.below_bytes == 0
+                        || t.input_from.is_none_or(|j| {
+                            j == f.from || spec.targets[j].kind != spec.targets[f.from].kind
+                        })
+                })
+        })
         || !(1..=16).contains(&spec.targets.len())
         || !(1..=100).contains(&spec.max_actions)
         || spec.max_retries > 10
@@ -255,14 +260,17 @@ pub async fn lessons(pool: &SqlitePool, person: &str) -> Result<Vec<Value>> {
             continue;
         }
         let dependencies: Vec<_> = g.spec.targets.iter().map(|t| t.input_from).collect();
-        let key = json!({"operations":ops,"input_from":dependencies});
+        let fallbacks: Vec<_> = g.spec.targets.iter().map(|t| &t.fallback).collect();
+        let key = json!({"operations":ops,"input_from":dependencies,"fallback":fallbacks});
         let vote = match g.feedback {
             Some(true) => 1,
             Some(false) => -1,
             None => 0,
         };
         if let Some((_, score, count)) = lessons.iter_mut().find(|(item, _, _)| {
-            item["operations"] == key["operations"] && item["input_from"] == key["input_from"]
+            item["operations"] == key["operations"]
+                && item["input_from"] == key["input_from"]
+                && item["fallback"] == key["fallback"]
         }) {
             *score += vote;
             *count += 1;

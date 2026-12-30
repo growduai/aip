@@ -51,6 +51,7 @@ impl Goal {
                 return Err(bad("行动预算已用尽"));
             }
             let (path, hash) = self.action_input(&a)?;
+            let input_hash = hash.to_owned();
             let input = Path::new(path);
             if capability::digest_file(input)? != hash {
                 return Err(bad("输入已变化，拒绝继续"));
@@ -80,8 +81,12 @@ impl Goal {
             self.task_id = Some(tid.clone());
             self.actions += 1;
             self.status = "running".into();
-            self.save_in(tx, "dispatched", json!({"task":tid,"action":a}))
-                .await?;
+            self.save_in(
+                tx,
+                "dispatched",
+                json!({"task":tid,"action":a,"input_sha256":input_hash}),
+            )
+            .await?;
         }
         let tid = self.task_id.clone().unwrap();
         let info = task::show(pool, &tid).await?;
@@ -197,9 +202,25 @@ impl Goal {
         let prior = if self.cursor > 0 && self.plan[self.cursor - 1].target == a.target {
             self.evidence.last()
         } else if let Some(index) = self.spec.targets[a.target].input_from {
-            self.evidence
-                .iter()
-                .find(|item| item["deliverable"] == true && item["target"] == index)
+            let verified = |j: usize| {
+                self.evidence
+                    .iter()
+                    .find(|item| item["deliverable"] == true && item["target"] == j)
+            };
+            let primary = verified(index).ok_or_else(|| bad("主输入未验收"))?;
+            if let Some(f) = &self.spec.targets[a.target].fallback {
+                if primary["bytes"]
+                    .as_u64()
+                    .ok_or_else(|| bad("缺少上游大小"))?
+                    < f.below_bytes
+                {
+                    verified(f.from)
+                } else {
+                    Some(primary)
+                }
+            } else {
+                Some(primary)
+            }
         } else {
             return Ok((&self.source, &self.sha256));
         }
