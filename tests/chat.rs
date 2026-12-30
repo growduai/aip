@@ -361,3 +361,59 @@ async fn repairs_draft_without_execution_or_overwrite() {
         );
     }
 }
+
+struct Studio;
+#[async_trait::async_trait]
+impl ChatModel for Studio {
+    async fn complete(
+        &self,
+        r: &ModelRequest,
+        sink: &mut (dyn FnMut(String) + Send),
+    ) -> Result<FinishReason, ModelError> {
+        let payload: serde_json::Value =
+            serde_json::from_str(&r.messages.last().unwrap().content).unwrap();
+        if payload["objective"] == "修改" {
+            assert_eq!(payload["files"]["main.py"], "x=1")
+        }
+        sink(serde_json::json!({"main.py":if payload["objective"]=="修改"{"x=2"}else{"x=1"},"test_demo.py":"import unittest,main\nclass Test(unittest.TestCase):\n def test_x(self): self.assertEqual(main.x,2)"}).to_string());
+        Ok(FinishReason::Stop)
+    }
+    fn capabilities(&self) -> ModelCapabilities {
+        MockAdapter::new().capabilities()
+    }
+}
+#[tokio::test]
+async fn project_revision_preserves_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = setup(dir.path()).await;
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    let adapter: Arc<dyn ChatModel> = Arc::new(Studio);
+    let conv = conversation::create(&pool, &pid, "mock", &chat::m0_policy_hash())
+        .await
+        .unwrap();
+    for line in ["/work project one 创建", "/work revise two one 修改"] {
+        let turn = chat::chat_turn(
+            dir.path(),
+            &pool,
+            &adapter,
+            "mock",
+            &conv,
+            line,
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&turn.reply).unwrap();
+        assert_eq!(v["executed"], false, "{v}");
+        assert!(v["snapshot"].is_string());
+    }
+    let base = dir.path().join("people").join(pid).join("code");
+    assert_eq!(
+        std::fs::read_to_string(base.join("one/main.py")).unwrap(),
+        "x=1"
+    );
+    assert_eq!(
+        std::fs::read_to_string(base.join("two/main.py")).unwrap(),
+        "x=2"
+    );
+}

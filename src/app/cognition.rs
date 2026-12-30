@@ -13,6 +13,9 @@ pub async fn command(
     model: &dyn ChatModel,
     model_ref: &str,
 ) -> Result<Value> {
+    if line.starts_with("project ") || line.starts_with("revise ") {
+        return super::code::studio::generate(root, pid, line, model, model_ref).await;
+    }
     if let Some(args) = line.strip_prefix("code ") {
         return draft(pool, root, pid, args, model, model_ref).await;
     }
