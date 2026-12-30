@@ -341,3 +341,20 @@ async fn worker_persists_cursor_and_bounds_dispatch() {
     assert_eq!(goal::health(&pool, "Alice").await.unwrap()["advanced"], 2);
     assert_eq!(goal::health(&pool, "Bob").await.unwrap()["polls"], 0);
 }
+
+#[tokio::test]
+async fn stale_dispatch_rolls_back_task() {
+    let (dir, pool, mut g) = setup().await;
+    install(dir.path(), &pool, &g.person_id, "counter").await;
+    g.plan(&pool).await.unwrap();
+    let mut stale = g.clone();
+    g.control(&pool, "pause").await.unwrap();
+    assert!(stale.step(&pool, dir.path()).await.is_err());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM tasks")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+}

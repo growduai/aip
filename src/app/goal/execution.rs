@@ -59,7 +59,7 @@ impl Goal {
                 json!({})
             };
             options["title"] = json!(self.spec.objective);
-            let tid = file_task::prepare(
+            let (tid, tx) = file_task::prepare(
                 pool,
                 root,
                 &self.person_id,
@@ -73,7 +73,7 @@ impl Goal {
             self.task_id = Some(tid.clone());
             self.actions += 1;
             self.status = "running".into();
-            self.save(pool, "dispatched", json!({"task":tid,"action":a}))
+            self.save_in(tx, "dispatched", json!({"task":tid,"action":a}))
                 .await?;
         }
         let tid = self.task_id.clone().unwrap();

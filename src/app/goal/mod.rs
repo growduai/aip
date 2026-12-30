@@ -147,7 +147,14 @@ pub async fn list(pool: &SqlitePool, person: &str) -> Result<Vec<Goal>> {
 }
 impl Goal {
     async fn save(&mut self, pool: &SqlitePool, event: &str, detail: Value) -> Result<()> {
-        let mut tx = pool.begin().await?;
+        self.save_in(pool.begin().await?, event, detail).await
+    }
+    async fn save_in(
+        &mut self,
+        mut tx: sqlx::Transaction<'static, sqlx::Sqlite>,
+        event: &str,
+        detail: Value,
+    ) -> Result<()> {
         let revision = self.revision;
         let next = revision + 1;
         let stamp = ids::now_iso();

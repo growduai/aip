@@ -67,6 +67,18 @@ pub async fn create_with_budget(
     steps: &[StepSpec],
     budget_json: serde_json::Value,
 ) -> Result<String> {
+    let (id, tx) = begin_task(pool, person_id, title, goal, steps, budget_json).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+pub(super) async fn begin_task(
+    pool: &SqlitePool,
+    person_id: &str,
+    title: &str,
+    goal: &str,
+    steps: &[StepSpec],
+    budget_json: serde_json::Value,
+) -> Result<(String, sqlx::Transaction<'static, sqlx::Sqlite>)> {
     super::person::ensure_active(pool, person_id).await?;
     if steps.is_empty() {
         return Err(AipError::Usage("任务至少需要一个步骤".into()));
@@ -129,8 +141,7 @@ pub async fn create_with_budget(
         serde_json::json!({"task_id": task_id, "title": title}),
     )
     .await?;
-    tx.commit().await?;
-    Ok(task_id)
+    Ok((task_id, tx))
 }
 
 async fn load_state(pool: &SqlitePool, task_id: &str) -> Result<(String, String)> {
@@ -393,7 +404,7 @@ async fn run_capability_step(
     .bind(&request_hash)
     .bind(&now)
     .bind(&now)
-    .bind(effect_key)
+    .bind(&effect_key)
     .execute(pool)
     .await?;
     if inserted.rows_affected() == 0 {
@@ -414,7 +425,7 @@ async fn run_capability_step(
     {
         Ok(response) => response,
         Err(error) => {
-            let state = if error.code() == "E_BUSY" {
+            let state = if effect_key.is_some() || error.code() == "E_BUSY" {
                 "needs_human"
             } else {
                 "failed"
@@ -552,6 +563,17 @@ pub(super) fn step_dir(root: &Path, task: &str, step: &str) -> Result<std::path:
 /// 只复制用户显式指定且与计划摘要一致的文件。
 pub async fn stage(
     pool: &SqlitePool,
+    root: &Path,
+    task: &str,
+    step: &str,
+    name: &str,
+    source: &Path,
+) -> Result<String> {
+    let mut conn = pool.acquire().await?;
+    stage_input(&mut conn, root, task, step, name, source).await
+}
+pub(super) async fn stage_input(
+    pool: &mut sqlx::SqliteConnection,
     root: &Path,
     task: &str,
     step: &str,
@@ -810,8 +832,9 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
                 executed += 1;
             }
             Err(e) => {
-                if kind == "tool" && e.code() == "E_BUSY" {
-                    let reason = format!("能力步骤 {step_id} 执行超时，副作用结果未知；请核实后 resolve，不要直接重放");
+                let uncertain=kind=="tool" && (e.code()=="E_BUSY" || sqlx::query_scalar::<_,i64>("SELECT EXISTS(SELECT 1 FROM capability_invocations WHERE task_id=? AND step_id=? AND effect_key IS NOT NULL AND state IN ('running','needs_human','completed'))").bind(task_id).bind(step_id).fetch_one(pool).await?!=0);
+                if uncertain {
+                    let reason = format!("能力步骤 {step_id} 未确认结果（{e}），副作用结果未知；请核实后 resolve，不要直接重放");
                     set_state(pool, task_id, "NeedsHuman", Some(&reason)).await?;
                     crate::services::audit::record(
                         pool,
