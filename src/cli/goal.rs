@@ -3,20 +3,74 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
-    Create { spec: PathBuf, source: PathBuf },
-    Plan { id: String },
-    Step { id: String },
-    Verify { id: String },
-    Run { id: String },
+    Create {
+        spec: PathBuf,
+        source: PathBuf,
+    },
+    Plan {
+        id: String,
+    },
+    Step {
+        id: String,
+    },
+    Verify {
+        id: String,
+    },
+    Run {
+        id: String,
+    },
+    Schedule {
+        id: String,
+        #[arg(long)]
+        every: i64,
+        #[arg(long)]
+        runs: u32,
+    },
+    Tick,
+    Worker {
+        #[arg(long,default_value_t=10,value_parser=clap::value_parser!(u64).range(1..=3600))]
+        poll: u64,
+    },
     Experience,
     List,
-    Show { id: String },
-    History { id: String },
-    Pause { id: String },
-    Resume { id: String },
-    Cancel { id: String },
+    Show {
+        id: String,
+    },
+    History {
+        id: String,
+    },
+    Pause {
+        id: String,
+    },
+    Resume {
+        id: String,
+    },
+    Cancel {
+        id: String,
+    },
 }
 pub async fn run(root: &Path, person: &str, cmd: Command) -> Result<Value> {
+    use crate::core::workspace::acquire_writer_lock;
+    if let Command::Worker { poll } = cmd {
+        loop {
+            match acquire_writer_lock(root) {
+                Ok(_guard) => {
+                    let pool = crate::app::open_workspace(root).await?;
+                    for event in goal::tick(&pool, root, person).await? {
+                        eprintln!("{event}")
+                    }
+                    pool.close().await;
+                }
+                Err(crate::error::AipError::Busy(_)) => {}
+                Err(e) => return Err(e),
+            }
+            tokio::select! {
+                _=tokio::time::sleep(std::time::Duration::from_secs(poll))=>{},
+                signal=tokio::signal::ctrl_c()=>{signal?;return Ok(json!({"stopped":true}))}
+            }
+        }
+    }
+    let _guard = acquire_writer_lock(root)?;
     let pool = crate::app::open_workspace(root).await?;
     let result = match &cmd {
         Command::Create { spec, source } => json!(
@@ -48,6 +102,13 @@ pub async fn run(root: &Path, person: &str, cmd: Command) -> Result<Value> {
             g.run(&pool, root).await?;
             json!(g)
         }
+        Command::Worker { .. } => unreachable!(),
+        Command::Schedule { id, every, runs } => {
+            let mut g = goal::load(&pool, person, id).await?;
+            g.schedule(&pool, *every, *runs).await?;
+            json!(g)
+        }
+        Command::Tick => json!(goal::tick(&pool, root, person).await?),
         Command::Experience => json!(goal::experience(&pool, person).await?),
         Command::List => json!(goal::list(&pool, person).await?),
         Command::Show { id } => json!(goal::load(&pool, person, id).await?),

@@ -22,7 +22,8 @@ async fn control_and_isolation() {
     assert!(goal::load(&pool, "Bob", &g.id).await.is_err());
     let mut stale = g.clone();
     g.control(&pool, "pause").await.unwrap();
-    assert!(stale.control(&pool, "resume").await.is_err());
+    assert!(stale.control(&pool, "cancel").await.is_err());
+    assert_eq!(stale.revision, 1);
     g.control(&pool, "resume").await.unwrap();
     g.control(&pool, "cancel").await.unwrap();
     assert!(g.control(&pool, "resume").await.is_err());
@@ -206,4 +207,44 @@ async fn generated_candidate_needs_authorization() {
         next.run(&pool, dir.path()).await.unwrap();
         assert_eq!(next.status, "completed", "{:?}", next.reason);
     }
+}
+
+#[tokio::test]
+async fn finite_schedule_survives_restart() {
+    let (dir, pool, mut g) = setup().await;
+    install(dir.path(), &pool, &g.person_id, "counter").await;
+    assert!(g.schedule(&pool, 0, 2).await.is_err());
+    g.schedule(&pool, 1, 2).await.unwrap();
+    let tick = || goal::tick(&pool, dir.path(), "Alice");
+    assert_eq!(tick().await.unwrap()[0]["status"], "sleeping");
+    let mut saved = goal::load(&pool, "Alice", &g.id).await.unwrap();
+    assert!(saved.step(&pool, dir.path()).await.is_err());
+    saved.control(&pool, "pause").await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    assert!(tick().await.unwrap().is_empty());
+    saved.control(&pool, "resume").await.unwrap();
+    assert_eq!(tick().await.unwrap()[0]["status"], "completed");
+    assert!(tick().await.unwrap().is_empty());
+    assert_eq!(
+        saved
+            .events(&pool)
+            .await
+            .unwrap()
+            .iter()
+            .filter(|e| e["event"] == "verified")
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn overdue_no_dispatch() {
+    let (dir, pool, mut g) = setup().await;
+    g.spec.deadline = Some(1);
+    g.schedule(&pool, 1, 1).await.unwrap();
+    let events = goal::tick(&pool, dir.path(), "Alice").await.unwrap();
+    assert!(events[0]["reason"].as_str().unwrap().contains("截止"));
+    let saved = goal::load(&pool, "Alice", &g.id).await.unwrap();
+    assert_eq!(saved.actions, 0);
+    assert_eq!(saved.status, "blocked");
 }

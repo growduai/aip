@@ -5,16 +5,16 @@ impl Goal {
     pub async fn step(&mut self, pool: &SqlitePool, root: &Path) -> Result<()> {
         if matches!(
             self.status.as_str(),
-            "paused" | "completed" | "cancelled" | "blocked" | "failed"
+            "sleeping" | "paused" | "completed" | "cancelled" | "blocked" | "failed"
         ) {
             return Err(bad("请先确认目标状态"));
-        }
-        if self.plan.len() == self.cursor {
-            self.plan(pool).await?;
         }
         person::ensure_active(pool, &self.person_id).await?;
         if self.spec.deadline.is_some_and(|d| d <= now()) {
             return Err(bad("已到截止时间"));
+        }
+        if self.plan.len() == self.cursor {
+            self.plan(pool).await?;
         }
         let a = self
             .plan
@@ -127,7 +127,19 @@ impl Goal {
         .await
     }
     pub async fn run(&mut self, pool: &SqlitePool, root: &Path) -> Result<()> {
+        self.drive(pool, root, false).await
+    }
+    pub(super) async fn drive(
+        &mut self,
+        pool: &SqlitePool,
+        root: &Path,
+        single: bool,
+    ) -> Result<()> {
+        let before = self.actions;
         loop {
+            if single && self.actions > before && self.status != "verifying" {
+                return Ok(());
+            }
             let result = match self.status.as_str() {
                 "failed" => {
                     self.recover(pool).await?;

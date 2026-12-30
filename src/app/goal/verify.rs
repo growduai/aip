@@ -77,6 +77,9 @@ impl Goal {
                     "planned"
                 }
                 .into();
+                if self.status == "completed" {
+                    self.finish_round();
+                }
                 self.save(pool, "verified", item).await
             }
             Err(e) => {

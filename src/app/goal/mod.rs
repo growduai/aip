@@ -60,6 +60,8 @@ pub struct Goal {
     pub task_id: Option<String>,
     pub evidence: Vec<Value>,
     #[serde(default)]
+    pub schedule: Option<Schedule>,
+    #[serde(default)]
     pub candidates: Vec<Value>,
     pub failed: Vec<String>,
 }
@@ -116,6 +118,7 @@ pub async fn create(pool: &SqlitePool, person: &str, spec: Spec, source: &Path) 
         cursor: 0,
         task_id: None,
         evidence: vec![],
+        schedule: None,
         candidates: vec![],
         failed: vec![],
     };
@@ -146,33 +149,36 @@ impl Goal {
     async fn save(&mut self, pool: &SqlitePool, event: &str, detail: Value) -> Result<()> {
         let mut tx = pool.begin().await?;
         let revision = self.revision;
-        self.revision += 1;
+        let next = revision + 1;
         let stamp = ids::now_iso();
-        let body = serde_json::to_string(self)?;
+        let mut body = serde_json::to_value(&*self)?;
+        body["revision"] = json!(next);
+        let body = body.to_string();
         let n = if revision == 0 {
             sqlx::query("INSERT INTO work_goals VALUES(?,?,?,?,?)")
                 .bind(&self.id)
                 .bind(&self.person_id)
-                .bind(self.revision)
+                .bind(next)
                 .bind(body)
                 .bind(&stamp)
                 .execute(&mut *tx)
                 .await?
         } else {
-            sqlx::query("UPDATE work_goals SET revision=?,body=?,updated_at=? WHERE id=? AND person_id=? AND revision=?").bind(self.revision).bind(body).bind(&stamp).bind(&self.id).bind(&self.person_id).bind(revision).execute(&mut *tx).await?
+            sqlx::query("UPDATE work_goals SET revision=?,body=?,updated_at=? WHERE id=? AND person_id=? AND revision=?").bind(next).bind(body).bind(&stamp).bind(&self.id).bind(&self.person_id).bind(revision).execute(&mut *tx).await?
         };
         if n.rows_affected() != 1 {
             return Err(AipError::Conflict("目标已更新，请重新读取".into()));
         }
         sqlx::query("INSERT INTO goal_events VALUES(?,?,?,?,?)")
             .bind(&self.id)
-            .bind(self.revision)
+            .bind(next)
             .bind(event)
             .bind(json!({"status":self.status,"detail":detail}).to_string())
             .bind(stamp)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
+        self.revision = next;
         Ok(())
     }
     pub async fn control(&mut self, pool: &SqlitePool, action: &str) -> Result<()> {
@@ -254,3 +260,6 @@ pub async fn experience(pool: &SqlitePool, person: &str) -> Result<Vec<Experienc
 }
 
 mod extension;
+
+mod schedule;
+pub use schedule::{tick, Schedule};

@@ -3355,7 +3355,6 @@ async fn dispatch(cli: Cli) -> Result<()> {
         }
         Cmd::Goal { person, command } => {
             let root = ws::resolve(cli.workspace.as_deref());
-            let _guard = ws::acquire_writer_lock(&root)?;
             let value = goal::run(&root, &person, command).await?;
             if cli.json {
                 print_ok(value, true);
