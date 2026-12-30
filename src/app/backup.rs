@@ -244,38 +244,88 @@ pub async fn restore_swap_in(pool: &SqlitePool, ws_root: &Path, preview: &Path) 
     let checked = check_preview(&staged, preview).await;
     staged.close().await;
     checked?;
-    pool.close().await;
-    // 1. 当前数据安全区（可回退；不做内容级恢复承诺，仅保留原样）
-    let safety = ws_root
-        .join("backups")
-        .join(format!("pre-restore-{}", ids::new_id()));
-    std::fs::create_dir_all(&safety)?;
-    let db = crate::core::workspace::db_path(ws_root);
-    if db.exists() {
-        std::fs::rename(&db, safety.join("aip.sqlite"))?;
-        for f in ["aip.sqlite-wal", "aip.sqlite-shm"] {
-            let _ = std::fs::rename(ws_root.join(f), safety.join(f));
-        }
+
+    let _guard = restore_lock(ws_root)?;
+    let key = preview
+        .file_name()
+        .and_then(|x| x.to_str())
+        .and_then(|x| x.strip_prefix("restore-"))
+        .ok_or_else(|| AipError::Usage("预览路径无效".into()))?;
+    if preview != ws_root.join("staging").join(format!("restore-{key}")) {
+        return Err(AipError::Usage("预览目录不属于该工作区".into()));
     }
-    // 2. 保留旧目录与数据库，便于回滚。
-    let backup_db = preview.join("aip.backup.sqlite");
-    std::fs::rename(&backup_db, &db)?;
-    for d in BACKUP_DIRS {
-        let src = preview.join(d);
-        let dst = ws_root.join(d);
-        if dst.exists() {
-            let old = safety.join(d);
+    for name in BACKUP_DIRS {
+        std::fs::create_dir_all(preview.join(name))?;
+    }
+    pool.close().await;
+    let mut tmp = tempfile::NamedTempFile::new_in(ws_root)?;
+    use std::io::Write;
+    tmp.write_all(key.as_bytes())?;
+    tmp.as_file().sync_all()?;
+    tmp.persist_noclobber(ws_root.join(JOURNAL))
+        .map_err(|e| e.error)?;
+    finish_restore(ws_root)
+}
+
+const JOURNAL: &str = ".restore-pending";
+fn restore_lock(root: &Path) -> Result<std::fs::File> {
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(root.join(".restore-lock"))?;
+    lock.try_lock()
+        .map_err(|_| AipError::Busy("正在恢复工作区".into()))?;
+    Ok(lock)
+}
+pub(super) fn recover(root: &Path) -> Result<()> {
+    if !root.join(JOURNAL).try_exists()? {
+        return Ok(());
+    }
+    let _guard = restore_lock(root)?;
+    if root.join(JOURNAL).try_exists()? {
+        finish_restore(root)?
+    }
+    Ok(())
+}
+fn finish_restore(root: &Path) -> Result<()> {
+    let key = std::fs::read_to_string(root.join(JOURNAL))?;
+    uuid::Uuid::parse_str(&key).map_err(|_| AipError::ImportInvalid("恢复日志无效".into()))?;
+    let preview = root.join("staging").join(format!("restore-{key}"));
+    let safety = root.join("backups").join(format!("pre-restore-{key}"));
+    std::fs::create_dir_all(&safety)?;
+    // Each rename consumes its source. A missing source with a live destination is already committed.
+    for name in BACKUP_DIRS.iter().copied().chain(["aip.sqlite"]) {
+        let db = name == "aip.sqlite";
+        let src = preview.join(if db { "aip.backup.sqlite" } else { name });
+        let dst = root.join(name);
+        let old = safety.join(name);
+        if !src.try_exists()? {
+            if !dst.try_exists()? {
+                return Err(AipError::ImportInvalid(format!("恢复缺少 {name}")));
+            }
+            continue;
+        }
+        if db {
+            for side in ["aip.sqlite-wal", "aip.sqlite-shm"] {
+                if root.join(side).try_exists()? {
+                    std::fs::rename(root.join(side), safety.join(side))?;
+                }
+            }
+        }
+        if dst.try_exists()? {
             std::fs::create_dir_all(old.parent().unwrap())?;
+            if old.try_exists()? {
+                return Err(AipError::Conflict(format!("恢复目标冲突 {name}")));
+            }
             std::fs::rename(&dst, old)?;
         }
-        if src.exists() {
-            std::fs::rename(&src, &dst)?;
-        } else {
-            std::fs::create_dir_all(&dst)?;
-        }
+        std::fs::create_dir_all(dst.parent().unwrap())?;
+        std::fs::rename(src, dst)?;
     }
-    let _ = sync_dir(ws_root);
-
+    #[cfg(unix)]
+    sync_dir(root)?;
+    std::fs::rename(root.join(JOURNAL), safety.join("restore-complete"))?;
     Ok(())
 }
 

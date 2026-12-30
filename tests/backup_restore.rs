@@ -322,3 +322,38 @@ async fn broken_goal_history_rejected_before_swap() {
         3
     );
 }
+
+#[tokio::test]
+async fn journal_resumes_after_partial_swap() {
+    let ws = tempfile::tempdir().unwrap();
+    let root = ws.path();
+    let pool = setup(root).await;
+    let out = tempfile::tempdir().unwrap();
+    backup::backup(root, out.path(), &pool).await.unwrap();
+    let dir = std::fs::read_dir(out.path())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let preview = backup::restore_prepare(&pool, root, &dir).await.unwrap();
+    pool.close().await;
+    for name in ["config", "objects", "people", "staging/tasks"] {
+        std::fs::create_dir_all(preview.join(name)).unwrap();
+    }
+    let key = preview
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .strip_prefix("restore-")
+        .unwrap();
+    std::fs::write(root.join(".restore-pending"), key).unwrap();
+    let old = root.join(format!("backups/pre-restore-{key}"));
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::rename(root.join("people"), old.join("people")).unwrap();
+    let pool = app::open_workspace(root).await.unwrap();
+    assert_eq!(app::person::list(&pool).await.unwrap().len(), 1);
+    assert!(old.join("restore-complete").exists());
+    assert!(root.join("people").is_dir());
+}
