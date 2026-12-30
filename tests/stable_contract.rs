@@ -4,7 +4,7 @@ use sqlx::migrate::Migrator;
 
 #[tokio::test]
 async fn prior_schemas_survive_failed_migration_and_retry() {
-    for cutoff in [28, 32, 33, 34] {
+    for cutoff in [28, 32, 33, 34, 35] {
         let dir = tempfile::tempdir().unwrap();
         let sql = dir.path().join("sql");
         std::fs::create_dir(&sql).unwrap();
@@ -55,4 +55,19 @@ async fn prior_schemas_survive_failed_migration_and_retry() {
             .is_empty());
         pool.close().await;
     }
+}
+
+#[test]
+fn wire_v1_defaults_and_error_contract() {
+    use aip::{app::capability::CapabilityResponse, error::AipError::*};
+    for (e, code, exit) in [
+        (Busy(String::new()), "E_BUSY", 6),
+        (Conflict(String::new()), "E_CONFLICT", 7),
+        (PolicyDenied(String::new()), "E_POLICY_DENIED", 4),
+    ] {
+        assert_eq!((e.code(), e.exit_code()), (code, exit));
+    }
+    let receipt:CapabilityResponse=serde_json::from_value(serde_json::json!({"protocol":1,"request_id":"legacy","ok":false,"error":{"code":"DECLINED","message":"no"},"future_field":42})).unwrap();
+    assert!(receipt.artifacts.is_empty());
+    assert!(!receipt.error.unwrap().retryable);
 }
