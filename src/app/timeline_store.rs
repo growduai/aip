@@ -2,7 +2,7 @@
 //! tree = 内容寻址 JSON 清单对象；commit_id = 规范序列化哈希；
 //! 提交不可变；分支/标签是引用；合并按路径粒度选边（决策 D6）。
 
-use crate::core::timeline::{diff_trees, CommitSummary, TreeEntry};
+use aip_domain::{diff_trees, CommitSummary, TreeEntry};
 use sqlx::SqlitePool;
 
 use crate::adapters::objects;
