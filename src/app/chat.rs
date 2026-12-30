@@ -229,7 +229,18 @@ pub async fn chat_turn(
     let t0 = std::time::Instant::now();
     let mut final_reply: Option<String> = None;
     let mut last_finish = FinishReason::Stop;
+    if let Some(line) = input.strip_prefix("/work ") {
+        let reply = match super::cognition::command(pool, root, &conv.person_id, line).await {
+            Ok(v) => v.to_string(),
+            Err(e) => serde_json::json!({"error":e.to_string(),"code":e.code()}).to_string(),
+        };
+        (sink_cell.lock().unwrap())(reply.clone());
+        final_reply = Some(reply);
+    }
     for round in 0..MAX_TOOL_ROUNDS {
+        if final_reply.is_some() {
+            break;
+        }
         // §6.2 段 1：已发布人格契约（无发布 → 占位符 + 警告语义）；
         // 四资产约定节分段装配（detailed-design §3.2 已实现形态）——
         // 无约定节的旧契约走单段，与旧版逐字一致。

@@ -211,3 +211,41 @@ async fn resolve_person_by_name_and_reject_ambiguous() {
     assert_eq!(missing.code(), "E_PERSON_MISSING");
     pool.close().await;
 }
+
+#[tokio::test]
+async fn chat_can_control_existing_goal() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = setup(dir.path()).await;
+    let src = dir.path().join("demo");
+    std::fs::write(&src, "hello").unwrap();
+    let g = app::goal::create(
+        &pool,
+        "Alice",
+        serde_json::from_value(
+            serde_json::json!({"objective":"work","targets":[{"kind":"document"}]}),
+        )
+        .unwrap(),
+        &src,
+    )
+    .await
+    .unwrap();
+    let adapter: Arc<dyn ChatModel> = Arc::new(MockAdapter::new());
+    let conv = conversation::create(&pool, &g.person_id, "mock", &chat::m0_policy_hash())
+        .await
+        .unwrap();
+    let reply = chat::chat_turn(
+        dir.path(),
+        &pool,
+        &adapter,
+        "mock",
+        &conv,
+        &format!("/work pause {}", g.id),
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&reply.reply).unwrap()["status"],
+        "paused"
+    );
+}
