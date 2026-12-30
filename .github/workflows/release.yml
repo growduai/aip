@@ -4,7 +4,8 @@
 # - 制品关联源码版本（checkout 锁定 tag + BUILD-INFO.txt 记录 commit/rustc）与依赖清单（--locked 用提交内 Cargo.lock）。
 # - 校验摘要：每制品一份 .sha256，汇总为 aip-<ver>-checksums-sha256.txt（sha256sum -c 可验）。
 # - 签名 / 可信构建仍待部署形态确定后细化（见 vai docs/release.md §5）。
-# - 不发 Windows 制品：单写者锁未接入（src/core/workspace.rs 非 unix 直接报 Busy），发布即伪称可用。
+# - 不发 Windows 制品：本工作流只出 Linux 与 macOS。Windows 制品由 mrep 的原生包提供
+#   （单写者锁已用 LockFileEx 接入，Windows 上的 AIP 与 AIF 可用）。
 #
 # 合并门仍是本地 ./ci.sh（fmt → clippy → test → 文档一致性）；本工作流只做制品，不做 PR 门。
 name: release

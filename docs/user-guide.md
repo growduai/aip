@@ -325,7 +325,7 @@ aip workspace restore <backup-dir>  # 哈希全量校验 → 预览 → 确认�
 | 内置适配器 ASR | 内置三家（minimax/glm/piper）暂无语音转写；`chat --audio` 需外部声音适配器提供 `voice.transcribe`（配置 `"asr"` 模型） |
 | Piper 本地 TTS 兜底 | 适配器已注册，真机链路待验证 |
 | 文档格式 | 默认只收 `md,txt`；DOCX 等复杂格式未支持 |
-| Windows | 不提供 Windows 制品：单写者锁未接入，非 unix 平台写操作直接报 Busy；跨平台随后续里程碑 |
+| Windows | 单写者锁已用 LockFileEx 接入，写操作不再直接报 Busy。AIP 自身的发布包只有 Linux 与 macOS；Windows 制品由 mrep 原生包提供（核心包与标准包）。能力入口是 .py 脚本时宿主无法直接启动，目标流的自动生成尚未适配 |
 | 模型质量评测 | `eval-auto` 提供确定性断言；「模型是否适合你的任务」请用自己的验收集检查 |
 | 多机并发 | 工作区按单机单用户设计；请勿多进程同时写同一工作区 |
 
