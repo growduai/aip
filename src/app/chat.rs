@@ -359,6 +359,13 @@ pub async fn chat_turn(
                 Some(t) => t.clone(),
                 None => continue,
             };
+            if text.starts_with("/work ")
+                || (m.role == "assistant"
+                    && serde_json::from_str::<serde_json::Value>(&text)
+                        .is_ok_and(|v| v.get("goal").is_some()))
+            {
+                continue;
+            }
             match m.role.as_str() {
                 "user" => messages.push(ChatMessage {
                     role: Role::User,

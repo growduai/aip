@@ -258,6 +258,10 @@ impl ChatModel for Planner {
         req: &ModelRequest,
         sink: &mut (dyn FnMut(String) + Send),
     ) -> Result<FinishReason, ModelError> {
+        let packet: serde_json::Value =
+            serde_json::from_str(&req.messages.last().unwrap().content).unwrap();
+        assert!(packet["context"]["memory"].is_array());
+        assert!(packet["context"]["knowledge"].is_array());
         assert!(!req
             .messages
             .last()
