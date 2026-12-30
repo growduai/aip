@@ -6,6 +6,7 @@ pub enum Command {
     Create { spec: PathBuf, source: PathBuf },
     Plan { id: String },
     Step { id: String },
+    Verify { id: String },
     List,
     Show { id: String },
     History { id: String },
@@ -33,6 +34,11 @@ pub async fn run(root: &Path, person: &str, cmd: Command) -> Result<Value> {
         Command::Step { id } => {
             let mut g = goal::load(&pool, person, id).await?;
             g.step(&pool, root).await?;
+            json!(g)
+        }
+        Command::Verify { id } => {
+            let mut g = goal::load(&pool, person, id).await?;
+            g.verify(&pool, root).await?;
             json!(g)
         }
         Command::List => json!(goal::list(&pool, person).await?),

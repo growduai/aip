@@ -80,3 +80,23 @@ async fn dispatch_is_durable() {
     assert_eq!(resumed.task_id, g.task_id);
     assert_eq!(resumed.actions, 1);
 }
+
+#[tokio::test]
+async fn evidence_required() {
+    for ok in [true, false] {
+        let (dir, pool, mut g) = setup().await;
+        if !ok {
+            g.spec.targets[0].json_keys.push("missing".into());
+        }
+        install(dir.path(), &pool, &g.person_id, "counter").await;
+        g.step(&pool, dir.path()).await.unwrap();
+        g.verify(&pool, dir.path()).await.unwrap();
+        assert_eq!(
+            g.status,
+            if ok { "completed" } else { "failed" },
+            "{:?}",
+            g.reason
+        );
+        assert_eq!(g.evidence.len(), usize::from(ok));
+    }
+}

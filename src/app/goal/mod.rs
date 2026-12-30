@@ -198,3 +198,5 @@ impl Goal {
 mod planner;
 
 mod execution;
+
+mod verify;
