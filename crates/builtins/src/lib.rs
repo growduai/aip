@@ -29,3 +29,49 @@ pub fn recipe(operation: Option<&str>) -> Option<Recipe> {
         expected,
     })
 }
+
+/// Independent acceptance check for statistics computed over the original input.
+pub fn check_statistics(operation: &str, text: &str, value: &Value) -> bool {
+    match operation {
+        "text.word_count" => {
+            value["words"].as_u64() == Some(text.split_whitespace().count() as u64)
+        }
+        "text.frequency" => value["frequency"].as_object().is_some_and(|map| {
+            let mut total = 0u64;
+            for n in map.values() {
+                let Some(v) = n.as_u64().filter(|v| *v > 0) else {
+                    return false;
+                };
+                let Some(sum) = total.checked_add(v) else {
+                    return false;
+                };
+                total = sum;
+            }
+            if total != text.split_whitespace().count() as u64 {
+                return false;
+            }
+            if !text.is_ascii() {
+                return true;
+            }
+            let mut counts = std::collections::BTreeMap::new();
+            for w in text.split_whitespace() {
+                *counts.entry(w.to_ascii_lowercase()).or_insert(0u64) += 1;
+            }
+            value["frequency"] == json!(counts)
+        }),
+        _ => true,
+    }
+}
+#[test]
+fn rejects_semantically_wrong() {
+    assert!(!check_statistics(
+        "text.word_count",
+        "a b",
+        &json!({"words":0})
+    ));
+    assert!(!check_statistics(
+        "text.frequency",
+        "a b",
+        &json!({"frequency":{"a":2}})
+    ));
+}
