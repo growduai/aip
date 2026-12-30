@@ -1,4 +1,4 @@
-//! Person-scoped source files. Never execute project code.
+//! Person-scoped source files. Chat tools never execute project code. Tests require a CLI snapshot confirmation.
 use crate::{
     error::{AipError, Result},
     ids,
@@ -182,6 +182,22 @@ pub(crate) async fn execute(tool: &str, p: &Value, ctx: &ToolCtx<'_>) -> Result<
                 json!({"content":content,"sha256":ids::sha256_hex(text.as_bytes()),"next_line":next}),
             )
         }
+        "code.diff" => {
+            let old = if path.try_exists()? {
+                source(&path)?
+            } else {
+                String::new()
+            };
+            let new = param("content")?;
+            if new.len() > LIMIT {
+                return Err(invalid());
+            }
+            let diff = similar::TextDiff::from_lines(old.as_str(), new)
+                .unified_diff()
+                .header("current", "proposed")
+                .to_string();
+            Ok(json!({"diff":diff,"sha256":ids::sha256_hex(old.as_bytes()),"exists":path.exists()}))
+        }
         "code.write" => {
             static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
             let content = param("content")?.as_bytes();
@@ -206,5 +222,131 @@ pub(crate) async fn execute(tool: &str, p: &Value, ctx: &ToolCtx<'_>) -> Result<
             Ok(json!({"ok":true,"sha256":ids::sha256_hex(content)}))
         }
         _ => Err(invalid()),
+    }
+}
+
+/// Only regular Python files are copied. No commands from the project are used to launch tests.
+pub async fn project(root: &Path, pid: &str, name: &str, confirm: Option<&str>) -> Result<Value> {
+    let base = child(&child(&child(&child(root, "people")?, pid)?, "code")?, name)?;
+    let mut pending = vec![base.clone()];
+    let temp = tempfile::tempdir()?;
+    let mut files = std::collections::BTreeMap::new();
+    let mut count = 0;
+    let mut total = 0;
+    while let Some(dir) = pending.pop() {
+        for e in fs::read_dir(dir)? {
+            count += 1;
+            if count > 1000 {
+                return Err(invalid());
+            }
+            let e = e?;
+            let name = e.file_name();
+            let name = name.to_str().ok_or_else(invalid)?;
+            if name.starts_with('.')
+                || matches!(name, "venv" | "__pycache__" | "node_modules" | "target")
+            {
+                continue;
+            }
+            let path = child(e.path().parent().unwrap(), name)?;
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            if !name.ends_with(".py") {
+                continue;
+            }
+            let text = source(&path)?;
+            total += text.len();
+            if total > 8 * 1024 * 1024 {
+                return Err(AipError::Usage("代码快照上限 8 MiB".into()));
+            }
+            let rel = path.strip_prefix(&base).unwrap();
+            let out = temp.path().join(rel);
+            fs::create_dir_all(out.parent().unwrap())?;
+            fs::write(&out, &text)?;
+            files.insert(rel.to_owned(), ids::sha256_hex(text.as_bytes()));
+        }
+    }
+    if files.is_empty() {
+        return Err(AipError::Usage("项目没有 Python 源码".into()));
+    }
+    let digest = ids::sha256_hex(&serde_json::to_vec(&(pid, name, &files))?);
+    let mut result = json!({"snapshot":digest,"files":files});
+    if base.join(".git").is_dir() {
+        let status = std::process::Command::new("git")
+            .current_dir(&base)
+            .args([
+                "--no-optional-locks",
+                "-c",
+                "core.fsmonitor=false",
+                "status",
+                "--short",
+                "--untracked-files=no",
+            ])
+            .output()?;
+        if status.status.success() {
+            result["git_status"] = json!(String::from_utf8_lossy(&status.stdout));
+        }
+    }
+    if let Some(hash) = confirm {
+        if hash != digest {
+            return Err(AipError::Conflict("快照不匹配，请重新检查".into()));
+        }
+        let work = temp.path().canonicalize()?;
+        let mut cmd = super::runner::command(
+            if cfg!(target_os = "macos") && Path::new("/opt/homebrew/bin/python3").exists() {
+                Path::new("/opt/homebrew/bin/python3")
+            } else {
+                Path::new("/usr/bin/python3")
+            },
+            &work,
+            &work,
+            true,
+        )?;
+        cmd.args([
+            "-I",
+            "-S",
+            "-B",
+            "-c",
+            r#"import sys,io,unittest,json,traceback,contextlib,pathlib
+buf=io.StringIO()
+sys.path.insert(0,'.')
+with contextlib.redirect_stdout(buf),contextlib.redirect_stderr(buf):
+ try:
+  for f in pathlib.Path('.').rglob('*.py'): compile(f.read_bytes(),str(f),'exec')
+  r=unittest.TextTestRunner(stream=buf).run(unittest.defaultTestLoader.discover('.'))
+  ok=r.wasSuccessful() and r.testsRun>0
+ except Exception:
+  traceback.print_exc(file=buf)
+  ok=False
+print(json.dumps(dict(ok=ok,diagnostic=buf.getvalue()[-16000:])))"#,
+        ]);
+        let bytes = super::runner::run(cmd, vec![], 20).await?;
+        result["tests"] = serde_json::from_slice(&bytes)?;
+    }
+    Ok(result)
+}
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    #[ignore = "requires host OS sandbox"]
+    async fn strict_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let base = root.join("people/p/code/demo");
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("test_add.py"),"import unittest\nclass Case(unittest.TestCase):\n def test_add(self): self.assertEqual(1+2,3)\n").unwrap();
+        let digest = super::project(root, "p", "demo", None).await.unwrap()["snapshot"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let report = super::project(root, "p", "demo", Some(&digest))
+            .await
+            .unwrap();
+        assert_eq!(report["tests"]["ok"], true, "{report}");
+        std::fs::write(base.join("other.py"), "a=2").unwrap();
+        assert!(super::project(root, "p", "demo", Some(&digest))
+            .await
+            .is_err());
     }
 }

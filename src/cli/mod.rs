@@ -221,6 +221,14 @@ pub enum Cmd {
     },
     /// 能力目录：命令表的机器可读视图（契约四格齐全）
     Capabilities,
+    /// 检查 Python 项目快照，传 --confirm 快照摘要后在隔离副本中运行 unittest
+    Code {
+        #[arg(long)]
+        person: String,
+        project: String,
+        #[arg(long)]
+        confirm: Option<String>,
+    },
     /// 已安装外部能力（协议 v1）
     Capability {
         #[command(subcommand)]
@@ -3312,6 +3320,24 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 cli.json,
             )
             .await
+        }
+        Cmd::Code {
+            person,
+            project,
+            confirm,
+        } => {
+            let root = ws::resolve(cli.workspace.as_deref());
+            let pool = crate::app::open_workspace(&root).await?;
+            let pid = crate::app::person::resolve(&pool, &person).await?.person_id;
+            crate::app::capability::ensure_person_loaded(&pool, &pid, "aip.code").await?;
+            let result =
+                crate::app::code::project(&root, &pid, &project, confirm.as_deref()).await?;
+            if cli.json {
+                print_ok(result, true);
+            } else {
+                println!("{}", serde_json::to_string_pretty(&result)?);
+            }
+            Ok(())
         }
         Cmd::Capabilities => {
             let catalog = catalog::catalog_json();

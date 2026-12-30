@@ -40,6 +40,7 @@ pub const TOOL_INSTRUCTIONS: &str = r#"你可以使用宿主工具。调用方�
 6. code.list {"project":"demo","path":"src"} —— 省略 path 列项目根目录，两个参数都省略列当前人物项目
 7. code.read {"project":"demo","path":"main.py","start_line":1} —— 返回内容、sha256 和下一页行号
 8. code.search {"project":"demo","query":"函数名"} —— 搜索项目文本
+code.diff {"project":"demo","path":"main.py","content":"完整内容"} —— 预览变更并向用户展示差异，确认后再覆盖
 9. code.write {"project":"demo","path":"main.py","content":"完整内容"} —— 按用户要求新建文件，自动创建目录；覆盖须额外传入最近读取的 sha256
 10. code.check {"project":"demo","path":"main.py"} —— 仅检查 Python 语法
 
@@ -113,6 +114,11 @@ const TOOLS: &[ToolSpec] = &[
     },
     ToolSpec {
         id: "code.search",
+        capability: "aip.code",
+        risk: "L0",
+    },
+    ToolSpec {
+        id: "code.diff",
         capability: "aip.code",
         risk: "L0",
     },

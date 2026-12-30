@@ -26,6 +26,7 @@ const META: &[Meta] = &[
         idempotency: "doctor,measure=read-only / unpack=once / render=overwrite",
         approval: "本地制作按子命令写文件，联网生成须 --allow-remote",
     },
+    Meta {id:"code", inputs:"--person、项目名和可选的 --confirm 快照摘要", outputs:"Python 文件摘要、Git 状态与受控测试报告", idempotency:"快照只读，确认后运行临时副本",approval:"L2 --confirm"},
     Meta {
         id: "asset",
         inputs: "素材文件（--person 归属；--kind/--license/--notes）",
