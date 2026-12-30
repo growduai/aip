@@ -55,7 +55,7 @@ pub enum Command {
     },
 }
 pub async fn run(root: &Path, person: &str, cmd: Command) -> Result<Value> {
-    use crate::core::workspace::acquire_writer_lock;
+    use crate::app::runtime_lock::{reserve, shared};
     if let Command::Worker { poll, batch, also } = cmd {
         let mut people = vec![person.to_owned()];
         people.extend(also);
@@ -64,11 +64,16 @@ pub async fn run(root: &Path, person: &str, cmd: Command) -> Result<Value> {
         let mut i = 0;
 
         loop {
-            match acquire_writer_lock(root) {
+            match shared(root) {
                 Ok(_guard) => {
                     let pool = crate::app::open_workspace(root).await?;
                     let name = &people[i];
-                    match goal::poll(&pool, root, name, batch).await {
+                    let run = async {
+                        let pid = crate::app::person::resolve(&pool, name).await?.person_id;
+                        let _lease = reserve(root, &pid)?;
+                        goal::poll(&pool, root, &pid, batch).await
+                    };
+                    match run.await {
                         Ok(events) => {
                             for event in events {
                                 eprintln!("{event}")
@@ -88,8 +93,18 @@ pub async fn run(root: &Path, person: &str, cmd: Command) -> Result<Value> {
             }
         }
     }
-    let _guard = acquire_writer_lock(root)?;
+    let _guard = shared(root)?;
     let pool = crate::app::open_workspace(root).await?;
+    let pid = crate::app::person::resolve(&pool, person).await?.person_id;
+    let _lease = match &cmd {
+        Command::List
+        | Command::Show { .. }
+        | Command::History { .. }
+        | Command::Experience
+        | Command::Health => None,
+        _ => Some(reserve(root, &pid)?),
+    };
+    let person = pid.as_str();
     let result = match &cmd {
         Command::Create { spec, source } => json!(
             goal::create(
