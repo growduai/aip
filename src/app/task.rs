@@ -8,21 +8,14 @@
 
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::error::{AipError, Result};
 use crate::ids;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StepSpec {
-    pub kind: String,
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub content: Option<String>,
-}
-
+pub(super) use super::workflow::step_dir;
+pub use super::workflow::StepSpec;
 #[derive(Debug, Serialize)]
 pub struct TaskInfo {
     pub task_id: String,
@@ -99,7 +92,7 @@ pub(super) async fn begin_task(
             )));
         }
     }
-    super::builtins::workflows::validate(pool, steps).await?;
+    super::workflow_hooks().validate(pool, steps).await?;
     let mut tx = pool.begin().await?;
     let task_id = ids::new_id();
     let now = ids::now_iso();
@@ -373,18 +366,19 @@ async fn run_capability_step(
         .get("stage")
         .and_then(|v| v.as_str())
         .map(|v| v.to_string());
-    super::builtins::workflows::prepare(
-        pool,
-        ws_root,
-        &capability.manifest,
-        &operation,
-        stage_id.as_deref(),
-        &person_id,
-        person_revision.as_deref(),
-        &task_dir,
-        object,
-    )
-    .await?;
+    super::workflow_hooks()
+        .prepare(
+            pool,
+            ws_root,
+            &capability.manifest,
+            &operation,
+            stage_id.as_deref(),
+            &person_id,
+            person_revision.as_deref(),
+            &task_dir,
+            object,
+        )
+        .await?;
     let invocation_id = ids::new_id();
     let request_id = ids::new_id();
     object.insert("request_id".into(), serde_json::json!(request_id));
@@ -544,20 +538,6 @@ pub fn artifact_path(root: &Path, task: &str, step: &str, rel: &str) -> Result<s
         return Err(AipError::Usage("产物不存在或越出步骤目录".into()));
     }
     Ok(file)
-}
-
-pub(super) fn step_dir(root: &Path, task: &str, step: &str) -> Result<std::path::PathBuf> {
-    let mut dir = root.canonicalize()?;
-    for part in ["staging", "tasks", task, step] {
-        if !super::capability::safe_relative(part) || Path::new(part).components().count() != 1 {
-            return Err(AipError::Usage("任务路径无效".into()));
-        }
-        dir.push(part);
-        if dir.is_symlink() {
-            return Err(AipError::PolicyDenied("任务目录不能是符号链接".into()));
-        }
-    }
-    Ok(dir)
 }
 
 /// 只复制用户显式指定且与计划摘要一致的文件。
@@ -960,7 +940,9 @@ pub async fn accept_checked(
     if updated.rows_affected() != 1 {
         return Err(AipError::Conflict("任务状态已变化".into()));
     }
-    super::builtins::workflows::accept(pool, &mut tx, &person_id, task_id, script_hash).await?;
+    super::workflow_hooks()
+        .accept(pool, &mut tx, &person_id, task_id, script_hash)
+        .await?;
     tx.commit().await?;
     // 审阅接受也是交付点：消费一次性要求（第 5 轮）
     crate::services::memory::consume_one_off(pool, &person_id).await?;

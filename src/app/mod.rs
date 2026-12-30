@@ -84,3 +84,8 @@ pub mod flow;
 pub mod goal;
 
 pub(crate) mod timeline_store;
+
+mod workflow;
+fn workflow_hooks() -> &'static dyn workflow::WorkflowHook {
+    &builtins::workflows::ManifestHooks
+}
