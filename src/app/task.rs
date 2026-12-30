@@ -274,6 +274,11 @@ async fn run_capability_step(
             .bind(task_id)
             .fetch_one(pool)
             .await?;
+    if super::capability::cooling_down(pool, &person_id, capability_id, &operation).await? {
+        return Err(AipError::Conflict(format!(
+            "能力 {capability_id} 的 {operation} 连续失败，冷却 60 秒后重试"
+        )));
+    }
     let supplied_person = object
         .get("person")
         .and_then(|p| p.get("id"))

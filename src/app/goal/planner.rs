@@ -23,7 +23,8 @@ impl Goal {
                 continue;
             }
             for (op, spec) in &m.operation_specs {
-                if spec.account
+                if capability::cooling_down(pool, &self.person_id, &m.id, op).await?
+                    || spec.account
                     || spec.external == "publish"
                     || self.failed.contains(&format!("{}:{op}", m.id))
                 {

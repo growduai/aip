@@ -1479,3 +1479,24 @@ pub async fn market(pool: &sqlx::SqlitePool) -> Result<Vec<MarketItem>> {
     }
     Ok(items)
 }
+
+/// Count recent consecutive execution failures. A rejected input with a valid
+/// non-retryable response does not establish a provider outage.
+pub async fn cooling_down(
+    pool: &sqlx::SqlitePool,
+    person: &str,
+    id: &str,
+    operation: &str,
+) -> Result<bool> {
+    let n:i64=sqlx::query_scalar("SELECT count(*) FROM (
+ SELECT i.state,i.response_json FROM capability_invocations i
+ JOIN tasks t ON t.task_id=i.task_id
+ JOIN capability_installations c ON c.capability_id=i.capability_id
+ WHERE t.person_id=? AND i.capability_id=? AND i.operation=?
+ AND julianday(i.updated_at)>=julianday(c.updated_at)
+ AND julianday(i.updated_at)>julianday('now','-60 seconds')
+ ORDER BY i.updated_at DESC,i.rowid DESC LIMIT 3)
+ WHERE state='failed' AND (response_json IS NULL OR json_extract(response_json,'$.error.retryable')=1)")
+ .bind(person).bind(id).bind(operation).fetch_one(pool).await?;
+    Ok(n == 3)
+}

@@ -271,3 +271,38 @@ async fn authorization_is_rechecked_after_planning() {
         assert_eq!(g.actions, 0);
     }
 }
+
+#[tokio::test]
+async fn failed_provider_cools_down_and_recovers() {
+    let (dir, pool, mut g) = setup().await;
+    install(dir.path(), &pool, &g.person_id, "counter").await;
+    g.spec.targets = vec![g.spec.targets[0].clone(); 3];
+    g.run(&pool, dir.path()).await.unwrap();
+    assert_eq!(g.status, "completed");
+    sqlx::query("UPDATE capability_invocations SET state='failed', response_json=NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let cooling = || app::capability::cooling_down(&pool, &g.person_id, "counter", "sample.count");
+    assert!(cooling().await.unwrap());
+    assert!(
+        !app::capability::cooling_down(&pool, "other", "counter", "sample.count")
+            .await
+            .unwrap()
+    );
+    let mut next = goal::create(
+        &pool,
+        "Alice",
+        g.spec.clone(),
+        std::path::Path::new(&g.source),
+    )
+    .await
+    .unwrap();
+    assert!(next.plan(&pool).await.is_err());
+    sqlx::query("UPDATE capability_invocations SET updated_at=datetime('now','-61 seconds')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!cooling().await.unwrap());
+    next.plan(&pool).await.unwrap();
+}
