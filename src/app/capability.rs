@@ -3,169 +3,13 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::error::{AipError, Result};
 
-pub const PROTOCOL_VERSION: u32 = 1;
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct CapabilityManifest {
-    pub id: String,
-    pub version: String,
-    pub protocol: u32,
-    #[serde(default)]
-    pub dependencies: std::collections::BTreeMap<String, String>,
-    pub entry: String,
-    #[serde(default)]
-    pub target_platform: Option<String>,
-    /// Opt-in local text operations that chat can propose for user review.
-    #[serde(default)]
-    pub chat_operations: BTreeMap<String, String>,
-    pub operations: Vec<String>,
-    #[serde(default)]
-    pub permissions: Vec<String>,
-    #[serde(default)]
-    pub sha256: Option<String>,
-    /// 可选的自述信息，供能力管理界面展示；不影响安装与调用。
-    #[serde(default)]
-    pub meta: Option<CapabilityMeta>,
-    /// 逐项操作声明：宿主据此校验外部影响、审核与凭据要求，无需在代码里登记能力。
-    #[serde(default)]
-    pub operation_specs: BTreeMap<String, OperationDeclaration>,
-    /// 可选流水线声明：把多阶段业务顺序交给能力方描述。
-    #[serde(default)]
-    pub pipelines: BTreeMap<String, PipelineDeclaration>,
-}
-
-/// 能力方对单个操作的声明。宿主只按声明校验，不内置平台或业务知识。
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-pub struct OperationDeclaration {
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
-    /// 输入类型，按顺序对应请求 inputs；`*` 表示零到多个。
-    #[serde(default)]
-    pub input_kinds: Vec<String>,
-    /// 支持的平台；为空表示不限制。
-    #[serde(default)]
-    pub platforms: Vec<String>,
-    /// none：只读或本地转换；publish：会在外部平台产生可见结果。
-    #[serde(default)]
-    pub external: String,
-    /// 完成后是否需要人工审核。
-    #[serde(default)]
-    pub review: bool,
-    /// 需要宿主注入平台账号凭据。
-    #[serde(default)]
-    pub account: bool,
-    /// 需要人工审核时，唯一可审核产物的类型。缺省表示唯一产物均可审。
-    #[serde(default)]
-    pub review_artifact: Option<String>,
-    /// 账号凭据格式：前缀与长度。宿主不内置平台规则。
-    #[serde(default)]
-    pub account_prefix: Option<String>,
-    #[serde(default)]
-    pub account_length: Option<usize>,
-}
-
-/// 流水线声明：阶段顺序、每阶段的操作与人工门。
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-pub struct PipelineDeclaration {
-    #[serde(default)]
-    pub stages: Vec<PipelineStage>,
-}
-
-/// 阶段声明。宿主按此推进制作记录，不在代码里写死阶段顺序与业务名。
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct PipelineStage {
-    pub id: String,
-    pub operation: String,
-    /// 该阶段结束后是否需要人工审核。
-    #[serde(default)]
-    pub review: bool,
-    /// 该阶段需要的上游材料：`artifact`（上游已接受的审核产物）、`recording`（与该产物同稿的录音）、`identity`（人物素材）。
-    #[serde(default)]
-    pub context: Vec<String>,
-    /// 该阶段是否要人物素材文件（渲染成片时需要）。
-    #[serde(default)]
-    pub assets: bool,
-    /// 上游材料取自哪个阶段；缺省表示上一个阶段。
-    #[serde(default)]
-    pub from: Option<String>,
-    /// 该阶段交付的产物类型；缺省表示该阶段只有一个产物。
-    #[serde(default)]
-    pub artifact: Option<String>,
-}
-
-/// 清单 `[meta]`：能力方对自己的一句介绍与逐项说明。
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-pub struct CapabilityMeta {
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub summary: Option<String>,
-    /// Markdown 详细说明。
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default)]
-    pub homepage: Option<String>,
-    /// 提供方自述：市场按它把「系列能力」与「自己做的能力」分开。
-    #[serde(default)]
-    pub provider: Option<String>,
-    #[serde(default)]
-    pub operations: std::collections::BTreeMap<String, String>,
-    #[serde(default)]
-    pub permissions: std::collections::BTreeMap<String, String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct InstalledCapability {
-    pub root: PathBuf,
-    pub manifest_path: PathBuf,
-    pub entry_path: PathBuf,
-    pub manifest: CapabilityManifest,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct Artifact {
-    pub kind: String,
-    pub path: String,
-    pub sha256: String,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct CapabilityResponse {
-    pub protocol: u32,
-    pub request_id: String,
-    pub ok: bool,
-    #[serde(default)]
-    pub artifacts: Vec<Artifact>,
-    #[serde(default)]
-    pub error: Option<CapabilityFailure>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct CapabilityFailure {
-    pub code: String,
-    pub message: String,
-    #[serde(default)]
-    pub retryable: bool,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct CapabilityStatus {
-    pub id: String,
-    pub version: String,
-    pub root: String,
-    pub enabled: bool,
-    pub permissions: Vec<String>,
-    pub granted: Vec<String>,
-}
-
+pub use aip_capability::*;
 fn invalid(message: impl Into<String>) -> AipError {
     AipError::Usage(format!("能力协议错误：{}", message.into()))
 }
@@ -1281,11 +1125,7 @@ pub(super) async fn invoke_task(
         command.env(name, value);
     }
     let stdout = super::runner::run(command, payload, timeout_secs).await?;
-    let response: CapabilityResponse = serde_json::from_slice(&stdout)
-        .map_err(|e| invalid(format!("能力 stdout 不是单个有效 JSON 对象：{e}")))?;
-    if response.protocol != PROTOCOL_VERSION || response.request_id != request_id {
-        return Err(invalid("响应协议或 request_id 不匹配"));
-    }
+    let response = decode_response(&stdout, &request_id).map_err(invalid)?;
     if response.ok {
         for artifact in &response.artifacts {
             validate_artifact(&task_root, &output_real, artifact)?;
@@ -1348,24 +1188,6 @@ pub(super) fn digest_file(path: &Path) -> Result<String> {
 /// 清单摘要用于任务步骤追溯；执行前仍须通过 ensure_authorized 重新核对安装记录。
 pub fn manifest_sha256(capability: &InstalledCapability) -> Result<String> {
     digest_file(&capability.manifest_path)
-}
-
-fn is_sha256(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-pub(super) fn valid_identifier(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
-}
-
-fn valid_operation(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'_')
 }
 
 /// 内置能力的使用门：人物未加载时拒绝。
