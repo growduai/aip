@@ -77,7 +77,7 @@ impl Goal {
             goal.operation.as_deref().unwrap_or("按交付类型")
         )))
     }
-    pub async fn plan(&mut self, pool: &SqlitePool) -> Result<()> {
+    pub async fn preview(&self, pool: &SqlitePool) -> Result<Vec<Action>> {
         if !matches!(self.status.as_str(), "pending" | "blocked" | "planned")
             || self.task_id.is_some()
         {
@@ -100,6 +100,10 @@ impl Goal {
                 .unwrap_or("document");
             plan.extend(self.route(pool, i, input).await?);
         }
+        Ok(plan)
+    }
+    pub async fn plan(&mut self, pool: &SqlitePool) -> Result<()> {
+        let plan = self.preview(pool).await?;
         if self.actions + plan.len() - self.cursor > self.spec.max_actions {
             return Err(bad("行动预算不足"));
         }

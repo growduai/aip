@@ -171,6 +171,13 @@ pub async fn command(
             }
             return Ok(json!({"goal":g.id,"advice":report,"status":g.status}));
         }
+        "estimate" => {
+            let actions = g.preview(pool).await?;
+            let remaining = g.spec.max_actions.saturating_sub(g.actions);
+            return Ok(
+                json!({"goal":g.id,"required_actions":actions.len()-g.cursor,"remaining_budget":remaining,"fits":actions.len()-g.cursor<=remaining,"route":&actions[g.cursor..]}),
+            );
+        }
         "status" => {}
         "run" => g.run(pool, root).await?,
         "pause" | "resume" | "cancel" => g.control(pool, verb).await?,

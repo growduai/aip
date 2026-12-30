@@ -18,7 +18,7 @@ pub fn route(
             .find(|e| {
                 e.provider == a.provider && e.operation == a.operation && e.manifest == a.manifest
             })
-            .map_or(0, |e| e.rejected - e.verified);
+            .map_or(5000, risk);
         (
             spec.providers
                 .iter()
@@ -69,4 +69,23 @@ fn retries_are_bounded() {
     assert!(retry_allowed(1, 0, &s));
     assert!(!retry_allowed(2, 0, &s));
     assert!(!retry_allowed(1, 1, &s));
+}
+
+/// Smoothed rejection rate in basis points. New providers start at 50%.
+pub fn risk(e: &Experience) -> i64 {
+    let failed = i128::from(e.rejected.max(0));
+    let passed = i128::from(e.verified.max(0));
+    (10000 * (failed + 1) / (passed + failed + 2)) as i64
+}
+#[test]
+fn risk_accounts_for_sample_volume() {
+    let sample = |verified, rejected| Experience {
+        verified,
+        rejected,
+        provider: String::new(),
+        operation: String::new(),
+        manifest: String::new(),
+    };
+    assert_eq!(risk(&sample(0, 0)), 5000);
+    assert!(risk(&sample(10, 0)) < risk(&sample(100, 75)));
 }
