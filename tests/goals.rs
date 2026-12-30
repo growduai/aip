@@ -167,3 +167,43 @@ async fn experience_is_scoped_and_overridable() {
     next.plan(&pool).await.unwrap();
     assert_eq!(next.plan[0].provider, "broken");
 }
+
+#[tokio::test]
+async fn generated_candidate_needs_authorization() {
+    use app::capability as cap;
+    let (dir, pool, g) = setup().await;
+    for (op, key) in [
+        ("text.word_count", "words"),
+        ("text.frequency", "frequency"),
+    ] {
+        let spec=serde_json::from_value(json!({"objective":"统计","targets":[{"operation":op,"kind":"document","json_keys":[key]}]})).unwrap();
+        let mut next = goal::create(&pool, "Alice", spec, std::path::Path::new(&g.source))
+            .await
+            .unwrap();
+        next.run(&pool, dir.path()).await.unwrap();
+        assert_eq!(next.status, "blocked");
+        assert_eq!(
+            next.candidates.len(),
+            1,
+            "{:?}",
+            next.events(&pool).await.unwrap()
+        );
+        assert_eq!(next.actions, 0);
+        let c = cap::load(std::path::Path::new(
+            next.candidates[0]["path"].as_str().unwrap(),
+        ))
+        .unwrap();
+        assert!(next.plan(&pool).await.is_err());
+        cap::install(&pool, &c).await.unwrap();
+        for perm in &c.manifest.permissions {
+            cap::grant(&pool, &c, perm, "test").await.unwrap();
+        }
+        cap::set_enabled(&pool, &c.manifest.id, true).await.unwrap();
+        cap::set_person(&pool, &next.person_id, &c.manifest.id, true)
+            .await
+            .unwrap();
+        next.control(&pool, "resume").await.unwrap();
+        next.run(&pool, dir.path()).await.unwrap();
+        assert_eq!(next.status, "completed", "{:?}", next.reason);
+    }
+}

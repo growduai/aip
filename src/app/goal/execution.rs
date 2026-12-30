@@ -154,6 +154,12 @@ impl Goal {
                 saved
                     .save(pool, "blocked", json!({"reason":saved.reason}))
                     .await?;
+                if matches!(e, AipError::ConfigMissing(_))
+                    && saved.task_id.is_none()
+                    && saved.status == "blocked"
+                {
+                    saved.propose(pool, root).await?;
+                }
                 *self = saved;
                 return Ok(());
             }

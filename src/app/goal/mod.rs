@@ -59,6 +59,8 @@ pub struct Goal {
     pub cursor: usize,
     pub task_id: Option<String>,
     pub evidence: Vec<Value>,
+    #[serde(default)]
+    pub candidates: Vec<Value>,
     pub failed: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -114,6 +116,7 @@ pub async fn create(pool: &SqlitePool, person: &str, spec: Spec, source: &Path) 
         cursor: 0,
         task_id: None,
         evidence: vec![],
+        candidates: vec![],
         failed: vec![],
     };
     goal.save(pool, "created", json!({})).await?;
@@ -249,3 +252,5 @@ pub async fn experience(pool: &SqlitePool, person: &str) -> Result<Vec<Experienc
         )
         .collect())
 }
+
+mod extension;
