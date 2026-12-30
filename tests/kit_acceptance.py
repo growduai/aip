@@ -43,6 +43,15 @@ def exercise(root, language):
     output = root / "result.json"
     run("production", "export", "--person", "Teacher", created["production_id"], "--output", output)
     assert json.loads(output.read_text())["operation"] == "sample.count"
+    plan = root / "flow.json"
+    plan.write_text(json.dumps([
+        {"id": "a", "operation": "sample.count", "providers": ["absent",ident]},
+        {"id": "b", "operation": "sample.count"},
+        {"id": "next", "operation": "sample.count", "after": ["a"], "when": "document"},
+        {"id": "skip", "operation": "sample.count", "after": ["b"], "when": "video"},
+    ]))
+    result = run("capability", "flow", "--person", "Teacher", plan, source)
+    assert [result[k]["state"] for k in ("a","b","next","skip")] == ["Completed"]*3+["Skipped"], result
     run("capability", "revoke", ident, "input.read")
     assert run(*choices) == []
     run("capability", "uninstall", ident)

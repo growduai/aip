@@ -258,6 +258,13 @@ pub enum CapabilityCmd {
     List,
     /// 列出已登记的操作及本工作区是否可用
     Operations,
+    /// 执行本地文件任务图（按依赖分批并行）
+    Flow {
+        #[arg(long)]
+        person: String,
+        plan: PathBuf,
+        source: PathBuf,
+    },
     /// 列出可用流水线，可按数字人过滤
     Pipelines {
         #[arg(long)]
@@ -3551,6 +3558,22 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         crate::app::accounts::remove(&root, &platform, &id)?;
                         println!("已删除 {platform} 账号 {id}");
                     }
+                }
+                Ok(())
+            }
+            CapabilityCmd::Flow {
+                person,
+                plan,
+                source,
+            } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let _guard = ws::acquire_writer_lock(&root)?;
+                let pool = crate::app::open_workspace(&root).await?;
+                let result = crate::app::flow::run(&pool, &root, &person, &plan, &source).await?;
+                if cli.json {
+                    print_ok(result, true);
+                } else {
+                    println!("{}", serde_json::to_string_pretty(&result)?);
                 }
                 Ok(())
             }

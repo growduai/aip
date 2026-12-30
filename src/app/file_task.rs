@@ -50,7 +50,31 @@ pub async fn run(
 ) -> Result<(String, String)> {
     let pid = super::person::resolve(pool, person).await?.person_id;
     let (id, _) = capability::require_provider(pool, Some(&pid), operation).await?;
-    let spec = operations::spec(pool, &id, operation)
+    execute(
+        pool,
+        root,
+        &pid,
+        &id,
+        operation,
+        options,
+        files,
+        require_review,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn execute(
+    pool: &sqlx::SqlitePool,
+    root: &Path,
+    pid: &str,
+    id: &str,
+    operation: &str,
+    options: Value,
+    files: &[(String, &Path, &str)],
+    require_review: bool,
+) -> Result<(String, String)> {
+    let spec = operations::spec(pool, id, operation)
         .await?
         .ok_or_else(|| AipError::Usage(format!("未声明操作 {operation}")))?;
     if spec.external == "publish" || spec.account {
@@ -72,7 +96,7 @@ pub async fn run(
     let request = json!({"protocol":1,"capability":id,"operation":operation,"inputs":inputs,"options":options,"output_dir":"out"});
     let steps = super::operations::task_steps(&spec, &request, require_review);
     let title = options["title"].as_str().unwrap_or(&spec.title);
-    let tid = task::create(pool, &pid, title, &spec.title, &steps).await?;
+    let tid = task::create(pool, pid, title, &spec.title, &steps).await?;
     let info = task::show(pool, &tid).await?;
     let step = info
         .steps
