@@ -230,7 +230,16 @@ pub async fn chat_turn(
     let mut final_reply: Option<String> = None;
     let mut last_finish = FinishReason::Stop;
     if let Some(line) = input.strip_prefix("/work ") {
-        let reply = match super::cognition::command(pool, root, &conv.person_id, line).await {
+        let reply = match super::cognition::command(
+            pool,
+            root,
+            &conv.person_id,
+            line,
+            adapter.as_ref(),
+            model_ref,
+        )
+        .await
+        {
             Ok(v) => v.to_string(),
             Err(e) => serde_json::json!({"error":e.to_string(),"code":e.code()}).to_string(),
         };

@@ -249,3 +249,50 @@ async fn chat_can_control_existing_goal() {
         "paused"
     );
 }
+
+struct Planner;
+#[async_trait::async_trait]
+impl ChatModel for Planner {
+    async fn complete(
+        &self,
+        req: &ModelRequest,
+        sink: &mut (dyn FnMut(String) + Send),
+    ) -> Result<FinishReason, ModelError> {
+        assert!(!req
+            .messages
+            .last()
+            .unwrap()
+            .content
+            .contains("private-text"));
+        sink(r#"[{"operation":"text.word_count","kind":"document","json_keys":["words"]},{"operation":"text.frequency","kind":"document"}]"#.into());
+        Ok(FinishReason::Stop)
+    }
+    fn capabilities(&self) -> ModelCapabilities {
+        MockAdapter::new().capabilities()
+    }
+}
+#[tokio::test]
+async fn conversation_proposes_but_does_not_execute() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = setup(dir.path()).await;
+    let person = app::person::list(&pool).await.unwrap().remove(0);
+    let adapter: Arc<dyn ChatModel> = Arc::new(Planner);
+    let conv = conversation::create(&pool, &person.person_id, "mock", &chat::m0_policy_hash())
+        .await
+        .unwrap();
+    let turn = chat::chat_turn(
+        dir.path(),
+        &pool,
+        &adapter,
+        "mock",
+        &conv,
+        "/work plan 统计词数和词频\nprivate-text",
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&turn.reply).unwrap();
+    assert_eq!(v["status"], "pending", "{v}");
+    assert_eq!(v["targets"].as_array().unwrap().len(), 2);
+    assert_eq!(app::goal::list(&pool, "Alice").await.unwrap()[0].actions, 0);
+}

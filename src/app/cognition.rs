@@ -1,10 +1,77 @@
 use super::goal;
 use crate::error::{AipError, Result};
+use crate::ports::chat_model::{ChatMessage, ChatModel, FinishReason, ModelRequest, Role};
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
 use std::path::Path;
 
-pub async fn command(pool: &SqlitePool, root: &Path, pid: &str, line: &str) -> Result<Value> {
+pub async fn command(
+    pool: &SqlitePool,
+    root: &Path,
+    pid: &str,
+    line: &str,
+    model: &dyn ChatModel,
+    model_ref: &str,
+) -> Result<Value> {
+    if let Some(body) = line.strip_prefix("plan ") {
+        let (objective, text) = body
+            .split_once('\n')
+            .ok_or_else(|| AipError::Usage("首行写目标，下一行粘贴原文".into()))?;
+        if text.trim().is_empty()
+            || text.len() > 65536
+            || objective.trim().is_empty()
+            || objective.len() > 4096
+        {
+            return Err(AipError::Usage("目标或原文长度无效".into()));
+        }
+        let mut ops = vec!["text.word_count".to_string(), "text.frequency".into()];
+        for cap in super::capability::usable(pool, Some(pid)).await? {
+            for (name, spec) in cap.manifest.operation_specs {
+                if !spec.account && spec.external != "publish" {
+                    ops.push(name)
+                }
+            }
+        }
+        ops.sort();
+        ops.dedup();
+        let request=ModelRequest{model_ref:model_ref.into(),max_output_tokens:1100,temperature:0.0,messages:vec![
+            ChatMessage{role:Role::System,content:r#"把目标拆为1至8个独立交付物，每个都读取同一份原文。仅返回 JSON 数组，每项 {"operation":"候选操作","kind":"document","json_keys":["字段"],"contains":[]}。text.word_count 输出 words，text.frequency 输出 frequency。不支持或含糊时返回空数组。"#.into()},
+            ChatMessage{role:Role::User,content:json!({"objective":objective,"operations":ops}).to_string()}]};
+        let mut raw = String::new();
+        if model.complete(&request, &mut |s| raw.push_str(&s)).await? != FinishReason::Stop
+            || raw.len() > 16384
+        {
+            return Err(AipError::Usage("规划输出不完整".into()));
+        }
+        let targets: Vec<goal::Target> = serde_json::from_str(&raw)
+            .map_err(|_| AipError::Usage("模型未返回有效的交付清单".into()))?;
+        if !(1..=8).contains(&targets.len())
+            || targets.iter().any(|t| {
+                t.options.is_some() || !t.operation.as_ref().is_some_and(|op| ops.contains(op))
+            })
+        {
+            return Err(AipError::Usage(
+                "无法规划，请明确交付物或加载相应能力".into(),
+            ));
+        }
+        let _lease = super::runtime_lock::reserve(root, pid)?;
+        let dir = root.join("people").join(pid).join("work-inputs");
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join(format!("{}.txt", crate::ids::new_id()));
+        std::fs::write(&path, text)?;
+        let spec = goal::Spec {
+            objective: objective.into(),
+            targets,
+            max_actions: 16,
+            max_retries: 2,
+            deadline: None,
+            providers: vec![],
+        };
+        let g = goal::create(pool, pid, spec, &path).await?;
+        return Ok(
+            json!({"goal":g.id,"targets":g.spec.targets,"status":g.status,"confirm":format!("/work run {}",g.id)}),
+        );
+    }
     let (verb, id) = line
         .trim()
         .split_once(' ')
