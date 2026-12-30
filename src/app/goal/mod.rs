@@ -9,38 +9,8 @@ use serde_json::{json, Value};
 use sqlx::SqlitePool;
 use std::path::Path;
 
-fn budget() -> usize {
-    16
-}
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Target {
-    pub kind: String,
-    #[serde(default)]
-    pub operation: Option<String>,
-    #[serde(default)]
-    pub contains: Vec<String>,
-    #[serde(default)]
-    pub min_bytes: usize,
-    #[serde(default)]
-    pub json_keys: Vec<String>,
-    #[serde(default)]
-    pub options: Option<Value>,
-}
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Spec {
-    pub objective: String,
-    pub targets: Vec<Target>,
-    #[serde(default = "budget")]
-    pub max_actions: usize,
-    #[serde(default)]
-    pub max_retries: usize,
-    #[serde(default)]
-    pub deadline: Option<i64>,
-    #[serde(default)]
-    pub providers: Vec<String>,
-}
+pub use aip_domain::records::Spec;
+pub use aip_domain::records::Target;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Goal {
     pub id: String,
@@ -65,16 +35,7 @@ pub struct Goal {
     pub candidates: Vec<Value>,
     pub failed: Vec<String>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Action {
-    pub provider: String,
-    pub operation: String,
-    pub input: String,
-    pub output: String,
-    pub target: usize,
-    pub final_step: bool,
-    pub manifest: String,
-}
+pub use aip_domain::records::Action;
 
 fn bad(msg: &str) -> AipError {
     AipError::Usage(msg.into())
@@ -236,14 +197,7 @@ mod execution;
 
 mod verify;
 
-#[derive(Serialize)]
-pub struct Experience {
-    pub provider: String,
-    pub operation: String,
-    pub manifest: String,
-    pub verified: i64,
-    pub rejected: i64,
-}
+pub use aip_domain::records::Experience;
 pub async fn experience(pool: &SqlitePool, person: &str) -> Result<Vec<Experience>> {
     let pid = person::resolve(pool, person).await?.person_id;
     let rows:Vec<(String,String,String,i64,i64)>=sqlx::query_as(

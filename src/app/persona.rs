@@ -2,7 +2,7 @@
 //! 编辑产生 draft revision → publish 置 published + audit；
 //! 对话上下文只读 published（同一时刻仅一份）；历史 revision 只读。
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};
 
@@ -11,13 +11,7 @@ use crate::ids;
 
 pub const PERSONA_FILE_EXT: &str = "md";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PersonaRevision {
-    pub revision_id: String,
-    pub status: String,
-    pub created_at: String,
-    pub published_at: Option<String>,
-}
+pub use aip_domain::records::PersonaRevision;
 
 fn revisions_dir(ws_root: &Path, person_id: &str) -> PathBuf {
     ws_root.join("people").join(person_id).join("persona")

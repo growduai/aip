@@ -2,42 +2,17 @@
 //! 模型只能提议候选；写入长期记忆必须人工裁决；未审核候选不进上下文。
 //! rule 类候选接受前必须过回归门（§9.4，由编排层执行）。
 
-use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
 use crate::error::{AipError, Result};
 use crate::ids;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MemoryCandidate {
-    pub candidate_id: String,
-    pub person_id: String,
-    pub content: String,
-    pub category: String,
-    pub source_refs: serde_json::Value,
-    pub status: String,
-    pub created_at: String,
-}
+pub use aip_domain::records::MemoryCandidate;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Memory {
-    pub memory_id: String,
-    pub content: String,
-    pub category: String,
-    pub status: String,
-    pub effective_until: Option<String>,
-    /// 适用范围（JSON 对象：{"project": "..."}；空对象 = 全局生效，迁移 0016）
-    #[serde(default)]
-    pub scope: serde_json::Value,
-}
+pub use aip_domain::records::Memory;
 
 /// 上下文检索单条结果：记忆 + 未解决冲突标记（迭代第 3 轮）。
-#[derive(Debug, Clone, Serialize)]
-pub struct ContextMemory {
-    pub memory: Memory,
-    /// 同适用范围、同条件、不同行为的另一条 active 记忆 id；无冲突为 None
-    pub conflict_with: Option<String>,
-}
+pub use aip_domain::records::ContextMemory;
 
 pub const CATEGORIES: &[&str] = &["fact", "preference", "rule"];
 

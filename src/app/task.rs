@@ -8,7 +8,6 @@
 
 use std::path::Path;
 
-use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::error::{AipError, Result};
@@ -16,30 +15,9 @@ use crate::ids;
 
 pub(super) use super::workflow::step_dir;
 pub use super::workflow::StepSpec;
-#[derive(Debug, Serialize)]
-pub struct TaskInfo {
-    pub task_id: String,
-    pub person_id: String,
-    pub person_revision: Option<String>,
-    pub title: String,
-    pub goal: String,
-    pub state: String,
-    pub stop_reason: Option<String>,
-    pub steps: Vec<StepInfo>,
-}
+pub use aip_domain::records::TaskInfo;
 
-#[derive(Debug, Serialize)]
-pub struct StepInfo {
-    pub step_id: String,
-    pub ordinal: i64,
-    pub kind: String,
-    pub status: String,
-    pub output_refs: serde_json::Value,
-    /// 执行时刻的输入版本快照（Person head commit / 产物哈希，第 4 轮）
-    pub input_version: serde_json::Value,
-    /// 步骤验证结果（checks 数组，第 4 轮）
-    pub verify_result: Option<serde_json::Value>,
-}
+pub use aip_domain::records::StepInfo;
 
 pub async fn create(
     pool: &SqlitePool,
@@ -665,7 +643,7 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
     }
     let (state, person_id) = load_state(pool, task_id).await?;
     super::person::ensure_active(pool, &person_id).await?;
-    if !matches!(state.as_str(), "Planned" | "Paused" | "Running") {
+    if !aip_domain::records::can_run(&state) {
         return Err(AipError::Usage(format!("任务状态 {state} 不可运行")));
     }
     set_state(pool, task_id, "Running", None).await?;

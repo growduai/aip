@@ -1,15 +1,8 @@
 use crate::error::{AipError, Result};
-use serde::{Deserialize, Serialize};
+
+pub use aip_domain::records::StepSpec;
 use sqlx::SqlitePool;
 use std::path::Path;
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StepSpec {
-    pub kind: String,
-    #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
-    pub content: Option<String>,
-}
 
 pub(super) fn step_dir(root: &Path, task: &str, step: &str) -> Result<std::path::PathBuf> {
     let mut dir = root.canonicalize()?;

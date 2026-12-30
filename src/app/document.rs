@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::adapters::objects;
@@ -22,46 +21,13 @@ pub const ACCESS_LEVELS: &[&str] = &[
 ];
 pub const DEFAULT_FORMATS: &[&str] = &["md", "txt"];
 
-#[derive(Debug, Serialize)]
-pub struct Grant {
-    pub grant_id: String,
-    pub root_path: String,
-    pub access_levels: Vec<String>,
-    pub formats: Vec<String>,
-    pub status: String,
-    pub granted_at: String,
-}
+pub use aip_domain::records::Grant;
 
-#[derive(Debug, Clone, Serialize)]
-pub struct DocumentInfo {
-    pub document_id: String,
-    pub person_id: String,
-    pub grant_id: String,
-    pub rel_path: String,
-    pub current_revision: i64,
-    pub status: String,
-}
+pub use aip_domain::records::DocumentInfo;
 
-#[derive(Debug, Serialize)]
-pub struct ImportOutcome {
-    pub document_id: String,
-    pub source_id: String,
-    pub revision: i64,
-    pub blocks: usize,
-    pub chunks: usize,
-    pub original_hash: String,
-}
+pub use aip_domain::records::ImportOutcome;
 
-#[derive(Debug, Serialize, Clone)]
-pub struct SearchHit {
-    pub source_id: String,
-    pub source_revision: i64,
-    pub chunk_id: String,
-    pub span_start: usize,
-    pub span_end: usize,
-    pub heading_path: String,
-    pub text: String,
-}
+pub use aip_domain::records::SearchHit;
 
 /// 名称 → 文档 slug（drafts 文件名与 document_id 前缀共用）。
 pub fn slug(name: &str) -> String {
