@@ -68,3 +68,15 @@ async fn only_eligible_plans() {
     assert_eq!(g.plan[0].provider, "counter");
     assert!(g.plan[0].final_step);
 }
+
+#[tokio::test]
+async fn dispatch_is_durable() {
+    let (dir, pool, mut g) = setup().await;
+    install(dir.path(), &pool, &g.person_id, "counter").await;
+    g.step(&pool, dir.path()).await.unwrap();
+    assert_eq!(g.status, "verifying", "{:?}", g.reason);
+    let mut resumed = goal::load(&pool, "Alice", &g.id).await.unwrap();
+    resumed.step(&pool, dir.path()).await.unwrap();
+    assert_eq!(resumed.task_id, g.task_id);
+    assert_eq!(resumed.actions, 1);
+}

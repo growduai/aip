@@ -74,6 +74,32 @@ pub(super) async fn execute(
     files: &[(String, &Path, &str)],
     require_review: bool,
 ) -> Result<(String, String)> {
+    let tid = prepare(
+        pool,
+        root,
+        pid,
+        id,
+        operation,
+        options,
+        files,
+        require_review,
+    )
+    .await?;
+    let state = task::run(pool, root, &tid).await?;
+    Ok((tid, state))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn prepare(
+    pool: &sqlx::SqlitePool,
+    root: &Path,
+    pid: &str,
+    id: &str,
+    operation: &str,
+    options: Value,
+    files: &[(String, &Path, &str)],
+    require_review: bool,
+) -> Result<String> {
     let spec = operations::spec(pool, id, operation)
         .await?
         .ok_or_else(|| AipError::Usage(format!("未声明操作 {operation}")))?;
@@ -105,8 +131,7 @@ pub(super) async fn execute(
     for (name, path, _) in files {
         task::stage(pool, root, &tid, &step.step_id, name, path).await?;
     }
-    let state = task::run(pool, root, &tid).await?;
-    Ok((tid, state))
+    Ok(tid)
 }
 
 #[cfg(test)]
