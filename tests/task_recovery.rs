@@ -562,3 +562,26 @@ async fn t04b_deliver_gate_blocks_invalid_evidence_then_repairs() {
     assert_eq!(state, "Completed");
     pool.close().await;
 }
+
+#[tokio::test]
+async fn concurrent_dispatch_has_one_owner() {
+    let ws = tempfile::tempdir().unwrap();
+    let pool = setup(ws.path()).await;
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    let id = task::create(&pool, &pid, "work", "draft", &steps_draft_review(&["one"]))
+        .await
+        .unwrap();
+    let (x, y) = tokio::join!(
+        task::run(&pool, ws.path(), &id),
+        task::run(&pool, ws.path(), &id)
+    );
+    assert!(matches!(
+        (&x, &y),
+        (Ok(_), Err(aip::error::AipError::Busy(_))) | (Err(aip::error::AipError::Busy(_)), Ok(_))
+    ));
+    assert_eq!(
+        task::show(&pool, &id).await.unwrap().state,
+        "ReviewRequired"
+    );
+    assert_eq!(app::document::doc_list(&pool, &pid).await.unwrap().len(), 1);
+}

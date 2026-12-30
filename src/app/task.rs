@@ -640,6 +640,22 @@ async fn verify_outputs(pool: &SqlitePool, person_id: &str, task_id: &str) -> Re
 /// （落稿步骤计数；review/deliver 门不消耗），达到上限转 Paused，
 /// resume 继续时预算重新计；缺省 `{}` 不限制（向后兼容）。
 pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<String> {
+    // Keep the OS lease across awaits. A crash releases it before recovery probes running steps.
+    let locks = ws_root.join("staging/task-locks");
+    std::fs::create_dir_all(&locks)?;
+    let lease = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(locks.join(ids::sha256_hex(task_id.as_bytes())))?;
+    match lease.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            return Err(AipError::Busy(format!("任务正在执行 {task_id}")))
+        }
+        Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
+    }
     let (state, person_id) = load_state(pool, task_id).await?;
     super::person::ensure_active(pool, &person_id).await?;
     if !matches!(state.as_str(), "Planned" | "Paused" | "Running") {
