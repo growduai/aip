@@ -12,3 +12,7 @@ pub mod error;
 pub mod ids;
 pub mod ports;
 pub mod services;
+
+mod timeline_api {
+    pub use crate::app::timeline_store::*;
+}
