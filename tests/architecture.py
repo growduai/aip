@@ -10,11 +10,9 @@ rules = {
     "src/app/builtins/workflows.rs": r"\bapp::task::",
     "src/app/goal/**/*.rs": r"\b(?:builtins|capability_kit)::|text\.(?:frequency|word_count)",
 }
-legacy = {"src/app/goal/extension.rs"}
+
 for pattern, forbidden in rules.items():
     for f in ROOT.glob(pattern):
-        if f.relative_to(ROOT).as_posix() in legacy:
-            continue
         for n, line in enumerate(f.read_text().splitlines(), 1):
             if not line.lstrip().startswith("//") and re.search(forbidden, line):
                 raise SystemExit(f"{f}:{n} forbidden dependency {line.strip()}")

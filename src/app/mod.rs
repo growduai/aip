@@ -89,3 +89,5 @@ mod workflow;
 fn workflow_hooks() -> &'static dyn workflow::WorkflowHook {
     &builtins::workflows::ManifestHooks
 }
+
+mod builder;

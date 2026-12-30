@@ -42,3 +42,5 @@ mod tests {
         require_voice(&pool, &pid).await.unwrap();
     }
 }
+
+pub(super) mod generator;
