@@ -469,3 +469,11 @@ async fn feedback_changes_future_procedures_once_per_goal() {
     assert_eq!(lessons[0]["verified_goals"], 2);
     assert!(goal::lessons(&pool, "Bob").await.unwrap().is_empty());
 }
+
+#[test]
+fn legacy_target_round_trip_omits_dependency() {
+    let old = json!({"kind":"document","operation":null,"contains":[],"min_bytes":0,"json_keys":[],"options":null});
+    let target: goal::Target = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(target.input_from, None);
+    assert_eq!(serde_json::to_value(target).unwrap(), old);
+}
