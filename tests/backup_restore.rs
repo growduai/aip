@@ -266,3 +266,59 @@ async fn cli_reuses_one_verified_backup_twice() {
         assert!(res.status.success(), "{res:?}");
     }
 }
+
+#[tokio::test]
+async fn broken_goal_history_rejected_before_swap() {
+    let ws = tempfile::tempdir().unwrap();
+    let root = ws.path();
+    let pool = setup(root).await;
+    let source = root.join("input");
+    std::fs::write(&source, "test").unwrap();
+    let mut g = app::goal::create(
+        &pool,
+        "Alice",
+        serde_json::from_value(
+            serde_json::json!({"objective":"test","targets":[{"kind":"document"}]}),
+        )
+        .unwrap(),
+        &source,
+    )
+    .await
+    .unwrap();
+    g.schedule(&pool, 60, 3).await.unwrap();
+    let out = tempfile::tempdir().unwrap();
+    backup::backup(root, out.path(), &pool).await.unwrap();
+    let dir = std::fs::read_dir(out.path())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let preview = backup::restore_prepare(&pool, root, &dir).await.unwrap();
+    let staged = aip::adapters::sqlite::connect(&preview.join("aip.backup.sqlite"), false)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM goal_events")
+        .execute(&staged)
+        .await
+        .unwrap();
+    staged.close().await;
+    assert!(backup::restore_swap_in(&pool, root, &preview)
+        .await
+        .is_err());
+    assert_eq!(g.events(&pool).await.unwrap().len(), 2);
+    let preview = backup::restore_prepare(&pool, root, &dir).await.unwrap();
+    backup::restore_swap_in(&pool, root, &preview)
+        .await
+        .unwrap();
+    let pool = app::open_workspace(root).await.unwrap();
+    assert_eq!(
+        app::goal::load(&pool, "Alice", &g.id)
+            .await
+            .unwrap()
+            .schedule
+            .unwrap()
+            .remaining,
+        3
+    );
+}

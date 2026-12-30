@@ -238,6 +238,12 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
 /// 确认后的原子换入：当前工作区数据先移入 pre-restore 安全区，
 /// 预览内容就位 → 迁移到当前 schema → 重建 person.json 投影。
 pub async fn restore_swap_in(pool: &SqlitePool, ws_root: &Path, preview: &Path) -> Result<()> {
+    // Validate the migrated preview while the original workspace is still usable.
+    let staged =
+        crate::adapters::sqlite::connect(&preview.join("aip.backup.sqlite"), false).await?;
+    let checked = check_preview(&staged, preview).await;
+    staged.close().await;
+    checked?;
     pool.close().await;
     // 1. 当前数据安全区（可回退；不做内容级恢复承诺，仅保留原样）
     let safety = ws_root
@@ -270,21 +276,50 @@ pub async fn restore_swap_in(pool: &SqlitePool, ws_root: &Path, preview: &Path) 
     }
     let _ = sync_dir(ws_root);
 
-    // 3. 迁移到当前 schema + 投影重建
-    let pool = crate::adapters::sqlite::connect(&db, false).await?;
-    crate::adapters::sqlite::migrate(&pool).await?;
+    Ok(())
+}
+
+async fn check_preview(pool: &SqlitePool, preview: &Path) -> Result<()> {
+    crate::adapters::sqlite::migrate(pool).await?;
+    if sqlx::query_scalar::<_, String>("PRAGMA integrity_check")
+        .fetch_one(pool)
+        .await?
+        != "ok"
+        || sqlx::query("PRAGMA foreign_key_check")
+            .fetch_optional(pool)
+            .await?
+            .is_some()
+    {
+        return Err(AipError::ImportInvalid("数据库完整性检查失败".into()));
+    }
+    let goals:Vec<(String,String,i64,String,i64)>=sqlx::query_as("SELECT id,person_id,revision,body,(SELECT count(*) FROM goal_events WHERE goal_id=g.id) FROM work_goals g").fetch_all(pool).await?;
+    for (id, pid, rev, body, count) in goals {
+        let goal: super::goal::Goal = serde_json::from_str(&body)?;
+        if goal.id != id
+            || goal.person_id != pid
+            || goal.revision != rev
+            || count != rev
+            || goal.cursor > goal.plan.len()
+            || goal
+                .plan
+                .iter()
+                .any(|a| a.target >= goal.spec.targets.len())
+        {
+            return Err(AipError::ImportInvalid(format!("目标记录不一致 {id}")));
+        }
+    }
     let people: Vec<(String, String)> =
         sqlx::query_as("SELECT person_id, current_branch FROM people")
-            .fetch_all(&pool)
+            .fetch_all(pool)
             .await?;
     for (pid, branch) in people {
-        let dir = ws_root.join("people").join(&pid);
+        let dir = preview.join("people").join(&pid);
         std::fs::create_dir_all(&dir)?;
         let head: Option<(String,)> =
             sqlx::query_as("SELECT head_commit_id FROM branches WHERE person_id=? AND name=?")
                 .bind(&pid)
                 .bind(&branch)
-                .fetch_optional(&pool)
+                .fetch_optional(pool)
                 .await?;
         let body = serde_json::json!({
             "schema_version": 1,
@@ -297,6 +332,6 @@ pub async fn restore_swap_in(pool: &SqlitePool, ws_root: &Path, preview: &Path) 
             serde_json::to_string_pretty(&body)?,
         )?;
     }
-    pool.close().await;
+
     Ok(())
 }
