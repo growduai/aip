@@ -8,11 +8,84 @@ use crate::core::person::{self, Person};
 use crate::error::{AipError, Result};
 use crate::ids;
 
+#[derive(Debug, Default, serde::Deserialize, clap::Args)]
+pub struct Details {
+    /// 性别，空字符串清除
+    #[arg(long)]
+    pub gender: Option<String>,
+    /// 出生年月 YYYY-MM，空字符串清除
+    #[arg(long)]
+    pub birth_month: Option<String>,
+    /// 未填出生年月时的固定年龄，空字符串清除
+    #[arg(long)]
+    pub age: Option<String>,
+}
+
+fn age_at(month: &str, now: time::Date) -> Result<i32> {
+    let invalid = || AipError::Usage("出生年月须为 YYYY-MM 且不晚于当前月份".into());
+    if month.len() != 7
+        || month.as_bytes()[4] != b'-'
+        || !month
+            .bytes()
+            .enumerate()
+            .all(|(i, b)| i == 4 || b.is_ascii_digit())
+    {
+        return Err(invalid());
+    }
+    let year = month[..4].parse::<i32>().map_err(|_| invalid())?;
+    let m = month[5..].parse::<u8>().map_err(|_| invalid())?;
+    let age = now.year() - year - i32::from(m > now.month() as u8);
+    if year == 0 || !(1..=12).contains(&m) || age < 0 {
+        return Err(invalid());
+    }
+    Ok(age)
+}
+impl Details {
+    fn apply(self, p: &mut Person) -> Result<()> {
+        if let Some(g) = self.gender {
+            if g.chars().count() > 32 || g.chars().any(char::is_control) {
+                return Err(AipError::Usage("性别不超过 32 字且不能包含控制字符".into()));
+            }
+            p.gender = Some(g.trim().to_string()).filter(|x| !x.is_empty());
+        }
+        if let Some(m) = self.birth_month {
+            p.birth_month = Some(m).filter(|v| !v.is_empty());
+            p.age = None;
+        }
+        if let Some(month) = &p.birth_month {
+            if self.age.is_some_and(|v| !v.is_empty()) {
+                return Err(AipError::Usage("提供出生年月时年龄自动计算".into()));
+            }
+            p.age = Some(age_at(month, time::OffsetDateTime::now_utc().date())?);
+        } else if let Some(a) = self.age {
+            p.age = if a.is_empty() {
+                None
+            } else {
+                Some(
+                    a.parse::<i32>()
+                        .ok()
+                        .filter(|n| (0..=150).contains(n))
+                        .ok_or_else(|| AipError::Usage("年龄须为 0 到 150 的整数".into()))?,
+                )
+            };
+        }
+        Ok(())
+    }
+}
 pub async fn create(
     pool: &SqlitePool,
     people_root: &Path,
     name: &str,
     bio: &str,
+) -> Result<Person> {
+    create_with_details(pool, people_root, name, bio, Details::default()).await
+}
+pub async fn create_with_details(
+    pool: &SqlitePool,
+    people_root: &Path,
+    name: &str,
+    bio: &str,
+    details: Details,
 ) -> Result<Person> {
     if name.trim().is_empty() {
         return Err(AipError::Usage(
@@ -20,7 +93,10 @@ pub async fn create(
         ));
     }
     let now = ids::now_iso();
-    let p = Person {
+    let mut p = Person {
+        gender: None,
+        birth_month: None,
+        age: None,
         person_id: ids::new_id(),
         display_name: name.trim().to_string(),
         bio: bio.trim().to_string(),
@@ -29,10 +105,11 @@ pub async fn create(
         created_at: now.clone(),
         updated_at: now,
     };
+    details.apply(&mut p)?;
     let mut tx = pool.begin().await?;
     sqlx::query(
-        "INSERT INTO people (person_id, display_name, bio, lifecycle_state, current_branch, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO people (person_id, display_name, bio, lifecycle_state, current_branch, created_at, updated_at,gender,birth_month,fixed_age) \
+         VALUES (?, ?, ?, ?, ?, ?, ?,?,?,?)",
     )
     .bind(&p.person_id)
     .bind(&p.display_name)
@@ -40,7 +117,7 @@ pub async fn create(
     .bind(&p.lifecycle_state)
     .bind(&p.current_branch)
     .bind(&p.created_at)
-    .bind(&p.updated_at)
+    .bind(&p.updated_at).bind(&p.gender).bind(&p.birth_month).bind(p.age.filter(|_|p.birth_month.is_none()))
     .execute(&mut *tx)
     .await?;
 
@@ -69,46 +146,21 @@ pub async fn create(
     Ok(p)
 }
 
-pub async fn list(pool: &SqlitePool) -> Result<Vec<Person>> {
-    let rows: Vec<(String, String, String, String, String, String, String)> = sqlx::query_as(
-        "SELECT person_id, display_name, bio, CASE WHEN paused=1 THEN 'paused' ELSE lifecycle_state END, current_branch, created_at, updated_at \
-         FROM people ORDER BY created_at",
-    )
-    .fetch_all(pool)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(
-                person_id,
-                display_name,
-                bio,
-                lifecycle_state,
-                current_branch,
-                created_at,
-                updated_at,
-            )| Person {
-                person_id,
-                display_name,
-                bio,
-                lifecycle_state,
-                current_branch,
-                created_at,
-                updated_at,
-            },
-        )
-        .collect())
-}
-
-pub async fn get(pool: &SqlitePool, id: &str) -> Result<Person> {
-    let p = sqlx::query_as(
-        "SELECT person_id, display_name, bio, CASE WHEN paused=1 THEN 'paused' ELSE lifecycle_state END, current_branch, created_at, updated_at \
-         FROM people WHERE person_id = ?",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await?
-    .map(|(person_id, display_name, bio, lifecycle_state, current_branch, created_at, updated_at)| Person {
+type Row = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<i32>,
+);
+const SELECT:&str="SELECT person_id,display_name,bio,CASE WHEN paused=1 THEN 'paused' ELSE lifecycle_state END,current_branch,created_at,updated_at,gender,birth_month,fixed_age FROM people";
+fn decode(
+    (
         person_id,
         display_name,
         bio,
@@ -116,13 +168,43 @@ pub async fn get(pool: &SqlitePool, id: &str) -> Result<Person> {
         current_branch,
         created_at,
         updated_at,
-    });
-    match p {
-        Some(p) => Ok(p),
-        None => Err(AipError::PersonMissing(id.to_string())),
-    }
+        gender,
+        birth_month,
+        age,
+    ): Row,
+) -> Result<Person> {
+    let mut p = Person {
+        person_id,
+        display_name,
+        bio,
+        lifecycle_state,
+        current_branch,
+        created_at,
+        updated_at,
+        gender,
+        birth_month,
+        age,
+    };
+    Details::default().apply(&mut p)?;
+    Ok(p)
 }
-
+pub async fn list(pool: &SqlitePool) -> Result<Vec<Person>> {
+    sqlx::query_as::<_, Row>(&format!("{SELECT} ORDER BY created_at"))
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .map(decode)
+        .collect()
+}
+pub async fn get(pool: &SqlitePool, id: &str) -> Result<Person> {
+    decode(
+        sqlx::query_as::<_, Row>(&format!("{SELECT} WHERE person_id=?"))
+            .bind(id)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| AipError::PersonMissing(id.into()))?,
+    )
+}
 /// person.json 投影：幂等重写（崩溃恢复 §4.5：投影陈旧时从 SQLite 重建）。
 pub fn write_projection(people_root: &Path, p: &Person) -> Result<()> {
     let dir = people_root.join(&p.person_id);
@@ -173,8 +255,20 @@ pub async fn update(
     bio: Option<&str>,
     state: Option<&str>,
 ) -> Result<Person> {
+    update_with_details(pool, root, id, name, bio, state, Details::default()).await
+}
+pub async fn update_with_details(
+    pool: &SqlitePool,
+    root: &Path,
+    id: &str,
+    name: Option<&str>,
+    bio: Option<&str>,
+    state: Option<&str>,
+    details: Details,
+) -> Result<Person> {
     let old = get(pool, id).await?;
     let mut p = old.clone();
+    details.apply(&mut p)?;
     if let Some(name) = name {
         p.display_name = name.trim().into()
     }
@@ -198,18 +292,18 @@ pub async fn update(
     } else {
         "active"
     };
-    sqlx::query("UPDATE people SET display_name=?,bio=?,lifecycle_state=?,paused=?,updated_at=? WHERE person_id=?")
+    sqlx::query("UPDATE people SET display_name=?,bio=?,lifecycle_state=?,paused=?,updated_at=?,gender=?,birth_month=?,fixed_age=? WHERE person_id=?")
         .bind(&p.display_name)
         .bind(&p.bio)
         .bind(stored_state)
         .bind(p.lifecycle_state=="paused")
-        .bind(&p.updated_at)
+        .bind(&p.updated_at).bind(&p.gender).bind(&p.birth_month).bind(p.age.filter(|_|p.birth_month.is_none()))
         .bind(id)
         .execute(&mut *tx)
         .await?;
     let changes = serde_json::json!({
         "from":old.lifecycle_state,"to":p.lifecycle_state,
-        "renamed":old.display_name!=p.display_name,"bio_changed":old.bio!=p.bio
+        "details_changed":old.gender!=p.gender||old.birth_month!=p.birth_month||old.age!=p.age,"renamed":old.display_name!=p.display_name,"bio_changed":old.bio!=p.bio
     });
     crate::services::audit::record(&mut *tx, None, Some(id), "user", "person.updated", changes)
         .await?;

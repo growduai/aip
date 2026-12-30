@@ -63,12 +63,25 @@ pub fn print_list(ps: &[Person], json: bool) {
 
 pub fn print_show(p: &Person, json: bool) {
     if json {
-        print_ok(crate::core::person::projection(p), true);
+        let mut data = crate::core::person::projection(p);
+        if let Some(age) = p.age {
+            data["age"] = age.into();
+        }
+        print_ok(data, true);
         return;
     }
     println!("ID：{}", p.person_id);
     println!("名称：{}", p.display_name);
     println!("简介：{}", p.bio);
+    if let Some(g) = &p.gender {
+        println!("性别：{g}")
+    }
+    if let Some(m) = &p.birth_month {
+        println!("出生年月：{m}")
+    }
+    if let Some(age) = p.age {
+        println!("年龄：{age} 岁")
+    }
     println!("状态：{}", p.lifecycle_state);
     println!("分支：{}", p.current_branch);
     println!("创建于：{}", p.created_at);

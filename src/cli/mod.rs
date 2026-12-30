@@ -1004,6 +1004,8 @@ pub enum PersonCmd {
         name: Option<String>,
         #[arg(long)]
         bio: Option<String>,
+        #[command(flatten)]
+        details: crate::app::person::Details,
         #[arg(long,value_parser=["active","paused","archived"])]
         state: Option<String>,
     },
@@ -1015,6 +1017,8 @@ pub enum PersonCmd {
         name: Option<String>,
         #[arg(long, value_name = "TEXT")]
         bio: Option<String>,
+        #[command(flatten)]
+        details: crate::app::person::Details,
     },
     /// 列出全部数字人
     List,
@@ -2997,17 +3001,19 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     person,
                     name,
                     bio,
+                    details,
                     state,
                 } => {
                     let _guard = ws::acquire_writer_lock(&root)?;
                     let p = crate::app::person::resolve(&pool, &person).await?;
-                    let p = crate::app::person::update(
+                    let p = crate::app::person::update_with_details(
                         &pool,
                         &people_root,
                         &p.person_id,
                         name.as_deref(),
                         bio.as_deref(),
                         state.as_deref(),
+                        details,
                     )
                     .await?;
                     person::print_show(&p, cli.json);
@@ -3020,10 +3026,17 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     person::print_show(&p, cli.json);
                     Ok(())
                 }
-                PersonCmd::Create { name, bio } => {
+                PersonCmd::Create { name, bio, details } => {
                     let (name, bio) = person::prompt_name_bio(name, bio)?;
                     let _guard = ws::acquire_writer_lock(&root)?;
-                    let p = crate::app::person::create(&pool, &people_root, &name, &bio).await?;
+                    let p = crate::app::person::create_with_details(
+                        &pool,
+                        &people_root,
+                        &name,
+                        &bio,
+                        details,
+                    )
+                    .await?;
                     person::print_create(&p, cli.json);
                     Ok(())
                 }
