@@ -374,4 +374,11 @@ async fn upgrade_preserves_bindings_and_blocks_contract_drift() {
         report["to_manifest"]
     );
     assert!(status["production"]["provider_error"].is_null());
+    assert_eq!(
+        app::upgrade::rollback(&pool, "demo", false).await.unwrap()["to"],
+        "0.2.0"
+    );
+    app::upgrade::rollback(&pool, "demo", true).await.unwrap();
+    capability::ensure_authorized(&pool, &old).await.unwrap();
+    assert!(app::upgrade::rollback(&pool, "demo", true).await.is_err());
 }

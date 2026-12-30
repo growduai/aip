@@ -20,6 +20,21 @@ fn version(s: &str) -> Result<Version> {
 }
 
 pub async fn run(pool: &sqlx::SqlitePool, directory: &Path, apply: bool) -> Result<Value> {
+    change(pool, directory, apply, None).await
+}
+
+pub async fn rollback(pool: &sqlx::SqlitePool, id: &str, apply: bool) -> Result<Value> {
+    let (path,hash,entry):(String,String,String)=sqlx::query_as("SELECT r.path,r.manifest,r.entry FROM capability_previous r JOIN capability_installations i ON i.capability_id=r.id AND i.manifest_sha256=r.target WHERE r.id=?")
+        .bind(id).fetch_optional(pool).await?.ok_or_else(||AipError::Usage("没有匹配的上一版本".into()))?;
+    change(pool, Path::new(&path), apply, Some((id, hash, entry))).await
+}
+
+async fn change(
+    pool: &sqlx::SqlitePool,
+    directory: &Path,
+    apply: bool,
+    previous: Option<(&str, String, String)>,
+) -> Result<Value> {
     let next = capability::load(directory)?;
     let id = &next.manifest.id;
     let target = version(&next.manifest.version)?;
@@ -49,7 +64,16 @@ pub async fn run(pool: &sqlx::SqlitePool, directory: &Path, apply: bool) -> Resu
     }
     let (old, hash) = source.ok_or_else(|| AipError::ConfigMissing(format!("未安装 {id}")))?;
     let current = version(&old.manifest.version)?;
-    if target <= current
+    if let Some((expected, manifest, entry)) = &previous {
+        if *expected != id
+            || manifest != &new_hash
+            || entry != &capability::digest_file(&next.entry_path)?
+        {
+            return Err(AipError::Conflict("上一版本目录发生变化".into()));
+        }
+    }
+    if (previous.is_none() && target <= current)
+        || (previous.is_some() && target >= current)
         || target.major != current.major
         || (current.major == 0 && current.minor != target.minor)
         || (old.manifest.sha256.is_some() && next.manifest.sha256.is_none())
@@ -72,6 +96,15 @@ pub async fn run(pool: &sqlx::SqlitePool, directory: &Path, apply: bool) -> Resu
     }
     let report = json!({"capability":id,"from":old.manifest.version,"to":next.manifest.version,"from_manifest":hash,"to_manifest":new_hash,"productions":count,"applied":apply});
     if apply {
+        if previous.is_none() {
+            sqlx::query("INSERT OR REPLACE INTO capability_previous(id,path,manifest,entry,target) VALUES(?,?,?,?,?)")
+                .bind(id).bind(old.root.display().to_string()).bind(&hash).bind(capability::digest_file(&old.entry_path)?).bind(&new_hash).execute(&mut *tx).await?;
+        } else {
+            sqlx::query("DELETE FROM capability_previous WHERE id=?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
         let n=sqlx::query("UPDATE capability_installations SET version=?,root_path=?,manifest_sha256=?,updated_at=? WHERE capability_id=? AND manifest_sha256=?")
             .bind(&next.manifest.version).bind(next.root.display().to_string()).bind(&new_hash).bind(ids::now_iso()).bind(id).bind(&hash).execute(&mut *tx).await?;
         if n.rows_affected() != 1 {
@@ -84,7 +117,11 @@ pub async fn run(pool: &sqlx::SqlitePool, directory: &Path, apply: bool) -> Resu
             None,
             None,
             "user",
-            "capability.upgraded",
+            if previous.is_some() {
+                "capability.rolled_back"
+            } else {
+                "capability.upgraded"
+            },
             report.clone(),
         )
         .await?;

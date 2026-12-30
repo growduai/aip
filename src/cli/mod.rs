@@ -266,6 +266,12 @@ pub enum CapabilityCmd {
     List,
     /// 列出已登记的操作及本工作区是否可用
     Operations,
+    /// 校验上一版本并按需回滚
+    Rollback {
+        id: String,
+        #[arg(long)]
+        apply: bool,
+    },
     /// 执行本地文件任务图（按依赖分批并行）
     Flow {
         #[arg(long)]
@@ -3446,7 +3452,20 @@ async fn dispatch(cli: Cli) -> Result<()> {
                 }
                 Ok(())
             }
+            CapabilityCmd::Rollback { id, apply } => {
+                let root = ws::resolve(cli.workspace.as_deref());
+                let _guard = ws::acquire_writer_lock(&root)?;
+                let pool = crate::app::open_workspace(&root).await?;
+                let report = crate::app::upgrade::rollback(&pool, &id, apply).await?;
+                if cli.json {
+                    print_ok(report, true);
+                } else {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                }
+                Ok(())
+            }
             CapabilityCmd::Upgrade { directory, apply } => {
+                let _guard = ws::acquire_writer_lock(&ws::resolve(cli.workspace.as_deref()))?;
                 let root = ws::resolve(cli.workspace.as_deref());
                 let pool = crate::app::open_workspace(&root).await?;
                 let report = crate::app::upgrade::run(&pool, &directory, apply).await?;
