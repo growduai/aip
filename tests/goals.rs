@@ -445,3 +445,27 @@ async fn scheduled_goal_detects_new_route_after_restart() {
     assert!(tick().await.unwrap().is_empty());
     assert_eq!(goal::load(&pool, "Alice", &g.id).await.unwrap().actions, 1);
 }
+
+#[tokio::test]
+async fn feedback_changes_future_procedures_once_per_goal() {
+    let (dir, pool, mut g) = setup().await;
+    assert!(g.feedback(&pool, true).await.is_err());
+    install(dir.path(), &pool, &g.person_id, "counter").await;
+    g.run(&pool, dir.path()).await.unwrap();
+    g.feedback(&pool, false).await.unwrap();
+    assert!(goal::lessons(&pool, "Alice").await.unwrap().is_empty());
+    let mut saved = goal::load(&pool, "Alice", &g.id).await.unwrap();
+    saved.feedback(&pool, true).await.unwrap();
+    let rev = saved.revision;
+    saved.feedback(&pool, true).await.unwrap();
+    assert_eq!(saved.revision, rev);
+    let mut second = goal::create(&pool, "Alice", g.spec.clone(), g.source.as_ref())
+        .await
+        .unwrap();
+    second.run(&pool, dir.path()).await.unwrap();
+    let lessons = goal::lessons(&pool, "Alice").await.unwrap();
+    assert_eq!(lessons.len(), 1);
+    assert_eq!(lessons[0]["feedback_score"], 1);
+    assert_eq!(lessons[0]["verified_goals"], 2);
+    assert!(goal::lessons(&pool, "Bob").await.unwrap().is_empty());
+}

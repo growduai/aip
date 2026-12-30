@@ -138,6 +138,11 @@ pub async fn command(
     let mut g = goal::load(pool, pid, id.trim()).await?;
     let _lease = super::runtime_lock::reserve(root, &g.person_id)?;
     match verb {
+        "useful" | "unhelpful" => {
+            let useful = verb == "useful";
+            g.feedback(pool, useful).await?;
+            return Ok(json!({"goal":g.id,"useful":useful}));
+        }
         "reflect" => {
             let records = g.events(pool).await?;
             let history = records

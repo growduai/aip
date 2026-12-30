@@ -35,6 +35,8 @@ pub struct Goal {
     awaiting_install: bool,
     #[serde(default)]
     pub candidates: Vec<Value>,
+    #[serde(default)]
+    feedback: Option<bool>,
     pub failed: Vec<String>,
 }
 pub use aip_domain::records::Action;
@@ -89,6 +91,7 @@ pub async fn create(pool: &SqlitePool, person: &str, spec: Spec, source: &Path) 
         schedule: None,
         awaiting_install: false,
         candidates: vec![],
+        feedback: None,
         failed: vec![],
     };
     goal.save(pool, "created", json!({})).await?;
@@ -238,8 +241,8 @@ pub use schedule::{health, poll, tick, Schedule};
 /// Transfer successful procedures, never previous inputs or freeform conclusions.
 pub async fn lessons(pool: &SqlitePool, person: &str) -> Result<Vec<Value>> {
     let pid = person::resolve(pool, person).await?.person_id;
-    let rows:Vec<String>=sqlx::query_scalar("SELECT body FROM work_goals WHERE person_id=? AND json_extract(body,'$.status')='completed' ORDER BY updated_at DESC LIMIT 20").bind(pid).fetch_all(pool).await?;
-    let mut lessons = vec![];
+    let rows:Vec<String>=sqlx::query_scalar("SELECT body FROM work_goals WHERE person_id=? AND json_extract(body,'$.status')='completed' ORDER BY updated_at DESC,id DESC LIMIT 100").bind(pid).fetch_all(pool).await?;
+    let mut lessons: Vec<(Value, i32, usize)> = vec![];
     for row in rows {
         let g: Goal = serde_json::from_str(&row)?;
         let ops: Vec<_> = g
@@ -248,16 +251,53 @@ pub async fn lessons(pool: &SqlitePool, person: &str) -> Result<Vec<Value>> {
             .filter(|e| e["deliverable"] == true)
             .map(|e| e["operation"].clone())
             .collect();
-        if ops.len() == g.spec.targets.len()
-            && !lessons
-                .iter()
-                .any(|l: &Value| l["operations"].as_array() == Some(&ops))
-        {
-            lessons.push(json!({"source_goal":g.id,"operations":ops,"retries":g.retries}));
+        if ops.len() != g.spec.targets.len() {
+            continue;
         }
-        if lessons.len() == 5 {
-            break;
+        let dependencies: Vec<_> = g.spec.targets.iter().map(|t| t.input_from).collect();
+        let key = json!({"operations":ops,"input_from":dependencies});
+        let vote = match g.feedback {
+            Some(true) => 1,
+            Some(false) => -1,
+            None => 0,
+        };
+        if let Some((_, score, count)) = lessons.iter_mut().find(|(item, _, _)| {
+            item["operations"] == key["operations"] && item["input_from"] == key["input_from"]
+        }) {
+            *score += vote;
+            *count += 1;
+        } else {
+            let mut item = key;
+            item["source_goal"] = json!(g.id);
+            item["retries"] = json!(g.retries);
+            lessons.push((item, vote, 1));
         }
     }
-    Ok(lessons)
+    lessons.retain(|(_, score, _)| *score >= 0);
+    lessons.sort_by_key(|(_, score, count)| std::cmp::Reverse((*score, *count)));
+    Ok(lessons
+        .into_iter()
+        .take(5)
+        .map(|(mut item, score, count)| {
+            item["feedback_score"] = json!(score);
+            item["verified_goals"] = json!(count);
+            item
+        })
+        .collect())
+}
+
+impl Goal {
+    pub async fn feedback(&mut self, pool: &SqlitePool, useful: bool) -> Result<()> {
+        if self.status != "completed" {
+            return Err(bad("仅已完成目标可评价"));
+        }
+        if self.feedback != Some(useful) {
+            let mut next = self.clone();
+            next.feedback = Some(useful);
+            next.save(pool, "feedback", json!({"useful":useful}))
+                .await?;
+            *self = next;
+        }
+        Ok(())
+    }
 }
