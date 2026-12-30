@@ -1,5 +1,5 @@
 [workspace]
-members=["crates/domain","crates/ports"]
+members=["crates/runtime","crates/domain","crates/ports"]
 resolver="2"
 
 [package]
@@ -16,6 +16,7 @@ name = "aip"
 path = "src/main.rs"
 
 [dependencies]
+aip-runtime={path="crates/runtime"}
 aip-domain = { path = "crates/domain" }
 aip-ports = { path = "crates/ports" }
 semver = "1"

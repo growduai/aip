@@ -14,6 +14,7 @@ version = "0.2.0-alpha.2"
 dependencies = [
  "aip-domain",
  "aip-ports",
+ "aip-runtime",
  "async-trait",
  "base64 0.22.1",
  "clap",
@@ -53,6 +54,16 @@ dependencies = [
  "async-trait",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "aip-runtime"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tempfile",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
