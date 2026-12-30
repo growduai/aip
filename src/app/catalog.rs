@@ -18,7 +18,7 @@ pub const BUILTINS: &[Builtin] = &[
         id: "aip.code",
         title: "编程",
         description: "在对话中编写、检索和修改当前人物的项目代码。",
-        details: "### 使用方式\n在对话中说「在 demo 项目写一个 Python 计算器及单元测试，并检查语法」。文件保存在当前人物的 code 目录。语法检查需要本机安装 Python 3，不执行脚本或测试。",
+        details: "### 使用方式\n在对话中说「在 demo 项目写一个 Python 计算器及单元测试，并检查语法」。文件保存在当前人物的 code 目录。对话仅检查语法。可通过 aip code 查看 Python 快照并显式确认在隔离副本中运行单元测试。",
         core: true,
     },
     Builtin {
