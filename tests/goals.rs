@@ -248,3 +248,26 @@ async fn overdue_no_dispatch() {
     assert_eq!(saved.actions, 0);
     assert_eq!(saved.status, "blocked");
 }
+
+#[tokio::test]
+async fn authorization_is_rechecked_after_planning() {
+    for change in [true, false] {
+        let (dir, pool, mut g) = setup().await;
+        install(dir.path(), &pool, &g.person_id, "counter").await;
+        g.plan(&pool).await.unwrap();
+        if change {
+            std::fs::write(
+                dir.path().join("extensions/counter/bin/counter.py"),
+                "changed",
+            )
+            .unwrap();
+        } else {
+            app::capability::revoke(&pool, "counter", "input.read")
+                .await
+                .unwrap();
+        }
+        g.run(&pool, dir.path()).await.unwrap();
+        assert_eq!(g.status, "blocked");
+        assert_eq!(g.actions, 0);
+    }
+}

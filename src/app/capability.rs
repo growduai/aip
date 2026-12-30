@@ -444,12 +444,13 @@ pub async fn install(pool: &sqlx::SqlitePool, capability: &InstalledCapability) 
     let mut tx = pool.begin().await?;
     let now = crate::ids::now_iso();
     sqlx::query(
-        "INSERT INTO capability_installations (capability_id, version, root_path, manifest_sha256, enabled, installed_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)",
+        "INSERT INTO capability_installations (capability_id, version, root_path, manifest_sha256, entry_sha256, enabled, installed_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
     )
     .bind(&capability.manifest.id)
     .bind(&capability.manifest.version)
     .bind(capability.root.display().to_string())
     .bind(manifest_hash)
+    .bind(digest_file(&capability.entry_path)?)
     .bind(&now)
     .bind(&now)
     .execute(&mut *tx)
@@ -1137,13 +1138,13 @@ pub(super) async fn authorize_installation(
     pool: &sqlx::SqlitePool,
     capability: &InstalledCapability,
 ) -> Result<()> {
-    let installed: Option<(String, String, String, i64)> = sqlx::query_as(
-        "SELECT version, root_path, manifest_sha256, enabled FROM capability_installations WHERE capability_id=?",
+    let installed: Option<(String, String, String, i64, Option<String>)> = sqlx::query_as(
+        "SELECT version, root_path, manifest_sha256, enabled,entry_sha256 FROM capability_installations WHERE capability_id=?",
     )
     .bind(&capability.manifest.id)
     .fetch_optional(pool)
     .await?;
-    let Some((version, root, manifest_hash, enabled)) = installed else {
+    let Some((version, root, manifest_hash, enabled, entry_hash)) = installed else {
         return Err(AipError::ConfigMissing(format!(
             "能力未安装：{}",
             capability.manifest.id
@@ -1154,6 +1155,14 @@ pub(super) async fn authorize_installation(
             "能力未启用：{}",
             capability.manifest.id
         )));
+    }
+    if let Some(expected) = entry_hash {
+        if digest_file(&capability.entry_path)? != expected {
+            return Err(AipError::Conflict(format!(
+                "能力入口已变化，请审核后升级 {}",
+                capability.manifest.id
+            )));
+        }
     }
     if version != capability.manifest.version
         || root != capability.root.display().to_string()

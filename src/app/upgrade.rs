@@ -105,13 +105,13 @@ async fn change(
                 .execute(&mut *tx)
                 .await?;
         }
-        let n=sqlx::query("UPDATE capability_installations SET version=?,root_path=?,manifest_sha256=?,updated_at=? WHERE capability_id=? AND manifest_sha256=?")
-            .bind(&next.manifest.version).bind(next.root.display().to_string()).bind(&new_hash).bind(ids::now_iso()).bind(id).bind(&hash).execute(&mut *tx).await?;
+        let n=sqlx::query("UPDATE capability_installations SET version=?,root_path=?,manifest_sha256=?,entry_sha256=?,updated_at=? WHERE capability_id=? AND manifest_sha256=?")
+            .bind(&next.manifest.version).bind(next.root.display().to_string()).bind(&new_hash).bind(capability::digest_file(&next.entry_path)?).bind(ids::now_iso()).bind(id).bind(&hash).execute(&mut *tx).await?;
         if n.rows_affected() != 1 {
             return Err(AipError::Conflict("安装已变化，请重新预检".into()));
         }
         sqlx::query("UPDATE productions SET provider_manifest_sha256=?,updated_at=? WHERE capability=? AND status IN ('active','paused') AND provider_manifest_sha256=?")
-            .bind(&new_hash).bind(ids::now_iso()).bind(id).bind(&hash).execute(&mut *tx).await?;
+            .bind(&new_hash).bind(capability::digest_file(&next.entry_path)?).bind(ids::now_iso()).bind(id).bind(&hash).execute(&mut *tx).await?;
         crate::services::audit::record(
             &mut *tx,
             None,
