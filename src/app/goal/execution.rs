@@ -168,7 +168,9 @@ impl Goal {
                 if saved.revision != self.revision {
                     return Err(e);
                 }
-                saved.awaiting_install = false;
+                saved.awaiting_install = matches!(e, AipError::ConfigMissing(_))
+                    && saved.task_id.is_none()
+                    && saved.schedule.is_some();
                 saved.status = "blocked".into();
                 saved.reason = Some(e.to_string());
                 saved

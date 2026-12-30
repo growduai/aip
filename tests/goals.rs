@@ -430,3 +430,18 @@ async fn dependent_targets_use_verified_files() {
     let out: serde_json::Value = serde_json::from_str(&read(1)).unwrap();
     assert_eq!(out["chars"], read(0).chars().count() + 1); // scaffold appends a newline per input
 }
+
+#[tokio::test]
+async fn scheduled_goal_detects_new_route_after_restart() {
+    let (dir, pool, mut g) = setup().await;
+    g.schedule(&pool, 60, 1).await.unwrap();
+    let tick = || goal::tick(&pool, dir.path(), "Alice");
+    assert_eq!(tick().await.unwrap()[0]["status"], "blocked");
+    assert!(tick().await.unwrap().is_empty());
+    install(dir.path(), &pool, &g.person_id, "counter").await;
+    let reopened = app::open_workspace(dir.path()).await.unwrap();
+    let events = goal::tick(&reopened, dir.path(), "Alice").await.unwrap();
+    assert_eq!(events[0]["status"], "completed");
+    assert!(tick().await.unwrap().is_empty());
+    assert_eq!(goal::load(&pool, "Alice", &g.id).await.unwrap().actions, 1);
+}

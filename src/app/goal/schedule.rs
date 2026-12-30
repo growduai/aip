@@ -90,14 +90,8 @@ pub async fn poll(pool: &SqlitePool, root: &Path, person: &str, limit: i64) -> R
                 {
                     return Ok(None);
                 }
-                let available = crate::app::capability::usable(pool, Some(&pid)).await?;
-                if !g
-                    .candidates
-                    .iter()
-                    .all(|c| available.iter().any(|p| p.manifest.id == c["id"]))
-                {
-                    return Ok(None);
-                }
+                // A newly authorized alternative can satisfy the same target.
+                // Planning rechecks grants, cooldowns and provider restrictions.
                 match g.plan(pool).await {
                     Ok(()) => {}
                     Err(AipError::ConfigMissing(_)) => return Ok(None),
