@@ -145,10 +145,12 @@ jobs:
           rm dist/*.sha256
           cat "aip-${VER}-checksums-sha256.txt"
 
-      # 已存在的 Release（如回填 v0.1.0）追加资产；不存在则创建
+      # 已存在的 Release（如回填 v0.1.0）追加资产；不存在则创建。
+      # 带 - 的版本号（alpha/beta）发布为 Pre-release，不动 Latest。
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
+          prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
           files: |
             dist/*.tar.gz
             *.txt
