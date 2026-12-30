@@ -20,9 +20,9 @@ impl Builder for Templates {
     async fn build(&self, root: &Path, recipe: Recipe) -> Result<Value> {
         build(
             root,
-            recipe.id,
-            recipe.operation,
-            recipe.expression,
+            &recipe.id,
+            &recipe.operation,
+            &recipe.expression,
             recipe.expected,
         )
         .await

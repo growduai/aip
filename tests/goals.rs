@@ -176,6 +176,7 @@ async fn generated_candidate_needs_authorization() {
     for (op, key) in [
         ("text.word_count", "words"),
         ("text.frequency", "frequency"),
+        ("stats.unique_digits_maxlen", "unique"),
     ] {
         let spec=serde_json::from_value(json!({"objective":"统计","targets":[{"operation":op,"kind":"document","json_keys":[key]}]})).unwrap();
         let mut next = goal::create(&pool, "Alice", spec, std::path::Path::new(&g.source))

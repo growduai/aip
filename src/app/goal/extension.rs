@@ -13,9 +13,10 @@ impl Goal {
             let Some(recipe) = builder.recipe(t.operation.as_deref()) else {
                 continue;
             };
-            let id = recipe.id;
+            let id = recipe.id.clone();
             if self.candidates.iter().any(|c| c["id"] == id)
-                || (!self.spec.providers.is_empty() && !self.spec.providers.iter().any(|p| p == id))
+                || (!self.spec.providers.is_empty()
+                    && !self.spec.providers.iter().any(|p| p == &id))
                 || self.route(pool, i, "document").await.is_ok()
             {
                 continue;
