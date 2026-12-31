@@ -197,8 +197,8 @@ pub async fn chat_turn(
     // 2. Run 行（running）
     sqlx::query(
         "INSERT INTO runs (run_id, trace_id, conversation_id, task_id, person_id, person_revision, \
-         presentation_revision, model_profile, policy_snapshot_hash, status, usage_json, started_at) \
-         VALUES (?, ?, ?, NULL, ?, ?, '', ?, ?, 'running', '{}', ?)",
+         presentation_revision, model_profile, policy_snapshot_hash, status, usage_json, started_at, model_ref) \
+         VALUES (?, ?, ?, NULL, ?, ?, '', ?, ?, 'running', '{}', ?, ?)",
     )
     .bind(&run_id)
     .bind(&trace_id)
@@ -208,6 +208,7 @@ pub async fn chat_turn(
     .bind(&conv.model_profile)
     .bind(&policy_hash)
     .bind(&started)
+    .bind(model_ref)
     .execute(pool)
     .await?;
 

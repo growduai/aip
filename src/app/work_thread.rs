@@ -43,6 +43,13 @@ pub(super) async fn attach(
     let Ok(origin) = ORIGIN.try_with(Clone::clone) else {
         return Ok(());
     };
+    let kind = match &origin {
+        Origin::Run(_) => "conversation",
+        Origin::Message(_, _) => "reply",
+        Origin::Manual => "manual",
+        Origin::Task(_) => "task",
+        Origin::Goal(_) => "goal",
+    };
     let mut parent = None;
     let mut parent_goal = None;
     let link:Option<(String,Option<i64>)>=match origin {
@@ -61,17 +68,41 @@ pub(super) async fn attach(
         Origin::Manual=>{
             let id=ids::new_id();
             let now=ids::now_iso();
-            let model:Option<String>=sqlx::query_scalar("SELECT model_profile FROM conversations WHERE person_id=? AND status='active' ORDER BY updated_at DESC LIMIT 1").bind(pid).fetch_optional(&mut *db).await?;
             sqlx::query("INSERT INTO conversations(conversation_id,person_id,title,model_profile,privacy_snapshot_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?)")
-            .bind(&id).bind(pid).bind(title.chars().take(96).collect::<String>()).bind(model.unwrap_or_else(||"mock".into())).bind(super::chat::m0_policy_hash()).bind(&now).bind(&now).execute(&mut *db).await?;
+            .bind(&id).bind(pid).bind(title.chars().take(96).collect::<String>()).bind("").bind(super::chat::m0_policy_hash()).bind(&now).bind(&now).execute(&mut *db).await?;
             Some((id,None))
         }
     };
     let (cid, seq) = link.ok_or_else(|| {
         AipError::PolicyDenied("原对话或消息不属于当前人物，或会话已关闭。".into())
     })?;
-    sqlx::query("INSERT INTO conversation_work(conversation_id,seq,task_id,goal_id,parent_task,parent_goal) VALUES(?,?,?,?,?,?)")
-        .bind(&cid).bind(seq).bind(task).bind(goal).bind(parent).bind(parent_goal).execute(&mut *db).await?;
+    // Store immutable references in the same transaction as the task or goal.
+    let mut run: Option<String> = None;
+    if let Some(n) = seq {
+        run=sqlx::query_scalar("SELECT r.run_id FROM messages m JOIN runs r ON r.run_id=m.run_id
+            AND r.conversation_id=m.conversation_id WHERE m.conversation_id=? AND m.seq=? AND r.person_id=?")
+            .bind(&cid).bind(n).bind(pid).fetch_optional(&mut *db).await?;
+    }
+    sqlx::query(
+        "INSERT INTO conversation_work(conversation_id,seq,task_id,goal_id,parent_task,parent_goal,
+        origin_kind,origin_run,origin_version,source_goal_revision)
+        VALUES(?,?,?,?,?,?,?,?,(SELECT b.head_commit_id FROM branches b JOIN people p
+         ON p.person_id=b.person_id AND p.current_branch=b.name WHERE p.person_id=?),
+         (SELECT revision FROM work_goals WHERE id=? AND person_id=?))",
+    )
+    .bind(&cid)
+    .bind(seq)
+    .bind(task)
+    .bind(goal)
+    .bind(parent)
+    .bind(&parent_goal)
+    .bind(kind)
+    .bind(run)
+    .bind(pid)
+    .bind(&parent_goal)
+    .bind(pid)
+    .execute(&mut *db)
+    .await?;
     sqlx::query("UPDATE conversations SET updated_at=? WHERE conversation_id=?")
         .bind(ids::now_iso())
         .bind(cid)
@@ -92,7 +123,7 @@ pub async fn timeline(pool: &SqlitePool, pid: &str, cid: &str) -> Result<Value> 
         return Err(AipError::ConversationMissing(cid.into()));
     }
     let mut tasks = Vec::new();
-    for row in sqlx::query("SELECT w.seq,w.parent_task,w.parent_goal,t.task_id,t.title,t.state,t.created_at,t.stop_reason FROM conversation_work w JOIN tasks t USING(task_id) WHERE w.conversation_id=? AND t.person_id=? ORDER BY t.created_at,t.task_id").bind(cid).bind(pid).fetch_all(&mut *tx).await?{
+    for row in sqlx::query("SELECT w.seq,w.origin_kind,w.origin_version,w.source_goal_revision,r.model_ref,r.model_profile,w.parent_task,w.parent_goal,t.task_id,t.title,t.state,t.created_at,t.stop_reason FROM conversation_work w JOIN tasks t USING(task_id) LEFT JOIN runs r ON r.run_id=w.origin_run AND r.person_id=t.person_id AND r.conversation_id=w.conversation_id WHERE w.conversation_id=? AND t.person_id=? ORDER BY t.created_at,t.task_id").bind(cid).bind(pid).fetch_all(&mut *tx).await?{
         let tid:String=row.get("task_id");
         let events:Vec<Value>=sqlx::query_scalar::<_,String>("SELECT json_object('event',event,'state',state,'at',at) FROM task_history WHERE task_id=? ORDER BY event_id").bind(&tid).fetch_all(&mut *tx).await?.iter().map(|s|serde_json::from_str(s)).collect::<serde_json::Result<_>>()?;
         let reviews:Vec<Value>=sqlx::query_scalar::<_,String>("SELECT json_object('revision',revision,'status',status,'note',note,'at',decided_at) FROM reviews WHERE task_id=? ORDER BY revision").bind(&tid).fetch_all(&mut *tx).await?.iter().map(|s|serde_json::from_str(s)).collect::<serde_json::Result<_>>()?;
@@ -107,7 +138,12 @@ pub async fn timeline(pool: &SqlitePool, pid: &str, cid: &str) -> Result<Value> 
         }
         let state:String=row.get("state");
         let display=super::work_view::display_state(&state,reviews.last().and_then(|r|r["status"].as_str()));
-        tasks.push(json!({"display_state":display,"id":tid,"seq":row.get::<Option<i64>,_>("seq"),"parent":row.get::<Option<String>,_>("parent_task"),"goal":row.get::<Option<String>,_>("parent_goal"),"title":row.get::<String,_>("title"),"state":row.get::<String,_>("state"),"at":row.get::<String,_>("created_at"),"reason":row.get::<Option<String>,_>("stop_reason"),"events":events,"reviews":reviews,"files":files}));
+        let origin=json!({"kind":row.get::<Option<String>,_>("origin_kind"),
+            "version":row.get::<Option<String>,_>("origin_version"),
+            "goal_revision":row.get::<Option<i64>,_>("source_goal_revision"),
+            "profile":row.get::<Option<String>,_>("model_profile"),
+            "model":row.get::<Option<String>,_>("model_ref")});
+        tasks.push(json!({"origin":origin,"display_state":display,"id":tid,"seq":row.get::<Option<i64>,_>("seq"),"parent":row.get::<Option<String>,_>("parent_task"),"goal":row.get::<Option<String>,_>("parent_goal"),"title":row.get::<String,_>("title"),"state":row.get::<String,_>("state"),"at":row.get::<String,_>("created_at"),"reason":row.get::<Option<String>,_>("stop_reason"),"events":events,"reviews":reviews,"files":files}));
     }
     let mut goals = vec![];
     for (seq,id,body) in sqlx::query_as::<_,(Option<i64>,String,String)>("SELECT w.seq,g.id,g.body FROM conversation_work w JOIN work_goals g ON g.id=w.goal_id WHERE w.conversation_id=? AND g.person_id=? ORDER BY w.rowid").bind(cid).bind(pid).fetch_all(&mut *tx).await?{
@@ -179,4 +215,36 @@ pub(super) fn active_run() -> Result<String> {
         Ok(Origin::Run(run)) => Ok(run),
         _ => Err(AipError::PolicyDenied("修订要求当前对话".into())),
     }
+}
+
+/// Only an untouched standalone work thread may bind its first model.
+pub async fn bind_first_model(
+    pool: &SqlitePool,
+    pid: &str,
+    cid: &str,
+    profile: &str,
+) -> Result<()> {
+    if profile.trim().is_empty() {
+        return Err(AipError::Usage("请选择对话模型".into()));
+    }
+    if profile != "mock" {
+        super::model::get(pool, profile).await?;
+    }
+    let changed = sqlx::query(
+        "UPDATE conversations SET model_profile=? WHERE person_id=? AND conversation_id=?
+        AND status='active' AND model_profile=''
+        AND EXISTS(SELECT 1 FROM conversation_work WHERE conversation_id=? AND origin_kind='manual')
+        AND NOT EXISTS(SELECT 1 FROM messages WHERE conversation_id=?)",
+    )
+    .bind(profile)
+    .bind(pid)
+    .bind(cid)
+    .bind(cid)
+    .bind(cid)
+    .execute(pool)
+    .await?;
+    if changed.rows_affected() != 1 {
+        return Err(AipError::Conflict("对话已绑定模型，请刷新后重试。".into()));
+    }
+    Ok(())
 }
