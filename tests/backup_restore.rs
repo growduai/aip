@@ -357,3 +357,73 @@ async fn journal_resumes_after_partial_swap() {
     assert!(old.join("restore-complete").exists());
     assert!(root.join("people").is_dir());
 }
+
+#[tokio::test]
+async fn protected_upgrade_preserves_old_database_and_restores_person() {
+    let ws = tempfile::tempdir().unwrap();
+    let root = ws.path();
+    aip::core::workspace::ensure_dirs(root).unwrap();
+    let pool = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(aip::core::workspace::db_path(root))
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    let mut old = sqlx::migrate!("./migrations");
+    old.migrations.to_mut().retain(|step| step.version <= 41);
+    old.run(&pool).await.unwrap();
+    app::person::create(&pool, &root.join("people"), "Alice", "")
+        .await
+        .unwrap();
+    let person = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    let out = root.join("upgrade-backups");
+    std::fs::write(&out, "blocked").unwrap();
+    assert!(app::open_workspace_with_backup(root).await.is_err());
+    assert!(sqlx::query("SELECT model_ref FROM runs")
+        .execute(&pool)
+        .await
+        .is_err());
+    pool.close().await;
+    std::fs::remove_file(&out).unwrap();
+    for _ in 0..2 {
+        let upgraded = app::open_workspace_with_backup(root).await.unwrap();
+        sqlx::query("SELECT model_ref FROM runs")
+            .execute(&upgraded)
+            .await
+            .unwrap();
+        upgraded.close().await;
+    }
+    let mut entries = std::fs::read_dir(out).unwrap();
+    let dir = entries.next().unwrap().unwrap().path();
+    assert!(entries.next().is_none());
+    let target = tempfile::tempdir().unwrap();
+    workspace::init(target.path(), false).await.unwrap();
+    let pool = app::open_workspace(target.path()).await.unwrap();
+    let preview = backup::restore_prepare(&pool, target.path(), &dir)
+        .await
+        .unwrap();
+    pool.close().await;
+    backup::restore_swap_in(&pool, target.path(), &preview)
+        .await
+        .unwrap();
+    let restored = app::open_workspace_with_backup(target.path())
+        .await
+        .unwrap();
+    assert_eq!(
+        app::person::list(&restored).await.unwrap()[0].person_id,
+        person
+    );
+}
+
+#[tokio::test]
+async fn protected_upgrade_refuses_unknown_or_modified_history() {
+    let ws = tempfile::tempdir().unwrap();
+    let pool = setup(ws.path()).await;
+    for stmt in ["UPDATE _sqlx_migrations SET version=999999 WHERE version=(SELECT MAX(version) FROM _sqlx_migrations)",
+                 "UPDATE _sqlx_migrations SET checksum=x'00'"] {
+        sqlx::query(stmt).execute(&pool).await.unwrap();
+        assert!(matches!(app::open_workspace_with_backup(ws.path()).await, Err(AipError::Conflict(_))));
+        assert!(!ws.path().join("upgrade-backups").exists());
+    }
+}

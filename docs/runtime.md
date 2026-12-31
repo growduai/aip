@@ -183,3 +183,7 @@ AIF 通过 accept_revision 绑定审核版本。版本校验、审核落库、�
 确认候选时，accept_scoped 在同一事务中记录用户选择、记忆和审计信息。限定原对话时，AIP 核对人物、活动会话、任务、退回版本、产物摘要和审核意见。核对失败则保留待确认状态。原有 accept 接口沿用人物通用范围。
 
 普通对话通过 select_for_turn 传入会话标识。其他会话和未指定会话的检索均排除局部偏好。人物版本快照与恢复跳过局部记忆。停止使用影响后续检索，历史消息和已经发出的请求仍然保留。
+
+### AIF 启动与升级
+
+AIF 在持有工作区写锁时调用 open_workspace_with_backup。AIP 核验 SQLx 迁移顺序、成功标记与校验和，仅对落后版本在 upgrade-backups 中创建标准备份，再执行迁移。备份包含 SQLite、config、people、objects 和 staging/tasks。迁移失败时保留备份供恢复，不自动覆盖工作区。常规 open_workspace 仍沿用原有迁移策略，其他客户端需要明确选择受保护入口。

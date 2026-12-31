@@ -23,8 +23,32 @@ pub async fn connect(path: &Path, create_if_missing: bool) -> Result<SqlitePool>
     Ok(SqlitePool::connect_with(opts).await?)
 }
 
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+
+/// 已应用的迁移必须是当前程序迁移序列的完整前缀。
+pub async fn pending_upgrade(pool: &SqlitePool) -> Result<bool> {
+    let rows: Vec<(i64, bool, Vec<u8>)> =
+        sqlx::query_as("SELECT version, success, checksum FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(pool)
+            .await?;
+    let mut expected = MIGRATOR.iter();
+    for (version, success, checksum) in rows {
+        let Some(step) = expected.next() else {
+            return Err(crate::error::AipError::Conflict(format!(
+                "工作区版本 {version} 超出支持范围，请升级程序"
+            )));
+        };
+        if !success || step.version != version || step.checksum.as_ref() != checksum.as_slice() {
+            return Err(crate::error::AipError::Conflict(format!(
+                "工作区迁移记录 {version} 不匹配，请检查程序版本或恢复备份"
+            )));
+        }
+    }
+    Ok(expected.next().is_some())
+}
+
 pub async fn migrate(pool: &SqlitePool) -> Result<()> {
-    sqlx::migrate!("../../migrations").run(pool).await?;
+    MIGRATOR.run(pool).await?;
     Ok(())
 }
 
