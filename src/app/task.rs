@@ -577,6 +577,15 @@ pub(super) async fn stage_input(
 
 /// 交付前证据校验（iteration.md T04）：done 步骤 output_refs 引用的
 /// document_id 必须存在且属于本 Person；无效引用报 E_DOCUMENT_MISSING 并指明步骤。
+/// Repeat delivery checks when opening a review or an already accepted result.
+pub async fn check_delivery(pool: &SqlitePool, pid: &str, tid: &str) -> Result<()> {
+    let (state, owner) = load_state(pool, tid).await?;
+    if owner != pid || !matches!(state.as_str(), "ReviewRequired" | "Completed") {
+        return Err(AipError::PolicyDenied("无法核对该任务".into()));
+    }
+    verify_outputs(pool, pid, tid).await
+}
+
 async fn verify_outputs(pool: &SqlitePool, person_id: &str, task_id: &str) -> Result<()> {
     let receipts:Vec<(String,String)>=sqlx::query_as("SELECT step_id,response_json FROM capability_invocations WHERE task_id=? AND state='completed'")
         .bind(task_id).fetch_all(pool).await?;
@@ -602,7 +611,8 @@ async fn verify_outputs(pool: &SqlitePool, person_id: &str, task_id: &str) -> Re
     .fetch_all(pool)
     .await?;
     for (ordinal, kind, refs) in rows {
-        let v: serde_json::Value = serde_json::from_str(&refs).unwrap_or_default();
+        let v: serde_json::Value = serde_json::from_str(&refs)
+            .map_err(|_| AipError::Conflict(format!("步骤 #{ordinal} 的交付记录无法解析")))?;
         if let Some(doc_id) = v.get("document_id").and_then(|x| x.as_str()) {
             let hit: Option<(String,)> = sqlx::query_as(
                 "SELECT document_id FROM documents WHERE document_id=? AND person_id=?",
