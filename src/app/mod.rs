@@ -44,6 +44,7 @@ pub mod stage_context;
 pub mod task;
 pub mod timeline_ops;
 pub mod work_thread;
+pub mod work_view;
 pub mod workspace;
 
 use std::path::Path;

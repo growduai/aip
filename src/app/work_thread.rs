@@ -105,7 +105,9 @@ pub async fn timeline(pool: &SqlitePool, pid: &str, cid: &str) -> Result<Value> 
                 }
             }
         }
-        tasks.push(json!({"id":tid,"seq":row.get::<Option<i64>,_>("seq"),"parent":row.get::<Option<String>,_>("parent_task"),"goal":row.get::<Option<String>,_>("parent_goal"),"title":row.get::<String,_>("title"),"state":row.get::<String,_>("state"),"at":row.get::<String,_>("created_at"),"reason":row.get::<Option<String>,_>("stop_reason"),"events":events,"reviews":reviews,"files":files}));
+        let state:String=row.get("state");
+        let display=super::work_view::display_state(&state,reviews.last().and_then(|r|r["status"].as_str()));
+        tasks.push(json!({"display_state":display,"id":tid,"seq":row.get::<Option<i64>,_>("seq"),"parent":row.get::<Option<String>,_>("parent_task"),"goal":row.get::<Option<String>,_>("parent_goal"),"title":row.get::<String,_>("title"),"state":row.get::<String,_>("state"),"at":row.get::<String,_>("created_at"),"reason":row.get::<Option<String>,_>("stop_reason"),"events":events,"reviews":reviews,"files":files}));
     }
     let mut goals = vec![];
     for (seq,id,body) in sqlx::query_as::<_,(Option<i64>,String,String)>("SELECT w.seq,g.id,g.body FROM conversation_work w JOIN work_goals g ON g.id=w.goal_id WHERE w.conversation_id=? AND g.person_id=? ORDER BY w.rowid").bind(cid).bind(pid).fetch_all(&mut *tx).await?{
