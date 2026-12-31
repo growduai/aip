@@ -78,8 +78,8 @@ pub async fn prepare(
         profile["assets"],
         profile["brand"]
     ]))?);
-    let summary =
-        json!({"provider":provider,"voice_id":voice,"model":model,"lines":lines,"digest":digest});
+    let summary = json!({"provider":provider,"voice_id":voice,"model":model,"lines":lines,"digest":digest,
+        "brand":profile["brand"],"assets":profile["assets"],"characters":lines.iter().map(|x|x.chars().count()).sum::<usize>()});
     Ok(SpeechPlan {
         person: person.into(),
         cfg,
