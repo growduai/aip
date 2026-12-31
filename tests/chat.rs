@@ -476,3 +476,74 @@ async fn unrelated_work_never_becomes_statistics() {
     }
     assert!(app::goal::list(&pool, "Alice").await.unwrap().is_empty());
 }
+
+struct GapModel(bool);
+#[async_trait::async_trait]
+impl ChatModel for GapModel {
+    async fn complete(
+        &self,
+        req: &ModelRequest,
+        sink: &mut (dyn FnMut(String) + Send),
+    ) -> Result<FinishReason, ModelError> {
+        let last = &req.messages.last().unwrap().content;
+        if last == "检查依赖" {
+            sink(r#"{"tool":"capability.list","params":{}}"#.into());
+        } else {
+            let mut reply=r#"{"tool":"capability.gap","params":{"missing":"无法打印","basis":"没有打印设备","alternative":"提供电子稿"}}"#.to_string();
+            if self.0 {
+                reply.push_str(r#"{"tool":"memory.propose","params":{"content":"电子稿"}}"#);
+            }
+            sink(reply);
+        }
+        Ok(FinishReason::Stop)
+    }
+    fn capabilities(&self) -> ModelCapabilities {
+        MockAdapter::new().capabilities()
+    }
+}
+#[tokio::test]
+async fn gap_stops_the_turn_without_acting_on_an_alternative() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = setup(dir.path()).await;
+    let person = app::person::list(&pool).await.unwrap().remove(0);
+    for mixed in [false, true] {
+        let conv = conversation::create(&pool, &person.person_id, "mock", &chat::m0_policy_hash())
+            .await
+            .unwrap();
+        let model: Arc<dyn ChatModel> = Arc::new(GapModel(mixed));
+        let out = chat::chat_turn(
+            dir.path(),
+            &pool,
+            &model,
+            "mock",
+            &conv,
+            "检查依赖",
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+        assert!(
+            out.reply.contains(if mixed {
+                "均未执行"
+            } else {
+                "提供电子稿"
+            }),
+            "{}",
+            out.reply
+        );
+        let calls: Vec<String> =
+            sqlx::query_scalar("SELECT tool_id FROM tool_calls WHERE run_id=? ORDER BY rowid")
+                .bind(&out.run_id)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            calls,
+            if mixed {
+                vec!["capability.list"]
+            } else {
+                vec!["capability.list", "capability.gap"]
+            }
+        );
+    }
+}

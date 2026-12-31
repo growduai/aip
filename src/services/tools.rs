@@ -51,6 +51,8 @@ code.diff {"project":"demo","path":"main.py","content":"完整内容"} —— �
 
 14. capability.revise {"task_id":"原任务ID","path":"/字段名","value":"新值"} —— 用户要求仅修改已有 JSON 提案的一个字段时必须使用本工具，使用 JSON Pointer 指定路径，保持其他内容不变。涉及多个关联字段时改用 {"task_id":"原任务ID","changes":[{"path":"/字段名","value":"新值"}]} 一次提交全部变化（最多16项不同路径）。修订前同样核对能力和原目标，检查未改字段是否仍然成立。无法满足原目标时说明限制，停止提案。原始输入由系统在本地读取。仅创建待确认新版，不能执行或批准。
 
+15. capability.gap {"missing":"无法满足的操作或结果","basis":"当前能力与需求差异","alternative":"可选替代方案及局限"} —— 本轮先用 capability.list 查询。关键能力不足时单独调用并结束本轮，等待用户决定。alternative 可省略。禁止同时提案、安装或更改目标。
+
 硬性规则：
 - 用户要求检索的每个关键词都要单独发起一次 knowledge.search，不要合并、不要跳过、不要凭印象判断"检索不到"。
 - 检索结果为空（hits 为 []）时：先换更具体的词再检索（如"设定""大纲""人物""章节名"），仍为空就明确回答「知识库中没有检索到相关内容」并把问题列入「待确认」——严禁在检索空手时编造任何作品名、设定、情节或数字。
@@ -71,6 +73,11 @@ struct ToolSpec {
 }
 
 const TOOLS: &[ToolSpec] = &[
+    ToolSpec {
+        id: "capability.gap",
+        capability: "aip.chat",
+        risk: "L0",
+    },
     ToolSpec {
         id: "capability.list",
         capability: "aip.chat",
@@ -174,6 +181,42 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
         truncate_line(&params.to_string(), 120)
     };
     let result = match tool {
+        "capability.gap" => {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Gap {
+                missing: String,
+                basis: String,
+                alternative: Option<String>,
+            }
+            let gap: Gap = serde_json::from_value(params.clone())?;
+            for field in [
+                Some(&gap.missing),
+                Some(&gap.basis),
+                gap.alternative.as_ref(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if field.trim().is_empty()
+                    || field.chars().count() > 500
+                    || field.contains(char::is_control)
+                {
+                    return Err(AipError::Usage(
+                        "缺口说明每项须为 1 至 500 字的单行文本".into(),
+                    ));
+                }
+            }
+            let mut report = format!(
+                "**当前能力不足**\n\n{}\n\n判断依据：{}",
+                gap.missing, gap.basis
+            );
+            if let Some(option) = gap.alternative {
+                report.push_str(&format!("\n\n可选方案：{option}"));
+            }
+            report.push_str("\n\n请决定是否调整目标，或先补充能力。");
+            json!({"report":report})
+        }
         "capability.list" => crate::app::extension_tasks::discover(ctx.pool, ctx.person_id).await?,
         "capability.revise" => {
             crate::app::extension_tasks::revise(ctx.pool, ctx.ws_root, ctx.person_id, params)

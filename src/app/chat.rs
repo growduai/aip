@@ -312,6 +312,7 @@ pub async fn chat_turn_checked(
     }
     let mut proposals = std::collections::HashMap::<String, String>::new();
     let mut last_reads = Vec::new();
+    let mut listed = false;
     let mut summarize = false;
     for round in 0..MAX_TOOL_ROUNDS {
         if final_reply.is_some() {
@@ -577,6 +578,11 @@ pub async fn chat_turn_checked(
             final_reply = Some("自检回复包含工具请求，已拦截。请重新自检或人工核对作品。".into());
             break;
         }
+        if actions.iter().any(|(id, _)| id == "capability.gap") && (actions.len() != 1 || !listed) {
+            final_reply =
+                Some("能力缺口需要先查询当前能力，再单独说明。本次回复中的操作均未执行。".into());
+            break;
+        }
         if actions.is_empty() {
             final_reply = Some(reply);
             break;
@@ -651,6 +657,12 @@ pub async fn chat_turn_checked(
             .await
             {
                 Ok(outcome) => {
+                    if tool_name == "capability.list" {
+                        listed = true;
+                    }
+                    if tool_name == "capability.gap" {
+                        final_reply = outcome.result["report"].as_str().map(str::to_owned);
+                    }
                     let env = tools::envelope(outcome.result.clone());
                     if tool_name == "capability.propose" || tool_name == "capability.revise" {
                         proposals.insert(dedup_key, env.clone());
@@ -710,6 +722,9 @@ pub async fn chat_turn_checked(
                     .await?;
                 }
             }
+        }
+        if final_reply.is_some() {
+            break;
         }
         if round == MAX_TOOL_ROUNDS - 1 {
             // 达到轮数上限：暂停并返回已完成内容（§6.3）
