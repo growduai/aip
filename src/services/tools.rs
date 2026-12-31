@@ -331,6 +331,12 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
                 .and_then(|v| v.as_str())
                 .unwrap_or("fact");
             let sources = params.get("sources").cloned().unwrap_or_else(|| json!([]));
+            if sources
+                .as_array()
+                .is_some_and(|refs| refs.iter().any(|r| r["source"] == "task.review"))
+            {
+                return Err(AipError::PolicyDenied("审核反馈只允许从原任务引用".into()));
+            }
             let c = crate::services::memory::propose(
                 ctx.pool,
                 ctx.person_id,

@@ -190,24 +190,67 @@ pub async fn propose_review_memory(
     tid: &str,
     revision: i64,
 ) -> Result<()> {
+    propose_review_excerpt(pool, pid, tid, revision, None).await
+}
+
+pub async fn propose_review_excerpt(
+    pool: &SqlitePool,
+    pid: &str,
+    tid: &str,
+    revision: i64,
+    excerpt: Option<&str>,
+) -> Result<()> {
     super::capability::ensure_person_feature(pool, pid, "aip.memory").await?;
     let cid = task_conversation(pool, pid, tid)
         .await?
         .ok_or_else(|| AipError::PolicyDenied("未找到原会话".into()))?;
-    let (note,sha):(String,String)=sqlx::query_as(
-       "SELECT note,artifact_sha256 FROM reviews WHERE task_id=? AND revision=? AND status='returned' AND note IS NOT NULL")
+    let (note,sha,body,kind,source):(String,String,String,String,String)=sqlx::query_as(
+       "SELECT note,artifact_sha256,body,artifact_kind,source_sha256 FROM reviews WHERE task_id=? AND revision=? AND status='returned' AND note IS NOT NULL")
        .bind(tid).bind(revision).fetch_optional(pool).await?.ok_or_else(||AipError::Conflict("未找到该版本的退回意见".into()))?;
+    if ids::sha256_hex(body.as_bytes()) != sha {
+        return Err(AipError::Conflict("审核正文与版本摘要不符".into()));
+    }
+    let anchor = review_anchor(&body, excerpt)?;
     crate::services::memory::propose(
         pool,
         pid,
         &note,
         "preference",
         json!([{
-            "source":"task.review","conversation":cid,"task":tid,"revision":revision,"sha256":sha
+            "source":"task.review","conversation":cid,"task":tid,"revision":revision,"sha256":sha,"artifact_kind":kind,"source_sha256":source,"anchor":anchor
         }]),
     )
     .await?;
     Ok(())
+}
+
+pub(crate) fn review_anchor(body: &str, excerpt: Option<&str>) -> Result<Value> {
+    let Some(text) = excerpt.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(Value::Null);
+    };
+    if text.chars().count() > 500 {
+        return Err(AipError::Usage("引用原文最多 500 字".into()));
+    }
+    let Some(start) = body.find(text) else {
+        return Err(AipError::Usage("该版本未找到这段原文".into()));
+    };
+    if body.rfind(text) != Some(start) {
+        return Err(AipError::Usage("原文有多处匹配，请补充前后文".into()));
+    }
+    Ok(
+        json!({"text":text,"line":body[..start].matches('\n').count()+1,"byte_start":start,"byte_end":start+text.len(),"sha256":ids::sha256_hex(text.as_bytes())}),
+    )
+}
+
+#[test]
+fn anchor_requires_one_exact_location() {
+    let body = "中文\n原文段落";
+    let anchor = review_anchor(body, Some("原文")).unwrap();
+    assert_eq!(anchor["line"], 2);
+    assert_eq!(anchor["byte_start"], 7);
+    assert!(review_anchor("哈哈哈", Some("哈哈")).is_err());
+    assert!(review_anchor(body, Some("缺失")).is_err());
+    assert!(review_anchor(body, None).unwrap().is_null());
 }
 
 pub(super) fn active_run() -> Result<String> {

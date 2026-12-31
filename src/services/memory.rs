@@ -135,20 +135,34 @@ pub async fn accept_scoped(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AipError::Usage(format!("候选不存在或已裁决：{candidate_id}")))?;
-    let scope = if local {
-        let refs: serde_json::Value = serde_json::from_str(&source_refs)?;
+    let refs: serde_json::Value = serde_json::from_str(&source_refs)?;
+    let scope = if local || refs[0]["source"] == "task.review" {
         let source = &refs[0];
         if source["source"] != "task.review" || category != "preference" {
             return Err(AipError::Usage("仅审核意见可限定原对话".into()));
         }
-        let cid:Option<String>=sqlx::query_scalar("SELECT w.conversation_id FROM conversation_work w
+        let record:Option<(String,String,String,String)>=sqlx::query_as("SELECT w.conversation_id,r.body,r.artifact_kind,r.source_sha256 FROM conversation_work w
            JOIN tasks t USING(task_id) JOIN reviews r USING(task_id) JOIN conversations c USING(conversation_id)
            WHERE t.person_id=? AND c.person_id=t.person_id AND c.status='active' AND w.task_id=? AND w.conversation_id=?
            AND r.revision=? AND r.status='returned' AND r.artifact_sha256=? AND trim(r.note)=?")
            .bind(person_id).bind(source["task"].as_str()).bind(source["conversation"].as_str())
            .bind(source["revision"].as_i64()).bind(source["sha256"].as_str()).bind(&content)
            .fetch_optional(&mut *tx).await?;
-        serde_json::json!({"conversation":cid.ok_or_else(||AipError::Conflict("无法核实原对话及审核意见".into()))?})
+        let invalid = || AipError::Conflict("无法核实原对话及审核意见".into());
+        let (cid, body, kind, original) = record.ok_or_else(invalid)?;
+        if source["sha256"] != ids::sha256_hex(body.as_bytes())
+            || (source.get("source_sha256").is_some()
+                && (source["source_sha256"] != original || source["artifact_kind"] != kind))
+            || source["anchor"]
+                != crate::app::work_thread::review_anchor(&body, source["anchor"]["text"].as_str())?
+        {
+            return Err(invalid());
+        }
+        if local {
+            serde_json::json!({"conversation":cid})
+        } else {
+            serde_json::json!({})
+        }
     } else {
         serde_json::json!({})
     };
@@ -565,4 +579,14 @@ pub async fn pending_count(pool: &SqlitePool, person_id: &str) -> Result<u64> {
     .fetch_one(pool)
     .await?;
     Ok(r.0 as u64)
+}
+
+/// Source references for the management view only. Never inject excerpts into model context.
+pub async fn active_review_refs(pool: &SqlitePool, pid: &str) -> Result<serde_json::Value> {
+    let rows:Vec<(String,String)>=sqlx::query_as("SELECT memory_id,source_refs FROM memories WHERE person_id=? AND status='active' AND (effective_until IS NULL OR effective_until>?) AND json_extract(source_refs,'$[0].source')='task.review'").bind(pid).bind(ids::now_iso()).fetch_all(pool).await?;
+    let mut refs = serde_json::json!({});
+    for (id, raw) in rows {
+        refs[id] = serde_json::from_str(&raw)?;
+    }
+    Ok(refs)
 }
