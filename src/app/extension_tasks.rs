@@ -173,8 +173,22 @@ async fn create_proposal(
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Edit {
-    task_id: String,
+#[serde(untagged)]
+enum Edit {
+    Single {
+        task_id: String,
+        path: String,
+        value: Value,
+    },
+    Batch {
+        task_id: String,
+        changes: Vec<Change>,
+    },
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Change {
     path: String,
     value: Value,
 }
@@ -196,17 +210,35 @@ fn replace(doc: &mut Value, path: &str, value: Value) -> Result<()> {
     Ok(())
 }
 
+fn edited(mut doc: Value, changes: Vec<Change>) -> Result<(Value, Vec<String>)> {
+    if !(1..=16).contains(&changes.len()) {
+        return Err(AipError::Usage("每次修订限 1 至 16 个字段".into()));
+    }
+    let mut paths = Vec::new();
+    for Change { path, value } in changes {
+        if paths.contains(&path) {
+            return Err(AipError::Usage("修订路径重复".into()));
+        }
+        replace(&mut doc, &path, value)?;
+        paths.push(path);
+    }
+    Ok((doc, paths))
+}
+
 pub(crate) async fn revise(
     pool: &SqlitePool,
     root: &std::path::Path,
     pid: &str,
     params: &Value,
 ) -> Result<Value> {
-    let Edit {
-        task_id,
-        path,
-        value,
-    } = serde_json::from_value(params.clone())?;
+    let (task_id, changes) = match serde_json::from_value::<Edit>(params.clone())? {
+        Edit::Single {
+            task_id,
+            path,
+            value,
+        } => (task_id, vec![Change { path, value }]),
+        Edit::Batch { task_id, changes } => (task_id, changes),
+    };
     let run = super::work_thread::active_run()?;
     let invalid = || AipError::PolicyDenied("无法验证本会话原始提案或输入摘要".into());
     let (step, raw): (String, String) = sqlx::query_as(
@@ -234,8 +266,12 @@ pub(crate) async fn revise(
     if input["sha256"] != crate::ids::sha256_hex(&bytes) {
         return Err(invalid());
     }
-    let mut doc: Value = serde_json::from_slice(&bytes)?;
-    replace(&mut doc, &path, value)?;
+    let (doc, paths) = edited(serde_json::from_slice(&bytes)?, changes)?;
+    let path = if paths.len() == 1 {
+        paths[0].clone()
+    } else {
+        format!("{} 个字段", paths.len())
+    };
     let args = json!({"capability":id,"operation":req["operation"],"text":doc.to_string()});
     let mut result = create_proposal(
         pool,
@@ -246,7 +282,11 @@ pub(crate) async fn revise(
     )
     .await?;
     result["parent"] = json!(task_id);
-    result["changed"] = json!(path);
+    result["changed"] = if paths.len() == 1 {
+        json!(path)
+    } else {
+        json!(paths)
+    };
     Ok(result)
 }
 
@@ -258,4 +298,29 @@ fn revision_preserves_siblings() {
     }
     replace(&mut doc, "/items/0/text", json!("b")).unwrap();
     assert_eq!(doc, json!({"items":[{"text":"b","n":1}],"keep":true}));
+}
+
+#[test]
+fn batch_revision_checks_every_change_before_proposal() {
+    let base = json!({"a":"old","b":[0,true]});
+    let change = |path: &str, value: Value| Change {
+        path: path.into(),
+        value,
+    };
+    let first = || change("/a", json!("new"));
+    let (doc, paths) = edited(base.clone(), vec![first(), change("/b/0", json!(1))]).unwrap();
+    assert_eq!(doc, json!({"a":"new","b":[1,true]}));
+    assert_eq!(paths, ["/a", "/b/0"]);
+    for second in [
+        change("/a", json!("other")),
+        change("/b/1", json!(0)),
+        change("/bad", json!(1)),
+    ] {
+        assert!(edited(base.clone(), vec![first(), second]).is_err());
+    }
+    assert!(edited(base, vec![]).is_err());
+    assert!(serde_json::from_value::<Edit>(
+        json!({"task_id":"x","path":"/a","value":"new","changes":[]})
+    )
+    .is_err());
 }
