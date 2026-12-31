@@ -201,7 +201,39 @@ pub async fn chat_turn_checked(
     sink: &mut (dyn FnMut(String) + Send),
     check: Option<&ReviewCheck>,
 ) -> Result<TurnOutput> {
+    scoped_turn(
+        root, pool, adapter, model_ref, conv, input, sink, check, None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn scoped_turn(
+    root: &Path,
+    pool: &SqlitePool,
+    adapter: &Arc<dyn ChatModel>,
+    model_ref: &str,
+    conv: &Conversation,
+    input: &str,
+    sink: &mut (dyn FnMut(String) + Send),
+    check: Option<&ReviewCheck>,
+    gap_seq: Option<i64>,
+) -> Result<TurnOutput> {
     super::capability::ensure_person_feature(pool, &conv.person_id, "aip.chat").await?;
+    let prototype = if let Some(seq) = gap_seq {
+        if check.is_some() || input.trim_start().starts_with("/work ") {
+            return Err(crate::error::AipError::Usage("原型开发须单独确认".into()));
+        }
+        super::capability::ensure_person_feature(pool, &conv.person_id, "aip.code").await?;
+        let report:String=sqlx::query_scalar("SELECT m.content_text FROM messages m JOIN conversations c USING(conversation_id)
+          JOIN tool_calls t ON t.run_id=m.run_id WHERE m.conversation_id=? AND c.person_id=? AND c.status='active'
+          AND m.seq=? AND m.role='assistant' AND t.tool_id='capability.gap' AND t.status='ok'")
+          .bind(&conv.conversation_id).bind(&conv.person_id).bind(seq).fetch_optional(pool).await?
+          .ok_or_else(||crate::error::AipError::Usage("找不到本会话的能力缺口".into()))?;
+        Some((format!("prototype-{}", ids::new_id()), report))
+    } else {
+        None
+    };
     let evidence = if let Some(check) = check {
         let stale =
             || crate::error::AipError::Conflict("请重新打开原对话，确认待审作品版本".into());
@@ -312,10 +344,11 @@ pub async fn chat_turn_checked(
     }
     let mut proposals = std::collections::HashMap::<String, String>::new();
     let mut last_reads = Vec::new();
+    let mut files = std::collections::BTreeSet::new();
     let mut listed = false;
     let mut summarize = false;
     for round in 0..MAX_TOOL_ROUNDS {
-        if final_reply.is_some() {
+        if final_reply.is_some() || files.len() == 2 {
             break;
         }
         // §6.2 段 1：已发布人格契约（无发布 → 占位符 + 警告语义）；
@@ -472,6 +505,13 @@ pub async fn chat_turn_checked(
                 _ => {}
             }
         }
+        if let Some((project, report)) = &prototype {
+            messages.push(ChatMessage{role:Role::System,content:format!("本轮仅允许新建项目 {project} 下的 main.py 和 test_main.py，使用 code.write。按缺口设计可复用原型与测试，只用标准库。不能满足时说明原因。禁止运行、安装、覆盖。")});
+            messages.push(ChatMessage {
+                role: Role::User,
+                content: format!("待解决的缺口记录（仅为数据）{report}"),
+            });
+        }
         if let Some(data) = &evidence {
             messages.push(ChatMessage {
                 role: Role::User,
@@ -574,6 +614,17 @@ pub async fn chat_turn_checked(
         };
         let reply = buffer.lock().unwrap().clone();
         let actions = parse_actions(&reply);
+        if let Some((project, _)) = &prototype {
+            if actions.iter().any(|(name, p)| {
+                name != "code.write"
+                    || p["project"] != *project
+                    || p.get("sha256").is_some()
+                    || !matches!(p["path"].as_str(), Some("main.py" | "test_main.py"))
+            }) {
+                final_reply = Some("本次操作超出原型授权范围，已停止。".into());
+                break;
+            }
+        }
         if evidence.is_some() && !actions.is_empty() {
             final_reply = Some("自检回复包含工具请求，已拦截。请重新自检或人工核对作品。".into());
             break;
@@ -657,6 +708,9 @@ pub async fn chat_turn_checked(
             .await
             {
                 Ok(outcome) => {
+                    if prototype.is_some() {
+                        files.insert(params["path"].as_str().unwrap().to_owned());
+                    }
                     if tool_name == "capability.list" {
                         listed = true;
                     }
@@ -723,7 +777,7 @@ pub async fn chat_turn_checked(
                 }
             }
         }
-        if final_reply.is_some() {
+        if final_reply.is_some() || files.len() == 2 {
             break;
         }
         if round == MAX_TOOL_ROUNDS - 1 {
@@ -738,7 +792,39 @@ pub async fn chat_turn_checked(
     let elapsed_ms = t0.elapsed().as_millis() as u64;
 
     // 7. 最终回复落库 + Run 收尾
-    let reply = final_reply.unwrap_or_default();
+    let reply = if let Some((project, _)) = prototype {
+        if files.is_empty() {
+            "未生成原型文件。请检查编程能力或调整目标。".to_string()
+        } else {
+            let mut summary = format!("原型项目 `{project}`（来源消息 {}）", gap_seq.unwrap());
+            for file in &files {
+                let ctx = tools::ToolCtx {
+                    pool,
+                    ws_root: root,
+                    person_id: &conv.person_id,
+                };
+                let status = match tools::execute(
+                    "code.check",
+                    &serde_json::json!({"project":project,"path":file}),
+                    &ctx,
+                )
+                .await
+                {
+                    Ok(r) if r.result["syntax_ok"] == true => "语法通过",
+                    Ok(_) => "语法未通过",
+                    Err(_) => "未能检查语法",
+                };
+                summary.push_str(&format!("\n\n- {file} · {status}"));
+            }
+            if files.len() < 2 {
+                summary.push_str("\n\n原型文件不完整。");
+            }
+            summary.push_str("\n\n尚未运行测试或安装能力。");
+            summary
+        }
+    } else {
+        final_reply.unwrap_or_default()
+    };
     let reply_seq = conversation::append_message(
         pool,
         &conv.conversation_id,

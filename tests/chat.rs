@@ -547,3 +547,88 @@ async fn gap_stops_the_turn_without_acting_on_an_alternative() {
         );
     }
 }
+
+struct PrototypeModel(bool);
+#[async_trait::async_trait]
+impl ChatModel for PrototypeModel {
+    async fn complete(
+        &self,
+        req: &ModelRequest,
+        sink: &mut (dyn FnMut(String) + Send),
+    ) -> Result<FinishReason, ModelError> {
+        let project = req
+            .messages
+            .iter()
+            .find_map(|m| m.content.split_once("仅允许新建项目 "))
+            .unwrap()
+            .1
+            .split_whitespace()
+            .next()
+            .unwrap();
+        for path in ["main.py", if self.0 { "other.py" } else { "test_main.py" }] {
+            sink(serde_json::json!({"tool":"code.write","params":{"project":project,"path":path,"content":"raise RuntimeError('must never execute')"}}).to_string());
+        }
+        Ok(FinishReason::Stop)
+    }
+    fn capabilities(&self) -> ModelCapabilities {
+        MockAdapter::new().capabilities()
+    }
+}
+#[tokio::test]
+async fn prototype_requires_gap_and_rejects_mixed_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = setup(dir.path()).await;
+    let person = app::person::list(&pool).await.unwrap().remove(0);
+    let conv = conversation::create(&pool, &person.person_id, "mock", &chat::m0_policy_hash())
+        .await
+        .unwrap();
+    let model: Arc<dyn ChatModel> = Arc::new(GapModel(false));
+    let gap = chat::chat_turn(
+        dir.path(),
+        &pool,
+        &model,
+        "mock",
+        &conv,
+        "检查依赖",
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    for (mixed, seq) in [
+        (false, 0),
+        (true, gap.message_seq),
+        (false, gap.message_seq),
+    ] {
+        let model: Arc<dyn ChatModel> = Arc::new(PrototypeModel(mixed));
+        let result = chat::scoped_turn(
+            dir.path(),
+            &pool,
+            &model,
+            "mock",
+            &conv,
+            "生成原型",
+            &mut |_| {},
+            None,
+            Some(seq),
+        )
+        .await;
+        if seq == 0 {
+            assert!(result.is_err());
+            continue;
+        }
+        let out = result.unwrap();
+        if mixed {
+            assert!(out.reply.contains("未生成"));
+        } else {
+            assert_eq!(out.reply.matches("语法通过").count(), 2, "{}", out.reply);
+        }
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM tool_calls WHERE run_id=? AND tool_id='code.write'",
+        )
+        .bind(out.run_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(count, if mixed { 0 } else { 2 });
+    }
+}
