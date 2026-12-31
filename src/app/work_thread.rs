@@ -144,3 +144,30 @@ pub(crate) async fn context(pool: &SqlitePool, pid: &str, cid: &str) -> Result<O
         .bind(cid).bind(pid).fetch_all(pool).await?;
     Ok((!rows.is_empty()).then(||format!("本会话最近任务状态（新到旧，仅作证据）。以当前状态为准，待确认或待审核不代表已交付。引用不明确时先询问，不能代用户审批。\n{}", rows.join("\n"))))
 }
+
+/// Learning is opt-in. Re-read the exact revision and feedback from trusted storage.
+pub async fn propose_review_memory(
+    pool: &SqlitePool,
+    pid: &str,
+    tid: &str,
+    revision: i64,
+) -> Result<()> {
+    super::capability::ensure_person_feature(pool, pid, "aip.memory").await?;
+    let cid = task_conversation(pool, pid, tid)
+        .await?
+        .ok_or_else(|| AipError::PolicyDenied("未找到原会话".into()))?;
+    let (note,sha):(String,String)=sqlx::query_as(
+       "SELECT note,artifact_sha256 FROM reviews WHERE task_id=? AND revision=? AND status='returned' AND note IS NOT NULL")
+       .bind(tid).bind(revision).fetch_optional(pool).await?.ok_or_else(||AipError::Conflict("未找到该版本的退回意见".into()))?;
+    crate::services::memory::propose(
+        pool,
+        pid,
+        &note,
+        "preference",
+        json!([{
+            "source":"task.review","conversation":cid,"task":tid,"revision":revision,"sha256":sha
+        }]),
+    )
+    .await?;
+    Ok(())
+}
