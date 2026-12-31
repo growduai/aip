@@ -249,6 +249,7 @@ pub async fn chat_turn(
         (sink_cell.lock().unwrap())(reply.clone());
         final_reply = Some(reply);
     }
+    let mut proposals = std::collections::HashMap::<String, String>::new();
     let mut last_reads = Vec::new();
     let mut summarize = false;
     for round in 0..MAX_TOOL_ROUNDS {
@@ -461,7 +462,10 @@ pub async fn chat_turn(
             && actions.iter().all(|(name, _)| {
                 matches!(
                     name.as_str(),
-                    "knowledge.search" | "document.read_revision" | "document.verify_sources"
+                    "capability.list"
+                        | "knowledge.search"
+                        | "document.read_revision"
+                        | "document.verify_sources"
                 )
             })
         {
@@ -482,8 +486,20 @@ pub async fn chat_turn(
                 "{tool_name}:{}",
                 ids::sha256_hex(params.to_string().as_bytes())
             );
-            if !seen.insert(dedup_key) {
-                let env = serde_json::json!({"ok": true, "deduped": true,
+            if let Some(receipt) = proposals.get(&dedup_key) {
+                conversation::append_message(
+                    pool,
+                    &conv.conversation_id,
+                    "tool",
+                    Some(receipt),
+                    None,
+                    Some(&run_id),
+                )
+                .await?;
+                continue;
+            }
+            if !seen.insert(dedup_key.clone()) {
+                let env = serde_json::json!({"deduped": true,
                     "note": "本轮已执行过相同调用，结果见前一条工具消息"})
                 .to_string();
                 conversation::append_message(
@@ -505,6 +521,9 @@ pub async fn chat_turn(
             {
                 Ok(outcome) => {
                     let env = tools::envelope(outcome.result.clone());
+                    if tool_name == "capability.propose" {
+                        proposals.insert(dedup_key, env.clone());
+                    }
                     conversation::append_message(
                         pool,
                         &conv.conversation_id,
