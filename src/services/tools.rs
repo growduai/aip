@@ -49,6 +49,8 @@ code.diff {"project":"demo","path":"main.py","content":"完整内容"} —— �
 
 13. document.verify_sources {"document_id":"...","revision":1} —— 复核文章源码表时优先使用，用户指定章节时传 section 为该标题原文，按 sections 对应项报告数量，禁止混算其他章节，按文中完整提交核对已授权仓库。matched 仅证明指定行存在标识符，应保留该引用。review 或 unavailable 需人工确认。不要猜测项目名或使用示例工程代替。
 
+14. capability.revise {"task_id":"原任务ID","path":"/字段名","value":"新值"} —— 用户要求仅修改已有 JSON 提案的一个字段时必须使用本工具，使用 JSON Pointer 指定路径，保持其他内容不变。原始输入由系统在本地读取。仅创建待确认新版，不能执行或批准。
+
 硬性规则：
 - 用户要求检索的每个关键词都要单独发起一次 knowledge.search，不要合并、不要跳过、不要凭印象判断"检索不到"。
 - 检索结果为空（hits 为 []）时：先换更具体的词再检索（如"设定""大纲""人物""章节名"），仍为空就明确回答「知识库中没有检索到相关内容」并把问题列入「待确认」——严禁在检索空手时编造任何作品名、设定、情节或数字。
@@ -73,6 +75,11 @@ const TOOLS: &[ToolSpec] = &[
         id: "capability.list",
         capability: "aip.chat",
         risk: "L0",
+    },
+    ToolSpec {
+        id: "capability.revise",
+        capability: "aip.chat",
+        risk: "L1",
     },
     ToolSpec {
         id: "capability.propose",
@@ -168,6 +175,10 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
     };
     let result = match tool {
         "capability.list" => crate::app::extension_tasks::discover(ctx.pool, ctx.person_id).await?,
+        "capability.revise" => {
+            crate::app::extension_tasks::revise(ctx.pool, ctx.ws_root, ctx.person_id, params)
+                .await?
+        }
         "capability.propose" => {
             crate::app::extension_tasks::propose(ctx.pool, ctx.ws_root, ctx.person_id, params)
                 .await?

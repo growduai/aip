@@ -521,7 +521,7 @@ pub async fn chat_turn(
             {
                 Ok(outcome) => {
                     let env = tools::envelope(outcome.result.clone());
-                    if tool_name == "capability.propose" {
+                    if tool_name == "capability.propose" || tool_name == "capability.revise" {
                         proposals.insert(dedup_key, env.clone());
                     }
                     conversation::append_message(

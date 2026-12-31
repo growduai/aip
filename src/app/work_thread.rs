@@ -171,3 +171,10 @@ pub async fn propose_review_memory(
     .await?;
     Ok(())
 }
+
+pub(super) fn active_run() -> Result<String> {
+    match ORIGIN.try_with(Clone::clone) {
+        Ok(Origin::Run(run)) => Ok(run),
+        _ => Err(AipError::PolicyDenied("修订要求当前对话".into())),
+    }
+}
