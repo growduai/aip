@@ -12,6 +12,8 @@ use sqlx::SqlitePool;
 use std::path::Path;
 
 struct Plan {
+    document: String,
+    assets: Vec<String>,
     action: String,
     renderer: String,
     title: String,
@@ -19,19 +21,12 @@ struct Plan {
     summary: Value,
 }
 
-fn lines(review: &Value) -> Option<Vec<String>> {
+fn lines(review: &Value, layout: &capability::NarrationLayout) -> Option<Vec<String>> {
     if !matches!(review["status"].as_str(), Some("pending" | "accepted")) {
         return None;
     }
     let doc: Value = serde_json::from_str(review["body"].as_str()?).ok()?;
-    let shots = doc["shots"].as_array()?;
-    if shots.is_empty() {
-        return None;
-    }
-    shots
-        .iter()
-        .map(|s| s["text"].as_str().map(str::to_owned))
-        .collect()
+    layout.extract(&doc)
 }
 
 async fn prepare(
@@ -40,9 +35,6 @@ async fn prepare(
     pid: &str,
     review: &Value,
 ) -> Result<Option<Plan>> {
-    let Some(lines) = lines(review) else {
-        return Ok(None);
-    };
     let kind = review["artifact_kind"].as_str().unwrap_or_default();
     let mut found = None;
     for cap in capability::usable(pool, Some(pid)).await? {
@@ -50,12 +42,19 @@ async fn prepare(
             if spec.narrated_source.as_deref() != Some(kind) {
                 continue;
             }
+            let layout = spec.narration_layout.clone().unwrap_or_default();
+            let Some(lines) = lines(review, &layout) else {
+                continue;
+            };
             if found.is_some() {
                 return Err(AipError::Conflict(
                     "多个渲染能力匹配，请为人物只加载一个。".into(),
                 ));
             }
             found = Some((
+                layout.document,
+                spec.input_kinds[1..spec.input_kinds.len() - 1].to_vec(),
+                lines,
                 cap.manifest.id.clone(),
                 op.clone(),
                 spec.title.clone().unwrap_or_else(|| op.clone()),
@@ -63,10 +62,17 @@ async fn prepare(
             ));
         }
     }
-    let (renderer, action, title, pin) = found
-        .ok_or_else(|| AipError::ConfigMissing("未加载与此作品匹配的配音渲染能力。".into()))?;
+    let Some((document, assets, lines, renderer, action, title, pin)) = found else {
+        if lines(review, &Default::default()).is_some() {
+            return Err(AipError::ConfigMissing(
+                "未加载与此作品匹配的配音渲染能力。".into(),
+            ));
+        }
+        return Ok(None);
+    };
     let voice = speech::prepare(pool, root, pid, lines).await?;
     let mut summary = voice.summary().clone();
+    summary["required_assets"] = json!(assets);
     summary["renderer"] = json!(renderer);
     summary["operation"] = json!(action);
     summary["digest"] = json!(ids::sha256_hex(&serde_json::to_vec(&json!([
@@ -75,6 +81,8 @@ async fn prepare(
         pin
     ]))?));
     Ok(Some(Plan {
+        document,
+        assets,
         action,
         renderer,
         title,
@@ -149,10 +157,10 @@ pub async fn render(
             "人物、作品或渲染能力已变化，请重新确认。".into(),
         ));
     }
-    tokio::fs::write(dir.path().join("scene.json"), source).await?;
-    let mut paths = vec![("scene.json".to_string(), "document")];
-    for role in ["logo", "intro", "outro"] {
-        paths.push((format!("identity-{role}"), role));
+    tokio::fs::write(dir.path().join(&plan.document), source).await?;
+    let mut paths = vec![(plan.document.clone(), "document")];
+    for role in &plan.assets {
+        paths.push((format!("identity-{role}"), role.as_str()));
     }
     for (i, bytes) in clips.iter().enumerate() {
         let name = format!("voice-{i}.mp3");
@@ -191,13 +199,13 @@ mod tests {
     fn script_is_ordered_and_never_filled_from_examples() {
         let mut review =
             json!({"status":"pending","body":r#"{"shots":[{"text":"甲"},{"text":"乙"}]}"#});
-        assert_eq!(lines(&review).unwrap(), ["甲", "乙"]);
+        assert_eq!(lines(&review, &Default::default()).unwrap(), ["甲", "乙"]);
         review["status"] = json!("returned");
-        assert!(lines(&review).is_none());
+        assert!(lines(&review, &Default::default()).is_none());
         review["status"] = json!("accepted");
         for body in ["{}", r#"{"shots":[]}"#, r#"{"shots":[{"text":"甲"},{}]}"#] {
             review["body"] = json!(body);
-            assert!(lines(&review).is_none());
+            assert!(lines(&review, &Default::default()).is_none());
         }
     }
 }

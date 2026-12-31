@@ -758,3 +758,54 @@ async fn real_article_form_holds_review_when_aid_is_available() {
         app::task::show(&pool, &tid).await.unwrap().stop_reason
     );
 }
+
+#[test]
+fn narration_layout_is_declared_and_bounded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let manifest = root.join("capability.toml");
+    let entry = root.join("run");
+    std::fs::write(&entry, "#!/bin/sh\nexit 1").unwrap();
+    std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let base = r#"id="lesson"
+version="1.0.0"
+protocol=1
+entry="run"
+operations=["lesson.render"]
+permissions=["input.read","output.write"]
+[operation_specs."lesson.render"]
+external="none"
+review=true
+narrated_source="lesson_source"
+input_kinds=["document","portrait","*voice"]
+"#;
+    let layout = r#"narration_layout={items="/course/chapters",text="/content/narration",document="lesson.json"}"#;
+    let valid = format!("{base}{layout}");
+    std::fs::write(&manifest, &valid).unwrap();
+    let plugin = capability::load(root).unwrap();
+    let spec = &plugin.manifest.operation_specs["lesson.render"];
+    let mapping = spec.narration_layout.as_ref().unwrap();
+    let doc = json!({"course":{"chapters":[{"content":{"narration":"一"}},{"content":{"narration":"二"}}]}});
+    assert_eq!(mapping.extract(&doc).unwrap(), ["一", "二"]);
+    assert!(mapping
+        .extract(&json!({"course":{"chapters":[{}]}}))
+        .is_none());
+    for invalid in [
+        valid.replace("lesson.json", "../lesson.json"),
+        valid.replace("portrait", "unregistered"),
+        valid.replace("portrait\"", "portrait\",\"portrait\""),
+        valid.replace("/course/chapters", "/course/../data"),
+    ] {
+        std::fs::write(&manifest, invalid).unwrap();
+        assert!(capability::load(root).is_err());
+    }
+    std::fs::write(
+        &manifest,
+        base.replace("portrait", "logo\",\"intro\",\"outro"),
+    )
+    .unwrap();
+    let legacy = capability::load(root).unwrap();
+    assert!(legacy.manifest.operation_specs["lesson.render"]
+        .narration_layout
+        .is_none());
+}

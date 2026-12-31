@@ -162,7 +162,7 @@ init 只在输入 send 后生成，doctor 仅检查本地依赖和候选。provi
 
 操作在 operation_specs 中以 chat_document 声明输入说明。仅允许本地、无账号、单 document 输入、需审核且有指定审核产物的操作。capability.list 返回 json_document 提示，capability.propose 接收序列化为 text 的 JSON 对象。宿主限定大小、固定输入路径与摘要，绑定入口与清单，原子创建 Planned 任务，确认执行后再审产物。
 
-渲染器通过 narrated_source 指明所消费的审核产物类型，输入为 document、logo、intro、outro 和多段 voice。待审或已接受的来源可制作待审样片。缺少 shots 时不创建配音方案，退回后不可使用。远程授权绑定人物配置、讲解内容、源摘要与唯一可用渲染器的清单，确认后再次校验，生成样片不改变源作品审核决定。
+渲染器通过 narrated_source 指明所消费的审核产物类型，输入以 document 开头、*voice 结尾，中间可按顺序声明不重复的 logo、intro、outro、portrait。待审或已接受的来源可制作待审样片。narration_layout 的 items 和 text 使用受限 JSON 指针选择数组及条目文本，空 text 表示字符串数组。document 指定单个 JSON 文件名。省略布局沿用 /shots、/text 和 scene.json。无法完整提取时不创建配音方案，退回后不可使用。远程授权绑定人物配置、讲解内容、源摘要与唯一可用渲染器的清单，确认后再次校验，生成样片不改变源作品审核决定。
 
 ## 对话与工作追溯
 

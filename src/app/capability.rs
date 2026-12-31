@@ -132,6 +132,9 @@ pub fn load(directory: &Path) -> Result<InstalledCapability> {
                 "operation_specs 的 {op} 的 external 只能是 none 或 publish"
             )));
         }
+        if declaration.narration_layout.is_some() && declaration.narrated_source.is_none() {
+            return Err(invalid("narration_layout 必须同时声明 narrated_source"));
+        }
         if declaration.chat_document.is_some() || declaration.narrated_source.is_some() {
             if declaration.external != "none"
                 || declaration.account
@@ -159,8 +162,23 @@ pub fn load(directory: &Path) -> Result<InstalledCapability> {
                 }
             }
             if let Some(kind) = &declaration.narrated_source {
+                let inputs = &declaration.input_kinds;
+                let valid_inputs = match inputs.as_slice() {
+                    [doc, assets @ .., voice] if doc == "document" && voice == "*voice" => {
+                        assets.iter().enumerate().all(|(i, a)| {
+                            matches!(a.as_str(), "logo" | "intro" | "outro" | "portrait")
+                                && !assets[..i].contains(a)
+                        })
+                    }
+                    _ => false,
+                };
                 if !valid_identifier(kind)
-                    || declaration.input_kinds != ["document", "logo", "intro", "outro", "*voice"]
+                    || !valid_inputs
+                    || !declaration
+                        .narration_layout
+                        .clone()
+                        .unwrap_or_default()
+                        .valid()
                 {
                     return Err(invalid("narrated_source 需要有效来源和人物配音输入"));
                 }

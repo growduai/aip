@@ -40,6 +40,8 @@ pub struct OperationDeclaration {
     /// Reviewed source kind consumed by a local renderer with speech and identity inputs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub narrated_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub narration_layout: Option<NarrationLayout>,
     #[serde(default)]
     pub title: Option<String>,
     #[serde(default)]
@@ -198,4 +200,60 @@ fn receipt_bound_to_request() {
     assert!(decode_response(data, "r").is_ok());
     assert!(decode_response(data, "other").is_err());
     assert!(decode_response(br#"{"protocol":1,"request_id":"r","ok":false}"#, "r").is_err());
+}
+
+/// JSON pointers are relative to the reviewed document and each list item.
+/// No executable expressions or external references are supported.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NarrationLayout {
+    pub items: String,
+    pub text: String,
+    pub document: String,
+}
+
+impl Default for NarrationLayout {
+    // Compatibility with the original v1 renderer.
+    fn default() -> Self {
+        Self {
+            items: "/shots".into(),
+            text: "/text".into(),
+            document: "scene.json".into(),
+        }
+    }
+}
+
+impl NarrationLayout {
+    pub fn valid(&self) -> bool {
+        let pointer = |s: &str| {
+            s.len() <= 256
+                && s.strip_prefix('/')
+                    .is_some_and(|path| path.split('/').all(valid_identifier))
+        };
+        pointer(&self.items)
+            && (self.text.is_empty() || pointer(&self.text))
+            && self.document.len() <= 80
+            && self
+                .document
+                .strip_suffix(".json")
+                .is_some_and(valid_identifier)
+    }
+    pub fn extract(&self, doc: &serde_json::Value) -> Option<Vec<String>> {
+        if !self.valid() {
+            return None;
+        }
+        let items = doc.pointer(&self.items)?.as_array()?;
+        if items.is_empty() || items.len() > 64 {
+            return None;
+        }
+        items
+            .iter()
+            .map(|item| {
+                item.pointer(&self.text)?
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(str::to_owned)
+            })
+            .collect()
+    }
 }
