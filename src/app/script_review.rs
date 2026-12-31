@@ -108,6 +108,18 @@ pub async fn review(
     note: Option<&str>,
     revision: Option<&Path>,
 ) -> Result<Value> {
+    review_checked(pool, root, task, note, revision, None).await
+}
+
+/// Bind a decision from a long-lived client to the revision it displayed.
+pub async fn review_checked(
+    pool: &SqlitePool,
+    root: &Path,
+    task: &str,
+    note: Option<&str>,
+    revision: Option<&Path>,
+    expected: Option<(i64, &str)>,
+) -> Result<Value> {
     let mut tx = pool.begin().await?;
     let state: String = sqlx::query_scalar("SELECT state FROM tasks WHERE task_id=?")
         .bind(task)
@@ -125,6 +137,11 @@ pub async fn review(
         return Err(conflict());
     }
     let (rev, kind, hash, _, status, source) = latest(&mut tx, task).await?;
+    if expected.is_some_and(|(v, h)| v != rev || h != hash) {
+        return Err(AipError::Conflict(
+            "审核内容已更新，请重新加载任务并核对新版。".into(),
+        ));
+    }
     if let Some(reason) = note {
         if status != "pending" || reason.trim().is_empty() {
             return Err(conflict());
