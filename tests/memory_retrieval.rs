@@ -373,3 +373,63 @@ async fn conversation_memory_survives_revert_and_only_reaches_original_chat() {
         );
     }
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn first_request_only_advertises_person_authorized_operations() {
+    use aip::app::capability;
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let pool = setup(dir.path()).await;
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    let plugin = tempfile::tempdir().unwrap();
+    let entry = plugin.path().join("entry");
+    std::fs::write(&entry, "#!/bin/sh\nexit 1").unwrap();
+    std::fs::set_permissions(entry, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(
+        plugin.path().join("capability.toml"),
+        r#"id="sample"
+version="1.0.0"
+protocol=1
+entry="entry"
+permissions=[]
+operations=["text.transform"]
+[chat_operations]
+"text.transform"="unique_transform_description"
+"#,
+    )
+    .unwrap();
+    let cap = capability::load(plugin.path()).unwrap();
+    capability::install(&pool, &cap).await.unwrap();
+    capability::set_enabled(&pool, "sample", true)
+        .await
+        .unwrap();
+    for enabled in [false, true, false] {
+        capability::set_person(&pool, &pid, "sample", enabled)
+            .await
+            .unwrap();
+        let conv = conversation::create(&pool, &pid, "mock", &chat::m0_policy_hash())
+            .await
+            .unwrap();
+        let adapter = Arc::new(CapturingAdapter::default());
+        chat::chat_turn(
+            dir.path(),
+            &pool,
+            &(adapter.clone() as Arc<dyn ChatModel>),
+            "mock",
+            &conv,
+            "整理文本",
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+        let reqs = adapter.requests.lock().unwrap();
+        assert_eq!(
+            reqs[0]
+                .iter()
+                .any(|m| m.content.contains("unique_transform_description")),
+            enabled
+        );
+        assert_eq!(reqs[0].last().unwrap().content, "整理文本");
+    }
+}

@@ -45,7 +45,7 @@ pub(crate) async fn discover(pool: &SqlitePool, pid: &str) -> Result<Value> {
             }
         }
         for (op, description) in c.manifest.chat_operations {
-            items.push(json!({"capability":row.id,"operation":op,"description":description}))
+            items.push(json!({"capability":row.id,"operation":op,"description":description,"input":"text"}))
         }
     }
     Ok(json!({"operations":items}))
