@@ -86,7 +86,7 @@ pub async fn restore_tree(
         }
     }
     // memories：树外删除，树内恢复
-    let mems: Vec<(String,)> = sqlx::query_as("SELECT memory_id FROM memories WHERE person_id=?")
+    let mems: Vec<(String,)> = sqlx::query_as("SELECT memory_id FROM memories WHERE person_id=? AND json_extract(scope,'$.conversation') IS NULL")
         .bind(person_id)
         .fetch_all(pool)
         .await?;

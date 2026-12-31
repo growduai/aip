@@ -320,3 +320,56 @@ async fn r3_chat_context_labels_scope_and_conflict() {
         "冲突未解决时请求确认：{mem_seg}"
     );
 }
+
+#[tokio::test]
+async fn conversation_memory_survives_revert_and_only_reaches_original_chat() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = setup(dir.path()).await;
+    let person = app::person::list(&pool).await.unwrap().remove(0);
+    let pid = &person.person_id;
+    let rid = persona::edit(&pool, dir.path(), pid, "纯文本契约")
+        .await
+        .unwrap();
+    persona::publish(&pool, pid, &rid).await.unwrap();
+    let first = conversation::create(&pool, pid, "mock", &chat::m0_policy_hash())
+        .await
+        .unwrap();
+    let other = conversation::create(&pool, pid, "mock", &chat::m0_policy_hash())
+        .await
+        .unwrap();
+    let base = aip::core::timeline::commit(&pool, dir.path(), pid, "main", "base", "user")
+        .await
+        .unwrap();
+    let note = "密信交接只用紫色信封";
+    let id = add_active(&pool, pid, note, "preference").await;
+    memory::set_scope(
+        &pool,
+        pid,
+        &id,
+        serde_json::json!({"conversation":first.conversation_id}),
+    )
+    .await
+    .unwrap();
+    app::timeline_ops::revert(&pool, dir.path(), pid, "main", &base)
+        .await
+        .unwrap();
+    for (conv, expected) in [(&first, true), (&other, false)] {
+        let adapter = Arc::new(CapturingAdapter::default());
+        chat::chat_turn(
+            dir.path(),
+            &pool,
+            &(adapter.clone() as Arc<dyn ChatModel>),
+            "mock",
+            conv,
+            "继续写密信交接",
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+        let requests = adapter.requests.lock().unwrap();
+        assert_eq!(
+            requests[0].iter().any(|m| m.content.contains(note)),
+            expected
+        );
+    }
+}

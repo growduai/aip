@@ -116,19 +116,47 @@ pub async fn accept(
     candidate_id: &str,
     effective_until: Option<&str>,
 ) -> Result<String> {
+    accept_scoped(pool, person_id, candidate_id, effective_until, false).await
+}
+
+pub async fn accept_scoped(
+    pool: &SqlitePool,
+    person_id: &str,
+    candidate_id: &str,
+    effective_until: Option<&str>,
+    local: bool,
+) -> Result<String> {
+    let mut tx = pool.begin().await?;
     let (content, category, source_refs): (String, String, String) = sqlx::query_as(
         "SELECT content, category, source_refs FROM memory_candidates WHERE person_id=? AND candidate_id=? AND status='pending'",
     )
     .bind(person_id)
     .bind(candidate_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AipError::Usage(format!("候选不存在或已裁决：{candidate_id}")))?;
+    let scope = if local {
+        let refs: serde_json::Value = serde_json::from_str(&source_refs)?;
+        let source = &refs[0];
+        if source["source"] != "task.review" || category != "preference" {
+            return Err(AipError::Usage("仅审核意见可限定原对话".into()));
+        }
+        let cid:Option<String>=sqlx::query_scalar("SELECT w.conversation_id FROM conversation_work w
+           JOIN tasks t USING(task_id) JOIN reviews r USING(task_id) JOIN conversations c USING(conversation_id)
+           WHERE t.person_id=? AND c.person_id=t.person_id AND c.status='active' AND w.task_id=? AND w.conversation_id=?
+           AND r.revision=? AND r.status='returned' AND r.artifact_sha256=? AND trim(r.note)=?")
+           .bind(person_id).bind(source["task"].as_str()).bind(source["conversation"].as_str())
+           .bind(source["revision"].as_i64()).bind(source["sha256"].as_str()).bind(&content)
+           .fetch_optional(&mut *tx).await?;
+        serde_json::json!({"conversation":cid.ok_or_else(||AipError::Conflict("无法核实原对话及审核意见".into()))?})
+    } else {
+        serde_json::json!({})
+    };
     let now = ids::now_iso();
     let memory_id = ids::new_id();
     sqlx::query(
-        "INSERT INTO memories (person_id, memory_id, content, category, source_refs, status, effective_from, effective_until, created_at) \
-         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)",
+        "INSERT INTO memories (person_id, memory_id, content, category, source_refs, status, effective_from, effective_until, created_at,scope) \
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)",
     )
     .bind(person_id)
     .bind(&memory_id)
@@ -138,19 +166,21 @@ pub async fn accept(
     .bind(&now)
     .bind(effective_until)
     .bind(&now)
-    .execute(pool)
+    .bind(scope.to_string())
+    .execute(&mut *tx)
     .await?;
     sqlx::query("UPDATE memory_candidates SET status='accepted', decided_by='user', decided_at=? WHERE person_id=? AND candidate_id=?")
         .bind(&now)
         .bind(person_id)
         .bind(candidate_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
     crate::services::audit::record(
-        pool, None, Some(person_id), "user", "memory.reviewed",
-        serde_json::json!({"candidate_id": candidate_id, "memory_id": memory_id, "decision": "accept"}),
+        &mut *tx, None, Some(person_id), "user", "memory.reviewed",
+        serde_json::json!({"candidate_id": candidate_id, "memory_id": memory_id, "decision": "accept","scope":scope}),
     )
     .await?;
+    tx.commit().await?;
     Ok(memory_id)
 }
 
@@ -421,6 +451,17 @@ pub async fn select_for_context(
     query: &str,
     limit: i64,
 ) -> Result<Vec<ContextMemory>> {
+    select_for_turn(pool, person_id, project, None, query, limit).await
+}
+
+pub async fn select_for_turn(
+    pool: &SqlitePool,
+    person_id: &str,
+    project: Option<&str>,
+    conversation: Option<&str>,
+    query: &str,
+    limit: i64,
+) -> Result<Vec<ContextMemory>> {
     let rows: Vec<(String, String, String, String, Option<String>, String)> = sqlx::query_as(
         "SELECT memory_id, content, category, status, effective_until, scope FROM memories \
          WHERE person_id=? AND status='active' \
@@ -458,6 +499,10 @@ pub async fn select_for_context(
                 (m, score)
             },
         )
+        .filter(|(m, _)| match m.scope.get("conversation") {
+            None => true,
+            Some(id) => conversation.is_some() && id.as_str() == conversation,
+        })
         .filter(|(m, _)| match project {
             None => true, // 全局视图不按项目过滤，靠标注说明
             Some(p) => scope_project(&m.scope).is_none_or(|sp| sp == p),

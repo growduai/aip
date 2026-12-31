@@ -66,7 +66,7 @@ pub async fn build_tree(
     }
     // 活跃记忆（meta；内容快照入对象）
     let mems: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT memory_id, content, category FROM memories WHERE person_id=? AND status='active'",
+        "SELECT memory_id, content, category FROM memories WHERE person_id=? AND status='active' AND json_extract(scope,'$.conversation') IS NULL",
     )
     .bind(person_id)
     .fetch_all(pool)

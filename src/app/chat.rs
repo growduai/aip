@@ -313,8 +313,15 @@ pub async fn chat_turn(
         )
         .await?
         {
-            crate::services::memory::select_for_context(pool, &conv.person_id, None, input, 10)
-                .await?
+            crate::services::memory::select_for_turn(
+                pool,
+                &conv.person_id,
+                None,
+                Some(&conv.conversation_id),
+                input,
+                10,
+            )
+            .await?
         } else {
             Vec::new()
         };
