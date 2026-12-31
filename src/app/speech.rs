@@ -128,6 +128,9 @@ impl SpeechPlan {
                 }
                 data
             } else {
+                let intent =
+                    super::external_calls::begin(pool, &self.person, "speech", &self.cfg.id, &key)
+                        .await?;
                 let out=adapter.synthesize(&VoiceRequest{text:text.clone(),voice_model:self.model.clone(),params:json!({"voice_setting":self.settings}),remote_allowed:allow_remote}).await
                     .map_err(|e|AipError::Usage(format!("第 {} 段配音失败（{}），请检查语音服务、额度和音色。已完成的片段会保留。",i+1,crate::ports::media::error_code(&e))))?;
                 let data = match out.bytes {
@@ -138,6 +141,7 @@ impl SpeechPlan {
                     return Err(AipError::Conflict("语音服务没有返回音频。".into()));
                 }
                 media::store_generation(pool,root,&self.person,"voice",&self.cfg.id,data.clone(),&out.media_type,&out.provider_ref,json!({"speech_key":key,"model":self.model,"voice_id":self.settings["voice_id"],"segment":i,"plan":confirmed})).await?;
+                super::external_calls::finish(pool, &intent).await?;
                 data
             };
             clips.push(bytes);

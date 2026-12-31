@@ -268,6 +268,16 @@ async fn generate(
         "voice" => {
             let cfg = crate::app::providers::media_config(pool, root, &r.provider).await?;
             let adapter = crate::adapters::media::voice(&cfg)?;
+            let key = ids::sha256_hex(&serde_json::to_vec(&json!([
+                r.provider,
+                cfg.endpoint,
+                r.prompt,
+                r.model,
+                settings(r)
+            ]))?);
+            let intent =
+                crate::app::external_calls::begin(pool, id, "voice_candidate", &r.provider, &key)
+                    .await?;
             let result = adapter
                 .synthesize(&crate::ports::media::VoiceRequest {
                     text: r.prompt.clone(),
@@ -277,10 +287,13 @@ async fn generate(
                 })
                 .await
                 .map_err(media::media_err)?;
-            return match result.bytes {
+            let data = match result.bytes {
                 Some(bytes) => Ok(bytes),
                 None => media::download(&result.provider_ref).await,
-            };
+            }?;
+            objects::put_object(root, pool, &data, &result.media_type, "voice_candidate").await?;
+            crate::app::external_calls::finish(pool, &intent).await?;
+            return Ok(data);
         }
         "portrait" | "logo" => {
             media::generate_image_with_params(

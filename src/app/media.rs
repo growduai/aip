@@ -176,39 +176,53 @@ pub async fn speak_with_permission(
         .or_else(|| pinned.map(str::to_owned))
         .or_else(|| crate::adapters::media::model_for(&cfg, "tts"))
         .ok_or_else(|| AipError::ConfigMissing(format!("供应商 {provider_id} 未配置 tts 模型")))?;
-    let out = adapter
-        .synthesize(&crate::ports::media::VoiceRequest {
-            text: text.to_string(),
-            voice_model: model,
-            params: match production {
-                Some(dir) => crate::app::handoff::voice_settings(pool, dir, person_id).await?,
-                None => match identity {
-                    Some(profile) => {
-                        if profile["voice"]["provider"] != provider_id {
-                            return Err(AipError::Conflict("供应商与已提交音色不一致".into()));
-                        }
-                        serde_json::json!({"voice_setting":profile["settings"]})
+    let request = crate::ports::media::VoiceRequest {
+        text: text.to_string(),
+        voice_model: model,
+        params: match production {
+            Some(dir) => crate::app::handoff::voice_settings(pool, dir, person_id).await?,
+            None => match identity {
+                Some(profile) => {
+                    if profile["voice"]["provider"] != provider_id {
+                        return Err(AipError::Conflict("供应商与已提交音色不一致".into()));
                     }
-                    None if cfg.provider == "minimax" && voice_model_is_default => {
-                        let bound=super::presentation::list(pool,person_id).await?.into_iter()
-                            .find(|(k,b)|k=="voice" && b.provider==provider_id).and_then(|(_,b)|b.model);
-                        match bound {
-                            Some(id)=>serde_json::json!({"voice_setting":{"voice_id":id,"speed":1.0,"vol":1.0,"pitch":0}}),
-                            None=>serde_json::json!({}),
+                    serde_json::json!({"voice_setting":profile["settings"]})
+                }
+                None if cfg.provider == "minimax" && voice_model_is_default => {
+                    let bound = super::presentation::list(pool, person_id)
+                        .await?
+                        .into_iter()
+                        .find(|(k, b)| k == "voice" && b.provider == provider_id)
+                        .and_then(|(_, b)| b.model);
+                    match bound {
+                        Some(id) => {
+                            serde_json::json!({"voice_setting":{"voice_id":id,"speed":1.0,"vol":1.0,"pitch":0}})
                         }
+                        None => serde_json::json!({}),
                     }
-                    None => serde_json::json!({}),
-                },
+                }
+                None => serde_json::json!({}),
             },
-            remote_allowed: allow_remote,
-        })
-        .await
-        .map_err(media_err)?;
+        },
+        remote_allowed: allow_remote,
+    };
+    let key = ids::sha256_hex(&serde_json::to_vec(&serde_json::json!([
+        provider_id,
+        cfg.endpoint,
+        request.voice_model,
+        request.text,
+        request.params
+    ]))?);
+    if !request.remote_allowed {
+        return Err(AipError::PolicyDenied("未授权语音请求".into()));
+    }
+    let intent = super::external_calls::begin(pool, person_id, "voice", &provider_id, &key).await?;
+    let out = adapter.synthesize(&request).await.map_err(media_err)?;
     let bytes = match out.bytes {
         Some(b) => b,
         None => download(&out.provider_ref).await?,
     };
-    store_generation(
+    let result = store_generation(
         pool,
         ws_root,
         person_id,
@@ -219,7 +233,9 @@ pub async fn speak_with_permission(
         &out.provider_ref,
         serde_json::json!({}),
     )
-    .await
+    .await?;
+    super::external_calls::finish(pool, &intent).await?;
+    Ok(result)
 }
 
 pub async fn generate_image(
@@ -258,20 +274,27 @@ pub(super) async fn generate_image_with_params(
         .ok_or_else(|| {
             AipError::ConfigMissing(format!("供应商 {provider_id} 未配置 image 模型"))
         })?;
-    let out = adapter
-        .generate(&crate::ports::media::ImageRequest {
-            prompt: prompt.to_string(),
-            image_model: model,
-            params,
-            remote_allowed: true,
-        })
-        .await
-        .map_err(media_err)?;
+    let request = crate::ports::media::ImageRequest {
+        prompt: prompt.to_string(),
+        image_model: model,
+        params,
+        remote_allowed: true,
+    };
+    let key = ids::sha256_hex(&serde_json::to_vec(&serde_json::json!([
+        provider_id,
+        cfg.endpoint,
+        request.image_model,
+        request.prompt,
+        request.params
+    ]))?);
+
+    let intent = super::external_calls::begin(pool, person_id, "image", &provider_id, &key).await?;
+    let out = adapter.generate(&request).await.map_err(media_err)?;
     let bytes = match out.bytes {
         Some(b) => b,
         None => download(&out.provider_ref).await?,
     };
-    store_generation(
+    let result = store_generation(
         pool,
         ws_root,
         person_id,
@@ -282,7 +305,9 @@ pub(super) async fn generate_image_with_params(
         &out.provider_ref,
         serde_json::json!({}),
     )
-    .await
+    .await?;
+    super::external_calls::finish(pool, &intent).await?;
+    Ok(result)
 }
 
 /// 提交视频生成任务：task 引用立即持久化（超时后 poll 恢复，不丢任务）。
@@ -322,15 +347,25 @@ pub(super) async fn submit_video_with_params(
         .ok_or_else(|| {
             AipError::ConfigMissing(format!("供应商 {provider_id} 未配置 video 模型"))
         })?;
-    let submitted = adapter
-        .generate(&crate::ports::media::VideoRequest {
-            prompt: prompt.to_string(),
-            video_model: model,
-            params,
-            remote_allowed: true,
-        })
-        .await
-        .map_err(media_err)?;
+    let request = crate::ports::media::VideoRequest {
+        prompt: prompt.to_string(),
+        video_model: model,
+        params,
+        remote_allowed: true,
+    };
+    let key = ids::sha256_hex(&serde_json::to_vec(&serde_json::json!([
+        provider_id,
+        cfg.endpoint,
+        request.video_model,
+        request.prompt,
+        request.params
+    ]))?);
+    if let Some(reference) = super::external_calls::resume_video(pool, person_id, &key).await? {
+        return Ok((provider_id, reference));
+    }
+    let intent = super::external_calls::begin(pool, person_id, "video", &provider_id, &key).await?;
+    let submitted = adapter.generate(&request).await.map_err(media_err)?;
+    super::external_calls::submitted(pool, &intent, &submitted.provider_ref).await?;
     crate::services::audit::record(
         pool,
         None,
@@ -369,7 +404,7 @@ pub async fn wait_video(
             download(&url).await?
         }
     };
-    store_generation(
+    let result = store_generation(
         pool,
         ws_root,
         person_id,
@@ -380,7 +415,9 @@ pub async fn wait_video(
         &done.provider_ref,
         serde_json::json!({}),
     )
-    .await
+    .await?;
+    super::external_calls::delivered(pool, person_id, provider_id, task_ref).await?;
+    Ok(result)
 }
 
 /// 供应商解析（§15.2）：CLI 显式 > Person presentation 绑定 > 未配置报错。

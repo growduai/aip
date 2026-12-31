@@ -38,6 +38,7 @@ pub mod presentation;
 pub mod production;
 pub use builtins::recording;
 pub use forms::publish;
+pub mod external_calls;
 pub mod script_review;
 pub mod sequence;
 pub mod stage_context;

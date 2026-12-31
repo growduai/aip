@@ -418,7 +418,53 @@ pub async fn chat_turn(
             let mut s = sink_ref.lock().unwrap();
             s(delta);
         };
+        // One outstanding user intent per conversation. Retrying after a later
+        // tool round must not start a fresh first round while its fate is unknown.
+        let intent = if conv.model_profile == "mock" {
+            None
+        } else {
+            let key = ids::sha256_hex(&serde_json::to_vec(&serde_json::json!([
+                conv.conversation_id,
+                model_ref,
+                input
+            ]))?);
+            match super::external_calls::begin(
+                pool,
+                &conv.person_id,
+                "chat",
+                &conv.model_profile,
+                &key,
+            )
+            .await
+            {
+                Ok(id) => Some(id),
+                Err(e) => {
+                    sqlx::query(
+                        "UPDATE runs SET status='failed',error_class=?,ended_at=? WHERE run_id=?",
+                    )
+                    .bind(e.code())
+                    .bind(ids::now_iso())
+                    .bind(&run_id)
+                    .execute(pool)
+                    .await?;
+                    return Err(e);
+                }
+            }
+        };
         let call = adapter.complete(&req, &mut inner_sink).await;
+        if let Some(id) = intent {
+            use crate::ports::chat_model::ModelError;
+            match &call {
+                Ok(_) => super::external_calls::finish(pool, &id).await?,
+                Err(
+                    ModelError::ConfigMissing(_)
+                    | ModelError::AuthFailed
+                    | ModelError::RateLimit
+                    | ModelError::ContextOverflow,
+                ) => super::external_calls::clear_unfulfilled(pool, &conv.person_id, &id).await?,
+                Err(_) => {}
+            }
+        }
         last_finish = match &call {
             Ok(f) => *f,
             Err(e) => {
