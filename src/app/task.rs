@@ -946,6 +946,14 @@ pub async fn accept_checked(
     task_id: &str,
     script_hash: Option<&str>,
 ) -> Result<()> {
+    accept_revision(pool, task_id, script_hash, None).await
+}
+pub async fn accept_revision(
+    pool: &SqlitePool,
+    task_id: &str,
+    script_hash: Option<&str>,
+    revision: Option<i64>,
+) -> Result<()> {
     let (state, person_id) = load_state(pool, task_id).await?;
     if state != "ReviewRequired" {
         return Err(AipError::Usage(format!(
@@ -958,6 +966,18 @@ pub async fn accept_checked(
         .bind(ids::now_iso()).bind(task_id).execute(&mut *tx).await?;
     if updated.rows_affected() != 1 {
         return Err(AipError::Conflict("任务状态已变化".into()));
+    }
+    if let Some(expected) = revision {
+        let current: Option<i64> =
+            sqlx::query_scalar("SELECT max(revision) FROM reviews WHERE task_id=?")
+                .bind(task_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if current != Some(expected) {
+            return Err(AipError::Conflict(
+                "审核版本已变化，请重新加载任务。".into(),
+            ));
+        }
     }
     super::workflow_hooks()
         .accept(pool, &mut tx, &person_id, task_id, script_hash)

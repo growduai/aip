@@ -44,6 +44,20 @@ pub(super) async fn ensure_snapshot(
     root: &Path,
     task: &str,
 ) -> Result<bool> {
+    let present = load_snapshot(conn, root, task).await?;
+    if !present
+        && sqlx::query_scalar::<_, i64>("SELECT EXISTS(SELECT 1 FROM reviews WHERE task_id=?)")
+            .bind(task)
+            .fetch_one(&mut *conn)
+            .await?
+            != 0
+    {
+        return Err(conflict());
+    }
+    Ok(present)
+}
+
+async fn load_snapshot(conn: &mut SqliteConnection, root: &Path, task: &str) -> Result<bool> {
     let row:Option<(String,String,Option<String>)>=sqlx::query_as(
         "SELECT s.step_id,s.input_refs,i.response_json FROM task_steps s LEFT JOIN capability_invocations i ON s.task_id=i.task_id AND s.step_id=i.step_id AND i.state='completed' WHERE s.task_id=? AND s.ordinal=0 AND s.kind='tool'")
         .bind(task).fetch_optional(&mut *conn).await?;
@@ -79,6 +93,10 @@ pub(super) async fn ensure_snapshot(
     }
     sqlx::query("INSERT INTO reviews(task_id,revision,artifact_kind,source_sha256,artifact_sha256,body,status) VALUES(?,1,?,?,?,?,'pending') ON CONFLICT(task_id,revision) DO NOTHING")
         .bind(task).bind(&kind).bind(source).bind(&artifact.sha256).bind(body).execute(&mut *conn).await?;
+    let original:(String,String,String)=sqlx::query_as("SELECT artifact_kind,source_sha256,artifact_sha256 FROM reviews WHERE task_id=? AND revision=1").bind(task).fetch_one(&mut *conn).await?;
+    if original.0 != kind || original.1 != source || original.2 != artifact.sha256 {
+        return Err(conflict());
+    }
     Ok(true)
 }
 
@@ -99,6 +117,45 @@ fn snapshot_value(
         "body": body,
         "status": status,
     })
+}
+
+/// Only an explicitly absent review may use the plain acceptance path.
+pub async fn for_display(pool: &SqlitePool, root: &Path, task: &str) -> Result<Option<Value>> {
+    let mut tx = pool.begin().await?;
+    let state: String = sqlx::query_scalar("SELECT state FROM tasks WHERE task_id=?")
+        .bind(task)
+        .fetch_one(&mut *tx)
+        .await?;
+    if state == "ReviewRequired" {
+        if !ensure_snapshot(&mut tx, root, task).await? {
+            return Ok(None);
+        }
+    } else if state == "Completed" {
+        if sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM reviews WHERE task_id=?")
+            .bind(task)
+            .fetch_one(&mut *tx)
+            .await?
+            == 0
+        {
+            return Ok(None);
+        }
+    } else {
+        return Err(conflict());
+    }
+    let (rev, kind, hash, body, status, source) = latest(&mut tx, task).await?;
+    if ids::sha256_hex(body.as_bytes()) != hash || (state == "Completed" && status != "accepted") {
+        return Err(conflict());
+    }
+    let mut result = snapshot_value(rev, &kind, &source, &hash, &body, &status);
+    let note: Option<String> =
+        sqlx::query_scalar("SELECT note FROM reviews WHERE task_id=? AND revision=?")
+            .bind(task)
+            .bind(rev)
+            .fetch_one(&mut *tx)
+            .await?;
+    result["note"] = json!(note);
+    tx.commit().await?;
+    Ok(Some(result))
 }
 
 pub async fn review(
