@@ -556,6 +556,7 @@ impl ChatModel for PrototypeModel {
         req: &ModelRequest,
         sink: &mut (dyn FnMut(String) + Send),
     ) -> Result<FinishReason, ModelError> {
+        assert!(!req.messages[0].content.contains("先 code.read"));
         let project = req
             .messages
             .iter()
