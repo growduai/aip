@@ -187,3 +187,7 @@ AIF 通过 accept_revision 绑定审核版本。版本校验、审核落库、�
 ### AIF 启动与升级
 
 AIF 在持有工作区写锁时调用 open_workspace_with_backup。AIP 核验 SQLx 迁移顺序、成功标记与校验和，仅对落后版本在 upgrade-backups 中创建标准备份，再执行迁移。备份包含 SQLite、config、people、objects 和 staging/tasks。迁移失败时保留备份供恢复，不自动覆盖工作区。常规 open_workspace 仍沿用原有迁移策略，其他客户端需要明确选择受保护入口。
+
+### 待审作品的只读自检
+
+chat_turn_checked 接受可选的 ReviewCheck。AIP 核对人物、活动会话、任务、待审状态、版本、正文摘要和交付记录，从本地读取不超过 16 KiB 的正文。仅在该轮附加正文及最多四项同类已授权能力说明。模型只能给出核对意见，工具请求被拦截。模型回复保留在原会话中，可能引用正文。当前能力说明不能证明历史执行效果。
