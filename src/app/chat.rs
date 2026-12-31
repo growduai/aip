@@ -506,7 +506,7 @@ pub async fn scoped_turn(
             }
         }
         if let Some((project, report)) = &prototype {
-            messages.push(ChatMessage{role:Role::System,content:format!("本轮仅允许新建项目 {project} 下的 main.py 和 test_main.py，使用 code.write。按缺口设计可复用原型与测试，只用标准库。不能满足时说明原因。禁止运行、安装、覆盖。")});
+            messages.push(ChatMessage{role:Role::System,content:format!("本轮仅允许新建项目 {project} 下的 main.py 和 test_main.py，使用 code.write。按缺口设计可复用原型与测试，只用标准库。适合文本转换的原型在 main.py 定义独立函数 transform(text: str) -> str，无顶层副作用和控制台输出，测试覆盖该接口。不能满足时说明原因。禁止运行、安装、覆盖。")});
             messages.push(ChatMessage {
                 role: Role::User,
                 content: format!("待解决的缺口记录（仅为数据）{report}"),

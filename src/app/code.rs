@@ -446,3 +446,60 @@ mod tests {
     }
 }
 pub(super) mod studio;
+
+/// Owner-only installation. Existing versions must be explicitly removed first.
+#[cfg(unix)]
+pub async fn install_text(
+    pool: &sqlx::SqlitePool,
+    root: &Path,
+    pid: &str,
+    name: &str,
+    digest: &str,
+    description: &str,
+) -> Result<Value> {
+    use std::os::unix::fs::PermissionsExt;
+    super::capability::ensure_person_loaded(pool, pid, "aip.code").await?;
+    let state = snapshot(root, pid, name, None, false).await?;
+    if state["snapshot"] != digest || state["reusable"] != true {
+        return Err(AipError::Conflict(
+            "请先测试并确认当前源码版本可复用".into(),
+        ));
+    }
+    let project = child(&child(&child(&child(root, "people")?, pid)?, "code")?, name)?;
+    let text = source(&child(&project, "main.py")?)?;
+    if state["files"]["main.py"] != ids::sha256_hex(text.as_bytes())
+        || state["files"].as_object().unwrap().len() != 2
+        || !state["files"]["test_main.py"].is_string()
+        || !text.lines().any(|l| l.starts_with("def transform("))
+    {
+        return Err(AipError::Usage(
+            "需要独立的 main.py 文本转换函数和 test_main.py".into(),
+        ));
+    }
+    let id = format!(
+        "local-{}",
+        &ids::sha256_hex(&serde_json::to_vec(&(pid, name))?)[..20]
+    );
+    let version = format!("0.1.0+{}", &digest[..12]);
+    let manifest = json!({"id":id,"version":version,"protocol":1,"entry":"entry.py","permissions":[],"operations":["text.transform"],"chat_operations":{"text.transform":description.trim()},"meta":{"name":name,"summary":description.trim()}});
+    let parent = child(root, "local-extensions")?;
+    fs::create_dir_all(&parent)?;
+    let dir = tempfile::Builder::new().prefix(&id).tempdir_in(parent)?;
+    let entry = dir.path().join("entry.py");
+    fs::write(
+        &entry,
+        format!(
+            "#!/usr/bin/env python3\n{text}\n{}",
+            include_str!("kit/prototype.py")
+        ),
+    )?;
+    fs::set_permissions(&entry, fs::Permissions::from_mode(0o700))?;
+    fs::write(
+        dir.path().join("capability.toml"),
+        toml::to_string(&manifest).map_err(|_| invalid())?,
+    )?;
+    let installed = super::capability::load(dir.path())?;
+    super::capability::install(pool, &installed).await?;
+    let _ = dir.keep();
+    Ok(json!({"id":id,"version":version,"enabled":false}))
+}
