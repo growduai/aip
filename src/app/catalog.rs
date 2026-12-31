@@ -102,19 +102,38 @@ CLI `aip learn`、`aip skill`；AIF 中作为人物培养的入口（按人物�
         core: false,
     },
     Builtin {
+        id: "aip.voice",
+        title: "声音",
+        description: "支持本地录音、音色与生成试听。导入样音不自动克隆声音。",
+        details: "在 AIF 人物素材中独立导入、预览、确认并选回历史候选。支持本地录音、音色与生成试听。导入样音不自动克隆声音。",
+        core: false,
+    },
+    Builtin {
+        id: "aip.image",
+        title: "图像",
+        description: "支持真人照片与生成形象。",
+        details: "在 AIF 人物素材中独立导入、预览、确认并选回历史候选。支持真人照片与生成形象。",
+        core: false,
+    },
+    Builtin {
+        id: "aip.brand",
+        title: "品牌",
+        description: "管理品牌名和图形标识。",
+        details: "在 AIF 人物素材中独立导入、预览、确认并选回历史候选。管理品牌名和图形标识。",
+        core: false,
+    },
+    Builtin {
+        id: "aip.video",
+        title: "视频",
+        description: "管理真人出镜视频和品牌片头、片尾。",
+        details: "在 AIF 人物素材中独立导入、预览、确认并选回历史候选。管理真人出镜视频和品牌片头、片尾。",
+        core: false,
+    },
+    Builtin {
         id: "aip.studio",
-        title: "素材工作室",
-        description: "声音、形象、品牌名、标识、片头、片尾六项素材的制作与确认。",
-        details: "\
-### 做什么
-按声音、形象、品牌名、标识、片头、片尾的顺序逐项预览并确认候选，六项都有效后保存为一次人物提交。支持导入本地文件和选回历史候选；替换上游素材后，引用它的环节需要重新确认。
-### 输入与输出
-- 输入：本地素材文件（音频、图片、视频）或外部能力生成的候选。
-- 输出：六项素材的有效版本，随人物提交保存。
-### 在哪里用
-AIF「制作」页的素材工作室、CLI `aip presentation studio` 与 `aip asset`。远程生成与片头片尾合成目前由外部能力提供。
-### 相关能力
-外部能力（如口播与视频）、`aip.narration`（口播与录音）。未加载时人物无法完成声音 / 图像 / 视频三项构成。",
+        title: "人物版本保存",
+        description: "将确认的各项身份素材组合为可供制作复用的人物版本。",
+        details: "在 AIF 人物素材中独立导入、预览、确认并选回历史候选。将确认的各项身份素材组合为可供制作复用的人物版本。",
         core: false,
     },
     Builtin {

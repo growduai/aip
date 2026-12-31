@@ -14,6 +14,25 @@ use std::{
 };
 
 pub const STEPS: [&str; 6] = ["voice", "portrait", "brand", "logo", "intro", "outro"];
+pub const ROLES: [&str; 7] = [
+    "voice",
+    "portrait",
+    "brand",
+    "logo",
+    "intro",
+    "outro",
+    "presenter",
+];
+
+pub fn feature(role: &str) -> Result<&'static str> {
+    match role {
+        "voice" => Ok("aip.voice"),
+        "portrait" => Ok("aip.image"),
+        "brand" | "logo" => Ok("aip.brand"),
+        "presenter" | "intro" | "outro" => Ok("aip.video"),
+        _ => Err(bad("未知身份素材类型")),
+    }
+}
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Recipe {
@@ -129,10 +148,10 @@ fn bad(s: &str) -> AipError {
     AipError::Usage(s.into())
 }
 fn role_index(role: &str) -> Result<usize> {
-    STEPS
+    ROLES
         .iter()
         .position(|r| *r == role)
-        .ok_or_else(|| bad("选择 voice/portrait/brand/logo/intro/outro"))
+        .ok_or_else(|| bad("选择 voice/portrait/brand/logo/intro/outro/presenter"))
 }
 fn check(role: &str, b: &[u8]) -> Result<()> {
     let valid = match role {
@@ -326,8 +345,8 @@ fn replace_candidate(
     }
     next["confirmed"] = json!(false);
     steps[role] = next;
-    for key in &STEPS[index + 1..] {
-        if !steps[*key].is_null() {
+    for key in &ROLES[index + 1..] {
+        if verify_sources(steps, key).is_err() {
             steps[*key]["confirmed"] = json!(false);
         }
     }
@@ -362,7 +381,25 @@ pub async fn run(
     if matches!(action, Action::Status) {
         return Ok(d);
     }
-    crate::app::capability::ensure_person_feature(pool, id, "aip.studio").await?;
+    let required = match &action {
+        Action::Measure { .. } => "aip.voice",
+        Action::Refine {
+            operation: Edit::Avatar,
+            ..
+        } => "aip.brand",
+        Action::PortraitRecipe { .. } | Action::PortraitCompare { .. } | Action::Refine { .. } => {
+            "aip.image"
+        }
+        Action::Regenerate { role, .. }
+        | Action::Candidates { role }
+        | Action::Select { role, .. }
+        | Action::Generate { role, .. }
+        | Action::Import { role, .. }
+        | Action::Preview { role, .. }
+        | Action::Confirm { role, .. } => feature(role)?,
+        Action::Status | Action::Save { .. } => "aip.studio",
+    };
+    crate::app::capability::ensure_person_feature(pool, id, required).await?;
     let mut history = d["history"].take();
     let steps = &mut d["steps"];
     match action {
@@ -423,11 +460,6 @@ pub async fn run(
                 Edit::Avatar => ("logo", "avatar", "person_avatar.png"),
             };
             let index = role_index(role)?;
-            for prior in &STEPS[..index] {
-                if !valid_candidate(root, steps, prior).await {
-                    return Err(bad(&format!("请先确认 {prior}")));
-                }
-            }
             let input = read(root, source).await?;
             check("portrait", &input)?;
             let work = tempfile::tempdir()?;
@@ -436,8 +468,8 @@ pub async fn run(
             std::fs::create_dir_all(&images)?;
             let portrait = "assets/character/person_character_2k_nobg.png";
             std::fs::write(dir.join(portrait), input)?;
-            let voice: Recipe = serde_json::from_value(steps["voice"]["recipe"].clone())?;
-            let model = json!({"schema":3,"person":"person","voice":settings(&voice),"assets":{"mascot":portrait,"avatar":"assets/character/person_avatar.png"}});
+            let voice = steps["voice"]["recipe"].clone();
+            let model = json!({"schema":3,"person":"person","voice":voice,"assets":{"mascot":portrait,"avatar":"assets/character/person_avatar.png"}});
             std::fs::write(dir.join("model.json"), serde_json::to_vec(&model)?)?;
             crate::app::workshop::local(&dir, &["character", op])?;
             let bytes = std::fs::read(images.join(file))
@@ -580,11 +612,6 @@ pub async fn run(
             return Ok(c.clone());
         }
         Action::Confirm { role, candidate } => {
-            for prior in &STEPS[..role_index(&role)?] {
-                if steps[*prior]["confirmed"] != true {
-                    return Err(bad(&format!("请先确认 {prior}")));
-                }
-            }
             if steps[&role]["candidate"] != candidate {
                 return Err(bad("候选已更新，请重新预览"));
             }
@@ -607,6 +634,12 @@ pub async fn run(
             let mut identity = json!({"brand":brand.trim(),"settings":settings(&r),"voice":voice,"tts":r.model,"assets":{},"candidates":steps});
             for role in ["portrait", "logo", "intro", "outro"] {
                 identity["assets"][role] = steps[role]["hash"].clone();
+            }
+            if !steps["presenter"].is_null() {
+                if !valid_candidate(root, steps, "presenter").await {
+                    return Err(bad("请先确认出镜视频"));
+                }
+                identity["assets"]["presenter"] = steps["presenter"]["hash"].clone();
             }
             for (channel, role) in [
                 ("voice", "voice"),
@@ -675,16 +708,21 @@ pub async fn run(
                 }
             };
             let index = role_index(&role)?;
-            for prior in &STEPS[..index] {
-                if steps[*prior]["confirmed"] != true {
-                    return Err(bad(&format!("请先确认 {prior}")));
-                }
+            let mut r: Recipe = recipe;
+            if file.is_some()
+                && role == "voice"
+                && r.voice_id.as_deref().is_none_or(|s| s.trim().is_empty())
+            {
+                r.provider = "local".into();
+                r.model = "recording".into();
+                r.voice_id = None;
             }
-            let r: Recipe = recipe;
             if [&r.provider, &r.model, &r.prompt]
                 .iter()
                 .any(|s| s.trim().is_empty())
-                || role == "voice" && r.voice_id.as_deref().is_none_or(|s| s.trim().is_empty())
+                || file.is_none()
+                    && role == "voice"
+                    && r.voice_id.as_deref().is_none_or(|s| s.trim().is_empty())
             {
                 return Err(bad("缺少供应商、模型、提示词或音色 ID"));
             }
@@ -727,4 +765,33 @@ pub async fn valid_candidate(root: &Path, steps: &Value, role: &str) -> bool {
 
 pub async fn is_wave(root: &Path, candidate: &Value) -> Result<bool> {
     Ok(read(root, candidate).await?.starts_with(b"RIFF"))
+}
+
+#[test]
+fn updating_portrait_only_invalidates_linked_versions() {
+    let mut steps = json!({
+        "portrait":{"candidate":"a","confirmed":true,"hash":"a"},
+        "voice":{"confirmed":true},
+        "brand":{"confirmed":true},
+        "logo":{"confirmed":true,"hash":"logo","sources":{"portrait":"a"}},
+        "intro":{"confirmed":true,"sources":{"logo":"logo"}},
+        "outro":{"confirmed":true,"sources":{}},
+        "presenter":{"confirmed":true}
+    });
+    let mut history = json!({});
+    replace_candidate(
+        &mut steps,
+        &mut history,
+        "portrait",
+        role_index("portrait").unwrap(),
+        json!({"candidate":"b","hash":"b"}),
+    )
+    .unwrap();
+    for r in ["portrait", "logo", "intro"] {
+        assert_eq!(steps[r]["confirmed"], false);
+    }
+    for r in ["voice", "brand", "outro", "presenter"] {
+        assert_eq!(steps[r]["confirmed"], true);
+    }
+    assert_eq!(history["portrait"][0]["candidate"], "a");
 }

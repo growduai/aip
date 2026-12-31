@@ -246,6 +246,8 @@ pub async fn chat_turn(
         (sink_cell.lock().unwrap())(reply.clone());
         final_reply = Some(reply);
     }
+    let mut last_reads = Vec::new();
+    let mut summarize = false;
     for round in 0..MAX_TOOL_ROUNDS {
         if final_reply.is_some() {
             break;
@@ -382,6 +384,14 @@ pub async fn chat_turn(
                 _ => {}
             }
         }
+        if summarize || round == MAX_TOOL_ROUNDS - 1 {
+            messages.push(ChatMessage {
+                role: Role::System,
+                content:
+                    "工具查询已重复或到达末轮。停止调用工具，只用已有证据回答并明确缺少哪些材料。"
+                        .into(),
+            });
+        }
         buffer.lock().unwrap().clear();
         let req = crate::ports::chat_model::ModelRequest {
             model_ref: model_ref.to_string(),
@@ -428,6 +438,26 @@ pub async fn chat_turn(
             final_reply = Some(reply);
             break;
         }
+        if summarize {
+            final_reply = Some(format!(
+                "重复查询未获得新证据，已停止。请缩小范围或在工作页选择引用复核。运行编号 {run_id}"
+            ));
+            last_finish = FinishReason::Length;
+            break;
+        }
+        if round + 1 < MAX_TOOL_ROUNDS
+            && actions == last_reads
+            && actions.iter().all(|(name, _)| {
+                matches!(
+                    name.as_str(),
+                    "knowledge.search" | "document.read_revision" | "document.verify_sources"
+                )
+            })
+        {
+            summarize = true;
+            continue;
+        }
+        last_reads = actions.clone();
         // 批量动作：一轮内按序执行全部动作，逐个回填（MiniMax 批发形态）
         let ctx = tools::ToolCtx {
             pool,

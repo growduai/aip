@@ -1,13 +1,13 @@
 //! 文档解析服务（detailed-design §8.2）：Markdown/TXT → DocumentBlock（含原文字节偏移）。
 //! 不识别的构造保留原文标记 `raw`，绝不静默丢弃（testing.md §4.3）。
-//! 解析器版本 `md@1` / `txt@1`；版本升级产生新解析批次，不改旧批次。
+//! 解析器版本 `md@2` / `txt@1`；版本升级产生新解析批次，不改旧批次。
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 use crate::ids;
 
-pub const MD_PARSE_VERSION: &str = "md@1";
+pub const MD_PARSE_VERSION: &str = "md@2";
 pub const TXT_PARSE_VERSION: &str = "txt@1";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -113,7 +113,11 @@ pub fn parse_markdown(source: &str) -> Result<Vec<DocumentBlock>> {
                             | ("quote", pulldown_cmark::TagEnd::BlockQuote(_))
                             | ("list_item", pulldown_cmark::TagEnd::Item)
                     );
-                    if kind_matches && te > ts {
+                    if !kind_matches {
+                        current = Some((kind, level, text, ts, te));
+                        continue;
+                    }
+                    if te > ts {
                         if kind == "heading" {
                             heading_stack.push((level, text.trim().to_string()));
                         }
@@ -281,4 +285,13 @@ mod tests {
         assert_eq!(chunks.len(), 2);
         assert!(chunks.iter().all(|c| c.5.starts_with("正文")));
     }
+}
+
+#[test]
+fn table_cells_keep_inline_references() {
+    let blocks =
+        parse_markdown("| symbol | reference |\n|---|---|\n| **entry** | `lib.c:17` |").unwrap();
+    assert!(blocks
+        .iter()
+        .any(|b| b.kind == "table" && b.text.contains("lib.c:17")));
 }

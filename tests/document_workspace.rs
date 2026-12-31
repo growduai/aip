@@ -190,3 +190,33 @@ async fn symlink_escape_rejected_on_import() {
     assert!(res.is_err(), "symlink 逃逸必须被拒");
     pool.close().await;
 }
+
+#[tokio::test]
+async fn chat_recovers_legacy_tables_without_rewriting_saved_blocks() {
+    let ws = tempfile::tempdir().unwrap();
+    let pool = setup(ws.path()).await;
+    let corpus = make_corpus(ws.path());
+    let path = corpus.join("table.md");
+    std::fs::write(&path, "# Sources\n\n| file |\n| --- |\n| `main.c:42` |\n").unwrap();
+    document::grant_add(&pool, &corpus, &["read".into()], &["md".into()])
+        .await
+        .unwrap();
+    let person = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    let doc = document::import(&pool, ws.path(), &person, &path)
+        .await
+        .unwrap()
+        .document_id;
+    let legacy = document::import(&pool, ws.path(), &person, &corpus.join("meeting-1201.md"))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE document_revisions SET parse_version='md@1', blocks_hash=(SELECT blocks_hash FROM document_revisions WHERE document_id=?) WHERE document_id=?")
+        .bind(legacy.document_id).bind(&doc).execute(&pool).await.unwrap();
+    let view = document::reading_blocks(&pool, ws.path(), &person, &doc, 1)
+        .await
+        .unwrap();
+    assert!(view.iter().any(|b| b.text.contains("main.c:42")));
+    let saved = document::doc_blocks(&pool, ws.path(), &person, &doc, Some(1))
+        .await
+        .unwrap();
+    assert!(saved.iter().all(|b| !b.text.contains("main.c:42")));
+}

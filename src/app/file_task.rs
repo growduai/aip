@@ -156,3 +156,94 @@ mod tests {
         assert!(validate(&kinds, &inputs).is_err());
     }
 }
+
+/// Stage a person's current revision as an immutable input to a reviewed local operation.
+pub async fn from_revision(
+    pool: &sqlx::SqlitePool,
+    root: &Path,
+    person: &str,
+    document: &str,
+    revision: i64,
+    operation: &str,
+    mut options: Value,
+) -> Result<(String, String)> {
+    capability::ensure_person_loaded(pool, person, "aip.document").await?;
+    let source = super::document::doc_list(pool, person)
+        .await?
+        .into_iter()
+        .find(|d| d.document_id == document && d.current_revision == revision)
+        .ok_or_else(|| AipError::Usage("文档不可用或版本已变化，请刷新。".into()))?;
+    let text = super::document::revision_text(pool, root, person, document, revision).await?;
+    let title = text
+        .lines()
+        .find_map(|s| s.strip_prefix("# "))
+        .unwrap_or(&source.rel_path);
+    options["title"] = json!(format!(
+        "{} · v{}",
+        title.chars().take(80).collect::<String>(),
+        revision
+    ));
+    options["source"] = json!({"id":document,"revision":revision});
+    let dir = tempfile::tempdir()?;
+    let digest = crate::ids::sha256_hex(text.as_bytes());
+    let mut inputs = vec![(
+        "in/article.md".to_string(),
+        dir.path().join("article.md"),
+        "document",
+    )];
+    std::fs::write(&inputs[0].1, text)?;
+    if operation == "lesson.render" {
+        let commit:Option<String>=sqlx::query_scalar("SELECT b.head_commit_id FROM branches b JOIN people p ON p.person_id=b.person_id AND p.current_branch=b.name WHERE p.person_id=?").bind(person).fetch_one(pool).await?;
+        let profile =
+            super::identity::stage(pool, root, person, commit.as_deref(), dir.path(), true)
+                .await?
+                .ok_or_else(|| AipError::Usage("请先在人物素材中保存完整身份".into()))?;
+        let assets = super::asset::list(pool, person).await?;
+        let key = format!("lesson.v1/{digest}");
+        let mut links = assets.iter().filter(|a| a.notes.as_deref() == Some(&key));
+        let link = links
+            .next()
+            .ok_or_else(|| AipError::Usage("当前母稿版本没有关联的已审配音和视频".into()))?;
+        let index: Value = serde_json::from_slice(
+            &crate::adapters::objects::read_object(root, &link.content_hash).await?,
+        )?;
+        if links.next().is_some()
+            || index["source"] != digest
+            || index["voice"] != profile["settings"]
+            || index["brand"] != profile["brand"]
+            || index["assets"] != profile["assets"]
+        {
+            return Err(AipError::Usage(
+                "原片与当前人物版本不一致或存在多份关联，请重新核对。".into(),
+            ));
+        }
+        options["identity"] =
+            json!({"commit":commit,"brand":profile["brand"],"settings":profile["settings"]});
+        for role in ["portrait", "logo", "intro", "outro"] {
+            let name = format!("identity-{role}");
+            inputs.push((format!("in/{name}"), dir.path().join(name), role));
+        }
+        for (name, kind) in [
+            ("original.mp4", "video"),
+            ("narration.mp3", "voice"),
+            ("storyboard.json", "other"),
+            ("spoken.txt", "other"),
+        ] {
+            let item = assets
+                .iter()
+                .find(|a| a.kind == kind && index["files"][name] == a.content_hash)
+                .ok_or_else(|| AipError::Usage(format!("当前人物缺少已登记的 {name}")))?;
+            let path = dir.path().join(name);
+            std::fs::write(
+                &path,
+                crate::adapters::objects::read_object(root, &item.content_hash).await?,
+            )?;
+            inputs.push((format!("in/{name}"), path, kind));
+        }
+    }
+    let staged = inputs
+        .iter()
+        .map(|(name, path, kind)| (name.clone(), path.as_path(), *kind))
+        .collect::<Vec<_>>();
+    run(pool, root, person, operation, options, &staged, true).await
+}

@@ -450,3 +450,29 @@ async fn repair_from_confirmed_failure() {
         assert_eq!(report["tests"]["ok"], ok, "{report}");
     }
 }
+
+#[tokio::test]
+async fn unrelated_work_never_becomes_statistics() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = setup(dir.path()).await;
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    let adapter: Arc<dyn ChatModel> = Arc::new(Planner);
+    let conv = conversation::create(&pool, &pid, "mock", &chat::m0_policy_hash())
+        .await
+        .unwrap();
+    for mode in ["plan", "research"] {
+        let reply = chat::chat_turn(
+            dir.path(),
+            &pool,
+            &adapter,
+            "mock",
+            &conv,
+            &format!("/work {mode} 复核源码并提交修改建议\narticle"),
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+        assert!(reply.reply.contains("未创建目标"));
+    }
+    assert!(app::goal::list(&pool, "Alice").await.unwrap().is_empty());
+}

@@ -910,3 +910,42 @@ pub async fn doc_blocks(
     let bytes = objects::read_object(ws_root, &blocks_hash).await?;
     Ok(serde_json::from_slice(&bytes)?)
 }
+
+/// Read the exact saved revision. Parsed blocks may omit layout or inline markup.
+pub async fn revision_text(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    doc: &str,
+    revision: i64,
+) -> Result<String> {
+    let hash:String=sqlx::query_scalar("SELECT r.content_hash FROM document_revisions r JOIN documents d ON d.person_id=r.person_id AND d.document_id=r.document_id WHERE r.person_id=? AND r.document_id=? AND r.revision=? AND d.status='active'")
+        .bind(person).bind(doc).bind(revision).fetch_optional(pool).await?
+        .ok_or_else(||AipError::DocumentMissing(doc.into()))?;
+    let bytes = objects::read_object(root, &hash).await?;
+    String::from_utf8(bytes).map_err(|_| AipError::Usage("文档不是 UTF-8 文本".into()))
+}
+
+/// Read-only view for chat. Keep persisted block IDs unchanged for patch operations.
+pub async fn reading_blocks(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    doc: &str,
+    revision: i64,
+) -> Result<Vec<parser::DocumentBlock>> {
+    let version: String = sqlx::query_scalar(
+        "SELECT parse_version FROM document_revisions WHERE person_id=? AND document_id=? AND revision=?",
+    )
+    .bind(person)
+    .bind(doc)
+    .bind(revision)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AipError::DocumentMissing(doc.into()))?;
+    if version == "md@1" {
+        // Legacy Markdown snapshots omitted tables and inline markup.
+        return parser::parse_markdown(&revision_text(pool, root, person, doc, revision).await?);
+    }
+    doc_blocks(pool, root, person, doc, Some(revision)).await
+}
