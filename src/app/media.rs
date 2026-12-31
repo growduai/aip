@@ -158,7 +158,7 @@ pub async fn speak_with_permission(
     allow_remote: bool,
 ) -> Result<GenerationOutcome> {
     let provider_id = resolve_provider(pool, person_id, "voice", provider_id).await?;
-    let cfg = load_provider(ws_root, &provider_id)?;
+    let cfg = super::providers::media_config(pool, ws_root, &provider_id).await?;
     let adapter = crate::adapters::media::voice(&cfg)?;
     let identity = if production.is_none() {
         super::identity::current(pool, ws_root, person_id).await?
@@ -251,7 +251,7 @@ pub(super) async fn generate_image_with_params(
     params: serde_json::Value,
 ) -> Result<GenerationOutcome> {
     let provider_id = resolve_provider(pool, person_id, "image", provider_id).await?;
-    let cfg = load_provider(ws_root, &provider_id)?;
+    let cfg = super::providers::media_config(pool, ws_root, &provider_id).await?;
     let adapter = crate::adapters::media::image(&cfg)?;
     let model = image_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "image"))
@@ -315,7 +315,7 @@ pub(super) async fn submit_video_with_params(
     params: serde_json::Value,
 ) -> Result<(String, String)> {
     let provider_id = resolve_provider(pool, person_id, "video", provider_id).await?;
-    let cfg = load_provider(ws_root, &provider_id)?;
+    let cfg = super::providers::media_config(pool, ws_root, &provider_id).await?;
     let adapter = crate::adapters::media::video(&cfg)?;
     let model = video_model
         .or_else(|| crate::adapters::media::model_for(&cfg, "video"))
@@ -352,7 +352,7 @@ pub async fn wait_video(
     task_ref: &str,
     timeout_secs: u64,
 ) -> Result<GenerationOutcome> {
-    let cfg = load_provider(ws_root, provider_id)?;
+    let cfg = super::providers::media_config(pool, ws_root, provider_id).await?;
     let adapter = crate::adapters::media::video(&cfg)?;
     let done = adapter
         .wait(task_ref, timeout_secs)

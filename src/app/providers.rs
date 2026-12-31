@@ -18,6 +18,70 @@ fn media_rows(root: &Path) -> Result<Vec<MediaProviderConfig>> {
     }
     Ok(serde_json::from_slice::<ModelsConfig>(&std::fs::read(path)?)?.media_providers)
 }
+// Only share credentials with the exact service origin configured for chat.
+// A model name or a compatible proxy alone does not imply media support.
+fn shared_media(profile: &ModelProfile) -> Option<MediaProviderConfig> {
+    if profile.provider != "openai-compatible"
+        || profile.id == "local"
+        || profile.api_key.as_deref().is_none_or(|k| {
+            k.is_empty()
+                || (k.starts_with("keychain:")
+                    && !(k == "keychain:MINIMAX_API_KEY"
+                        && matches!(
+                            profile.endpoint.as_deref(),
+                            Some("https://api.minimaxi.com/v1" | "https://api.minimax.cn/v1")
+                        )))
+        })
+    {
+        return None;
+    }
+    let url = profile.endpoint.as_deref()?.trim_end_matches('/');
+    let base = url.strip_suffix("/v1").unwrap_or(url);
+    if !matches!(
+        base,
+        "https://api.minimaxi.com"
+            | "https://api.minimax.io"
+            | "https://api.minimax.chat"
+            | "https://api.minimax.cn"
+    ) {
+        return None;
+    }
+    Some(MediaProviderConfig {
+        id: profile.id.clone(),
+        provider: "minimax".into(),
+        endpoint: base.into(),
+        api_key: None,
+        models: json!({"tts":"speech-2.8-hd","image":"image-01","video":"MiniMax-Hailuo-02"}),
+        scope: None,
+        command: None,
+    })
+}
+
+pub async fn media_config(pool: &SqlitePool, root: &Path, id: &str) -> Result<MediaProviderConfig> {
+    if let Some(cfg) = media_rows(root)?.into_iter().find(|p| p.id == id) {
+        return Ok(cfg);
+    }
+    let profile = model::get(pool, id).await?;
+    let mut cfg = shared_media(&profile)
+        .ok_or_else(|| AipError::ConfigMissing(format!("媒体供应商未配置：{id}")))?;
+    cfg.api_key = crate::adapters::model::credential(&profile)?;
+    Ok(cfg)
+}
+
+pub async fn media_options(pool: &SqlitePool, root: &Path) -> Result<Vec<Value>> {
+    let mut rows: Vec<_> = list(pool, root)
+        .await?
+        .into_iter()
+        .filter(|r| r["kind"] == "media")
+        .collect();
+    for c in model::list(pool).await?.iter().filter_map(shared_media) {
+        if !rows.iter().any(|r| r["id"] == c.id) {
+            rows.push(json!({"id":c.id,"kind":"media","provider":c.provider,"models":c.models,"external":false,"issues":[],"shared":true}));
+        }
+    }
+    Ok(rows)
+}
+
 pub fn executable(name: &str) -> bool {
     fn check(p: &Path) -> bool {
         if !p.is_file() {

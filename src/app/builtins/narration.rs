@@ -108,7 +108,8 @@ pub async fn generate(
     let voice_hash = voice_key(pool, root, person, &binding).await?;
     let configured_provider =
         crate::app::media::resolve_provider_id(pool, person, "voice", provider_id).await?;
-    let provider_cfg = crate::app::media::load_provider(root, &configured_provider)?;
+    let provider_cfg =
+        crate::app::providers::media_config(pool, root, &configured_provider).await?;
     let provider_fingerprint = json!({
         "provider": provider_cfg.provider,
         "endpoint": provider_cfg.endpoint,

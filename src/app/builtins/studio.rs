@@ -37,6 +37,7 @@ pub fn feature(role: &str) -> Result<&'static str> {
 #[serde(deny_unknown_fields)]
 struct Recipe {
     provider: String,
+    #[serde(default)]
     model: String,
     prompt: String,
     #[serde(default)]
@@ -265,7 +266,7 @@ async fn generate(
             return Ok(text.trim().as_bytes().to_vec());
         }
         "voice" => {
-            let cfg = media::load_provider(root, &r.provider)?;
+            let cfg = crate::app::providers::media_config(pool, root, &r.provider).await?;
             let adapter = crate::adapters::media::voice(&cfg)?;
             let result = adapter
                 .synthesize(&crate::ports::media::VoiceRequest {
@@ -716,6 +717,38 @@ pub async fn run(
                 r.provider = "local".into();
                 r.model = "recording".into();
                 r.voice_id = None;
+            }
+            if file.is_none()
+                && role != "brand"
+                && (r.model.trim().is_empty()
+                    || role == "voice" && r.voice_id.as_deref().is_none_or(|v| v.trim().is_empty()))
+            {
+                let cfg = crate::app::providers::media_config(pool, root, &r.provider).await?;
+                if r.model.trim().is_empty() {
+                    let channel = match role.as_str() {
+                        "voice" => "tts",
+                        "portrait" | "logo" => "image",
+                        _ => "video",
+                    };
+                    r.model = cfg.models[channel]
+                        .as_str()
+                        .unwrap_or("")
+                        .split(',')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .into();
+                }
+                if role == "voice" && r.voice_id.as_deref().is_none_or(|v| v.trim().is_empty()) {
+                    r.voice_id = Some(
+                        if cfg.provider == "minimax" {
+                            "male-qn-qingse"
+                        } else {
+                            "default"
+                        }
+                        .into(),
+                    );
+                }
             }
             if [&r.provider, &r.model, &r.prompt]
                 .iter()
