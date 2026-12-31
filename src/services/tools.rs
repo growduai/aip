@@ -37,7 +37,7 @@ pub const TOOL_INSTRUCTIONS: &str = r#"你可以使用宿主工具。调用方�
 3. draft.create {"name": "...", "content": "..."} —— 在草稿区创建新文档（L1）
 4. patch.propose {"document_id": "...", "base_revision": N, "ops": [...]} —— 提交修订提案（不生效，待用户接受）
 5. memory.propose {"content": "...", "category": "fact|preference|rule", "sources": [...]} —— 提交记忆/规则候选（待人工审核）
-6. code.list {"project":"demo","path":"src"} —— 省略 path 列项目根目录，两个参数都省略列当前人物项目
+6. code.list {"project":"demo","path":"src"} —— 省略 path 列项目根目录，两个参数都省略列当前人物项目。复用前查询项目根目录，approved_python_snapshot 表示用户确认的已测试 Python 源码版本，仅供参考，不代表安装或执行授权。
 7. code.read {"project":"demo","path":"main.py","start_line":1} —— 返回内容、sha256 和下一页行号
 8. code.search {"project":"demo","query":"函数名"} —— 搜索项目文本
 code.diff {"project":"demo","path":"main.py","content":"完整内容"} —— 预览变更并向用户展示差异，确认后再覆盖

@@ -1,4 +1,4 @@
-//! Person-scoped source files. Chat tools never execute project code. Tests require a CLI snapshot confirmation.
+//! Person-scoped source files. Chat tools never execute project code. Tests require explicit snapshot confirmation.
 use crate::{
     error::{AipError, Result},
     ids,
@@ -149,7 +149,20 @@ pub(crate) async fn execute(tool: &str, p: &Value, ctx: &ToolCtx<'_>) -> Result<
         }
     }
     match tool {
-        "code.list" => browse(&path, None, false),
+        "code.list" => {
+            let mut listing = browse(&path, None, false)?;
+            if p.get("path").is_none() {
+                if let Ok(state) = snapshot(ctx.ws_root, ctx.person_id, project, None, false).await
+                {
+                    listing["approved_python_snapshot"] = if state["reusable"] == true {
+                        state["snapshot"].clone()
+                    } else {
+                        Value::Null
+                    };
+                }
+            }
+            Ok(listing)
+        }
         "code.check" if path.extension().is_some_and(|e| e == "py") => {
             tokio::time::timeout(Duration::from_secs(10), check(source(&path)?))
                 .await
@@ -227,6 +240,48 @@ pub(crate) async fn execute(tool: &str, p: &Value, ctx: &ToolCtx<'_>) -> Result<
 
 /// Only regular Python files are copied. No commands from the project are used to launch tests.
 pub async fn project(root: &Path, pid: &str, name: &str, confirm: Option<&str>) -> Result<Value> {
+    snapshot(root, pid, name, confirm, true).await
+}
+
+fn receipt(root: &Path, pid: &str, digest: &str) -> Result<PathBuf> {
+    child(
+        &child(&child(&child(root, "people")?, pid)?, "test-reports")?,
+        digest,
+    )
+}
+
+/// Owner-only decision. Recompute the current snapshot before changing its label.
+pub async fn mark_reusable(
+    root: &Path,
+    pid: &str,
+    name: &str,
+    expected: &str,
+    approve: bool,
+) -> Result<Value> {
+    let mut state = snapshot(root, pid, name, None, false).await?;
+    if state["snapshot"] != expected || state["tests"]["ok"] != true {
+        return Err(AipError::Conflict("请先核对此版本并通过测试".into()));
+    }
+    let path = receipt(root, pid, expected)?;
+    state["tests"]["approved_at"] = if approve {
+        json!(ids::now_iso())
+    } else {
+        Value::Null
+    };
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+    tmp.write_all(&serde_json::to_vec(&state["tests"])?)?;
+    tmp.persist(path).map_err(|e| e.error)?;
+    state["reusable"] = json!(approve);
+    Ok(state)
+}
+
+async fn snapshot(
+    root: &Path,
+    pid: &str,
+    name: &str,
+    confirm: Option<&str>,
+    git: bool,
+) -> Result<Value> {
     let base = child(&child(&child(&child(root, "people")?, pid)?, "code")?, name)?;
     let mut pending = vec![base.clone()];
     let temp = tempfile::tempdir()?;
@@ -272,7 +327,14 @@ pub async fn project(root: &Path, pid: &str, name: &str, confirm: Option<&str>) 
     }
     let digest = ids::sha256_hex(&serde_json::to_vec(&(pid, name, &files))?);
     let mut result = json!({"snapshot":digest,"files":files});
-    if base.join(".git").is_dir() {
+    let saved = receipt(root, pid, &digest)?;
+    result["reusable"] = json!(false);
+    if confirm.is_none() && saved.is_file() {
+        let tests: Value = serde_json::from_str(&source(&saved)?)?;
+        result["reusable"] = json!(tests["ok"] == true && tests["approved_at"].is_string());
+        result["tests"] = tests;
+    }
+    if git && base.join(".git").is_dir() {
         let status = std::process::Command::new("git")
             .current_dir(&base)
             .args([
@@ -315,14 +377,16 @@ with contextlib.redirect_stdout(buf),contextlib.redirect_stderr(buf):
  try:
   for f in pathlib.Path('.').rglob('*.py'): compile(f.read_bytes(),str(f),'exec')
   r=unittest.TextTestRunner(stream=buf).run(unittest.defaultTestLoader.discover('.'))
-  ok=r.wasSuccessful() and r.testsRun>0
+  ok=r.wasSuccessful() and r.testsRun>len(r.skipped)
  except Exception:
   traceback.print_exc(file=buf)
   ok=False
 print(json.dumps(dict(ok=ok,diagnostic=buf.getvalue()[-16000:])))"#,
         ]);
         let bytes = super::runner::run(cmd, vec![], 20).await?;
-        result["tests"] = serde_json::from_slice(&bytes)?;
+        let raw: Value = serde_json::from_slice(&bytes)?;
+        result["tests"] =
+            json!({"ok":raw["ok"]==true,"diagnostic":raw["diagnostic"],"tested_at":ids::now_iso()});
         let receipts = child(base.parent().unwrap().parent().unwrap(), "test-reports")?;
         fs::create_dir_all(&receipts)?;
         let mut tmp = tempfile::NamedTempFile::new_in(&receipts)?;
@@ -349,7 +413,33 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(report["tests"]["ok"], true, "{report}");
+        assert_eq!(
+            super::mark_reusable(root, "p", "demo", &digest, true)
+                .await
+                .unwrap()["reusable"],
+            true
+        );
+        assert_eq!(
+            super::project(root, "p", "demo", None).await.unwrap()["reusable"],
+            true
+        );
+        assert_eq!(
+            super::mark_reusable(root, "p", "demo", &digest, false)
+                .await
+                .unwrap()["reusable"],
+            false
+        );
+        super::mark_reusable(root, "p", "demo", &digest, true)
+            .await
+            .unwrap();
         std::fs::write(base.join("other.py"), "a=2").unwrap();
+        assert_eq!(
+            super::project(root, "p", "demo", None).await.unwrap()["reusable"],
+            false
+        );
+        assert!(super::mark_reusable(root, "p", "demo", &digest, true)
+            .await
+            .is_err());
         assert!(super::project(root, "p", "demo", Some(&digest))
             .await
             .is_err());
