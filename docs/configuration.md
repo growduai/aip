@@ -173,3 +173,5 @@ chat 优先采用显式 --model，其次采用当前数字人的 dialogue 绑定
 ## 配置中心与初始化向导
 
 provider add 使用唯一 ID，--key-env 从环境变量读取密钥值并存入已有配置。对话配置仍在 SQLite，媒体配置仍在 config/models.json。分支配方位于 people 下，以 doctor 输出为准。
+
+AIF 实验分段配音使用已提交身份的 tts、settings.voice_id 和语音通道供应商，当前支持 MiniMax。供应商按现有全局媒体配置解析，兼容官方地址的共享对话配置。声线样本本身不会自动注册为供应商音色。

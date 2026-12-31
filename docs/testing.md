@@ -415,3 +415,5 @@ check_studio.py 校验参考文件内容与摘要，拒绝重复引用、引用�
 test/check_provider_wizard.py 使用隔离工作区检查注册与脱敏、六步向导、取消发送、恢复预览和供应商切换，输入为 aip 路径与含音轨的测试视频。
 
 运行 `python3 tests/workshop.py /absolute/path/to/aip` 检查隔离目录中的命令、授权、人物归属、素材校验、头像和试读稿。依赖见[制作说明](workshop.md)。
+
+分段配音用例见 app::speech::tests。验证无授权及计划变化时不会触发合成。真实联调需另行授权，在 AIF 核对九句写时复制模板，确认视频任务的 voice 输入摘要逐一匹配同一人物 artifacts 的 speech_key 记录，且原作品审核状态不变。模拟失败后复核已完成分段仍可复用。

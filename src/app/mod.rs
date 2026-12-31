@@ -25,6 +25,7 @@ pub mod learning;
 pub mod legacy;
 
 pub mod media;
+pub mod speech;
 pub mod model;
 pub use builtins::narration;
 pub mod operations;

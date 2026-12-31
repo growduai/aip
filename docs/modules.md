@@ -275,3 +275,5 @@ app/studio 管理候选与确认，app/identity 校验人物提交并为 AIV 准
 ## 配置中心与初始化向导
 
 app/providers 汇总工作区配置及检查结果。cli/provider 负责注册交互，cli/wizard 编排现有 studio 动作，确认和保存仍由 studio 执行。
+
+应用层 app::speech 负责分段人物配音的计划确认和片段复用。复用 identity、providers、media 与对象库，工作台和渲染插件无需处理语音密钥。接口约束见 runtime.md 的「已实现的分段人物配音」。
