@@ -125,20 +125,36 @@ async fn load_state(pool: &SqlitePool, task_id: &str) -> Result<(String, String)
     r.ok_or_else(|| AipError::Usage(format!("任务不存在：{task_id}")))
 }
 
+async fn transition(
+    pool: &SqlitePool,
+    task_id: &str,
+    expected: &str,
+    state: &str,
+    stop_reason: Option<&str>,
+) -> Result<()> {
+    let changed = sqlx::query(
+        "UPDATE tasks SET state=?,stop_reason=?,updated_at=? WHERE task_id=? AND state=?",
+    )
+    .bind(state)
+    .bind(stop_reason)
+    .bind(ids::now_iso())
+    .bind(task_id)
+    .bind(expected)
+    .execute(pool)
+    .await?;
+    if changed.rows_affected() != 1 {
+        return Err(AipError::Conflict("任务状态已变化，请重新读取。".into()));
+    }
+    Ok(())
+}
+
 async fn set_state(
     pool: &SqlitePool,
     task_id: &str,
     state: &str,
-    stop_reason: Option<&str>,
+    reason: Option<&str>,
 ) -> Result<()> {
-    sqlx::query("UPDATE tasks SET state=?, stop_reason=?, updated_at=? WHERE task_id=?")
-        .bind(state)
-        .bind(stop_reason)
-        .bind(ids::now_iso())
-        .bind(task_id)
-        .execute(pool)
-        .await?;
-    Ok(())
+    transition(pool, task_id, "Running", state, reason).await
 }
 
 /// 执行单个步骤。返回 (完成?, 输出引用)。幂等键命中已存在产物 → 直接标记完成。
@@ -149,11 +165,14 @@ async fn run_step(
     step: &(String, i64, String, String, String),
 ) -> Result<serde_json::Value> {
     let (step_id, ordinal, kind, idem, input_refs) = step;
-    sqlx::query("UPDATE task_steps SET status='running' WHERE task_id=? AND step_id=?")
+    let started=sqlx::query("UPDATE task_steps SET status='running' WHERE task_id=? AND step_id=? AND EXISTS(SELECT 1 FROM tasks t WHERE t.task_id=task_steps.task_id AND t.state='Running')")
         .bind(task_id)
         .bind(step_id)
         .execute(pool)
         .await?;
+    if started.rows_affected() != 1 {
+        return Err(AipError::Conflict("任务已停止".into()));
+    }
     let spec: StepSpec = serde_json::from_str(input_refs)?;
     let person: (String,) = sqlx::query_as("SELECT person_id FROM tasks WHERE task_id=?")
         .bind(task_id)
@@ -657,7 +676,7 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
     if !aip_domain::records::can_run(&state) {
         return Err(AipError::Usage(format!("任务状态 {state} 不可运行")));
     }
-    set_state(pool, task_id, "Running", None).await?;
+    transition(pool, task_id, &state, "Running", None).await?;
     let (budget_json,): (String,) = sqlx::query_as("SELECT budget_json FROM tasks WHERE task_id=?")
         .bind(task_id)
         .fetch_one(pool)
@@ -674,12 +693,15 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
     .await?;
 
     for (step_id, _ordinal, kind, _idem, _input) in &steps {
-        let (status,): (String,) =
-            sqlx::query_as("SELECT status FROM task_steps WHERE task_id=? AND step_id=?")
+        let (status,current): (String,String) =
+            sqlx::query_as("SELECT s.status,t.state FROM task_steps s JOIN tasks t USING(task_id) WHERE s.task_id=? AND s.step_id=?")
                 .bind(task_id)
                 .bind(step_id)
                 .fetch_one(pool)
                 .await?;
+        if current != "Running" {
+            return Ok(current);
+        }
         match status.as_str() {
             "done" | "skipped" => continue,
             // 中断在 running：副作用结果未知 → 转人工（E2E-05 核心，§4.5）
@@ -801,6 +823,10 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
                 executed += 1;
             }
             Err(e) => {
+                let (current, _) = load_state(pool, task_id).await?;
+                if current != "Running" {
+                    return Ok(current);
+                }
                 let uncertain=kind=="tool" && (e.code()=="E_BUSY" || sqlx::query_scalar::<_,i64>("SELECT EXISTS(SELECT 1 FROM capability_invocations WHERE task_id=? AND step_id=? AND effect_key IS NOT NULL AND state IN ('running','needs_human','completed'))").bind(task_id).bind(step_id).fetch_one(pool).await?!=0);
                 if uncertain {
                     let reason = format!("能力步骤 {step_id} 未确认结果（{e}），副作用结果未知；请核实后 resolve，不要直接重放");
@@ -833,6 +859,10 @@ pub async fn run(pool: &SqlitePool, ws_root: &Path, task_id: &str) -> Result<Str
                 return Ok("Failed".into());
             }
         }
+    }
+    let (current, _) = load_state(pool, task_id).await?;
+    if current != "Running" {
+        return Ok(current);
     }
     // 步骤跑完（含恢复场景全部 done）：有 review 步骤 → review 门不得跳过（T03）；
     // 否则交付前校验证据引用后完成。
@@ -894,7 +924,7 @@ pub async fn cancel(pool: &SqlitePool, task_id: &str) -> Result<()> {
     if matches!(state.as_str(), "Completed" | "Cancelled" | "Failed") {
         return Err(AipError::Usage(format!("终态 {state} 不可取消")));
     }
-    set_state(pool, task_id, "Cancelled", Some("用户取消")).await?;
+    transition(pool, task_id, &state, "Cancelled", Some("用户取消")).await?;
     crate::services::audit::record(
         pool,
         None,
@@ -1011,7 +1041,14 @@ pub async fn resolve_step(
         if state == "ReviewRequired" {
             return Ok("ReviewRequired".into());
         }
-        set_state(pool, task_id, "Paused", Some("人工已核实步骤结果，可继续")).await?;
+        transition(
+            pool,
+            task_id,
+            &state,
+            "Paused",
+            Some("人工已核实步骤结果，可继续"),
+        )
+        .await?;
         return Ok("Paused".into());
     }
 
@@ -1059,9 +1096,10 @@ pub async fn resolve_step(
         serde_json::json!({"task_id": task_id, "step_id": step_id, "kind": kind, "decision": "reset"}),
     )
     .await?;
-    set_state(
+    transition(
         pool,
         task_id,
+        &state,
         "Paused",
         Some("人工核实副作用未落地，允许重试"),
     )

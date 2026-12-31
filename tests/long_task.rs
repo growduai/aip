@@ -229,3 +229,47 @@ async fn r4_no_budget_backward_compatible() {
     assert_eq!(docs.len(), 2);
     pool.close().await;
 }
+
+#[tokio::test]
+async fn running_worker_respects_user_stop_before_delivery() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = setup(dir.path()).await;
+    let pid = app::person::list(&pool).await.unwrap().remove(0).person_id;
+    for status in ["Paused", "Cancelled"] {
+        let names: Vec<_> = (0..12).map(|n| format!("{status}-{n}")).collect();
+        let steps = draft_steps(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        let id = task::create(&pool, &pid, "并发", "暂停", &steps)
+            .await
+            .unwrap();
+        let stop = async {
+            loop {
+                let state: String = sqlx::query_scalar("SELECT state FROM tasks WHERE task_id=?")
+                    .bind(&id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                if state == "Running" {
+                    break;
+                }
+                assert_eq!(state, "Planned");
+                tokio::task::yield_now().await;
+            }
+            if status == "Paused" {
+                task::pause(&pool, &id).await.unwrap()
+            } else {
+                task::cancel(&pool, &id).await.unwrap()
+            }
+        };
+        let (result, ()) = tokio::join!(task::run(&pool, dir.path(), &id), stop);
+        assert_eq!(result.unwrap(), status);
+        let info = task::show(&pool, &id).await.unwrap();
+        assert_eq!(info.state, status);
+        assert_eq!(info.steps.last().unwrap().status, "pending");
+        if status == "Paused" {
+            assert_eq!(
+                task::run(&pool, dir.path(), &id).await.unwrap(),
+                "Completed"
+            );
+        }
+    }
+}
