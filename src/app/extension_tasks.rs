@@ -15,7 +15,12 @@ fn pin(c: &InstalledCapability) -> Result<Value> {
 }
 
 pub(super) fn verify(c: &InstalledCapability, op: &str, expected: &Value) -> Result<()> {
-    if !c.manifest.chat_operations.contains_key(op) || &pin(c)? != expected {
+    let document = c
+        .manifest
+        .operation_specs
+        .get(op)
+        .is_some_and(|spec| spec.chat_document.is_some());
+    if (!document && !c.manifest.chat_operations.contains_key(op)) || &pin(c)? != expected {
         return Err(AipError::Conflict(
             "提案对应的能力已变化，请重新提案".into(),
         ));
@@ -34,6 +39,11 @@ pub(crate) async fn discover(pool: &SqlitePool, pid: &str) -> Result<Value> {
         if capability::ensure_authorized(pool, &c).await.is_err() {
             continue;
         }
+        for (op, spec) in &c.manifest.operation_specs {
+            if let Some(description) = &spec.chat_document {
+                items.push(json!({"capability":row.id,"operation":op,"description":description,"input":"json_document","review":spec.review_artifact}));
+            }
+        }
         for (op, description) in c.manifest.chat_operations {
             items.push(json!({"capability":row.id,"operation":op,"description":description}))
         }
@@ -49,7 +59,12 @@ struct Proposal {
     text: String,
 }
 
-pub(crate) async fn propose(pool: &SqlitePool, pid: &str, params: &Value) -> Result<Value> {
+pub(crate) async fn propose(
+    pool: &SqlitePool,
+    root: &std::path::Path,
+    pid: &str,
+    params: &Value,
+) -> Result<Value> {
     let Proposal {
         capability: id,
         operation,
@@ -62,7 +77,12 @@ pub(crate) async fn propose(pool: &SqlitePool, pid: &str, params: &Value) -> Res
     capability::ensure_person_loaded(pool, pid, &id).await?;
     let c = capability_deps::installed(pool, &id).await?;
     capability::ensure_authorized(pool, &c).await?;
-    if !c.manifest.chat_operations.contains_key(&operation) {
+    let document = c
+        .manifest
+        .operation_specs
+        .get(&operation)
+        .is_some_and(|s| s.chat_document.is_some());
+    if !document && !c.manifest.chat_operations.contains_key(&operation) {
         return Err(AipError::PolicyDenied("此操作未开放对话提案".into()));
     }
     let title = format!("待确认扩展 · {id} / {operation}");
@@ -72,7 +92,17 @@ pub(crate) async fn propose(pool: &SqlitePool, pid: &str, params: &Value) -> Res
         c.manifest.permissions.join("、"),
         json!(text)
     );
-    let request = json!({"operation":operation,"inputs":[],"output_dir":"out","options":{"text":text},"_proposal_pin":pin(&c)?});
+    let mut request = json!({"operation":operation,"inputs":[],"output_dir":"out","options":{},"_proposal_pin":pin(&c)?});
+    if document {
+        if !serde_json::from_str::<Value>(&text).is_ok_and(|v| v.is_object()) {
+            return Err(AipError::Usage(
+                "此操作需要一份 JSON 对象，请按能力说明重新生成。".into(),
+            ));
+        }
+        request["inputs"] = json!([{"kind":"document","path":"in/proposal.json","sha256":crate::ids::sha256_hex(text.as_bytes())}]);
+    } else {
+        request["options"] = json!({"text":text});
+    }
     let steps = [
         StepSpec {
             kind: "tool".into(),
@@ -90,7 +120,30 @@ pub(crate) async fn propose(pool: &SqlitePool, pid: &str, params: &Value) -> Res
             content: None,
         },
     ];
-    let tid = task::create(pool, pid, &title, &goal, &steps).await?;
+    let tid = if document {
+        let source = tempfile::NamedTempFile::new()?;
+        std::fs::write(source.path(), text)?;
+        let (tid, tx) = task::begin_task(pool, pid, &title, &goal, &steps, json!({})).await?;
+        let mut unit = super::unit::Unit::stage(root, &tid, tx)?;
+        let step: String =
+            sqlx::query_scalar("SELECT step_id FROM task_steps WHERE task_id=? AND ordinal=0")
+                .bind(&tid)
+                .fetch_one(&mut *unit.tx)
+                .await?;
+        task::stage_input(
+            &mut unit.tx,
+            root,
+            &tid,
+            &step,
+            "in/proposal.json",
+            source.path(),
+        )
+        .await?;
+        unit.commit().await?;
+        tid
+    } else {
+        task::create(pool, pid, &title, &goal, &steps).await?
+    };
     Ok(
         json!({"task_id":tid,"state":"Planned","note":"仅创建提案，尚未运行。请用户在任务详情核对并确认执行，产物需另行审核。"}),
     )

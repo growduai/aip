@@ -416,4 +416,10 @@ test/check_provider_wizard.py 使用隔离工作区检查注册与脱敏、六�
 
 运行 `python3 tests/workshop.py /absolute/path/to/aip` 检查隔离目录中的命令、授权、人物归属、素材校验、头像和试读稿。依赖见[制作说明](workshop.md)。
 
-分段配音用例见 app::speech::tests。验证无授权及计划变化时不会触发合成。真实联调需另行授权，在 AIF 核对九句写时复制模板，确认视频任务的 voice 输入摘要逐一匹配同一人物 artifacts 的 speech_key 记录，且原作品审核状态不变。模拟失败后复核已完成分段仍可复用。
+分段配音用例见 app::speech::tests。验证无授权及计划变化时不会触发合成。真实联调需另行授权，在 AIF 核对本次生成的分镜讲解稿，确认视频任务的 voice 输入摘要逐一匹配同一人物 artifacts 的 speech_key 记录，且原作品审核状态不变。模拟失败后复核已完成分段仍可复用。
+
+文档提案验证应覆盖非对象输入、人物隔离、能力变更、确认前无执行、产物待审、缺少渲染器和拒绝远程授权。工具调用夹具是集成测试，独立验收必须通过 AIF 对话提出新目标，只执行普通用户操作，不能手写提案或用后台调用替代模型决策。
+
+## 对话与工作追溯
+
+升级测试覆盖 schema 40。AIF 的 task_review_flow_without_script 验证无效来源、跨人物隔离、待审和完成事件。goal_controls_check_person_revision_and_schedule 验证目标取消后原会话的状态。

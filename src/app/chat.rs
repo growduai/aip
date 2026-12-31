@@ -230,13 +230,16 @@ pub async fn chat_turn(
     let mut final_reply: Option<String> = None;
     let mut last_finish = FinishReason::Stop;
     if let Some(line) = input.strip_prefix("/work ") {
-        let reply = match super::cognition::command(
-            pool,
-            root,
-            &conv.person_id,
-            line,
-            adapter.as_ref(),
-            model_ref,
+        let reply = match crate::app::work_thread::scope(
+            crate::app::work_thread::Origin::Run(run_id.clone()),
+            super::cognition::command(
+                pool,
+                root,
+                &conv.person_id,
+                line,
+                adapter.as_ref(),
+                model_ref,
+            ),
         )
         .await
         {
@@ -354,6 +357,14 @@ pub async fn chat_turn(
             messages.push(ChatMessage {
                 role: Role::System,
                 content: format!("(该 Person 的已审核记忆)\n{body}{conflict_note}"),
+            });
+        }
+        if let Some(content) =
+            super::work_thread::context(pool, &conv.person_id, &conv.conversation_id).await?
+        {
+            messages.push(ChatMessage {
+                role: Role::System,
+                content,
             });
         }
         for m in conversation::recent_messages(pool, &conv.conversation_id, 40).await? {
@@ -486,7 +497,12 @@ pub async fn chat_turn(
                 .await?;
                 continue;
             }
-            match tools::execute(tool_name, params, &ctx).await {
+            match super::work_thread::scope(
+                super::work_thread::Origin::Run(run_id.clone()),
+                tools::execute(tool_name, params, &ctx),
+            )
+            .await
+            {
                 Ok(outcome) => {
                     let env = tools::envelope(outcome.result.clone());
                     conversation::append_message(

@@ -277,3 +277,9 @@ app/studio 管理候选与确认，app/identity 校验人物提交并为 AIV 准
 app/providers 汇总工作区配置及检查结果。cli/provider 负责注册交互，cli/wizard 编排现有 studio 动作，确认和保存仍由 studio 执行。
 
 应用层 app::speech 负责分段人物配音的计划确认和片段复用。复用 identity、providers、media 与对象库，工作台和渲染插件无需处理语音密钥。接口约束见 runtime.md 的「已实现的分段人物配音」。
+
+extension_tasks 根据清单开放对话提案。narrated 连接审核快照、人物配音和已授权的本地渲染器。模型决定文档内容及分镜，插件校验领域数据，宿主校验归属、能力、确认摘要与执行状态。
+
+## 对话与工作追溯
+
+app::work_thread 解析运行、回复、父目标及父任务的来源，并在创建事务中写入。AIF 展示记录和收集授权，模型提出计划，插件只执行获准的步骤。模型与插件均无权指定会话归属。

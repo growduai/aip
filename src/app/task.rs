@@ -88,6 +88,7 @@ pub(super) async fn begin_task(
     .bind(person_id)
     .execute(&mut *tx)
     .await?;
+    super::work_thread::attach(&mut tx, person_id, Some(&task_id), None, title).await?;
     for (i, s) in steps.iter().enumerate() {
         sqlx::query(
             "INSERT INTO task_steps (task_id, step_id, ordinal, kind, status, idempotency_key, input_refs, output_refs) \

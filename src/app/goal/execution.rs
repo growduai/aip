@@ -76,15 +76,18 @@ impl Goal {
                 json!({})
             };
             options["title"] = json!(self.spec.objective);
-            let (tid, tx) = file_task::prepare(
-                pool,
-                root,
-                &self.person_id,
-                &a.provider,
-                &a.operation,
-                options,
-                &files,
-                false,
+            let (tid, tx) = crate::app::work_thread::scope(
+                crate::app::work_thread::Origin::Goal(self.id.clone()),
+                file_task::prepare(
+                    pool,
+                    root,
+                    &self.person_id,
+                    &a.provider,
+                    &a.operation,
+                    options,
+                    &files,
+                    false,
+                ),
             )
             .await?;
             self.task_id = Some(tid.clone());

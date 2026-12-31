@@ -34,6 +34,12 @@ pub struct CapabilityManifest {
 /// 能力方对单个操作的声明。宿主只按声明校验，不内置平台或业务知识。
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct OperationDeclaration {
+    /// Explicit opt-in for a single staged JSON document from a chat proposal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_document: Option<String>,
+    /// Reviewed source kind consumed by a local renderer with speech and identity inputs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub narrated_source: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
     #[serde(default)]

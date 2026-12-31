@@ -146,6 +146,16 @@ impl Goal {
         if n.rows_affected() != 1 {
             return Err(AipError::Conflict("目标已更新，请重新读取".into()));
         }
+        if revision == 0 {
+            super::work_thread::attach(
+                tx,
+                &self.person_id,
+                None,
+                Some(&self.id),
+                &self.spec.objective,
+            )
+            .await?;
+        }
         sqlx::query("INSERT INTO goal_events VALUES(?,?,?,?,?)")
             .bind(&self.id)
             .bind(next)

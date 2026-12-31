@@ -105,12 +105,15 @@ pub async fn create_check_task(
         "output_dir": "out",
     });
     let steps = crate::app::operations::task_steps(&spec, &request, false);
-    let task_id = crate::app::task::create(
-        pool,
-        &p.person_id,
-        &format!("分发检查 · {}", source.title),
-        &format!("对 {platform} 的分发条件做只读检查，不提交不发布"),
-        &steps,
+    let task_id = crate::app::work_thread::scope(
+        crate::app::work_thread::Origin::Task(req.source_task.to_string()),
+        crate::app::task::create(
+            pool,
+            &p.person_id,
+            &format!("分发检查 · {}", source.title),
+            &format!("对 {platform} 的分发条件做只读检查，不提交不发布"),
+            &steps,
+        ),
     )
     .await?;
     let info = crate::app::task::show(pool, &task_id).await?;
@@ -239,12 +242,15 @@ pub async fn create_submit_task(
         "output_dir": "out",
     });
     let steps = crate::app::operations::task_steps(&spec, &request, false);
-    let task_id = crate::app::task::create(
-        pool,
-        &p.person_id,
-        &format!("{platform} 草稿 · {}", source.title),
-        &format!("把已审核的图文包创建为 {platform} 草稿，不群发"),
-        &steps,
+    let task_id = crate::app::work_thread::scope(
+        crate::app::work_thread::Origin::Task(req.source_task.to_string()),
+        crate::app::task::create(
+            pool,
+            &p.person_id,
+            &format!("{platform} 草稿 · {}", source.title),
+            &format!("把已审核的图文包创建为 {platform} 草稿，不群发"),
+            &steps,
+        ),
     )
     .await?;
     let info = crate::app::task::show(pool, &task_id).await?;
@@ -337,15 +343,18 @@ pub async fn create_status_task(
         "output_dir":"out"
     });
     let steps = crate::app::operations::task_steps(&spec, &request, false);
-    let task_id = crate::app::task::create(
-        pool,
-        &p.person_id,
-        &format!(
-            "{platform} 草稿状态 · {}",
-            receipt["title"].as_str().unwrap_or(media_id)
+    let task_id = crate::app::work_thread::scope(
+        crate::app::work_thread::Origin::Task(req.source_task.to_string()),
+        crate::app::task::create(
+            pool,
+            &p.person_id,
+            &format!(
+                "{platform} 草稿状态 · {}",
+                receipt["title"].as_str().unwrap_or(media_id)
+            ),
+            &format!("只读查询 {platform} 草稿状态，不发布、不修改草稿"),
+            &steps,
         ),
-        &format!("只读查询 {platform} 草稿状态，不发布、不修改草稿"),
-        &steps,
     )
     .await?;
     let state = crate::app::task::run(pool, root, &task_id).await?;

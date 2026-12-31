@@ -25,8 +25,9 @@ pub mod learning;
 pub mod legacy;
 
 pub mod media;
-pub mod speech;
 pub mod model;
+pub mod narrated;
+pub mod speech;
 pub use builtins::narration;
 pub mod operations;
 pub mod person;
@@ -42,6 +43,7 @@ pub mod sequence;
 pub mod stage_context;
 pub mod task;
 pub mod timeline_ops;
+pub mod work_thread;
 pub mod workspace;
 
 use std::path::Path;
@@ -99,5 +101,5 @@ pub mod runtime_lock;
 
 mod unit;
 
-mod cognition;
 pub mod citations;
+mod cognition;

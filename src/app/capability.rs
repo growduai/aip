@@ -132,6 +132,40 @@ pub fn load(directory: &Path) -> Result<InstalledCapability> {
                 "operation_specs 的 {op} 的 external 只能是 none 或 publish"
             )));
         }
+        if declaration.chat_document.is_some() || declaration.narrated_source.is_some() {
+            if declaration.external != "none"
+                || declaration.account
+                || !declaration.review
+                || !declaration.platforms.is_empty()
+                || manifest
+                    .permissions
+                    .iter()
+                    .any(|p| !matches!(p.as_str(), "input.read" | "output.write"))
+            {
+                return Err(invalid(
+                    "文档提案和配音渲染只允许需审核、无需账号的本地操作",
+                ));
+            }
+            if let Some(description) = &declaration.chat_document {
+                if description.trim().is_empty()
+                    || description.len() > 2048
+                    || declaration.input_kinds != ["document"]
+                    || !declaration
+                        .review_artifact
+                        .as_deref()
+                        .is_some_and(valid_identifier)
+                {
+                    return Err(invalid("chat_document 需要说明、单文档输入和审核产物"));
+                }
+            }
+            if let Some(kind) = &declaration.narrated_source {
+                if !valid_identifier(kind)
+                    || declaration.input_kinds != ["document", "logo", "intro", "outro", "*voice"]
+                {
+                    return Err(invalid("narrated_source 需要有效来源和人物配音输入"));
+                }
+            }
+        }
         for platform in &declaration.platforms {
             if !valid_identifier(platform) {
                 return Err(invalid(format!(

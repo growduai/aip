@@ -629,14 +629,20 @@ async fn advance(
             name: None,
             content: None,
         });
-        let task_id = super::task::create(
-            pool,
-            &record.person_id,
-            &format!("{} {}", record.title, stage.id),
-            goal,
-            &steps,
-        )
-        .await?;
+        let title = format!("{} {}", record.title, stage.id);
+        let create_task = super::task::create(pool, &record.person_id, &title, goal, &steps);
+        let task_id = if let Some(parent) = source_task
+            .as_ref()
+            .or_else(|| rows.iter().find_map(|r| r.task_id.as_ref()))
+        {
+            super::work_thread::scope(
+                super::work_thread::Origin::Task(parent.clone()),
+                create_task,
+            )
+            .await?
+        } else {
+            create_task.await?
+        };
         if let Some(path) = source_file {
             // 入口阶段：来源文档放进任务目录，能力按相对路径读它。
             let info = super::task::show(pool, &task_id).await?;
