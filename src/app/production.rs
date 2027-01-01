@@ -952,3 +952,420 @@ pub async fn list(pool: &SqlitePool, root: &Path, person: &str) -> Result<Value>
     }
     Ok(Value::Array(out))
 }
+
+// The last explicit user setting persists across tasks and restarts.
+async fn auto_setting(pool: &SqlitePool, person: &str) -> Result<Value> {
+    let setting:Option<String>=sqlx::query_scalar("SELECT subject_refs FROM audit_events WHERE person_id=? AND actor='user' AND event_type='production.auto_mode' ORDER BY event_id DESC LIMIT 1").bind(person).fetch_optional(pool).await?;
+    Ok(setting
+        .and_then(|v| serde_json::from_str::<Value>(&v).ok())
+        .unwrap_or_default())
+}
+pub async fn auto_mode(pool: &SqlitePool, person: &str) -> Result<bool> {
+    Ok(auto_setting(pool, person).await?["enabled"] == true)
+}
+pub async fn auto_service(pool: &SqlitePool, root: &Path, person: &str) -> Result<Value> {
+    let Some(id) = super::presentation::media_provider(pool, person, "voice").await? else {
+        return Ok(Value::Null);
+    };
+    let cfg = match super::providers::media_config(pool, root, &id).await {
+        Ok(c) => c,
+        Err(AipError::ConfigMissing(_)) => return Ok(Value::Null),
+        Err(e) => return Err(e),
+    };
+    let fingerprint = ids::sha256_hex(&serde_json::to_vec(&json!([
+        id,
+        cfg.provider,
+        cfg.endpoint,
+        cfg.command,
+        cfg.scope
+    ]))?);
+    Ok(json!({"name":id,"provider":cfg.provider,"fingerprint":fingerprint}))
+}
+pub async fn set_auto_mode(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    enabled: bool,
+    expected: &Value,
+) -> Result<()> {
+    let p = super::person::resolve(pool, person).await?;
+    let service = if enabled {
+        auto_service(pool, root, &p.person_id).await?
+    } else {
+        Value::Null
+    };
+    if enabled && service != *expected {
+        return Err(AipError::Conflict(
+            "语音服务已变更，请刷新后开启 Auto".into(),
+        ));
+    }
+    crate::services::audit::record(
+        pool,
+        None,
+        Some(&p.person_id),
+        "user",
+        "production.auto_mode",
+        json!({"enabled":enabled,"service":service}),
+    )
+    .await
+}
+
+fn excerpt_matches(source: &str, body: &str) -> bool {
+    let normalize = |s: &str| {
+        s.replace("**", "")
+            .replace('`', "")
+            .split_whitespace()
+            .collect::<String>()
+    };
+    let source = normalize(source);
+    let mut rest = source.as_str();
+    if body.trim().is_empty() || body.chars().count() > 600 {
+        return false;
+    }
+    for line in body.lines().filter(|l| !l.trim().is_empty()) {
+        let part = normalize(line);
+        if part.is_empty() {
+            return false;
+        }
+        let Some((_, tail)) = rest.split_once(&part) else {
+            return false;
+        };
+        rest = tail;
+    }
+    true
+}
+
+pub async fn auto_script(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    created: &Value,
+    path: &Path,
+) -> Result<bool> {
+    if created["task_state"] != "ReviewRequired" || !auto_mode(pool, person).await? {
+        return Ok(false);
+    }
+    let Some(task) = created["task_id"].as_str() else {
+        return Ok(false);
+    };
+    let Some(r) = super::script_review::for_display(pool, root, task).await? else {
+        return Ok(false);
+    };
+    let source = std::fs::read_to_string(path)?;
+    if r["artifact_kind"] != "script"
+        || r["revision"] != 1
+        || r["status"] != "pending"
+        || r["source_sha256"] != ids::sha256_hex(source.as_bytes())
+        || !excerpt_matches(&source, r["body"].as_str().unwrap_or_default())
+    {
+        return Ok(false);
+    }
+    super::task::accept_revision(pool, task, r["sha256"].as_str(), Some(1)).await?;
+    crate::services::audit::record(
+        pool,
+        Some(task),
+        Some(person),
+        "system",
+        "production.auto_script",
+        json!({"sha256":r["sha256"],"rule":"ordered_source_excerpt"}),
+    )
+    .await?;
+    Ok(true)
+}
+
+// Only advance declared local stages. Stop on missing context, review or failure.
+pub async fn auto_resume(pool: &SqlitePool, root: &Path, person: &str, pid: &str) -> Result<Value> {
+    let p = load(pool, person, pid).await?;
+    let pipeline = pipeline_of(pool, &p).await?;
+    let mut result = Value::Null;
+    for stage in &pipeline.stages {
+        if !auto_mode(pool, &p.person_id).await? || p.status != "active" {
+            break;
+        }
+        let rows = stages(pool, pid).await?;
+        let row = rows.iter().find(|r| r.stage_id == stage.id);
+        if stage_completed(pool, row).await? {
+            continue;
+        }
+        if row.is_some_and(|r| r.task_id.is_some()) || stage.review {
+            break;
+        }
+        let Some(spec) =
+            super::operations::spec(pool, &pipeline.capability, &stage.operation).await?
+        else {
+            break;
+        };
+        if spec.external != "none" || spec.account || spec.review {
+            break;
+        }
+        result = resume(pool, root, person, pid, None, None).await?;
+        if result["next_action"] != "resume" || result["task_id"].is_string() {
+            break;
+        }
+    }
+    Ok(result)
+}
+
+pub async fn auto_voice(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    task: &str,
+    take: &Value,
+) -> Result<Option<String>> {
+    if !auto_mode(pool, person).await? || take["task_id"] != task || take["status"] != "pending" {
+        return Ok(None);
+    }
+    let pid:Option<String>=sqlx::query_scalar("SELECT p.production_id FROM productions p JOIN production_stages s ON s.production_id=p.production_id WHERE p.person_id=? AND p.status='active' AND s.task_id=? AND s.operation='script.propose'").bind(person).bind(task).fetch_optional(pool).await?;
+    let Some(pid) = pid else { return Ok(None) };
+    let candidate = take["candidate_id"]
+        .as_str()
+        .ok_or_else(|| AipError::Usage("缺少录音".into()))?;
+    super::narration::accept(pool, root, person, task, candidate).await?;
+    crate::services::audit::record(
+        pool,
+        Some(task),
+        Some(person),
+        "system",
+        "production.auto_voice",
+        json!({"candidate":candidate}),
+    )
+    .await?;
+    auto_resume(pool, root, person, &pid).await?;
+    Ok(Some(pid))
+}
+
+/// Start only for a freshly auto-reviewed production. Never retry an uncertain charge.
+pub async fn auto_finish(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    created: &Value,
+) -> Result<()> {
+    let pid = created["production_id"]
+        .as_str()
+        .ok_or_else(|| AipError::Usage("缺少制作记录".into()))?;
+    let task = created["task_id"]
+        .as_str()
+        .ok_or_else(|| AipError::Usage("缺少口播稿".into()))?;
+    let step = auto_resume(pool, root, person, pid).await?;
+    if step["context_task_id"] != task
+        || !step["needs"]
+            .as_array()
+            .is_some_and(|needs| needs.len() == 1 && needs[0]["item"] == "recording")
+    {
+        return Ok(());
+    }
+    let setting = auto_setting(pool, person).await?;
+    if setting["enabled"] != true
+        || setting["service"].is_null()
+        || setting["service"] != auto_service(pool, root, person).await?
+    {
+        return Ok(());
+    }
+    let take = super::narration::generate(pool, root, person, task, None, true, false).await?;
+    auto_voice(pool, root, person, task, &take).await?;
+    Ok(())
+}
+
+/// The user chooses a revision, never a file path or an executable.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DocumentVideo {
+    pub document: String,
+    pub revision: i64,
+    pub pipeline: String,
+    pub auto: bool,
+}
+
+pub(crate) async fn from_chat(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    selection: &DocumentVideo,
+) -> Result<String> {
+    super::capability::ensure_person_feature(pool, person, "aip.document").await?;
+    let doc = super::document::doc_list(pool, person)
+        .await?
+        .into_iter()
+        .find(|d| d.document_id == selection.document && d.current_revision == selection.revision)
+        .ok_or_else(|| AipError::Usage("来源文章或版本已变化，请重新选择。".into()))?;
+    let flow = super::pipeline::select(
+        super::pipeline::available(pool, Some(person)).await?,
+        Some(&selection.pipeline),
+    )?;
+    if flow.entry().operation != "script.propose"
+        || !flow.entry().review
+        || !flow.stages.iter().any(|s| s.operation == "video.render")
+    {
+        return Err(AipError::Usage("请选择可用的口播视频流程。".into()));
+    }
+    if selection.auto != auto_mode(pool, person).await? {
+        return Err(AipError::Conflict(
+            "Auto 设置已变化，请重新选择文档。".into(),
+        ));
+    }
+    let text =
+        super::document::revision_text(pool, root, person, &doc.document_id, doc.current_revision)
+            .await?;
+    if text.len() > 8 * 1024 * 1024 || text.trim().is_empty() {
+        return Err(AipError::Usage("文档为空或超过 8 MiB。".into()));
+    }
+    let tmp = tempfile::tempdir()?;
+    let path = tmp
+        .path()
+        .join(format!("source-v{}.md", doc.current_revision));
+    std::fs::write(&path, &text)?;
+    let title = text
+        .lines()
+        .find_map(|l| l.strip_prefix("# "))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or(&doc.rel_path)
+        .chars()
+        .take(200)
+        .collect::<String>();
+    let created = create(
+        pool,
+        root,
+        person,
+        &path,
+        Some(&title),
+        "production",
+        600,
+        20,
+        Some(&flow.selector()),
+    )
+    .await?;
+    if created["task_state"] != "ReviewRequired" {
+        return Ok("口播任务未进入审核，请查看下方任务详情。".into());
+    }
+    if !auto_script(pool, root, person, &created, &path).await? {
+        return Ok(format!("《{title}》口播初稿已生成，请在下方审核。"));
+    }
+    auto_finish(pool, root, person, &created).await?;
+    let pid = created["production_id"]
+        .as_str()
+        .ok_or_else(|| AipError::Usage("缺少制作记录".into()))?;
+    let rows = stages(pool, pid).await?;
+    if let Some(tid) = rows
+        .iter()
+        .find(|s| s.operation == "video.render" && s.state == "completed")
+        .and_then(|s| s.task_id.as_deref())
+    {
+        super::task::check_delivery(pool, person, tid).await?;
+        return Ok(format!(
+            "《{title}》视频已生成，可在下方查看成片。尚未发布。"
+        ));
+    }
+    Ok("已自动审稿，制作暂停。请在制作记录中查看缺少的材料或服务。".into())
+}
+
+/// A proposal can only refer to a title explicitly present in the current message.
+/// The runtime resolves person, version, provider and Auto policy locally.
+pub async fn resolve_video(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    input: &str,
+    title: &str,
+) -> Result<DocumentVideo> {
+    let title = title.trim();
+    let instruction = input.replace(title, "");
+    // Bound paid work to a direct request in this turn, even on a bad model proposal.
+    if !instruction.contains("视频")
+        || !["制作", "生成", "做成", "转成", "做个", "做一", "转为"]
+            .iter()
+            .any(|w| instruction.contains(w))
+        || [
+            "不", "别", "先等", "取消", "仅", "如果", "假设", "怎么", "如何", "是否", "吗", "能否",
+            "请问", "例如", "解释", "示例", "模拟", "不要",
+        ]
+        .iter()
+        .any(|w| instruction.contains(w))
+        || title.is_empty()
+        || title.chars().count() > 200
+        || !input.contains(title)
+        || input.matches('《').count() > 1
+        || input.contains(['?', '？', '{', '}'])
+    {
+        return Err(AipError::Usage(
+            "请明确指定一篇文章，例如「请把《文章标题》制作成视频」。".into(),
+        ));
+    }
+    if let Some((_, quoted)) = input.split_once('《') {
+        if quoted.split_once('》').map(|(t, _)| t.trim()) != Some(title) {
+            return Err(AipError::Usage("请核对文章的完整标题。".into()));
+        }
+    }
+    super::capability::ensure_person_feature(pool, person, "aip.document").await?;
+    super::capability::ensure_person_feature(pool, person, "aip.production").await?;
+    let mut found = None;
+    for d in super::document::doc_list(pool, person).await? {
+        let path = Path::new(&d.rel_path);
+        let matched = d.rel_path == title
+            || path.file_name().and_then(|n| n.to_str()) == Some(title)
+            || path.file_stem().and_then(|n| n.to_str()) == Some(title);
+        if !matched {
+            let Ok(text) = super::document::revision_text(
+                pool,
+                root,
+                person,
+                &d.document_id,
+                d.current_revision,
+            )
+            .await
+            else {
+                continue;
+            };
+            if text
+                .lines()
+                .find_map(|l| l.strip_prefix("# "))
+                .map(str::trim)
+                != Some(title)
+            {
+                continue;
+            }
+        }
+        if found.is_some() {
+            return Err(AipError::Usage(
+                "知识库中有同名文章，请通过「制作视频」选定具体文档。".into(),
+            ));
+        }
+        found = Some(d);
+    }
+    let doc = found
+        .ok_or_else(|| AipError::Usage("未找到这篇文章，请核对知识库标题或文件名。".into()))?;
+    video_for_revision(pool, person, doc.document_id, doc.current_revision).await
+}
+
+pub async fn video_for_revision(
+    pool: &SqlitePool,
+    person: &str,
+    document: String,
+    revision: i64,
+) -> Result<DocumentVideo> {
+    super::capability::ensure_person_feature(pool, person, "aip.production").await?;
+    let mut flows = super::pipeline::available(pool, Some(person))
+        .await?
+        .into_iter()
+        .filter(|f| {
+            f.entry().operation == "script.propose"
+                && f.entry().review
+                && f.stages.iter().any(|s| s.operation == "video.render")
+        });
+    let flow = flows
+        .next()
+        .ok_or_else(|| AipError::Usage("当前数字人未加载口播视频能力。".into()))?;
+    if flows.next().is_some() {
+        return Err(AipError::Usage(
+            "存在多个视频流程，请在「制作视频」中选择。".into(),
+        ));
+    }
+    Ok(DocumentVideo {
+        document,
+        revision,
+        pipeline: flow.selector(),
+        auto: auto_mode(pool, person).await?,
+    })
+}

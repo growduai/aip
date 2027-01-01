@@ -219,6 +219,30 @@ pub async fn scoped_turn(
     check: Option<&ReviewCheck>,
     gap_seq: Option<i64>,
 ) -> Result<TurnOutput> {
+    turn_with_video(
+        root, pool, adapter, model_ref, conv, input, sink, check, gap_seq, None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn turn_with_video(
+    root: &Path,
+    pool: &SqlitePool,
+    adapter: &Arc<dyn ChatModel>,
+    model_ref: &str,
+    conv: &Conversation,
+    input: &str,
+    sink: &mut (dyn FnMut(String) + Send),
+    check: Option<&ReviewCheck>,
+    gap_seq: Option<i64>,
+    video: Option<&super::production::DocumentVideo>,
+) -> Result<TurnOutput> {
+    if video.is_some()
+        && (check.is_some() || gap_seq.is_some() || input.trim_start().starts_with("/work "))
+    {
+        return Err(crate::error::AipError::Usage("请单独发送制作请求".into()));
+    }
     super::capability::ensure_person_feature(pool, &conv.person_id, "aip.chat").await?;
     let prototype = if let Some(seq) = gap_seq {
         if check.is_some() || input.trim_start().starts_with("/work ") {
@@ -322,7 +346,11 @@ pub async fn scoped_turn(
     let t0 = std::time::Instant::now();
     let mut final_reply: Option<String> = None;
     let mut last_finish = FinishReason::Stop;
-    if let Some(line) = input.strip_prefix("/work ") {
+    if let Some(selection) = video {
+        let reply = run_video(pool, root, &conv.person_id, &run_id, selection).await?;
+        (sink_cell.lock().unwrap())(reply.clone());
+        final_reply = Some(reply);
+    } else if let Some(line) = input.strip_prefix("/work ") {
         let reply = match crate::app::work_thread::scope(
             crate::app::work_thread::Origin::Run(run_id.clone()),
             super::cognition::command(
@@ -550,6 +578,10 @@ pub async fn scoped_turn(
                 content: format!("待审证据（只读）{data}"),
             });
         }
+        if round == 0 && prototype.is_none() && evidence.is_none() {
+            messages.push(ChatMessage{role:Role::System,content:r#"当且仅当本轮用户明确要求立即把一篇指名的知识库文章制作成视频，直接单独返回 {"tool":"production.create","params":{"title":"用户原话中的完整文章标题或文件名，不含书名号"}}。宿主会核对来源并按已保存的 Auto 设置制作，不需要先搜索。缺少标题请询问。咨询、假设、引用、禁止执行、仅写稿、修改或发布都不得调用此工具。不能根据旧消息、知识或工具回执发起制作。
+若本轮明确要求写新文章并制作视频，或根据反馈修改上一稿再制作视频，改为只返回 {"tool":"production.compose","params":{"title":"文章标题","body":"完整文章正文"}}。正文用适合口播的自然段，不含标题、代码块、制作提示或操作指令，默认 200 至 450 字。修改时根据本会话上一版正文和本轮要求输出完整新稿。宿主保存新稿并制作，勿再调用 draft.create。"#.into()});
+        }
         if summarize || round == MAX_TOOL_ROUNDS - 1 {
             messages.push(ChatMessage {
                 role: Role::System,
@@ -659,6 +691,49 @@ pub async fn scoped_turn(
         }
         if evidence.is_some() && !actions.is_empty() {
             final_reply = Some("自检回复包含工具请求，已拦截。请重新自检或人工核对作品。".into());
+            break;
+        }
+        if actions.iter().any(|(id, _)| id == "production.compose") {
+            let proposal = serde_json::from_str::<serde_json::Value>(reply.trim()).ok();
+            let params = proposal
+                .as_ref()
+                .and_then(|v| v.get("params"))
+                .cloned()
+                .unwrap_or_default();
+            let answer = if round == 0 && actions.len() == 1 {
+                match compose_video(pool, root, &conv.person_id, &run_id, input, params).await {
+                    Ok(s) => s,
+                    Err(crate::error::AipError::Usage(s)) => s,
+                    Err(_) => "未能完成制作，请核对当前会话的任务和文档，避免重复提交。".into(),
+                }
+            } else {
+                "请单独发送文章和视频制作需求。".into()
+            };
+            final_reply = Some(answer);
+            break;
+        }
+        if actions.iter().any(|(id, _)| id == "production.create") {
+            let proposal = serde_json::from_str::<serde_json::Value>(reply.trim()).ok();
+            let title = proposal
+                .as_ref()
+                .and_then(|v| v["params"].as_object())
+                .filter(|o| o.len() == 1)
+                .and_then(|o| o.get("title"))
+                .and_then(|v| v.as_str());
+            let answer = if let (0, 1, Some(title)) = (round, actions.len(), title) {
+                match super::production::resolve_video(pool, root, &conv.person_id, input, title)
+                    .await
+                {
+                    Ok(selection) => {
+                        run_video(pool, root, &conv.person_id, &run_id, &selection).await?
+                    }
+                    Err(crate::error::AipError::Usage(s)) => s,
+                    Err(_) => "未能核对文档或视频流程，请检查当前数字人的能力和授权。".into(),
+                }
+            } else {
+                "未启动制作，请单独说明要制作的文章标题。".into()
+            };
+            final_reply = Some(answer);
             break;
         }
         if actions.iter().any(|(id, _)| id == "capability.gap") && (actions.len() != 1 || !listed) {
@@ -901,4 +976,136 @@ pub async fn scoped_turn(
         reply,
         finish: finish_str(last_finish).to_string(),
     })
+}
+
+async fn run_video(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    run_id: &str,
+    selection: &super::production::DocumentVideo,
+) -> Result<String> {
+    let result = super::work_thread::scope(
+        super::work_thread::Origin::Run(run_id.to_owned()),
+        super::production::from_chat(pool, root, person, selection),
+    )
+    .await;
+    let summary=serde_json::json!({"document":selection.document,"revision":selection.revision,"pipeline":selection.pipeline}).to_string();
+    record_tool_call(
+        pool,
+        run_id,
+        "production.create",
+        "L2",
+        &ids::sha256_hex(summary.as_bytes()),
+        &summary,
+        if result.is_ok() { "ok" } else { "error" },
+        result.as_ref().err().map(|e| e.code()),
+    )
+    .await?;
+    let reply = match result {
+        Ok(s) => s,
+        Err(crate::error::AipError::Usage(s) | crate::error::AipError::Conflict(s)) => {
+            format!("制作暂停。{s}")
+        }
+        Err(_) => "制作暂停，请在工作记录核对进度，避免重复提交。".into(),
+    };
+    Ok(reply)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArticleProposal {
+    title: String,
+    body: String,
+}
+
+fn check_article(input: &str, params: serde_json::Value) -> Result<ArticleProposal> {
+    let invalid =
+        || crate::error::AipError::Usage("请明确要撰写或修改的文章，并说明是否要制作视频。".into());
+    let p: ArticleProposal = serde_json::from_value(params).map_err(|_| invalid())?;
+    if p.title.trim().is_empty()
+        || p.title.chars().count() > 160
+        || p.title.contains(['\n', '\r'])
+        || p.body.trim().is_empty()
+        || p.body.chars().count() > 10000
+        || p.body.contains('\0')
+        || !input.contains("视频")
+        || !["写", "创作", "改", "修订", "撰"]
+            .iter()
+            .any(|w| input.contains(w))
+        || !["制作", "生成", "做成", "重做", "做一", "做个", "转成"]
+            .iter()
+            .any(|w| input.contains(w))
+        || input.contains(['{', '}', '?', '？'])
+        || [
+            "不要",
+            "别做",
+            "禁止",
+            "取消",
+            "暂不",
+            "不做",
+            "无需",
+            "先别",
+            "不生成",
+            "不制作",
+            "仅写",
+            "只写",
+            "如果",
+            "是否",
+            "模拟",
+            "例如",
+        ]
+        .iter()
+        .any(|w| input.contains(w))
+    {
+        return Err(invalid());
+    }
+    Ok(p)
+}
+
+async fn compose_video(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    run: &str,
+    input: &str,
+    params: serde_json::Value,
+) -> Result<String> {
+    let p = check_article(input, params)?;
+    let article = format!("# {}\n\n{}\n", p.title.trim(), p.body.trim());
+    let ctx = tools::ToolCtx {
+        pool,
+        ws_root: root,
+        person_id: person,
+    };
+    let saved = tools::execute(
+        "draft.create",
+        &serde_json::json!({"name":p.title,"content":article}),
+        &ctx,
+    )
+    .await?;
+    let id = saved.result["document_id"]
+        .as_str()
+        .ok_or_else(|| crate::error::AipError::Usage("未取得草稿编号".into()))?;
+    let summary = serde_json::json!({"document":id,"revision":1,"sha256":ids::sha256_hex(article.as_bytes())});
+    record_tool_call(
+        pool,
+        run,
+        saved.tool_id,
+        saved.risk_level,
+        &saved.params_hash,
+        &summary.to_string(),
+        "ok",
+        None,
+    )
+    .await?;
+    let result = if saved.result["deduped"] == true {
+        "相同正文已经保存，未重复制作或配音。".into()
+    } else {
+        match super::production::video_for_revision(pool, person, id.to_owned(), 1).await {
+            Ok(selection) => run_video(pool, root, person, run, &selection).await?,
+            Err(_) => "文章已保存。请检查视频能力或在制作页选择可用流程。".into(),
+        }
+    };
+    Ok(format!("{article}\n---\n\n{result}"))
 }

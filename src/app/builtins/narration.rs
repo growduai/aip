@@ -94,15 +94,24 @@ fn candidate_json(candidate: &Candidate, script_sha256: &str, replayed: bool) ->
     value
 }
 
-pub async fn generate(
+struct Prepared {
+    revision: i64,
+    script_sha256: String,
+    body: String,
+    voice_hash: String,
+    configured_provider: String,
+    request_hash: String,
+    voice: Option<String>,
+    service: String,
+}
+
+async fn prepare(
     pool: &SqlitePool,
     root: &Path,
     person: &str,
     task: &str,
     provider_id: Option<&str>,
-    allow_remote: bool,
-    force: bool,
-) -> Result<Value> {
+) -> Result<Prepared> {
     let (revision, script_sha256, body) = accepted_script(pool, person, task).await?;
     let binding = voice_binding(pool, person).await?;
     let voice_hash = voice_key(pool, root, person, &binding).await?;
@@ -126,6 +135,66 @@ pub async fn generate(
         "provider_hash": provider_hash,
     });
     let request_hash = ids::sha256_hex(serde_json::to_vec(&request)?.as_slice());
+    crate::adapters::media::voice(&provider_cfg)?;
+    Ok(Prepared {
+        revision,
+        script_sha256,
+        body,
+        voice_hash,
+        configured_provider,
+        request_hash,
+        voice: binding.model,
+        service: provider_cfg.provider,
+    })
+}
+
+/// Show the reviewed text and binding without sending the script to a provider.
+pub async fn review_plan(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    task: &str,
+) -> Result<Value> {
+    let mut result = list(pool, person, task, None).await?;
+    let (_, _, body) = accepted_script(pool, person, task).await?;
+    result["script"] = json!(body);
+    match prepare(pool, root, person, task, None).await {
+        Ok(p) => {
+            let token = ids::sha256_hex(&serde_json::to_vec(&(
+                person,
+                task,
+                p.revision,
+                &p.request_hash,
+            ))?);
+            result["plan"] = json!({"token":token,"voice":p.voice,"provider":p.configured_provider,"service":p.service,
+                "pending":result["candidates"].as_array().is_some_and(|rows|rows.iter().any(|r|r["status"]=="pending" && r["request_hash"]==p.request_hash))});
+        }
+        Err(AipError::ConfigMissing(_) | AipError::Usage(_)) => {
+            result["issue"] = json!("请在基础完善中保存音色，并检查对应的语音服务配置。");
+        }
+        Err(e) => return Err(e),
+    }
+    Ok(result)
+}
+
+pub async fn generate(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    task: &str,
+    provider_id: Option<&str>,
+    allow_remote: bool,
+    force: bool,
+) -> Result<Value> {
+    let Prepared {
+        revision,
+        script_sha256,
+        body,
+        voice_hash,
+        configured_provider,
+        request_hash,
+        ..
+    } = prepare(pool, root, person, task, provider_id).await?;
     if !force {
         let existing = sqlx::query_as::<_, Candidate>(
             &format!("{SELECT} WHERE task_id=? AND request_hash=? AND status='pending' ORDER BY created_at DESC LIMIT 1"),
