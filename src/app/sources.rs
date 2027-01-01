@@ -203,3 +203,40 @@ pub async fn claims(pool: &SqlitePool, pid: &str) -> Result<Vec<Value>> {
     let rows:Vec<String>=sqlx::query_scalar("SELECT json_object('id',id,'conversation',conversation_id,'statement',statement,'evidence',json(evidence),'stale',EXISTS(SELECT 1 FROM json_each(source_claims.evidence) j LEFT JOIN learning_sources s ON s.id=json_extract(j.value,'$.source_id') AND s.person_id=source_claims.person_id WHERE s.id IS NULL OR s.revision<>json_extract(j.value,'$.revision') OR s.digest<>json_extract(j.value,'$.digest'))) FROM source_claims WHERE person_id=? ORDER BY created_at DESC LIMIT 50").bind(pid).fetch_all(pool).await?;
     rows.iter().map(|s| Ok(serde_json::from_str(s)?)).collect()
 }
+
+/// One bounded evidence search. Only the progress summary is exposed in the work timeline.
+pub(crate) async fn investigate(pool: &SqlitePool, pid: &str, params: &Value) -> Result<Value> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Plan {
+        question: String,
+        queries: Vec<String>,
+    }
+    let plan: Plan = serde_json::from_value(params.clone())?;
+    let question = plan.question.trim();
+    let mut unique = std::collections::HashSet::new();
+    let terms: Vec<_> = plan.queries.iter().map(|q| q.trim()).collect();
+    if !(1..=300).contains(&question.chars().count())
+        || !(1..=3).contains(&terms.len())
+        || terms.iter().any(|q| {
+            !(1..=100).contains(&q.chars().count())
+                || q.contains('"')
+                || !unique.insert(q.to_lowercase())
+        })
+    {
+        return Err(AipError::Usage(
+            "请提供待查问题和 1 至 3 个不同的检索词".into(),
+        ));
+    }
+    let mut steps = Vec::new();
+    let mut excerpts = Vec::new();
+    for term in terms {
+        let hits = super::document::search(pool, pid, term, 2).await?;
+        steps.push(serde_json::json!({"query":term,"hits":hits.len()}));
+        for hit in hits {
+            excerpts.push(serde_json::json!({"query":term,"source_id":hit.source_id,"source_revision":hit.source_revision,
+                "chunk_id":hit.chunk_id,"text":hit.text.chars().take(600).collect::<String>()}));
+        }
+    }
+    Ok(serde_json::json!({"progress":{"question":question,"steps":steps},"excerpts":excerpts}))
+}

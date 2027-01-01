@@ -345,6 +345,7 @@ pub async fn scoped_turn(
     let mut proposals = std::collections::HashMap::<String, String>::new();
     let mut last_reads = Vec::new();
     let mut files = std::collections::BTreeSet::new();
+    let mut investigated = false;
     let mut listed = false;
     let mut summarize = false;
     for round in 0..MAX_TOOL_ROUNDS {
@@ -408,7 +409,10 @@ pub async fn scoped_turn(
         }];
         if prototype.is_none() && evidence.is_none() {
             if let Ok(catalog) = super::extension_tasks::discover(pool, &conv.person_id).await {
-                if let Some(ops) = catalog["operations"].as_array().filter(|ops| !ops.is_empty()) {
+                if let Some(ops) = catalog["operations"]
+                    .as_array()
+                    .filter(|ops| !ops.is_empty())
+                {
                     let mut remaining = 8192usize;
                     let mut visible = Vec::new();
                     for op in ops {
@@ -424,7 +428,10 @@ pub async fn scoped_turn(
                     });
                     messages.push(ChatMessage {
                         role: Role::User,
-                        content: format!("[当前人物可用操作] {}", serde_json::json!({"operations":visible,"total":ops.len()})),
+                        content: format!(
+                            "[当前人物可用操作] {}",
+                            serde_json::json!({"operations":visible,"total":ops.len()})
+                        ),
                     });
                 }
             }
@@ -658,6 +665,14 @@ pub async fn scoped_turn(
             final_reply =
                 Some("能力缺口需要先查询当前能力，再单独说明。本次回复中的操作均未执行。".into());
             break;
+        }
+        if actions.iter().any(|(id, _)| id == "knowledge.investigate") {
+            if actions.len() != 1 || investigated {
+                final_reply =
+                    Some("本轮补查仅允许一组独立检索。请查看已有线索，补充资料后再继续。".into());
+                break;
+            }
+            investigated = true;
         }
         if actions.is_empty() {
             final_reply = Some(reply);

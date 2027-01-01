@@ -151,7 +151,7 @@ pub async fn timeline(pool: &SqlitePool, pid: &str, cid: &str) -> Result<Value> 
         let events:Vec<Value>=sqlx::query_scalar::<_,String>("SELECT json_object('event',event,'state',json_extract(body,'$.status'),'at',created_at) FROM goal_events WHERE goal_id=? ORDER BY revision").bind(&id).fetch_all(&mut *tx).await?.iter().map(|s|serde_json::from_str(s)).collect::<serde_json::Result<_>>()?;
         goals.push(json!({"id":id,"seq":seq,"title":g["spec"]["objective"],"state":g["status"],"events":events}));
     }
-    let calls:Vec<Value>=sqlx::query_scalar::<_,String>("SELECT json_object('seq',m.seq,'tool',t.tool_id,'state',t.status,'at',t.ended_at) FROM runs r JOIN messages m ON m.run_id=r.run_id AND m.conversation_id=r.conversation_id AND m.role='user' JOIN tool_calls t ON t.run_id=r.run_id WHERE r.conversation_id=? AND r.person_id=? ORDER BY m.seq,t.started_at,t.rowid").bind(cid).bind(pid).fetch_all(&mut *tx).await?.iter().map(|s|serde_json::from_str(s)).collect::<serde_json::Result<_>>()?;
+    let calls:Vec<Value>=sqlx::query_scalar::<_,String>("SELECT json_object('seq',m.seq,'tool',t.tool_id,'progress',CASE WHEN t.tool_id='knowledge.investigate' AND t.status='ok' AND json_valid(t.params_summary) THEN json(t.params_summary) END,'state',t.status,'at',t.ended_at) FROM runs r JOIN messages m ON m.run_id=r.run_id AND m.conversation_id=r.conversation_id AND m.role='user' JOIN tool_calls t ON t.run_id=r.run_id WHERE r.conversation_id=? AND r.person_id=? ORDER BY m.seq,t.started_at,t.rowid").bind(cid).bind(pid).fetch_all(&mut *tx).await?.iter().map(|s|serde_json::from_str(s)).collect::<serde_json::Result<_>>()?;
     tx.commit().await?;
     Ok(json!({"tasks":tasks,"goals":goals,"calls":calls}))
 }
