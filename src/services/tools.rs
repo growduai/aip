@@ -53,6 +53,8 @@ code.diff {"project":"demo","path":"main.py","content":"完整内容"} —— �
 
 15. capability.gap {"missing":"无法满足的操作或结果","basis":"当前能力与需求差异","alternative":"可选替代方案及局限"} —— 本轮先用 capability.list 查询。关键能力不足时单独调用并结束本轮，等待用户决定。alternative 可省略。禁止同时提案、安装或更改目标。
 
+16. knowledge.propose {"statement":"可核验的判断及适用条件","evidence":[{"source_id":"检索结果的来源","revision":1,"quote":"唯一原文","relation":"supports"}]} —— 用户要求沉淀知识时先检索已授权 Git 文件，revision 使用 source_revision。引用 1 至 6 条，每条原文最多 500 字。反证用 contradicts。只生成待复核候选，符号匹配不代表行为已验证。
+
 硬性规则：
 - 用户要求检索的每个关键词都要单独发起一次 knowledge.search，不要合并、不要跳过、不要凭印象判断"检索不到"。
 - 检索结果为空（hits 为 []）时：先换更具体的词再检索（如"设定""大纲""人物""章节名"），仍为空就明确回答「知识库中没有检索到相关内容」并把问题列入「待确认」——严禁在检索空手时编造任何作品名、设定、情节或数字。
@@ -91,6 +93,11 @@ const TOOLS: &[ToolSpec] = &[
     ToolSpec {
         id: "capability.propose",
         capability: "aip.chat",
+        risk: "L1",
+    },
+    ToolSpec {
+        id: "knowledge.propose",
+        capability: "aip.document",
         risk: "L1",
     },
     ToolSpec {
@@ -227,6 +234,9 @@ pub async fn execute(tool: &str, params: &Value, ctx: &ToolCtx<'_>) -> Result<Ex
                 .await?
         }
         name if name.starts_with("code.") => crate::app::code::execute(name, params, ctx).await?,
+        "knowledge.propose" => {
+            crate::app::sources::propose(ctx.pool, ctx.person_id, params).await?
+        }
         "knowledge.search" => {
             let query = params
                 .get("query")

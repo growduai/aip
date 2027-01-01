@@ -146,3 +146,60 @@ pub async fn search(
     }
     Ok(hits)
 }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Claim {
+    statement: String,
+    evidence: Vec<Citation>,
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Citation {
+    source_id: String,
+    revision: i64,
+    quote: String,
+    relation: String,
+}
+
+/// The model proposes a claim. Only the host supplies locators and revision metadata.
+pub(crate) async fn propose(pool: &SqlitePool, pid: &str, params: &Value) -> Result<Value> {
+    let run = super::work_thread::active_run()?;
+    let claim: Claim = serde_json::from_value(params.clone())?;
+    let statement = claim.statement.trim();
+    let fail = || AipError::Usage("请核对判断、来源授权、版本及唯一原文".into());
+    if statement.is_empty()
+        || statement.chars().count() > 1000
+        || !(1..=6).contains(&claim.evidence.len())
+    {
+        return Err(fail());
+    }
+    let mut tx = pool.begin().await?;
+    let cid:String=sqlx::query_scalar("SELECT r.conversation_id FROM runs r JOIN conversations c USING(conversation_id) WHERE r.run_id=? AND r.person_id=? AND c.person_id=r.person_id AND c.status='active'").bind(&run).bind(pid).fetch_optional(&mut *tx).await?.ok_or_else(fail)?;
+    let mut evidence = vec![];
+    for item in claim.evidence {
+        if !matches!(item.relation.as_str(), "supports" | "contradicts")
+            || item.quote.trim().is_empty()
+        {
+            return Err(fail());
+        }
+        let (path,head,body,digest):(String,String,String,String)=sqlx::query_as("SELECT path,head,body,digest FROM learning_sources WHERE person_id=? AND id=? AND revision=? AND share=1").bind(pid).bind(&item.source_id).bind(item.revision).fetch_optional(&mut *tx).await?.ok_or_else(fail)?;
+        if ids::sha256_hex(body.as_bytes()) != digest {
+            return Err(fail());
+        }
+        let anchor = super::work_thread::review_anchor(&body, Some(&item.quote))?;
+        evidence.push(serde_json::json!({"source_id":item.source_id,"revision":item.revision,"path":path,"commit":head,"digest":digest,"anchor":anchor,"relation":item.relation}));
+    }
+    let raw = serde_json::to_string(&evidence)?;
+    let id = ids::new_id();
+    sqlx::query("INSERT INTO source_claims VALUES(?,?,?,?,?,?,?) ON CONFLICT(person_id,conversation_id,statement,evidence) DO NOTHING").bind(id).bind(pid).bind(cid).bind(run).bind(statement).bind(raw).bind(ids::now_iso()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(
+        serde_json::json!({"status":"pending","note":"原文位置已核对，判断仍待复核，不得宣称已经证实。"}),
+    )
+}
+
+pub async fn claims(pool: &SqlitePool, pid: &str) -> Result<Vec<Value>> {
+    let rows:Vec<String>=sqlx::query_scalar("SELECT json_object('id',id,'conversation',conversation_id,'statement',statement,'evidence',json(evidence),'stale',EXISTS(SELECT 1 FROM json_each(source_claims.evidence) j LEFT JOIN learning_sources s ON s.id=json_extract(j.value,'$.source_id') AND s.person_id=source_claims.person_id WHERE s.id IS NULL OR s.revision<>json_extract(j.value,'$.revision') OR s.digest<>json_extract(j.value,'$.digest'))) FROM source_claims WHERE person_id=? ORDER BY created_at DESC LIMIT 50").bind(pid).fetch_all(pool).await?;
+    rows.iter().map(|s| Ok(serde_json::from_str(s)?)).collect()
+}
