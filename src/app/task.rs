@@ -954,6 +954,16 @@ pub async fn accept_revision(
     script_hash: Option<&str>,
     revision: Option<i64>,
 ) -> Result<()> {
+    accept_with_checkpoint(pool, task_id, script_hash, revision, None).await
+}
+
+pub(super) async fn accept_with_checkpoint(
+    pool: &SqlitePool,
+    task_id: &str,
+    script_hash: Option<&str>,
+    revision: Option<i64>,
+    checkpoint: Option<&str>,
+) -> Result<()> {
     let (state, person_id) = load_state(pool, task_id).await?;
     if state != "ReviewRequired" {
         return Err(AipError::Usage(format!(
@@ -982,6 +992,9 @@ pub async fn accept_revision(
     super::workflow_hooks()
         .accept(pool, &mut tx, &person_id, task_id, script_hash)
         .await?;
+    if let Some(digest) = checkpoint {
+        super::narrated::checkpoint(&mut tx, &person_id, task_id, digest).await?;
+    }
     tx.commit().await?;
     // 审阅接受也是交付点：消费一次性要求（第 5 轮）
     crate::services::memory::consume_one_off(pool, &person_id).await?;

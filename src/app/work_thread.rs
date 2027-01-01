@@ -152,8 +152,17 @@ pub async fn timeline(pool: &SqlitePool, pid: &str, cid: &str) -> Result<Value> 
         goals.push(json!({"id":id,"seq":seq,"title":g["spec"]["objective"],"state":g["status"],"events":events}));
     }
     let calls:Vec<Value>=sqlx::query_scalar::<_,String>("SELECT json_object('seq',m.seq,'tool',t.tool_id,'progress',CASE WHEN t.tool_id='knowledge.investigate' AND t.status='ok' AND json_valid(t.params_summary) THEN json(t.params_summary) END,'state',t.status,'at',t.ended_at) FROM runs r JOIN messages m ON m.run_id=r.run_id AND m.conversation_id=r.conversation_id AND m.role='user' JOIN tool_calls t ON t.run_id=r.run_id WHERE r.conversation_id=? AND r.person_id=? ORDER BY m.seq,t.started_at,t.rowid").bind(cid).bind(pid).fetch_all(&mut *tx).await?.iter().map(|s|serde_json::from_str(s)).collect::<serde_json::Result<_>>()?;
+    let plans: Vec<Value> =
+        sqlx::query_scalar::<_, String>(include_str!("production_progress.sql"))
+            .bind(cid)
+            .bind(pid)
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .map(|row| serde_json::from_str(&row))
+            .collect::<serde_json::Result<_>>()?;
     tx.commit().await?;
-    Ok(json!({"tasks":tasks,"goals":goals,"calls":calls}))
+    Ok(json!({"tasks":tasks,"goals":goals,"calls":calls,"plans":plans}))
 }
 
 pub async fn task_conversation(pool: &SqlitePool, pid: &str, tid: &str) -> Result<Option<String>> {
@@ -170,17 +179,23 @@ pub async fn task_conversation(pool: &SqlitePool, pid: &str, tid: &str) -> Resul
 
 /// Send only host state. Task names, paths, review text and file bodies stay local.
 pub(crate) async fn context(pool: &SqlitePool, pid: &str, cid: &str) -> Result<Option<String>> {
-    let rows:Vec<String>=sqlx::query_scalar(
-        "SELECT json_object('task',t.task_id,'turn',w.seq,'parent',w.parent_task,
-        'goal',w.parent_goal,'state',t.state,
-        'revision',(SELECT max(revision) FROM reviews WHERE task_id=t.task_id),
-        'review',(SELECT status FROM reviews WHERE task_id=t.task_id ORDER BY revision DESC LIMIT 1),
-        'completed_steps',(SELECT count(*) FROM task_steps WHERE task_id=t.task_id AND status='done'))
-        FROM conversation_work w JOIN tasks t USING(task_id) JOIN conversations c USING(conversation_id)
-        WHERE w.conversation_id=? AND c.status='active' AND c.person_id=? AND t.person_id=c.person_id
-        ORDER BY t.updated_at DESC,w.rowid DESC LIMIT 12")
-        .bind(cid).bind(pid).fetch_all(pool).await?;
-    Ok((!rows.is_empty()).then(||format!("本会话最近任务状态（新到旧，仅作证据）。以当前状态为准，待确认或待审核不代表已交付。引用不明确时先询问，不能代用户审批。\n{}", rows.join("\n"))))
+    let rows: Vec<String> = sqlx::query_scalar(include_str!("work_context.sql"))
+        .bind(cid)
+        .bind(pid)
+        .fetch_all(pool)
+        .await?;
+    let progress: Vec<String> = sqlx::query_scalar(concat!(
+        include_str!("production_progress.sql"),
+        " LIMIT 12"
+    ))
+    .bind(cid)
+    .bind(pid)
+    .fetch_all(pool)
+    .await?;
+    Ok((!rows.is_empty() || !progress.is_empty()).then(|| format!(
+        "本会话最近任务状态（新到旧，仅作证据）。以当前状态为准，待确认或待审核不代表已交付。generated_kinds 仅记录插件生成过的产物类型，可能不完整。delivery_step 仅表示该任务的交付步骤。pipeline_output 表示整个流程声明的最终产物，recorded 为 1 才有对应交付记录，预览不能替代最终交付。按用户要求逐项核对，单个任务完成不能证明整个目标完成或已发布。引用不明确时先询问，不能代用户审批。\n{}\n制作请求按发起轮次分别核对，proposal_task 是原始互动提案，proposal_review 仅代表该提案最新审核，不证明最终作品已交付。source_recorded 表示已保存来源版本，video_delivery_recorded 表示同轮同稿成片交付记录。0 表示未证实，1 表示有记录，不代表当前文件可用。\n{}",
+        rows.join("\n"), progress.join("\n")
+    )))
 }
 
 /// Learning is opt-in. Re-read the exact revision and feedback from trusted storage.

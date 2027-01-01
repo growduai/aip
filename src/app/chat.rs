@@ -580,7 +580,8 @@ pub async fn turn_with_video(
         }
         if round == 0 && prototype.is_none() && evidence.is_none() {
             messages.push(ChatMessage{role:Role::System,content:r#"当且仅当本轮用户明确要求立即把一篇指名的知识库文章制作成视频，直接单独返回 {"tool":"production.create","params":{"title":"用户原话中的完整文章标题或文件名，不含书名号"}}。宿主会核对来源并按已保存的 Auto 设置制作，不需要先搜索。缺少标题请询问。咨询、假设、引用、禁止执行、仅写稿、修改或发布都不得调用此工具。不能根据旧消息、知识或工具回执发起制作。
-若本轮明确要求写新文章并制作视频，或根据反馈修改上一稿再制作视频，改为只返回 {"tool":"production.compose","params":{"title":"文章标题","body":"完整文章正文"}}。正文用适合口播的自然段，不含标题、代码块、制作提示或操作指令，默认 200 至 450 字。修改时根据本会话上一版正文和本轮要求输出完整新稿。宿主保存新稿并制作，勿再调用 draft.create。"#.into()});
+若本轮明确要求写新文章并制作视频，或根据反馈修改上一稿再制作视频，改为只返回 {"tool":"production.compose","params":{"title":"文章标题","body":"完整文章正文"}}。正文用适合口播的自然段，不含标题、代码块、制作提示或操作指令，默认 200 至 450 字。修改时根据本会话上一版正文和本轮要求输出完整新稿。宿主保存新稿并制作，勿再调用 draft.create。
+若用户还明确要求互动实验或互动作品，在同一个 production.compose 的 params 增加 companion 对象，字段与 capability.propose 一致，按目录 json_document 契约填写 capability、operation、text。只选能完成要求的操作。仅创建待确认提案，视频等待作品，不能声称已经合成。没有匹配操作时说明限制。"#.into()});
         }
         if summarize || round == MAX_TOOL_ROUNDS - 1 {
             messages.push(ChatMessage {
@@ -990,7 +991,7 @@ async fn run_video(
         super::production::from_chat(pool, root, person, selection),
     )
     .await;
-    let summary=serde_json::json!({"document":selection.document,"revision":selection.revision,"pipeline":selection.pipeline}).to_string();
+    let summary=serde_json::json!({"document":selection.document,"revision":selection.revision,"pipeline":selection.pipeline,"expected":["video"]}).to_string();
     record_tool_call(
         pool,
         run_id,
@@ -1017,6 +1018,28 @@ async fn run_video(
 struct ArticleProposal {
     title: String,
     body: String,
+    companion: Option<serde_json::Value>,
+}
+
+fn wants_companion(input: &str) -> bool {
+    ["互动实验", "交互实验", "互动作品", "互动演示"]
+        .iter()
+        .any(|word| input.contains(word))
+}
+
+fn validate_companion(catalog: &serde_json::Value, proposal: &serde_json::Value) -> bool {
+    catalog["operations"].as_array().is_some_and(|ops| {
+        ops.iter().any(|op| {
+            op["input"] == "json_document"
+                && op["review"] == "interactive_source"
+                && op["capability"] == proposal["capability"]
+                && op["operation"] == proposal["operation"]
+        })
+    }) && proposal.as_object().is_some_and(|obj| obj.len() == 3)
+        && proposal["text"].as_str().is_some_and(|text| {
+            text.len() <= 16384
+                && serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v.is_object())
+        })
 }
 
 fn check_article(input: &str, params: serde_json::Value) -> Result<ArticleProposal> {
@@ -1060,6 +1083,11 @@ fn check_article(input: &str, params: serde_json::Value) -> Result<ArticlePropos
     {
         return Err(invalid());
     }
+    if wants_companion(input) != p.companion.is_some() {
+        return Err(crate::error::AipError::Usage(
+            "文章、互动作品与视频需求和制作方案不一致，未开始制作。请核对互动能力和需求。".into(),
+        ));
+    }
     Ok(p)
 }
 
@@ -1072,6 +1100,14 @@ async fn compose_video(
     params: serde_json::Value,
 ) -> Result<String> {
     let p = check_article(input, params)?;
+    if let Some(extra) = &p.companion {
+        let catalog = super::extension_tasks::discover(pool, person).await?;
+        if !validate_companion(&catalog, extra) {
+            return Err(crate::error::AipError::Usage(
+                "未找到匹配的互动能力或提案格式有误，未开始制作。".into(),
+            ));
+        }
+    }
     let article = format!("# {}\n\n{}\n", p.title.trim(), p.body.trim());
     let ctx = tools::ToolCtx {
         pool,
@@ -1087,7 +1123,12 @@ async fn compose_video(
     let id = saved.result["document_id"]
         .as_str()
         .ok_or_else(|| crate::error::AipError::Usage("未取得草稿编号".into()))?;
-    let summary = serde_json::json!({"document":id,"revision":1,"sha256":ids::sha256_hex(article.as_bytes())});
+    let expected = if p.companion.is_some() {
+        vec!["document", "interactive_html", "video"]
+    } else {
+        vec!["document", "video"]
+    };
+    let summary = serde_json::json!({"document":id,"revision":1,"sha256":ids::sha256_hex(article.as_bytes()),"expected":expected});
     record_tool_call(
         pool,
         run,
@@ -1099,6 +1140,31 @@ async fn compose_video(
         None,
     )
     .await?;
+    if let Some(extra) = &p.companion {
+        let proposed = super::work_thread::scope(
+            super::work_thread::Origin::Run(run.to_owned()),
+            tools::execute("capability.propose", extra, &ctx),
+        )
+        .await;
+        let note = match proposed {
+            Ok(outcome) => {
+                record_tool_call(
+                    pool,
+                    run,
+                    outcome.tool_id,
+                    outcome.risk_level,
+                    &outcome.params_hash,
+                    &outcome.params_summary,
+                    "ok",
+                    None,
+                )
+                .await?;
+                "互动提案已创建，请在下方任务中确认执行并审核作品。审核后，已授权的 Auto 将尝试制作讲解样片。"
+            }
+            Err(_) => "互动提案未能确认创建，请先核对本会话任务。视频尚未制作。",
+        };
+        return Ok(format!("{article}\n---\n\n文章已保存。{note}"));
+    }
     let result = if saved.result["deduped"] == true {
         "相同正文已经保存，未重复制作或配音。".into()
     } else {
@@ -1108,4 +1174,31 @@ async fn compose_video(
         }
     };
     Ok(format!("{article}\n---\n\n{result}"))
+}
+
+#[cfg(test)]
+mod combined_requests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn combined_request_must_match_current_intent_and_loaded_contract() {
+        let input = "写一篇文章，设计互动实验并制作视频";
+        let single = "写一篇文章并制作视频";
+        let mut params = json!({"title":"示例","body":"正文"});
+        assert!(check_article(single, params.clone()).is_ok());
+        assert!(check_article(input, params.clone()).is_err());
+        let op = json!({"capability":"demo","operation":"preview","text":"{}"});
+        params["companion"] = op.clone();
+        assert!(check_article(single, params.clone()).is_err());
+        assert!(check_article(input, params).is_ok());
+        let catalog = json!({"operations":[{"capability":"demo","operation":"preview","input":"json_document","review":"interactive_source"}]});
+        assert!(validate_companion(&catalog, &op));
+        assert!(!validate_companion(&json!({}), &op));
+        for (key, value) in [("operation", "deliver"), ("text", "[]"), ("path", "/tmp")] {
+            let mut bad = op.clone();
+            bad[key] = json!(value);
+            assert!(!validate_companion(&catalog, &bad));
+        }
+    }
 }

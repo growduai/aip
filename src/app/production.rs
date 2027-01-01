@@ -414,11 +414,15 @@ pub async fn create(
             "同一来源已有进行中的制作：{id}"
         )));
     }
+    let final_stage = pipeline
+        .stages
+        .last()
+        .ok_or_else(|| AipError::Usage("制作流程缺少阶段".into()))?;
     let production_id = ids::new_id();
     let now = ids::now_iso();
     sqlx::query(
-        "INSERT INTO productions(production_id,person_id,title,source_name,source_sha256,pipeline,capability,provider_manifest_sha256,stage,status,options,created_at,updated_at) \
-         VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,?)",
+        "INSERT INTO productions(production_id,person_id,title,source_name,source_sha256,pipeline,capability,provider_manifest_sha256,stage,status,options,created_at,updated_at,final_stage_id,expected_kind) \
+         VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,?,?,?)",
     )
     .bind(&production_id)
     .bind(&p.person_id)
@@ -432,6 +436,8 @@ pub async fn create(
     .bind(options_text(max_chars, subtitle_chars))
     .bind(&now)
     .bind(&now)
+    .bind(&final_stage.id)
+    .bind(final_stage.artifact.as_deref())
     .execute(pool)
     .await?;
     for stage in &pipeline.stages {
@@ -954,7 +960,7 @@ pub async fn list(pool: &SqlitePool, root: &Path, person: &str) -> Result<Value>
 }
 
 // The last explicit user setting persists across tasks and restarts.
-async fn auto_setting(pool: &SqlitePool, person: &str) -> Result<Value> {
+pub(super) async fn auto_setting(pool: &SqlitePool, person: &str) -> Result<Value> {
     let setting:Option<String>=sqlx::query_scalar("SELECT subject_refs FROM audit_events WHERE person_id=? AND actor='user' AND event_type='production.auto_mode' ORDER BY event_id DESC LIMIT 1").bind(person).fetch_optional(pool).await?;
     Ok(setting
         .and_then(|v| serde_json::from_str::<Value>(&v).ok())
@@ -988,6 +994,17 @@ pub async fn set_auto_mode(
     enabled: bool,
     expected: &Value,
 ) -> Result<()> {
+    set_auto_scope(pool, root, person, enabled, expected, false).await
+}
+
+pub async fn set_auto_scope(
+    pool: &SqlitePool,
+    root: &Path,
+    person: &str,
+    enabled: bool,
+    expected: &Value,
+    interactive: bool,
+) -> Result<()> {
     let p = super::person::resolve(pool, person).await?;
     let service = if enabled {
         auto_service(pool, root, &p.person_id).await?
@@ -1005,7 +1022,7 @@ pub async fn set_auto_mode(
         Some(&p.person_id),
         "user",
         "production.auto_mode",
-        json!({"enabled":enabled,"service":service}),
+        json!({"enabled":enabled,"service":service,"interactive":enabled && interactive}),
     )
     .await
 }
