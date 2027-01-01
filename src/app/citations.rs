@@ -177,7 +177,7 @@ fn matches_symbol(label: &str, line: &str) -> bool {
             .any(|s| s == label)
 }
 
-async fn git_object(repo: &std::path::Path, kind: &str, spec: &str) -> Result<Vec<u8>> {
+pub(super) async fn git_object(repo: &std::path::Path, kind: &str, spec: &str) -> Result<Vec<u8>> {
     let fail = || AipError::Usage("无法读取已授权的本地 Git 对象，请检查仓库与版本。".into());
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(4),

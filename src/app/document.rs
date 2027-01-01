@@ -766,6 +766,31 @@ pub async fn search(
     query: &str,
     top_k: usize,
 ) -> Result<Vec<SearchHit>> {
+    search_with_sources(pool, person_id, query, top_k, false).await
+}
+
+pub async fn search_with_sources(
+    pool: &SqlitePool,
+    person_id: &str,
+    query: &str,
+    top_k: usize,
+    local: bool,
+) -> Result<Vec<SearchHit>> {
+    if query.trim().is_empty() || top_k == 0 {
+        return Ok(vec![]);
+    }
+    let mut hits = super::sources::search(pool, person_id, query.trim(), top_k, local).await?;
+    hits.extend(search_documents(pool, person_id, query, top_k).await?);
+    hits.truncate(top_k);
+    Ok(hits)
+}
+
+async fn search_documents(
+    pool: &SqlitePool,
+    person_id: &str,
+    query: &str,
+    top_k: usize,
+) -> Result<Vec<SearchHit>> {
     let query = query.trim();
     if query.is_empty() {
         return Ok(vec![]);
